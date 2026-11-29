@@ -8,6 +8,10 @@
 //           seasonal = the theme of the current season (Halloween in October),
 //           Classic the rest of the year. Opt-in: the default is classic.
 //   icon  — true: on the iPhone, the home-screen icon follows the active theme.
+//   controls — "top" | "bottom" (Luke, 2026-11-29, a trial): "bottom" puts the
+//           page header (settings, page name, tools) along the bottom of a phone
+//           screen and the dock (mini-player, ticker) along the top. Phone
+//           widths only; one switch, so going back is a tap.
 //
 // Auto is resolved HERE, so CSS only ever sees data-theme="light" | "dark" and
 // there is one dark rule set (the old CSS copy of it for Auto had drifted).
@@ -15,6 +19,7 @@
 // test/theme.test.js; applyResolvedTheme() is the only DOM writer.
 
 export const THEME_MODES = Object.freeze(["light", "dark", "auto"]);
+export const CONTROLS_PLACES = Object.freeze(["top", "bottom"]);
 
 export const THEMES = Object.freeze({
   classic: Object.freeze({
@@ -170,6 +175,7 @@ export function cleanDisplayPrefs(prefs) {
   if (THEME_MODES.includes(p.mode)) out.mode = p.mode;
   if (THEME_CHOICES.includes(p.theme)) out.theme = p.theme;
   if (typeof p.icon === "boolean") out.icon = p.icon;
+  if (CONTROLS_PLACES.includes(p.controls)) out.controls = p.controls;
   Object.assign(out, cleanViewExtras(p));
   if (Array.isArray(p.gamedayTeams)) out.gamedayTeams = cleanGamedayTeams(p.gamedayTeams);
   return out;
@@ -220,6 +226,7 @@ export function normalizeDisplayPrefs(prefs, legacyMode) {
     : THEME_MODES.includes(legacyMode) ? legacyMode : "light";
   out.theme = THEME_CHOICES.includes(p.theme) ? p.theme : "classic";
   out.icon = p.icon !== false;
+  out.controls = p.controls === "bottom" ? "bottom" : "top";
   out.name = cleanViewName(p.name);
   out.holidays = p.holidays === true;
   out.gameday = p.gameday === true;
@@ -239,6 +246,15 @@ export function resolveTheme(prefs, { systemDark = false, now = new Date() } = {
     icon: p.icon ? def.icon : "",
     favicon: def.favicon || "",
   };
+}
+
+// Where the page header sits (prefs.controls): data-controls="bottom" on <body>
+// switches the flipped layout on (styles.css, "Controls at bottom"); top removes it.
+export function applyControlsPlace(controls, doc = globalThis.document) {
+  const body = doc?.body;
+  if (!body) return;
+  if (controls === "bottom") { if (body.dataset.controls !== "bottom") body.dataset.controls = "bottom"; }
+  else if (body.dataset.controls !== undefined) delete body.dataset.controls;
 }
 
 // Writes the resolved theme onto the page. Idempotent; safe to call often.
