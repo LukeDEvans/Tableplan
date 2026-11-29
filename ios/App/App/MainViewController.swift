@@ -30,6 +30,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(LiveCameraPlugin())
         bridge?.registerPluginInstance(SongRecognizerPlugin())
         bridge?.registerPluginInstance(LiveHealthPlugin())
+        bridge?.registerPluginInstance(StatusBarStylePlugin())
 
         // Tap the status bar → scroll to top. iOS only scrolls the web view's own
         // document on that tap, and this app's document never scrolls (each page
@@ -48,6 +49,33 @@ class MainViewController: CAPBridgeViewController {
     deinit {
         if let observer = statusTapObserver {
             NotificationCenter.default.removeObserver(observer)
+        }
+    }
+}
+
+// The clock / battery text colour, exposed as the "StatusBarStyle" plugin
+// (native-bridge.js → nativeStatusBarStyle()). Controls at bottom (Luke,
+// 2026-11-29) runs the dock's dark colour up behind the status bar, so the text
+// goes white there; otherwise it follows the system (dark text in light mode).
+//   • set({ style: "light" | "default" })
+// Lives in this file so it needs no Xcode project entry of its own.
+@objc(StatusBarStylePlugin)
+public class StatusBarStylePlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "StatusBarStylePlugin"
+    public let jsName = "StatusBarStyle"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "set", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func set(_ call: CAPPluginCall) {
+        let style: UIStatusBarStyle = call.getString("style") == "light" ? .lightContent : .default
+        DispatchQueue.main.async { [weak self] in
+            guard let bridge = self?.bridge else { call.reject("No bridge", "UNAVAILABLE"); return }
+            if bridge.statusBarStyle != style {
+                bridge.statusBarStyle = style
+                bridge.viewController?.setNeedsStatusBarAppearanceUpdate()
+            }
+            call.resolve()
         }
     }
 }

@@ -84,6 +84,26 @@ for (const [name, id] of PAGES) {
   await shot(`10-${name}-bottom`);
 }
 
+// The ticker sits under the player; the dock's colour reaches the top of the
+// screen (simulated 47px status-bar inset), the page window starts under it.
+await goPage("titleMealPlanBtn");
+await page.evaluate(() => {
+  document.documentElement.style.setProperty("--safe-top", "47px");
+  document.body.classList.add("has-dock-ticker");
+  const t = document.getElementById("dockTicker"); t.hidden = false;
+  document.getElementById("dockTickerStage").innerHTML = '<div class="dtk-item" style="color:#fff;font-size:13px">Vikings 24, Packers 17 · Final</div>';
+});
+await page.waitForTimeout(300);
+const tk = await page.evaluate(() => {
+  const r = (id) => document.getElementById(id).getBoundingClientRect();
+  return { dockTop: Math.round(r("bottomDock").top), player: Math.round(r("miniPlayer").bottom), ticker: Math.round(r("dockTicker").top), playerTop: Math.round(r("miniPlayer").top), dockBottom: Math.round(r("bottomDock").bottom), ws: Math.round(document.querySelector(".workspace").getBoundingClientRect().top) };
+});
+check(tk.dockTop === 0 && tk.playerTop >= 47, "dock colour reaches the top; the player starts under the status bar", JSON.stringify(tk));
+check(tk.ticker >= tk.player - 1, "ticker sits under the player", JSON.stringify(tk));
+check(tk.ws >= tk.dockBottom - 1, "page window starts under the dock", JSON.stringify(tk));
+await shot("15-ticker-statusbar");
+await page.evaluate(() => { document.documentElement.style.removeProperty("--safe-top"); document.body.classList.remove("has-dock-ticker"); document.getElementById("dockTicker").hidden = true; });
+
 // Menus off the header open upward and stay on screen, clear of the dock.
 await goPage("titleMealPlanBtn");
 for (const [label, btn, menu] of [["settings", "appMenuBtn", "appMenu"], ["page", "pageTitleWrap", "pageTitleMenu"], ["tools", "utilitiesBtn", "utilitiesMenu"]]) {

@@ -27419,8 +27419,10 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
    Everything here hangs off body[data-controls="bottom"] (theme.js
    applyControlsPlace) and phone widths, so switching it off is the whole undo:
    nothing above this block is changed by it.
-   - The dock sits just under the status bar, not behind it, so the clock and
-     battery stay readable over the page background in every theme.
+   - The dock's colour runs up behind the status bar (2026-11-29); on the iPhone
+     the clock and battery text turns white over it (app.js syncStatusBarStyle).
+     Every theme's dock is dark with light text, so white reads in all of them.
+   - Inside the dock the ticker sits under the player (2026-11-29).
    - The header keeps its rows, reversed: the page name nearest the bottom edge,
      a page's own row just above it. Its menus open upward.
    - --dock-h (the strip windows end above) is 0 here — overlays run to the
@@ -27436,7 +27438,10 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 
   /* The dock: along the top, its edge line underneath. */
   body.app-authed[data-controls="bottom"] .bottom-dock {
-    top: var(--safe-top);
+    display: flex;
+    flex-direction: column;
+    top: 0;
+    padding-top: var(--safe-top);
     bottom: auto;
     border-top: 0;
     border-bottom: 1px solid color-mix(in srgb, var(--dock-ink) 16%, transparent);
@@ -27456,6 +27461,12 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   body.app-authed[data-controls="bottom"][data-palette="ajax"] .bottom-dock { border-bottom-color: #ffffff; }
   body.app-authed[data-controls="bottom"][data-palette="mnufc"] .bottom-dock { border-bottom-color: #8cd2f4; }
   body.app-authed[data-controls="bottom"] .bottom-dock::before { top: auto; bottom: -2px; }
+  body.app-authed[data-controls="bottom"] .dock-track { order: 1; }
+  body.app-authed[data-controls="bottom"] .dock-ticker {
+    order: 2;
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--tk-ink) 14%, transparent);
+  }
 
   /* The page column: room for the dock above, the header below. */
   body.app-authed[data-controls="bottom"].has-mini-player .app-shell {
