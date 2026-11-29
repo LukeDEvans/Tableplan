@@ -468,3 +468,19 @@ export function nativeSongRecognizer() {
   if (_songRecognizer === undefined) _songRecognizer = _registerIfAvailable("SongRecognizer");
   return _songRecognizer;
 }
+
+// The status bar's text colour (StatusBarStylePlugin in MainViewController.swift):
+// "light" (white) over a dark bar, "default" to follow the system. null on the web.
+let _statusBarStyle;
+export function nativeStatusBarStyle() {
+  if (_statusBarStyle !== undefined) return _statusBarStyle;
+  try {
+    if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
+      _statusBarStyle = null;
+      return _statusBarStyle;
+    }
+    const p = registerPlugin("StatusBarStyle");
+    _statusBarStyle = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("StatusBarStyle")) ? p : null;
+  } catch { _statusBarStyle = null; }
+  return _statusBarStyle;
+}

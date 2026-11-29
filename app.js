@@ -70,7 +70,7 @@ import { proposeGoogleLinks, appCalendarIdForGoogle, buildSeveranceReport, googl
 import { gcalApi, loadGcalCache, saveGcalCache, buildEventsRequest, applyEventsResponse, cacheEntriesFor, reconcileGoogleLinks, readdAppCalendarId, panelRows as gcalPanelRows, feedEventsFor } from './calendar/google-client.js';
 import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './finance-review-gesture.js';
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.js';
 import { reminderInstances, legacyReminderFolds, reminderSelectValue, reminderValueFromSelect, googleReminderKey, reminderDescription, normalizeReminderValue } from './calendar/reminders.js';
@@ -7113,6 +7113,7 @@ function applyThemeMode() {
   applyResolvedTheme(resolved, document);
   applyControlsPlace(base.controls, document); // the person's, the same in every view
   watchHeaderHeight(base.controls === "bottom");
+  syncStatusBarStyle(base.controls === "bottom");
   // What a cold start should open in: today's look without a game (a game
   // that's over by the next launch mustn't flash its colors first).
   const calm = shown.reason === "game" ? resolveTheme({ ...prefs, theme: dynamicTheme({ ...prefs, gameday: false }, { now }).theme }, { systemDark, now }) : resolved;
@@ -7162,6 +7163,18 @@ function watchHeaderHeight(on) {
     if (h > 0) document.body.style.setProperty("--bar-h", `${h + 14}px`);
   });
   self.observer.observe(bar);
+}
+
+// Controls at bottom runs the dock's dark colour up behind the clock and battery
+// (styles.css), so on the iPhone their text goes white; otherwise it follows the
+// system. Phone widths only, like the layout itself.
+function syncStatusBarStyle(on) {
+  const plugin = nativeStatusBarStyle();
+  if (!plugin) return;
+  const want = on && window.matchMedia?.("(max-width: 640px)")?.matches ? "light" : "default";
+  if (syncStatusBarStyle.last === want) return;
+  syncStatusBarStyle.last = want;
+  plugin.set({ style: want }).catch(() => { syncStatusBarStyle.last = undefined; });
 }
 
 // The person's switched-on favorites with a theme, in their favorites' order.
