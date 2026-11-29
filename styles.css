@@ -224,6 +224,117 @@ body[data-palette="thanksgiving"][data-theme="dark"] .bottom-dock {
   border-top-color: #ecb206;
 }
 
+/* Christmas (Luke, 2026-11-29): from a Coolors palette — red #da2c38, evergreen #226f54,
+   mint #87c38f, chocolate #43291f — with its pale yellow swapped for a vivid, sparkly gold.
+   Brown stays subtle: only in the light-mode text. Light: a pale-mint page, evergreen
+   buttons and tabs, red window outlines and a red dock. Dark: the evergreen itself is the
+   page, deeper greens for cards, gold buttons, mint outlines, and the same red dock.
+   The dock's top edge is a moving gold shimmer (still for reduced motion), and the dark
+   page carries a faint scatter of gold glints. */
+/* theme:christmas:light */
+body[data-palette="christmas"] {
+  --bg: #edf6ee;
+  --surface: #f9fcf8;
+  --surface-strong: #ffffff;
+  --ink: #24160f;
+  --muted: #5a4a40;
+  --line: #c6e0ca;
+  --accent: #226f54;
+  --accent-dark: #19533f;
+  --accent-soft: #e3f1e5;
+  --on-accent: #ffffff;
+  --tomato: #a3162a;
+  --tomato-soft: #fbe1e3;
+  --on-tomato: #ffffff;
+  --sun: #f5c400;
+  --sun-soft: #fbf3d0;
+  --sun-pale: #fdf9e8;
+  --blue: #226f54;
+  --window-bg: #ffffff;
+  --window-border: #da2c38;
+  --purple: #da2c38;
+  --paper: #ffffff;
+  --card: #fbfdf9;
+  --text-muted: #5a4a40;
+}
+
+/* theme:christmas:dark */
+body[data-palette="christmas"][data-theme="dark"] {
+  --bg: #226f54;
+  --surface: #1a5a44;
+  --surface-strong: #154b38;
+  --ink: #fdf8ea;
+  --muted: #d4e8d8;
+  --line: #3d8a6d;
+  --accent: #ffd23f;
+  --accent-dark: #ffe27a;
+  --accent-soft: #3a4a1c;
+  --on-accent: #123b2c;
+  --tomato: #ffb8b8;
+  --tomato-soft: #5a2228;
+  --on-tomato: #123b2c;
+  --sun: #ffd23f;
+  --sun-soft: #2f5a2c;
+  --sun-pale: #17503c;
+  --blue: #ffd23f;
+  --window-bg: #1a5a44;
+  --window-border: #ffd23f;
+  --purple: #a9dcb0;
+  --paper: #1a5a44;
+  --card: #154b38;
+  --text-muted: #d4e8d8;
+}
+body[data-palette="christmas"][data-theme="dark"] { background: #226f54; }
+/* Faint gold glints over the dark evergreen page (fixed, behind everything). */
+body[data-palette="christmas"][data-theme="dark"] {
+  background-image:
+    radial-gradient(1.5px 1.5px at 12% 18%, rgba(255, 226, 122, 0.55), transparent 60%),
+    radial-gradient(1px 1px at 68% 9%, rgba(255, 255, 255, 0.45), transparent 60%),
+    radial-gradient(1.5px 1.5px at 84% 42%, rgba(255, 210, 63, 0.5), transparent 60%),
+    radial-gradient(1px 1px at 33% 61%, rgba(255, 255, 255, 0.4), transparent 60%),
+    radial-gradient(1.5px 1.5px at 52% 83%, rgba(255, 226, 122, 0.5), transparent 60%),
+    radial-gradient(1px 1px at 7% 76%, rgba(255, 210, 63, 0.45), transparent 60%),
+    radial-gradient(1px 1px at 91% 88%, rgba(255, 255, 255, 0.4), transparent 60%);
+  background-size: 360px 360px;
+  background-attachment: fixed;
+}
+body[data-palette="christmas"] .bottom-dock {
+  --dock-bg1: #da2c38;
+  --dock-bg2: #8e141d;
+  --dock-ink: #ffffff;
+  --dock-live: #ffe27a;
+  border-top-color: #f5c400;
+}
+body[data-palette="christmas"][data-theme="dark"] .bottom-dock {
+  --dock-bg1: #b81f2b;
+  --dock-bg2: #5e0d14;
+  border-top-color: #ffd23f;
+}
+/* The sparkle: a 3px gold edge with a bright glint sliding along it. */
+body[data-palette="christmas"] .bottom-dock::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -2px;
+  height: 3px;
+  pointer-events: none;
+  background:
+    linear-gradient(100deg, transparent 0%, transparent 40%, rgba(255, 255, 255, 0.95) 50%, transparent 60%, transparent 100%),
+    linear-gradient(90deg, #c99700, #f5c400 20%, #ffe27a 35%, #f5c400 50%, #c99700 65%, #ffd23f 80%, #c99700);
+  background-size: 300% 100%, 100% 100%;
+  background-repeat: no-repeat;
+  animation: christmas-glint 6s ease-in-out infinite;
+  box-shadow: 0 0 6px rgba(255, 210, 63, 0.55);
+}
+@keyframes christmas-glint {
+  0% { background-position: 150% 0, 0 0; }
+  60%, 100% { background-position: -50% 0, 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body[data-palette="christmas"] .bottom-dock::before { animation: none; background-position: 200% 0, 0 0; }
+}
+
 /* theme:household:light */
 body[data-palette="household"] {
   --bg: #f9f4f2;
@@ -15985,6 +16096,16 @@ body[data-palette="thanksgiving"][data-theme="dark"] .mail-thread-panel {
   --tomato-soft: #f9dde1;
   --window-border: #3f6b21;
   --line: #e4d3b8;
+}
+body[data-palette="christmas"][data-theme="dark"] .mail-thread-panel {
+  --accent: #226f54;
+  --accent-dark: #19533f;
+  --accent-soft: #e3f1e5;
+  --on-accent: #ffffff;
+  --tomato: #a3162a;
+  --tomato-soft: #fbe1e3;
+  --window-border: #da2c38;
+  --line: #c6e0ca;
 }
 body[data-palette="household"][data-theme="dark"] .mail-thread-panel {
   --accent: #24395e;
