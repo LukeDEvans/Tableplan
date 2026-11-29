@@ -44,8 +44,14 @@ describe("display prefs", () => {
     expect(cleanDisplayPrefs(null)).toEqual({});
   });
   it("defaults to Classic (seasonal is opt-in) and the legacy household mode", () => {
-    expect(normalizeDisplayPrefs({}, "dark")).toEqual({ mode: "dark", theme: "classic", icon: true, name: "", holidays: false, gameday: false, gamedayTeams: [] });
+    expect(normalizeDisplayPrefs({}, "dark")).toEqual({ mode: "dark", theme: "classic", icon: true, controls: "top", name: "", holidays: false, gameday: false, gamedayTeams: [] });
     expect(normalizeDisplayPrefs({}, undefined).mode).toBe("light");
+  });
+  it("controls: top by default, bottom only when chosen (Luke, 2026-11-29)", () => {
+    expect(cleanDisplayPrefs({ controls: "bottom" })).toEqual({ controls: "bottom" });
+    expect(cleanDisplayPrefs({ controls: "left" })).toEqual({});
+    expect(normalizeDisplayPrefs({ controls: "bottom" }).controls).toBe("bottom");
+    expect(normalizeDisplayPrefs({ controls: "sideways" }).controls).toBe("top");
   });
   it("a person's own mode beats the legacy household one", () => {
     expect(normalizeDisplayPrefs({ mode: "light" }, "dark").mode).toBe("light");
