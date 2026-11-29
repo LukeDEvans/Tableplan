@@ -40,7 +40,7 @@ import { normalizeUserLessons, normalizeUserWords, mergeUserLessons, mergeUserWo
 import { createNewsTickerModule } from './news-ticker.js';
 import { normalizeSportsPrefs, dateKeyOf, shiftDateKey, teamLabel } from './sports-model.js';
 import { dynamicTheme, rankedGamedayTeams, nextGamedayCheckMs, teamTheme, nextHoliday } from './theme-dynamic.js';
-import { THEMES, THEME_CHOICES, THEME_GROUPS, cleanViewName, cleanDisplayPrefs, normalizeDisplayPrefs, resolveTheme, applyResolvedTheme, seasonalTheme, seasonalSummary } from './theme.js';
+import { THEMES, THEME_CHOICES, THEME_GROUPS, cleanViewName, cleanDisplayPrefs, normalizeDisplayPrefs, resolveTheme, applyResolvedTheme, applyControlsPlace, seasonalTheme, seasonalSummary } from './theme.js';
 import { createMailReceiptModule } from './mail-receipt-ui.js';
 import { createInventoryModule, normalizeInventoryBoxes, normalizeInventoryItems, ensureDefaultInventoryRooms, normalizeInventoryRoomVisibility } from './inventory-ui.js';
 import { createFinanceModule, financeNudgeInstance, defaultFinanceBudgetGroups, retirementTargetMultiple, normalizeFinancePeople, normalizeFinanceBudgetGroups, normalizeFinanceAccounts, financeDebtPayoff, normalizeFinanceGoals, inferFinanceAccountKind, financeAccountKind, financeAccountBalance, normalizeFinanceSubLabels, normalizeFinancePersonal, normalizeFinanceTxnReceipts, FINANCE_ACCOUNT_KINDS, FINANCE_ALERTS } from './finance-ui.js';
@@ -7111,6 +7111,8 @@ function applyThemeMode() {
   applyThemeMode.shown = shown;
   const resolved = resolveTheme({ ...prefs, theme: shown.theme }, { systemDark, now });
   applyResolvedTheme(resolved, document);
+  applyControlsPlace(base.controls, document); // the person's, the same in every view
+  watchHeaderHeight(base.controls === "bottom");
   // What a cold start should open in: today's look without a game (a game
   // that's over by the next launch mustn't flash its colors first).
   const calm = shown.reason === "game" ? resolveTheme({ ...prefs, theme: dynamicTheme({ ...prefs, gameday: false }, { now }).theme }, { systemDark, now }) : resolved;
@@ -7142,6 +7144,24 @@ function applyThemeMode() {
     scheduleGamedayCheck(null);
   }
   return resolved;
+}
+
+// Controls at bottom: the header's real height (it grows with a page's own row,
+// like Meal Plan's week arrows) as --bar-h, so floating bits and menus clear it.
+function watchHeaderHeight(on) {
+  const self = watchHeaderHeight;
+  const bar = document.querySelector(".topbar");
+  if (!on || !bar || typeof ResizeObserver !== "function") {
+    self.observer?.disconnect(); self.observer = null;
+    document.body?.style.removeProperty("--bar-h");
+    return;
+  }
+  if (self.observer) return;
+  self.observer = new ResizeObserver(() => {
+    const h = Math.round(bar.getBoundingClientRect().height);
+    if (h > 0) document.body.style.setProperty("--bar-h", `${h + 14}px`);
+  });
+  self.observer.observe(bar);
 }
 
 // The person's switched-on favorites with a theme, in their favorites' order.
@@ -19823,6 +19843,20 @@ function displaySettingsTemplate() {
         <input type="checkbox" class="live-toggle" aria-label="Change the app icon with the theme" data-display-icon ${prefs.icon ? "checked" : ""}>
       </div>` : "";
 
+  // The page header along the bottom (Luke, 2026-11-29, a trial). The person's,
+  // the same in every view; phone widths only.
+  const controlsRow = `
+      <section class="display-group display-controls">
+        <h3 class="display-group-title">Layout</h3>
+        <div class="mail-ai-feature-row">
+          <div class="mail-ai-feature-text">
+            <span class="mail-ai-feature-label">Controls at bottom</span>
+            <span class="mail-ai-feature-desc">On a phone, the page name, settings and tools move to the bottom of the screen and the player and ticker move to the top. Switch off to go back.</span>
+          </div>
+          <input type="checkbox" class="live-toggle" aria-label="Controls at bottom" data-display-controls ${currentDisplayPrefs().controls === "bottom" ? "checked" : ""}>
+        </div>
+      </section>`;
+
   // This view's logo and name.
   const logo = viewLogoUrl(view);
   const identity = `
@@ -19929,6 +19963,7 @@ function displaySettingsTemplate() {
             </div>
           </div>`).join("")}
       </section>
+      ${controlsRow}
       ${dynamicGroup}
       ${view === primaryView(currentViewList()) ? iconRow : ""}
       <p class="display-hint">Your logos, names, mode and theme are just yours. They don't change what anyone else in the household sees.</p>
@@ -21416,6 +21451,8 @@ function handleContextSettingsChange(event) {
   }
   const displayIconInput = event.target.closest?.("[data-display-icon]");
   if (displayIconInput) setDisplayPref("icon", displayIconInput.checked);
+  const displayControlsInput = event.target.closest?.("[data-display-controls]");
+  if (displayControlsInput) setDisplayPref("controls", displayControlsInput.checked ? "bottom" : "top");
   const displayAuto = event.target.closest?.("[data-display-holidays], [data-display-gameday]");
   if (displayAuto) {
     setDisplayPref(displayAuto.hasAttribute("data-display-holidays") ? "holidays" : "gameday", displayAuto.checked);

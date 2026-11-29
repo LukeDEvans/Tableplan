@@ -48,6 +48,7 @@
           }
           document.documentElement.style.colorScheme = scheme;
         }
+        if (d && d.prefs && d.prefs.controls === "bottom") document.body.dataset.controls = "bottom";
       } catch { /* classic until app.js loads */ }
     </script>
     <!-- Portrait lock fallback: the pages are portrait-only. The manifest's
