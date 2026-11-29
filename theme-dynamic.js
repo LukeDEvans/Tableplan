@@ -19,6 +19,7 @@ import { isLive, normName, sameTeam } from "./sports-model.js";
 export const HOLIDAYS = Object.freeze([
   Object.freeze({ theme: "halloween", label: "Halloween", day: (year) => new Date(year, 9, 31) }),
   Object.freeze({ theme: "thanksgiving", label: "Thanksgiving", day: (year) => nthWeekday(year, 10, 4, 4) }), // 4th Thursday of November
+  Object.freeze({ theme: "christmas", label: "Christmas", day: (year) => new Date(year, 11, 25) }),
 ]);
 
 // month 0–11, weekday 0 (Sun)–6, n ≥ 1.

@@ -53,6 +53,14 @@ export const THEMES = Object.freeze({
     themeColor: Object.freeze({ light: "#4e2d0a", dark: "#1a1208" }),
     swatch: Object.freeze(["#b4470a", "#ecb206", "#3f6b21", "#ac2411", "#4e2d0a"]),
   }),
+  // Luke, 2026-11-29: red #da2c38, evergreen #226f54, mint #87c38f, a subtle
+  // chocolate #43291f, and a vivid sparkly gold in place of the palette's pale yellow.
+  christmas: Object.freeze({
+    label: "Christmas",
+    icon: "",
+    themeColor: Object.freeze({ light: "#226f54", dark: "#226f54" }),
+    swatch: Object.freeze(["#da2c38", "#226f54", "#f5c400", "#87c38f"]),
+  }),
   // Sports (Luke, 2026-10-25): his favorite teams, in their official colors.
   vikings: Object.freeze({
     label: "Vikings",
@@ -103,7 +111,7 @@ export const THEMES = Object.freeze({
 // "seasonal" sits with the holiday themes it switches between.
 export const THEME_GROUPS = Object.freeze([
   Object.freeze({ key: "general", label: "General", themes: Object.freeze(["classic", "household"]) }),
-  Object.freeze({ key: "holiday", label: "Holiday", themes: Object.freeze(["halloween", "thanksgiving", "seasonal"]) }),
+  Object.freeze({ key: "holiday", label: "Holiday", themes: Object.freeze(["halloween", "thanksgiving", "christmas", "seasonal"]) }),
   Object.freeze({ key: "business", label: "Business", themes: Object.freeze(["urbangreens"]) }),
   Object.freeze({ key: "sports", label: "Sports", themes: Object.freeze(["vikings", "wolves", "wild", "twins", "gophers", "ajax", "mnufc"]) }),
 ]);
@@ -115,13 +123,14 @@ export const THEME_CHOICES = Object.freeze(THEME_GROUPS.flatMap((g) => g.themes)
 export const SEASONS = Object.freeze([
   Object.freeze({ theme: "halloween", from: Object.freeze([10, 1]), to: Object.freeze([10, 31]) }),
   Object.freeze({ theme: "thanksgiving", from: Object.freeze([11, 1]), to: Object.freeze([11, 30]) }),
+  Object.freeze({ theme: "christmas", from: Object.freeze([12, 1]), to: Object.freeze([12, 31]) }),
 ]);
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 // The Display screen's line for Seasonal: what it is now and what comes next
 // ("Thanksgiving now, Classic from Dec 1"), or, outside every season, the list
-// ("Halloween in October, Thanksgiving in November, Classic the rest of the year").
+// ("Halloween in October, Thanksgiving in November, Christmas in December, Classic the rest of the year").
 export function seasonalSummary(date = new Date(), formatDate = (d) => d.toDateString()) {
   const now = seasonalTheme(date);
   if (now === "classic") {
