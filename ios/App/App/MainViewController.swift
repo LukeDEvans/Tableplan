@@ -169,7 +169,8 @@ public class CallTestPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
                 self.callProvider().reportNewIncomingCall(with: id, update: update) { error in
                     DispatchQueue.main.async {
                         if let error = error {
-                            self.send("error", ["message": error.localizedDescription])
+                            let ns = error as NSError
+                            self.send("error", ["message": "incoming call refused: \(ns.domain) code \(ns.code)"])
                         } else {
                             self.callId = id
                             self.send("ringing")
@@ -193,7 +194,8 @@ public class CallTestPlugin: CAPPlugin, CAPBridgedPlugin, CXProviderDelegate {
         controller.request(CXTransaction(action: action)) { error in
             DispatchQueue.main.async {
                 if let error = error {
-                    call.reject(error.localizedDescription, "CALLKIT")
+                    let ns = error as NSError
+                    call.reject("outgoing call refused: \(ns.domain) code \(ns.code)", "CALLKIT")
                 } else {
                     self.callId = id
                     call.resolve()

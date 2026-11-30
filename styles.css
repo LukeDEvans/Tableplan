@@ -25959,6 +25959,7 @@ body[data-theme="dark"] .explore-picture-preview { background: #f3ede2; }
 .ct-case { grid-template-columns: minmax(0, 1fr); }
 .ct-case .link-test-name { white-space: normal; font-weight: 600; }
 .ct-pick { display: flex; gap: 6px; }
+.ct-error { color: var(--ink); font-weight: 700; border-left: 3px solid var(--accent); padding-left: 8px; }
 .ct-pick button { flex: 1; font-size: 0.78rem; padding: 6px 4px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); }
 .ct-pick button.is-on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 

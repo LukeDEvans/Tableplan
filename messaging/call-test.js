@@ -72,7 +72,7 @@ export function mountCallTest(root, deps) {
   const s = {
     joined: false, joining: false, ch: null, local: null, audioOnly: false, room: "test",
     peers: new Map(), // id → { pc, label, stream, ice: [], last: null, flowing: null, route: "" }
-    statsTimer: null, statusTimer: null, callKit: false, onMac: false, destroyed: false, listener: null,
+    statsTimer: null, statusTimer: null, lastError: "", callKit: false, onMac: false, destroyed: false, listener: null,
   };
 
   function log(line) {
@@ -260,6 +260,8 @@ export function mountCallTest(root, deps) {
       s.listener = await native.addListener("callEvent", (e) => {
         const type = e?.type;
         log(`call screen: ${type}${e?.message ? ` — ${e.message}` : ""}`);
+        if (type === "error") { s.lastError = e?.message || "the call screen refused"; deps.toast?.(`Call screen: ${s.lastError}`); render(); }
+        if (type === "ringing") { s.lastError = ""; render(); }
         if (type === "answer") { s.callKit = true; s.audioOnly = e.video === false; join({ viaCallKit: true }); }
         else if (type === "outgoing") { s.callKit = true; }
         else if (type === "end" || type === "reset") { if (s.joined) leave("ended from the call screen", { fromCallKit: true }); s.callKit = false; }
@@ -269,12 +271,18 @@ export function mountCallTest(root, deps) {
     render();
   }
 
-  async function ringMe() {
-    try { await native.reportIncoming({ afterSecs: 10, video: !s.audioOnly, name: "Call Test" }); log("ringing in 10 s — lock the phone now"); deps.toast?.("Ringing in 10 seconds — lock the phone"); }
-    catch (e) { log(`ring: ${e.message || e}`); }
+  async function ringMe(afterSecs) {
+    s.lastError = ""; render();
+    try {
+      await native.reportIncoming({ afterSecs, video: !s.audioOnly, name: "Call Test" });
+      log(afterSecs ? `ringing in ${afterSecs} s — lock the phone now` : "ringing now");
+      if (afterSecs) deps.toast?.(`Ringing in ${afterSecs} seconds — lock the phone`);
+    } catch (e) { log(`ring: ${e.message || e}`); }
   }
   async function joinWithCallScreen() {
-    try { await native.startOutgoing({ name: "Call Test", video: !s.audioOnly }); s.callKit = true; } catch (e) { log(`call screen: ${e.message || e}`); }
+    s.lastError = "";
+    try { await native.startOutgoing({ name: "Call Test", video: !s.audioOnly }); s.callKit = true; }
+    catch (e) { s.lastError = e.message || String(e); log(`call screen: ${s.lastError}`); deps.toast?.(`Call screen: ${s.lastError}`); }
     join();
   }
 
@@ -304,8 +312,9 @@ export function mountCallTest(root, deps) {
         ${s.joined || s.joining
           ? `<button type="button" data-ct-leave>${s.joining ? "Joining…" : "Hang up"}</button>`
           : `<button type="button" data-ct-join>Join test call</button>
-             ${canRing ? `<button type="button" data-ct-join-ck>Join with call screen</button><button type="button" data-ct-ring>Ring this phone in 10 s</button>` : ""}`}
+             ${canRing ? `<button type="button" data-ct-join-ck>Join with call screen</button><button type="button" data-ct-ring-now>Ring this phone now</button><button type="button" data-ct-ring>Ring this phone in 10 s</button>` : ""}`}
       </div>
+      ${s.lastError ? `<p class="settings-panel-note ct-error" role="alert">Call screen refused: ${esc(s.lastError)}</p>` : ""}
       <label class="ct-row"><input type="checkbox" class="live-toggle" data-ct-audio ${s.audioOnly ? "checked" : ""} ${s.joined ? "disabled" : ""}> Audio only</label>
       ${s.joined ? `
         <div class="ct-stage">
@@ -342,7 +351,8 @@ export function mountCallTest(root, deps) {
     if (!b || !root.contains(b)) return;
     if (b.matches("[data-ct-join]")) join();
     else if (b.matches("[data-ct-join-ck]")) joinWithCallScreen();
-    else if (b.matches("[data-ct-ring]")) ringMe();
+    else if (b.matches("[data-ct-ring]")) ringMe(10);
+    else if (b.matches("[data-ct-ring-now]")) ringMe(0);
     else if (b.matches("[data-ct-leave]")) leave();
     else if (b.matches("[data-ct-audio]")) { s.audioOnly = b.checked; }
     else if (b.matches("[data-ct-case]")) {
