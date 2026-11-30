@@ -25431,6 +25431,8 @@ body[data-theme="dark"] .scores-mine-dialog { --scores-live: #ff7a66; }
   text-transform: uppercase;
 }
 .display-hint { margin: 0; color: var(--muted); font-size: 0.82rem; line-height: 1.35; }
+.display-icon-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: -4px; }
+.display-icon-status .display-hint:empty { display: none; }
 .display-seg {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -25878,6 +25880,21 @@ body[data-theme="dark"] .explore-picture-preview { background: #f3ede2; }
 .link-test-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link-test-result { font-size: 0.8rem; color: var(--muted); }
 .link-test-result.is-app { color: var(--ink); font-weight: 700; }
+
+/* Call Test (Settings › Beta; messaging/call-test.js) — throwaway, CALLS_DESIGN.md §3. */
+.ct-row, #contextSettingsBody label.ct-row { display: flex; flex-direction: row; align-items: center; gap: 10px; margin: 6px 0 10px; font-weight: 600; }
+.ct-stage { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; margin: 8px 0; min-height: 120px; }
+.ct-tile { margin: 0; position: relative; background: var(--ink); border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; }
+.ct-tile video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ct-tile figcaption { position: absolute; left: 6px; bottom: 6px; font-size: 0.72rem; color: var(--surface); background: color-mix(in srgb, var(--ink) 60%, transparent); padding: 2px 6px; border-radius: 6px; }
+.ct-self { position: absolute; right: 6px; bottom: 6px; width: 28%; max-width: 120px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; border: 2px solid var(--surface); background: var(--ink); }
+.ct-rates, .ct-log { font-size: 0.72rem; line-height: 1.4; white-space: pre-wrap; word-break: break-word; color: var(--muted); margin: 6px 0; }
+.ct-log { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.ct-case { grid-template-columns: minmax(0, 1fr); }
+.ct-case .link-test-name { white-space: normal; font-weight: 600; }
+.ct-pick { display: flex; gap: 6px; }
+.ct-pick button { flex: 1; font-size: 0.78rem; padding: 6px 4px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); }
+.ct-pick button.is-on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 
 
 /* ── Dutch practice (language-ui.js, LANGUAGE_PRACTICE.md) ───────────────────
@@ -27431,7 +27448,10 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
      same rules for windows placed from JS. */
 @media (max-width: 640px) {
   body.app-authed[data-controls="bottom"] {
-    --dock-top: calc(var(--safe-top) + var(--mini-player-h) + var(--dock-ticker-h));
+    /* The dock tucks up into the status bar's spare room under the clock and
+       camera (Luke, 2026-11-29): this much of the inset, never more than it has. */
+    --dock-lift: min(10px, var(--safe-top));
+    --dock-top: calc(var(--safe-top) - var(--dock-lift) + var(--mini-player-h) + var(--dock-ticker-h));
     --bar-h: 64px;
   }
   body.app-authed[data-controls="bottom"].has-bottom-dock { --dock-h: 0px; }
@@ -27441,7 +27461,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     display: flex;
     flex-direction: column;
     top: 0;
-    padding-top: var(--safe-top);
+    padding-top: calc(var(--safe-top) - var(--dock-lift));
     bottom: auto;
     border-top: 0;
     border-bottom: 1px solid color-mix(in srgb, var(--dock-ink) 16%, transparent);
@@ -27470,14 +27490,27 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 
   /* The page column: room for the dock above, the header below. */
   body.app-authed[data-controls="bottom"].has-mini-player .app-shell {
-    padding-top: calc(var(--mini-player-h) + var(--dock-ticker-h) + var(--mini-player-gap));
-    padding-bottom: 4px;
+    padding-top: calc(var(--mini-player-h) + var(--dock-ticker-h) + var(--mini-player-gap) - var(--dock-lift));
+    padding-bottom: 0;
   }
+  /* The player's progress line along its bottom edge, just above the ticker. */
+  body.app-authed[data-controls="bottom"] .mini-player-progress { order: 9; }
   body.app-authed[data-controls="bottom"] .topbar {
     order: 2;
     flex-direction: column-reverse;
-    margin: 10px 0 0;
+    margin: 8px 0 0;
   }
+  /* Settings and tools sit low in the bottom corners, in from the screen's
+     curve (Luke, 2026-11-29); the page name keeps the middle of the row. */
+  body.app-authed[data-controls="bottom"] .topbar .brand-directory,
+  body.app-authed[data-controls="bottom"] .topbar .account-tools {
+    position: fixed;
+    bottom: max(10px, calc(var(--safe-bottom) - 12px));
+    z-index: 60;
+    pointer-events: auto;
+  }
+  body.app-authed[data-controls="bottom"] .topbar .brand-directory { left: 22px; right: auto; }
+  body.app-authed[data-controls="bottom"] .topbar .account-tools { right: 22px; left: auto; }
   body.app-authed[data-controls="bottom"] .workspace { order: 1; }
 
   /* Menus off the header open upward and stop under the dock. */
@@ -27506,7 +27539,8 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     height: auto;
     margin: 0;
   }
-  body.app-authed[data-controls="bottom"]:has(#homeMainPage:not([hidden])) .app-shell { padding-bottom: calc(var(--bar-h) + 4px); }
+  /* The landing list runs down between the corner buttons, so it needs no scroll. */
+  body.app-authed[data-controls="bottom"]:has(#homeMainPage:not([hidden])) .app-shell { padding-bottom: 0; }
 
   /* Windows over a page start under the dock (their bottoms follow --dock-h). */
   body.app-authed[data-controls="bottom"] :is(.meal-trash-overlay, .shop-move-sheet, .plan-detail, .ai-chat-panel, .priority-overlay, .fin-review-overlay, .wx-map-overlay) { top: var(--dock-top); }

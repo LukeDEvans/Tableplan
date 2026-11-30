@@ -65,6 +65,7 @@ const boxes = () => page.evaluate(() => {
 
 const PAGES = [["meal", "titleMealPlanBtn"], ["calendar", "titlePlanBtn"], ["news", "titleNewsBtn"], ["finance", "titleFinanceBtn"], ["shop", "titleShopBtn"], ["watch", "titleWatchBtn"], ["listen", "titleListenBtn"]];
 
+await setControls(false); // a previous run may have left it on
 check(await page.evaluate(() => document.body.dataset.controls === undefined), "starts with controls at the top");
 await shot("00-home-top");
 await goPage("titleMealPlanBtn");
@@ -98,7 +99,14 @@ const tk = await page.evaluate(() => {
   const r = (id) => document.getElementById(id).getBoundingClientRect();
   return { dockTop: Math.round(r("bottomDock").top), player: Math.round(r("miniPlayer").bottom), ticker: Math.round(r("dockTicker").top), playerTop: Math.round(r("miniPlayer").top), dockBottom: Math.round(r("bottomDock").bottom), ws: Math.round(document.querySelector(".workspace").getBoundingClientRect().top) };
 });
-check(tk.dockTop === 0 && tk.playerTop >= 47, "dock colour reaches the top; the player starts under the status bar", JSON.stringify(tk));
+// The player tucks 10px up into the inset's spare room (2026-11-29), never higher.
+check(tk.dockTop === 0 && tk.playerTop >= 37, "dock colour reaches the top; the player starts just under the clock", JSON.stringify(tk));
+const prog = await page.evaluate(() => {
+  const p = document.querySelector("#miniPlayer .mini-player-progress").getBoundingClientRect();
+  const m = document.getElementById("miniPlayer").getBoundingClientRect();
+  return { progBottom: Math.round(p.bottom), playerBottom: Math.round(m.bottom) };
+});
+check(Math.abs(prog.progBottom - prog.playerBottom) <= 1, "progress line along the player's bottom edge", JSON.stringify(prog));
 check(tk.ticker >= tk.player - 1, "ticker sits under the player", JSON.stringify(tk));
 check(tk.ws >= tk.dockBottom - 1, "page window starts under the dock", JSON.stringify(tk));
 await shot("15-ticker-statusbar");
@@ -126,6 +134,14 @@ await page.evaluate(() => document.querySelector(".brand-home, #homeBtn, [data-g
 await page.evaluate(() => window.__liveQA?.goHome?.());
 await page.waitForTimeout(600);
 await shot("30-home-bottom");
+
+const corners = await page.evaluate(() => {
+  const g = document.getElementById("appMenuBtn").getBoundingClientRect(), t = document.getElementById("utilitiesBtn").getBoundingClientRect();
+  const h = document.getElementById("homeMainPage");
+  return { gearL: Math.round(g.left), toolsR: Math.round(innerWidth - t.right), gearB: Math.round(innerHeight - g.bottom), toolsB: Math.round(innerHeight - t.bottom), homeScroll: h ? h.scrollHeight - h.clientHeight : 0 };
+});
+check(Math.abs(corners.gearB - corners.toolsB) <= 2 && corners.gearB <= 24, "settings and tools sit low in the bottom corners", JSON.stringify(corners));
+check(corners.homeScroll <= 2, "landing page needs no vertical scroll", JSON.stringify(corners));
 
 // Back to normal.
 await setControls(false);

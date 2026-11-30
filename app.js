@@ -71,7 +71,7 @@ import { proposeGoogleLinks, appCalendarIdForGoogle, buildSeveranceReport, googl
 import { gcalApi, loadGcalCache, saveGcalCache, buildEventsRequest, applyEventsResponse, cacheEntriesFor, reconcileGoogleLinks, readdAppCalendarId, panelRows as gcalPanelRows, feedEventsFor } from './calendar/google-client.js';
 import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './finance-review-gesture.js';
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.js';
 import { reminderInstances, legacyReminderFolds, reminderSelectValue, reminderValueFromSelect, googleReminderKey, reminderDescription, normalizeReminderValue } from './calendar/reminders.js';
@@ -2977,7 +2977,7 @@ function bindEvents() {
   }));
   elements.contextSettingsBackBtn.addEventListener("click", () => renderContextSettingsDialog(elements.contextSettingsBackBtn.dataset.parent || "general"));
   elements.doneContextSettingsBtn.addEventListener("click", () => elements.contextSettingsDialog.close());
-  elements.contextSettingsDialog.addEventListener("close", () => stopVoicePreview());
+  elements.contextSettingsDialog.addEventListener("close", () => { stopVoicePreview(); closeCallTest(); });
   elements.contextSettingsBody.addEventListener("click", handleContextSettingsAction);
   elements.contextSettingsBody.addEventListener("change", handleContextSettingsChange);
   // Right-click label/sub/account management inside the Accounts panel (mirrors
@@ -7115,8 +7115,8 @@ function applyThemeMode() {
   const resolved = resolveTheme({ ...prefs, theme: shown.theme }, { systemDark, now });
   applyResolvedTheme(resolved, document);
   applyControlsPlace(base.controls, document); // the person's, the same in every view
-  watchHeaderHeight(base.controls === "bottom");
-  syncStatusBarStyle(base.controls === "bottom");
+  try { watchHeaderHeight(base.controls === "bottom"); } catch { /* layout only */ }
+  try { syncStatusBarStyle(base.controls === "bottom"); } catch { /* never block the icon below */ }
   // What a cold start should open in: today's look without a game (a game
   // that's over by the next launch mustn't flash its colors first).
   const calm = shown.reason === "game" ? resolveTheme({ ...prefs, theme: dynamicTheme({ ...prefs, gameday: false }, { now }).theme }, { systemDark, now }) : resolved;
@@ -7243,10 +7243,27 @@ function syncAppIcon(name) {
   const want = name || "";
   if (syncAppIcon.last === want) return;
   syncAppIcon.last = want;
-  plugin.get().then(({ name: current }) => {
-    if ((current || "") === want) return;
-    return plugin.set({ name: want });
-  }).catch(() => { syncAppIcon.last = undefined; });
+  setAppIconNow(want).catch(() => { syncAppIcon.last = undefined; });
+}
+// Asks iOS for `want` unless it's already the icon; remembers the outcome for the
+// status line under "Change the app icon too" (2026-11-29: the Christmas icon
+// didn't appear and nothing said why).
+function setAppIconNow(want) {
+  const plugin = nativeAppIcon();
+  if (!plugin) return Promise.reject(new Error("Not on the iPhone"));
+  return plugin.get().then(({ name: current }) => {
+    if ((current || "") === want) { syncAppIcon.status = { want, ok: true }; return; }
+    return plugin.set({ name: want }).then(() => { syncAppIcon.status = { want, ok: true }; });
+  }).catch((err) => {
+    syncAppIcon.status = { want, ok: false, error: String(err?.message || err || "unknown error") };
+    throw err;
+  });
+}
+function appIconStatusText() {
+  const s = syncAppIcon.status;
+  const label = (n) => n === "AppIconChristmas" ? "Christmas" : n === "AppIconHalloween" ? "Halloween" : "the regular";
+  if (!s) return syncAppIcon.ready ? "" : "Waiting for your settings to load.";
+  return s.ok ? `Showing ${label(s.want)} icon.` : `Couldn't switch to ${label(s.want)} icon: ${s.error}`;
 }
 
 function setDisplayPref(key, value) {
@@ -19878,9 +19895,13 @@ function displaySettingsTemplate() {
       <div class="mail-ai-feature-row display-icon-row">
         <div class="mail-ai-feature-text">
           <span class="mail-ai-feature-label">Change the app icon too</span>
-          <span class="mail-ai-feature-desc">The iPhone icon follows the theme (Halloween is orange on black). iPhone shows a short notice each time it changes.</span>
+          <span class="mail-ai-feature-desc">The iPhone icon follows the theme (Halloween is orange on black, Christmas gold on green). iPhone shows a short notice each time it changes.</span>
         </div>
         <input type="checkbox" class="live-toggle" aria-label="Change the app icon with the theme" data-display-icon ${prefs.icon ? "checked" : ""}>
+      </div>
+      <div class="display-icon-status">
+        <p class="display-hint" id="displayIconStatus" aria-live="polite">${escapeHtml(appIconStatusText())}</p>
+        <button type="button" class="text-btn compact-btn" data-display-icon-now>Switch now</button>
       </div>` : "";
 
   // The page header along the bottom (Luke, 2026-11-29, a trial). The person's,
@@ -20013,6 +20034,13 @@ function displaySettingsTemplate() {
 // Settings › Display: the controls the change handler doesn't cover (logo
 // buttons, the name box, team ranking). Wired after each render.
 function wireDisplaySettings(body) {
+  body.querySelector("[data-display-icon-now]")?.addEventListener("click", () => {
+    const line = body.querySelector("#displayIconStatus");
+    const base = currentDisplayPrefs();
+    const want = resolveTheme({ ...base, theme: dynamicTheme({ ...base, gameday: false }, { now: new Date() }).theme }).icon || "";
+    if (line) line.textContent = "Switching…";
+    setAppIconNow(want).then(() => { syncAppIcon.last = want; }, () => {}).finally(() => { if (line) line.textContent = appIconStatusText(); });
+  });
   const fileInput = body.querySelector("[data-display-logo-input]");
   body.querySelector("[data-display-logo-pick]")?.addEventListener("click", () => fileInput?.click());
   fileInput?.addEventListener("change", (e) => {
@@ -20120,6 +20148,38 @@ function renderLinkTestPanel() {
   body.querySelector("[data-link-test-clear]")?.addEventListener("click", () => {
     try { localStorage.removeItem(LINK_TEST_KEY); } catch { /* noop */ }
     renderLinkTestPanel();
+  });
+}
+
+// Call Test (Settings › Beta, admin; CALLS_DESIGN.md §3). messaging/call-test.js does
+// the call; this only mounts it. Signaling uses a private Realtime channel for the
+// household (else just me), checked by doc_can_access (migrations/2026-11-29-call-test.sql).
+let callTestHandle = null;
+function closeCallTest() {
+  if (!callTestHandle) return;
+  try { callTestHandle.destroy(); } catch { /* gone */ }
+  callTestHandle = null;
+}
+async function renderCallTestPanel() {
+  closeCallTest();
+  const body = elements.contextSettingsBody;
+  const { mountCallTest } = await import("./messaging/call-test.js");
+  if (contextSettingsKind !== "call-test") return;
+  const scope = userGroup?.id || (authSession?.user?.id ? `u-${authSession.user.id}` : "");
+  if (!scope || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection !== "function") {
+    body.innerHTML = `<p class="settings-panel-note">${!scope ? "Sign in to use the call test." : "This device can't make WebRTC calls."}</p>`;
+    return;
+  }
+  const ua = navigator.userAgent || "";
+  const deviceLabel = isNativeApp() ? (/Macintosh/.test(ua) || navigator.maxTouchPoints === 0 ? "Mac app" : "iPhone") : (/Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser");
+  body.innerHTML = `<div data-call-test></div>`;
+  callTestHandle = mountCallTest(body.querySelector("[data-call-test]"), {
+    openChannel: (topic, handlers) => openLiveDocChannel(topic, handlers),
+    scope,
+    native: nativeCallTest(),
+    deviceLabel,
+    escapeHtml,
+    toast: (text) => showMailToast(text),
   });
 }
 
@@ -20490,7 +20550,7 @@ async function forgetPhotoSyncDevice() {
 }
 
 // Where a Settings panel's back arrow goes (anything not listed → the main list).
-const SETTINGS_PANEL_PARENT = { assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "assistant-keys": "beta" };
+const SETTINGS_PANEL_PARENT = { assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "call-test": "beta", "assistant-keys": "beta" };
 // Settings › Beta › Connected Assistants (assistant-connectors-ui.js).
 const assistantConnectorsPanel = createAssistantConnectorsPanel({
   baseUrl: () => supabaseBaseUrl(),
@@ -20553,6 +20613,7 @@ function pageAccessListTemplate({ attr, isOn, isLocked = () => false }) {
 
 function renderContextSettingsDialog(kind) {
   if (kind !== "voice") stopVoicePreview(); // leaving the Voice panel silences any preview
+  if (kind !== "call-test") closeCallTest(); // leaving Call Test hangs up
   contextSettingsKind = kind;
   const titles = {
     general: "Settings",
@@ -20574,6 +20635,7 @@ function renderContextSettingsDialog(kind) {
     "beta": "Beta",
     "link-test": "Link Test",
     "photos-check": "Photos Check",
+    "call-test": "Call Test",
     "apple-health": "Apple Health",
     "assistant-keys": "Connected Assistants",
     "ai-log": "AI Action Log"
@@ -20628,6 +20690,7 @@ function renderContextSettingsDialog(kind) {
         <button type="button" data-context-settings-action="ai-log">AI Action Log</button>
         <button type="button" data-context-settings-action="link-test">Link Test</button>
         <button type="button" data-context-settings-action="photos-check">Photos Check</button>
+        <button type="button" data-context-settings-action="call-test">Call Test</button>
         <button type="button" data-context-settings-action="assistant-keys">Connected Assistants</button>
       </div>
     `;
@@ -20651,6 +20714,13 @@ function renderContextSettingsDialog(kind) {
 
   if (kind === "photos-check") {
     renderPhotosCheckPanel();
+    return;
+  }
+
+  // Call Test (admin, CALLS_DESIGN.md §3 step 0): a throwaway WebRTC call to check
+  // locked-phone / background audio and the iOS call screen before calls are built.
+  if (kind === "call-test") {
+    renderCallTestPanel();
     return;
   }
 
@@ -21563,6 +21633,7 @@ function handleContextSettingsAction(event) {
     "beta": () => renderContextSettingsDialog("beta"),
     "link-test": () => renderContextSettingsDialog("link-test"),
     "photos-check": () => renderContextSettingsDialog("photos-check"),
+    "call-test": () => renderContextSettingsDialog("call-test"),
     "assistant-keys": () => renderContextSettingsDialog("assistant-keys"),
     "paper-signin": () => signInToArticlePaper(SUBSCRIBER_PAPERS.find((p) => p.key === button.dataset.paper)),
     "paper-signout": async () => {
