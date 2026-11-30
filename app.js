@@ -70,7 +70,7 @@ import { proposeGoogleLinks, appCalendarIdForGoogle, buildSeveranceReport, googl
 import { gcalApi, loadGcalCache, saveGcalCache, buildEventsRequest, applyEventsResponse, cacheEntriesFor, reconcileGoogleLinks, readdAppCalendarId, panelRows as gcalPanelRows, feedEventsFor } from './calendar/google-client.js';
 import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './finance-review-gesture.js';
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.js';
 import { reminderInstances, legacyReminderFolds, reminderSelectValue, reminderValueFromSelect, googleReminderKey, reminderDescription, normalizeReminderValue } from './calendar/reminders.js';
@@ -2975,7 +2975,7 @@ function bindEvents() {
   }));
   elements.contextSettingsBackBtn.addEventListener("click", () => renderContextSettingsDialog(elements.contextSettingsBackBtn.dataset.parent || "general"));
   elements.doneContextSettingsBtn.addEventListener("click", () => elements.contextSettingsDialog.close());
-  elements.contextSettingsDialog.addEventListener("close", () => stopVoicePreview());
+  elements.contextSettingsDialog.addEventListener("close", () => { stopVoicePreview(); closeCallTest(); });
   elements.contextSettingsBody.addEventListener("click", handleContextSettingsAction);
   elements.contextSettingsBody.addEventListener("change", handleContextSettingsChange);
   // Right-click label/sub/account management inside the Accounts panel (mirrors
@@ -20124,6 +20124,38 @@ function renderLinkTestPanel() {
   });
 }
 
+// Call Test (Settings › Beta, admin; CALLS_DESIGN.md §3). messaging/call-test.js does
+// the call; this only mounts it. Signaling uses a private Realtime channel for the
+// household (else just me), checked by doc_can_access (migrations/2026-11-29-call-test.sql).
+let callTestHandle = null;
+function closeCallTest() {
+  if (!callTestHandle) return;
+  try { callTestHandle.destroy(); } catch { /* gone */ }
+  callTestHandle = null;
+}
+async function renderCallTestPanel() {
+  closeCallTest();
+  const body = elements.contextSettingsBody;
+  const { mountCallTest } = await import("./messaging/call-test.js");
+  if (contextSettingsKind !== "call-test") return;
+  const scope = userGroup?.id || (authSession?.user?.id ? `u-${authSession.user.id}` : "");
+  if (!scope || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection !== "function") {
+    body.innerHTML = `<p class="settings-panel-note">${!scope ? "Sign in to use the call test." : "This device can't make WebRTC calls."}</p>`;
+    return;
+  }
+  const ua = navigator.userAgent || "";
+  const deviceLabel = isNativeApp() ? (/Macintosh/.test(ua) || navigator.maxTouchPoints === 0 ? "Mac app" : "iPhone") : (/Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser");
+  body.innerHTML = `<div data-call-test></div>`;
+  callTestHandle = mountCallTest(body.querySelector("[data-call-test]"), {
+    openChannel: (topic, handlers) => openLiveDocChannel(topic, handlers),
+    scope,
+    native: nativeCallTest(),
+    deviceLabel,
+    escapeHtml,
+    toast: (text) => showMailToast(text),
+  });
+}
+
 // Photos Check (Settings › Beta, admin; PHOTOS_DESIGN.md §12 step 1). The iPhone's
 // PhotoLibrary plugin counts the library (photos, videos, screenshots, sizes, how many
 // originals are on the phone vs only in iCloud); photos/probe.js turns that into the
@@ -20491,7 +20523,7 @@ async function forgetPhotoSyncDevice() {
 }
 
 // Where a Settings panel's back arrow goes (anything not listed → the main list).
-const SETTINGS_PANEL_PARENT = { assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "assistant-keys": "beta" };
+const SETTINGS_PANEL_PARENT = { assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "call-test": "beta", "assistant-keys": "beta" };
 // Settings › Beta › Connected Assistants (assistant-connectors-ui.js).
 const assistantConnectorsPanel = createAssistantConnectorsPanel({
   baseUrl: () => supabaseBaseUrl(),
@@ -20554,6 +20586,7 @@ function pageAccessListTemplate({ attr, isOn, isLocked = () => false }) {
 
 function renderContextSettingsDialog(kind) {
   if (kind !== "voice") stopVoicePreview(); // leaving the Voice panel silences any preview
+  if (kind !== "call-test") closeCallTest(); // leaving Call Test hangs up
   contextSettingsKind = kind;
   const titles = {
     general: "Settings",
@@ -20575,6 +20608,7 @@ function renderContextSettingsDialog(kind) {
     "beta": "Beta",
     "link-test": "Link Test",
     "photos-check": "Photos Check",
+    "call-test": "Call Test",
     "apple-health": "Apple Health",
     "assistant-keys": "Connected Assistants",
     "ai-log": "AI Action Log"
@@ -20629,6 +20663,7 @@ function renderContextSettingsDialog(kind) {
         <button type="button" data-context-settings-action="ai-log">AI Action Log</button>
         <button type="button" data-context-settings-action="link-test">Link Test</button>
         <button type="button" data-context-settings-action="photos-check">Photos Check</button>
+        <button type="button" data-context-settings-action="call-test">Call Test</button>
         <button type="button" data-context-settings-action="assistant-keys">Connected Assistants</button>
       </div>
     `;
@@ -20652,6 +20687,13 @@ function renderContextSettingsDialog(kind) {
 
   if (kind === "photos-check") {
     renderPhotosCheckPanel();
+    return;
+  }
+
+  // Call Test (admin, CALLS_DESIGN.md §3 step 0): a throwaway WebRTC call to check
+  // locked-phone / background audio and the iOS call screen before calls are built.
+  if (kind === "call-test") {
+    renderCallTestPanel();
     return;
   }
 
@@ -21564,6 +21606,7 @@ function handleContextSettingsAction(event) {
     "beta": () => renderContextSettingsDialog("beta"),
     "link-test": () => renderContextSettingsDialog("link-test"),
     "photos-check": () => renderContextSettingsDialog("photos-check"),
+    "call-test": () => renderContextSettingsDialog("call-test"),
     "assistant-keys": () => renderContextSettingsDialog("assistant-keys"),
     "paper-signin": () => signInToArticlePaper(SUBSCRIBER_PAPERS.find((p) => p.key === button.dataset.paper)),
     "paper-signout": async () => {

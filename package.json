@@ -48,6 +48,7 @@
     "qa:music-shows": "node scripts/qa-music-shows.mjs",
     "qa:messaging-crypto": "node scripts/qa-messaging-crypto.mjs",
     "qa:documents-crypto": "node scripts/qa-documents-crypto.mjs",
+    "qa:call-test": "node scripts/qa-call-test.mjs",
     "qa:messaging-ui": "node scripts/qa-messaging-ui.mjs",
     "qa:documents-ui": "node scripts/qa-documents-ui.mjs",
     "qa:docs-editor": "node scripts/qa-docs-editor.mjs",

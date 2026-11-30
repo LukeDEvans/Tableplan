@@ -408,6 +408,25 @@ export function nativePhotoLibrary() {
   return _photoLibrary;
 }
 
+// Call Test (CallTest plugin, CALLS_DESIGN.md §3 step 0): the native iOS call
+// screen (CallKit) for the throwaway call check — reportIncoming({ afterSecs, video,
+// name }), startOutgoing({ name, video }), connected(), end(), status() →
+// { thermal, battery, appState, callKit, onMac }, and "callEvent" listeners. null in a
+// browser or an app build from before the plugin.
+let _callTest;
+export function nativeCallTest() {
+  if (_callTest !== undefined) return _callTest;
+  try {
+    if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
+      _callTest = null;
+      return _callTest;
+    }
+    const p = registerPlugin("CallTest");
+    _callTest = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("CallTest")) ? p : null;
+  } catch { _callTest = null; }
+  return _callTest;
+}
+
 // Apple Health (LiveHealth plugin, HEALTH_DESIGN.md §3): available(), status(),
 // authorize(), setup({ endpoint, apiKey, token, name }), sync(), forget(), and
 // addListener("healthSyncDone"). Reads only; Liv never writes to Health. null in a
