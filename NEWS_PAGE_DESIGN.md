@@ -39,7 +39,7 @@ section like a newspaper.
 
 ## 3. Layout
 
-Same shell as Mail and Media: top bar (sidebar toggle, "Search news"), a **sidebar
+Same shell as Mail and Media: top bar (sidebar toggle, and since 2026-11-29 a search button on the right with the section title between them), a **sidebar
 directory**, content on the right. Coloring takes after Weather's hero moods.
 
 - **Sidebar:** Front page · Briefings · Sent to Media · *Sections* (each with a color

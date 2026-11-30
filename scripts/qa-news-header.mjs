@@ -9,6 +9,9 @@
 //     foot); picking a section opens it; Escape / a tap outside closes the menu
 //   - the header stays pinned while the stories scroll
 //   - the menu button opens the Saved list over the page; a tap beside it closes it
+//   - one row (Luke, 2026-11-29): ☰ left, the search button right, the title between
+//     them on the same line, the neighbours shown as arrows only; the search button
+//     opens the box over the row, searching works, the button closes and clears it
 //   - no sideways scroll, no console errors
 // Usage: node scripts/qa-news-header.mjs [url] [screenshotDir]
 import { chromium } from "playwright";
@@ -136,6 +139,35 @@ async function run(browser, { width, height }) {
   const top1 = await page.$eval("[data-news-section-bar]", (el) => el.getBoundingClientRect().top);
   check(scrolled > 300 && Math.abs(top1 - top0) < 1, `header stays put while stories scroll (scrolled ${scrolled}px, header ${Math.round(top0)}→${Math.round(top1)})`);
   if (OUT) await page.screenshot({ path: `${OUT}/header-scrolled-${width}.png` });
+
+  // One header row + search button (Luke, 2026-11-29)
+  const row = await page.evaluate(() => {
+    const mid = (el) => { const r = el.getBoundingClientRect(); return { y: r.top + r.height / 2, l: r.left, r: r.right }; };
+    const t = mid(document.querySelector("[data-news-section-btn]")), m = mid(document.getElementById("newsSidebarToggle")), s = mid(document.getElementById("newsSearchToggle"));
+    const peeks = [...document.querySelectorAll("#newsContent .news-section-peek")];
+    return { t, m, s, peekText: peeks.map((p) => p.textContent.trim()).join(""), peekSvgs: peeks.filter((p) => p.querySelector("svg")).length, boxShown: !document.getElementById("newsSearchWrap").hidden };
+  });
+  check(Math.abs(row.t.y - row.m.y) <= 3 && Math.abs(row.t.y - row.s.y) <= 3, `title in line with ☰ and search (${Math.round(row.m.y)}/${Math.round(row.t.y)}/${Math.round(row.s.y)})`);
+  check(row.m.r < row.t.l && row.t.r < row.s.l, "title sits between the two buttons");
+  check(row.peekText === "" && row.peekSvgs >= 1, `neighbours shown as arrows only (text "${row.peekText}", ${row.peekSvgs} arrows)`);
+  check(!row.boxShown, "no search box until the button is tapped");
+  await page.click("#newsSearchToggle");
+  await page.waitForTimeout(150);
+  const opened = await page.evaluate(() => ({ shown: !document.getElementById("newsSearchWrap").hidden, focused: document.activeElement?.id === "newsSearchInput", exp: document.getElementById("newsSearchToggle").getAttribute("aria-expanded") }));
+  check(opened.shown && opened.focused && opened.exp === "true", `search button opens the box, focused (${JSON.stringify(opened)})`);
+  if (OUT) await page.screenshot({ path: `${OUT}/header-search-${width}.png` });
+  await page.keyboard.type("story number 7");
+  await page.waitForTimeout(700);
+  const sub = await page.$eval("#newsContent", (el) => el.querySelector(".news-head-sub")?.textContent || "");
+  check(/matching/.test(sub), `typing searches (${sub.trim()})`);
+  await page.click("#newsSearchToggle");
+  await page.waitForTimeout(700);
+  const closed = await page.evaluate(() => ({ hidden: document.getElementById("newsSearchWrap").hidden, value: document.getElementById("newsSearchInput").value, sub: document.querySelector("#newsContent .news-head-sub")?.textContent || "" }));
+  check(closed.hidden && closed.value === "" && !/matching/.test(closed.sub), "the button closes the box and clears the search");
+  await page.click("#newsSearchToggle");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+  check(await page.$eval("#newsSearchWrap", (el) => el.hidden), "Escape closes the search box");
 
   // Saved sidebar
   check(!(await page.$eval("#newsSidebar", (el) => el.getBoundingClientRect().width > 4)), "Saved list closed by default");
