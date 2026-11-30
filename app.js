@@ -2678,6 +2678,7 @@ function bindEvents() {
   bindProfileDialog();
   document.querySelector("#closeAdminUsersBtn").addEventListener("click", () => elements.adminUsersDialog.close());
   document.querySelector("#closeAdminHouseholdsBtn").addEventListener("click", () => elements.adminHouseholdsDialog.close());
+  bindAdminHouseholds();
   elements.sendLoginBtn.addEventListener("click", handleAuthFormSubmit);
   elements.authBackBtn.addEventListener("click", resetAuthToEmailStep);
   elements.authEmail.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); handleAuthFormSubmit(e); } });
@@ -5102,6 +5103,7 @@ async function runLoadOrCreateUserGroup() {
         const member = rows[0];
         const group = member.live_groups;
         userGroup = { id: member.group_id, disabled_pages: group?.disabled_pages || [], role: member.role, display_name: member.display_name };
+        userGroup.is_owner = await loadAppOwnerFlag(userId, member.role);
         personalDisabledPages = member.personal_disabled_pages || [];
         await loadGroupMembers();
         return;
@@ -5115,6 +5117,36 @@ async function runLoadOrCreateUserGroup() {
   groupLoadFailed = true;
   updateSyncStatus("failed");
   try { showVoiceToast("Can't reach the server — your data will sync when the connection returns."); } catch { /* toast is cosmetic */ }
+}
+
+// The app owner (Luke, 2026-11-30): only an owner gets the Admin tools, Global
+// Pages, other households, and the Personal / Business views — a household
+// admin runs just their own household. The server holds the list
+// (live_app_owners; admin-data and the Global Pages policy check it), so this
+// flag only decides what the app shows. A failed lookup keeps the last answer
+// this device saw; with none, it falls back to the old rule (household admin),
+// so nothing changes before the table exists. Only a clear "no" turns it off.
+const APP_OWNER_CACHE_KEY = "live-app-owner-v1";
+async function loadAppOwnerFlag(userId, role) {
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(APP_OWNER_CACHE_KEY) || "null"); } catch { /* ignore */ }
+  const fallback = cached?.userId === userId ? Boolean(cached.owner) : role === "admin";
+  try {
+    const res = await fetch(
+      `${supabaseBaseUrl()}/rest/v1/live_app_owners?user_id=eq.${encodeURIComponent(userId)}&select=user_id`,
+      { headers: supabaseHeaders(), cache: "no-store" }
+    );
+    if (!res.ok) return fallback;
+    const owner = (await res.json()).length > 0;
+    try { localStorage.setItem(APP_OWNER_CACHE_KEY, JSON.stringify({ userId, owner })); } catch { /* ignore */ }
+    return owner;
+  } catch {
+    return fallback;
+  }
+}
+function isAppOwner() {
+  if (localDevMode) return userGroup?.role === "admin"; // QA: settingsAsAdmin
+  return Boolean(authSession?.user?.id) && userGroup?.is_owner === true;
 }
 
 async function migratePersonalStateIfNeeded() {
@@ -5266,7 +5298,7 @@ async function acceptGroupInvite(token, displayName) {
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Could not join group.");
-  userGroup = { id: data.groupId, disabled_pages: data.disabledPages || [], role: "member", display_name: displayName };
+  userGroup = { id: data.groupId, disabled_pages: data.disabledPages || [], role: data.role === "admin" ? "admin" : "member", display_name: displayName };
   await loadGroupMembers();
   sharedStorageReady = false;
   activeSharedStorageProvider = null;
@@ -5335,7 +5367,7 @@ async function setGroupMemberRole(userId, newRole, selectEl = null) {
   if (!["admin", "member"].includes(newRole)) return;
   const member = groupMembers.find((gm) => gm.user_id === userId);
   const revert = () => { if (selectEl && member?.role) selectEl.value = member.role === "admin" ? "admin" : "member"; };
-  if (newRole === "admin" && !window.confirm(`Make ${member?.display_name || "this person"} an admin? Admins can change household settings and other members' roles (never yours, as the household's creator), switch between Personal, Household and Business, and use the admin tools, which list every user's email and birthday.`)) {
+  if (newRole === "admin" && !window.confirm(`Make ${member?.display_name || "this person"} an admin? Admins can change this household's settings, invite people and change other members' roles (never yours, as the household's creator).`)) {
     revert();
     return;
   }
@@ -6992,14 +7024,17 @@ function accessPageKey(page) {
 
 function isPageEnabled(page) {
   page = accessPageKey(page);
-  if (userGroup?.role === "admin") return true;
+  // The owner sees everything; a household admin isn't held to their own
+  // household's switches but is to Global Pages (2026-11-30).
+  if (isAppOwner()) return true;
   if (adminDisabledPages.includes(page)) return false;
+  if (userGroup?.role === "admin") return true;
   if ((userGroup?.disabled_pages || []).includes(page)) return false;
   return true;
 }
 
 function isPagePersonallyEnabled(page) {
-  if (userGroup?.role === "admin") return true;
+  if (isAppOwner()) return true;
   page = accessPageKey(page);
   return isPageEnabled(page) && !personalDisabledPages.includes(page);
 }
@@ -16544,7 +16579,7 @@ let healthQa = null;   // { rows, days } while a QA run drives the page
 
 function healthEnabledForUser() {
   if (localDevMode) return Boolean(healthQa);
-  return Boolean(authSession?.user?.id) && userGroup?.role === "admin";
+  return isAppOwner(); // Apple Health is Luke's only for now
 }
 
 function healthQaRest(path, { method = "GET", body } = {}) {
@@ -18622,7 +18657,8 @@ function viewIsSwitchable() {
 function refreshAvailableViews() {
   // Group not loaded (offline at boot): keep the device's last-known list.
   if (!localDevMode && !userGroup?.role) return;
-  const isAdmin = localDevMode || userGroup?.role === "admin";
+  // Personal and Business are the owner's (2026-11-30); a household admin has Household.
+  const isAdmin = localDevMode || isAppOwner();
   currentViewList.known = availableViews({ isAdmin });
   // A view picked this session wins; otherwise the last one used on this device.
   const last = currentViewKey.chosen ? currentViewKey.view : readViewCache()?.view;
@@ -20689,7 +20725,7 @@ function renderContextSettingsDialog(kind) {
   if (kind === "general") {
     // Settings list (Luke, 2026-10-14). Admin holds account tools, API usage and
     // Beta — features still being developed.
-    const isAdmin = !authSession?.access_token || userGroup?.role === "admin";
+    const isAdmin = !authSession?.access_token || isAppOwner();
     elements.contextSettingsBody.innerHTML = `
       <div class="settings-action-grid">
         <button type="button" data-context-settings-action="display">Display</button>
@@ -22025,29 +22061,253 @@ async function openAdminUsersDialog() {
   `;
 }
 
+// Settings › Admin › Households (Luke, 2026-11-30): the app owner manages every
+// household here — who's in it and their role, which pages its members can use,
+// invites (including starting a new household for someone), removing people,
+// and blocking someone from signing in at all. Everything goes through
+// admin-data, which checks the caller is the app owner. One window with two
+// screens: the list, and one household (the header's back arrow returns to the list).
+const adminHouseholds = { data: null, openId: null, busy: false, status: "" };
+
+async function adminDataChange(body) {
+  if (!authSession?.access_token) throw new Error("Not signed in.");
+  const res = await fetch("/api/admin-data", {
+    method: "POST",
+    headers: { "content-type": "application/json", Authorization: `Bearer ${authSession.access_token}` },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  return data;
+}
+
+function adminHouseholdName(h) {
+  if (!h) return "Household";
+  if (h.id === userGroup?.id) return "Your household";
+  const admin = h.members.find((m) => m.role === "admin");
+  const who = admin?.display_name || admin?.email?.split("@")[0] || h.invites.find((i) => i.role === "admin")?.email?.split("@")[0];
+  return who ? `${who}'s household` : "New household";
+}
+
+function adminWhen(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+}
+
 async function openAdminHouseholdsDialog() {
-  const body = document.querySelector("#adminHouseholdsBody");
-  body.innerHTML = `<p class="admin-data-loading">Loading...</p>`;
+  adminHouseholds.openId = null;
+  adminHouseholds.status = "";
   elements.adminHouseholdsDialog.showModal();
-  let data;
-  try { data = await fetchAdminData(); } catch (e) { body.innerHTML = `<p class="admin-data-loading">${escapeHtml(e.message)}</p>`; return; }
-  if (!data.households.length) { body.innerHTML = `<p class="admin-data-loading">No households found.</p>`; return; }
+  await loadAdminHouseholds();
+}
+
+async function loadAdminHouseholds() {
+  const body = document.querySelector("#adminHouseholdsBody");
+  if (!adminHouseholds.data) body.innerHTML = `<p class="admin-data-loading">Loading…</p>`;
+  try {
+    adminHouseholds.data = await fetchAdminData();
+  } catch (e) {
+    body.innerHTML = `<p class="admin-data-loading">${escapeHtml(e.message)}</p>`;
+    return;
+  }
+  renderAdminHouseholds();
+}
+
+function renderAdminHouseholds() {
+  const body = document.querySelector("#adminHouseholdsBody");
+  const title = elements.adminHouseholdsDialog.querySelector("h2");
+  const data = adminHouseholds.data;
+  if (!data) return;
+  const open = adminHouseholds.openId && data.households.find((h) => h.id === adminHouseholds.openId);
+  const status = adminHouseholds.status ? `<p class="import-status admin-hh-status" role="status">${escapeHtml(adminHouseholds.status)}</p>` : "";
+  if (!open) {
+    adminHouseholds.openId = null;
+    title.textContent = "Households";
+    const loners = data.users.filter((u) => !u.household_id);
+    body.innerHTML = `
+      ${status}
+      <div class="admin-hh-list">
+        ${data.households.map((h) => `
+          <button type="button" class="settings-nav-row admin-hh-row" data-admin-hh-open="${escapeHtml(h.id)}">
+            <span class="settings-nav-row-text">
+              <span class="mail-ai-feature-label">${escapeHtml(adminHouseholdName(h))}</span>
+              <span class="settings-nav-row-meta">${h.member_count} ${h.member_count === 1 ? "member" : "members"}${h.invites.length ? ` · ${h.invites.length} invite${h.invites.length === 1 ? "" : "s"} waiting` : ""}${h.disabled_pages.length ? ` · ${h.disabled_pages.length} page${h.disabled_pages.length === 1 ? "" : "s"} off` : ""}</span>
+            </span>
+            <svg class="settings-nav-row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          </button>`).join("")}
+      </div>
+      <div class="admin-hh-section">
+        ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Start a household", id: "admin-hh-new", text: "For someone who'll run their own household (your brothers, your mom). They get an invite email; when they sign in they become its admin and can invite their own family. You can still manage it from here." })}
+        <div class="household-invite">
+          <input type="email" class="config-input" data-admin-hh-new-email placeholder="email@example.com" autocomplete="email" />
+          <button class="secondary-btn" type="button" data-admin-hh-new>Invite</button>
+        </div>
+      </div>
+      ${loners.length ? `
+      <div class="admin-hh-section">
+        ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Not in a household", id: "admin-hh-loners", text: "Accounts that exist (an invite made them) but aren't in any household yet." })}
+        <div class="admin-hh-people">${loners.map((u) => adminPersonRow({ user_id: u.id, email: u.email, display_name: u.display_name, last_sign_in_at: u.last_sign_in_at, blocked: u.blocked }, null)).join("")}</div>
+      </div>` : ""}`;
+    return;
+  }
+
+  title.textContent = adminHouseholdName(open);
+  const disabled = new Set(open.disabled_pages);
   body.innerHTML = `
-    <table class="admin-data-table">
-      <thead><tr>
-        <th>Household ID</th><th>Members</th><th>Admin</th>
-      </tr></thead>
-      <tbody>
-        ${data.households.map(h => `
-          <tr>
-            <td class="admin-id-cell">${escapeHtml(shortId(h.id))}</td>
-            <td>${h.member_count}</td>
-            <td>${escapeHtml(h.admin_name || "—")}</td>
-          </tr>
-        `).join("")}
-      </tbody>
-    </table>
-  `;
+    ${status}
+    <p class="settings-panel-note admin-hh-meta">Started ${escapeHtml(adminWhen(open.created_at) || "—")} · ${escapeHtml(shortId(open.id))}</p>
+    <div class="admin-hh-section">
+      ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Members", id: "admin-hh-members", text: "Admins run the household: its settings, invites and members' roles. Remove takes someone out of this household (their account stays). Block stops them signing in to the app at all, until you allow it again." })}
+      <div class="admin-hh-people">
+        ${open.members.length ? open.members.map((m) => adminPersonRow(m, open)).join("") : `<p class="settings-panel-note">No one yet.</p>`}
+      </div>
+    </div>
+    ${open.invites.length ? `
+    <div class="admin-hh-section">
+      <p class="settings-subheading">Invites waiting</p>
+      <div class="admin-hh-people">
+        ${open.invites.map((inv) => `
+          <div class="admin-person">
+            <div class="admin-person-text">
+              <span class="admin-person-name">${escapeHtml(inv.email)}</span>
+              <span class="settings-nav-row-meta">${inv.role === "admin" ? "As admin · " : ""}Sent ${escapeHtml(adminWhen(inv.created_at))}${inv.expires_at ? ` · ends ${escapeHtml(adminWhen(inv.expires_at))}` : ""}</span>
+            </div>
+            <button type="button" class="text-btn compact-btn" data-admin-hh-cancel-invite="${escapeHtml(inv.id)}">Cancel</button>
+          </div>`).join("")}
+      </div>
+    </div>` : ""}
+    <div class="admin-hh-section">
+      ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Invite someone", id: "admin-hh-invite", text: "They join this household as a member when they sign in." })}
+      <div class="household-invite">
+        <input type="email" class="config-input" data-admin-hh-invite-email placeholder="email@example.com" autocomplete="email" />
+        <button class="secondary-btn" type="button" data-admin-hh-invite>Invite</button>
+      </div>
+    </div>
+    <div class="admin-hh-section">
+      ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Members can access", id: "admin-hh-pages", text: "Pages switched off here are hidden for this household's members (not its admins). Global Pages still applies on top." })}
+      ${pageAccessListTemplate({ attr: "data-admin-hh-page", isOn: (keys) => !keys.some((k) => disabled.has(k)) })}
+    </div>
+    ${open.members.length === 0 && open.id !== userGroup?.id ? `
+    <div class="admin-hh-section">
+      <button type="button" class="secondary-btn admin-hh-delete" data-admin-hh-delete>Delete this household</button>
+    </div>` : ""}`;
+}
+
+function adminPersonRow(m, household) {
+  const me = m.user_id === authSession?.user?.id;
+  const name = m.display_name || m.email || "—";
+  const seen = m.last_sign_in_at ? `Last in ${adminWhen(m.last_sign_in_at)}` : "Hasn't signed in";
+  return `
+    <div class="admin-person${m.blocked ? " is-blocked" : ""}" data-admin-person="${escapeHtml(m.user_id)}">
+      <div class="admin-person-text">
+        <span class="admin-person-name">${escapeHtml(name)}${me ? " (you)" : ""}</span>
+        <span class="settings-nav-row-meta">${m.email && m.email !== name ? `${escapeHtml(m.email)} · ` : ""}${escapeHtml(seen)}${m.blocked ? " · Blocked" : ""}</span>
+      </div>
+      ${me ? "" : `
+      <div class="admin-person-actions">
+        ${household ? `<select class="config-input admin-person-role" data-admin-hh-role="${escapeHtml(m.user_id)}" aria-label="Role for ${escapeHtml(name)}">
+          <option value="member" ${m.role !== "admin" ? "selected" : ""}>Member</option>
+          <option value="admin" ${m.role === "admin" ? "selected" : ""}>Admin</option>
+        </select>` : ""}
+        ${household ? `<button type="button" class="text-btn compact-btn" data-admin-hh-remove="${escapeHtml(m.user_id)}">Remove</button>` : ""}
+        <button type="button" class="text-btn compact-btn" data-admin-hh-block="${escapeHtml(m.user_id)}" data-blocked="${m.blocked ? "1" : ""}">${m.blocked ? "Allow" : "Block"}</button>
+      </div>`}
+    </div>`;
+}
+
+async function runAdminHouseholdChange(body, { okText = "", confirmText = "" } = {}) {
+  if (adminHouseholds.busy) return;
+  if (confirmText && !window.confirm(confirmText)) { renderAdminHouseholds(); return; }
+  adminHouseholds.busy = true;
+  adminHouseholds.status = "Saving…";
+  renderAdminHouseholds();
+  try {
+    const result = await adminDataChange(body);
+    adminHouseholds.status = typeof okText === "function" ? okText(result) : okText;
+    if (body.action === "invite" && !body.groupId && result.groupId) adminHouseholds.openId = result.groupId;
+    await loadAdminHouseholds();
+    if (body.groupId === userGroup?.id) loadOrCreateUserGroup(); // my own household's switches/members
+  } catch (e) {
+    adminHouseholds.status = e.message;
+    renderAdminHouseholds();
+  } finally {
+    adminHouseholds.busy = false;
+  }
+}
+
+function inviteResultText(result, email) {
+  if (result.emailSent) return `Invite sent to ${email}.`;
+  return `Invite ready for ${email}. The email may not arrive, so send them this link: ${result.inviteUrl}`;
+}
+
+function bindAdminHouseholds() {
+  const dialog = elements.adminHouseholdsDialog;
+  const body = document.querySelector("#adminHouseholdsBody");
+  // The header's back arrow: from a household, back to the list (else back to Settings).
+  dialog.querySelector("[data-settings-back]")?.addEventListener("click", (event) => {
+    if (!adminHouseholds.openId) return;
+    event.stopImmediatePropagation();
+    adminHouseholds.openId = null;
+    adminHouseholds.status = "";
+    renderAdminHouseholds();
+  }, { capture: true });
+  body.addEventListener("click", (event) => {
+    const t = event.target;
+    const openBtn = t.closest("[data-admin-hh-open]");
+    if (openBtn) { adminHouseholds.openId = openBtn.dataset.adminHhOpen; adminHouseholds.status = ""; renderAdminHouseholds(); dialog.querySelector(".recipe-form").scrollTop = 0; return; }
+    const h = adminHouseholds.data?.households.find((x) => x.id === adminHouseholds.openId);
+    const nameOf = (uid) => { const p = [...(h?.members || []), ...(adminHouseholds.data?.users || []).map((u) => ({ ...u, user_id: u.id }))].find((x) => x.user_id === uid); return p?.display_name || p?.email || "this person"; };
+    if (t.closest("[data-admin-hh-new]")) {
+      const email = body.querySelector("[data-admin-hh-new-email]")?.value.trim();
+      if (!email) return;
+      runAdminHouseholdChange({ action: "invite", email }, { okText: (r) => inviteResultText(r, email) });
+      return;
+    }
+    if (t.closest("[data-admin-hh-invite]")) {
+      const email = body.querySelector("[data-admin-hh-invite-email]")?.value.trim();
+      if (!email || !h) return;
+      runAdminHouseholdChange({ action: "invite", groupId: h.id, email }, { okText: (r) => inviteResultText(r, email) });
+      return;
+    }
+    const cancel = t.closest("[data-admin-hh-cancel-invite]");
+    if (cancel) { runAdminHouseholdChange({ action: "cancel-invite", inviteId: cancel.dataset.adminHhCancelInvite }, { okText: "Invite cancelled." }); return; }
+    const remove = t.closest("[data-admin-hh-remove]");
+    if (remove && h) {
+      const uid = remove.dataset.adminHhRemove;
+      runAdminHouseholdChange({ action: "remove-member", groupId: h.id, userId: uid }, { okText: "Removed.", confirmText: `Remove ${nameOf(uid)} from ${adminHouseholdName(h)}? They lose access to its calendar, meal plan and everything shared. Their account stays, and you can invite them back.` });
+      return;
+    }
+    const block = t.closest("[data-admin-hh-block]");
+    if (block) {
+      const uid = block.dataset.adminHhBlock;
+      const blocked = !block.dataset.blocked;
+      runAdminHouseholdChange({ action: "block", userId: uid, blocked, groupId: h?.id }, blocked
+        ? { okText: "Blocked.", confirmText: `Block ${nameOf(uid)} from signing in? They're signed out within the hour and can't sign back in until you allow it.` }
+        : { okText: "They can sign in again." });
+      return;
+    }
+    if (t.closest("[data-admin-hh-delete]") && h) {
+      runAdminHouseholdChange({ action: "delete-household", groupId: h.id }, { okText: "Household deleted.", confirmText: "Delete this empty household and its waiting invites?" });
+      adminHouseholds.openId = null;
+    }
+  });
+  body.addEventListener("change", (event) => {
+    const t = event.target;
+    const h = adminHouseholds.data?.households.find((x) => x.id === adminHouseholds.openId);
+    if (!h) return;
+    if (t.matches("[data-admin-hh-role]")) {
+      const role = t.value === "admin" ? "admin" : "member";
+      runAdminHouseholdChange({ action: "set-role", groupId: h.id, userId: t.dataset.adminHhRole, role }, { okText: role === "admin" ? "Now an admin." : "Now a member." });
+      return;
+    }
+    if (t.matches("[data-admin-hh-page]")) {
+      const keys = t.dataset.adminHhPage.split(",");
+      const next = new Set(h.disabled_pages);
+      keys.forEach((k) => (t.checked ? next.delete(k) : next.add(k)));
+      runAdminHouseholdChange({ action: "set-pages", groupId: h.id, disabledPages: [...next] }, { okText: "" });
+    }
+  });
 }
 
 function openTrashDialog(event) {
