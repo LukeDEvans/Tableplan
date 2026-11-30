@@ -27433,7 +27433,10 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
      same rules for windows placed from JS. */
 @media (max-width: 640px) {
   body.app-authed[data-controls="bottom"] {
-    --dock-top: calc(var(--safe-top) + var(--mini-player-h) + var(--dock-ticker-h));
+    /* The dock tucks up into the status bar's spare room under the clock and
+       camera (Luke, 2026-11-29): this much of the inset, never more than it has. */
+    --dock-lift: min(10px, var(--safe-top));
+    --dock-top: calc(var(--safe-top) - var(--dock-lift) + var(--mini-player-h) + var(--dock-ticker-h));
     --bar-h: 64px;
   }
   body.app-authed[data-controls="bottom"].has-bottom-dock { --dock-h: 0px; }
@@ -27443,7 +27446,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     display: flex;
     flex-direction: column;
     top: 0;
-    padding-top: var(--safe-top);
+    padding-top: calc(var(--safe-top) - var(--dock-lift));
     bottom: auto;
     border-top: 0;
     border-bottom: 1px solid color-mix(in srgb, var(--dock-ink) 16%, transparent);
@@ -27472,14 +27475,27 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 
   /* The page column: room for the dock above, the header below. */
   body.app-authed[data-controls="bottom"].has-mini-player .app-shell {
-    padding-top: calc(var(--mini-player-h) + var(--dock-ticker-h) + var(--mini-player-gap));
-    padding-bottom: 4px;
+    padding-top: calc(var(--mini-player-h) + var(--dock-ticker-h) + var(--mini-player-gap) - var(--dock-lift));
+    padding-bottom: 0;
   }
+  /* The player's progress line along its bottom edge, just above the ticker. */
+  body.app-authed[data-controls="bottom"] .mini-player-progress { order: 9; }
   body.app-authed[data-controls="bottom"] .topbar {
     order: 2;
     flex-direction: column-reverse;
-    margin: 10px 0 0;
+    margin: 8px 0 0;
   }
+  /* Settings and tools sit low in the bottom corners, in from the screen's
+     curve (Luke, 2026-11-29); the page name keeps the middle of the row. */
+  body.app-authed[data-controls="bottom"] .topbar .brand-directory,
+  body.app-authed[data-controls="bottom"] .topbar .account-tools {
+    position: fixed;
+    bottom: max(10px, calc(var(--safe-bottom) - 12px));
+    z-index: 60;
+    pointer-events: auto;
+  }
+  body.app-authed[data-controls="bottom"] .topbar .brand-directory { left: 22px; right: auto; }
+  body.app-authed[data-controls="bottom"] .topbar .account-tools { right: 22px; left: auto; }
   body.app-authed[data-controls="bottom"] .workspace { order: 1; }
 
   /* Menus off the header open upward and stop under the dock. */
@@ -27508,7 +27524,8 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     height: auto;
     margin: 0;
   }
-  body.app-authed[data-controls="bottom"]:has(#homeMainPage:not([hidden])) .app-shell { padding-bottom: calc(var(--bar-h) + 4px); }
+  /* The landing list runs down between the corner buttons, so it needs no scroll. */
+  body.app-authed[data-controls="bottom"]:has(#homeMainPage:not([hidden])) .app-shell { padding-bottom: 0; }
 
   /* Windows over a page start under the dock (their bottoms follow --dock-h). */
   body.app-authed[data-controls="bottom"] :is(.meal-trash-overlay, .shop-move-sheet, .plan-detail, .ai-chat-panel, .priority-overlay, .fin-review-overlay, .wx-map-overlay) { top: var(--dock-top); }
