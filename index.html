@@ -970,7 +970,7 @@
         </section>
       </main>
 
-      <dialog class="recipe-dialog auth-dialog context-settings-dialog" id="contextSettingsDialog">
+      <dialog class="recipe-dialog auth-dialog context-settings-dialog settings-window" id="contextSettingsDialog">
         <div class="recipe-form">
           <div class="dialog-head">
             <div class="dialog-head-title-row">
@@ -978,18 +978,13 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
               </button>
               <h2 id="contextSettingsTitle">Settings</h2>
+              <span class="dialog-head-info" id="contextSettingsTitleInfo"></span>
             </div>
             <button class="icon-btn" id="closeContextSettingsBtn" type="button" title="Close" aria-label="Close">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
             </button>
           </div>
           <div class="context-settings-body" id="contextSettingsBody"></div>
-          <div class="dialog-actions">
-            <span></span>
-            <div>
-              <button class="primary-btn" type="button" id="doneContextSettingsBtn">Done</button>
-            </div>
-          </div>
         </div>
       </dialog>
 
@@ -2206,7 +2201,7 @@
       </div>
     </dialog>
 
-    <dialog class="recipe-dialog admin-data-dialog" id="adminUsersDialog">
+    <dialog class="recipe-dialog admin-data-dialog settings-window" id="adminUsersDialog">
       <div class="recipe-form">
         <div class="dialog-head">
           <div class="dialog-head-title-row">
@@ -2223,7 +2218,7 @@
       </div>
     </dialog>
 
-    <dialog class="recipe-dialog admin-data-dialog" id="adminHouseholdsDialog">
+    <dialog class="recipe-dialog admin-data-dialog settings-window" id="adminHouseholdsDialog">
       <div class="recipe-form">
         <div class="dialog-head">
           <div class="dialog-head-title-row">
@@ -2935,37 +2930,27 @@
       </div>
     </dialog>
 
-    <dialog class="recipe-dialog restore-dialog" id="restoreDialog">
+    <dialog class="recipe-dialog restore-dialog settings-window" id="restoreDialog">
       <div class="recipe-form">
         <div class="dialog-head">
           <div class="dialog-head-title-row">
             <button class="icon-btn context-settings-back-btn" data-settings-back type="button" title="Back to Settings" aria-label="Back to Settings" hidden>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
             </button>
-            <div>
-              <p class="muted-label">Backup</p>
-              <h2>Restore backup</h2>
-            </div>
+            <h2>Restore Backup</h2>
+            <button type="button" class="settings-info-btn" data-settings-info="restore" aria-expanded="false" aria-controls="settings-info-restore" aria-label="About backups">i</button>
           </div>
           <button class="icon-btn" id="closeRestoreBtn" type="button" title="Close" aria-label="Close">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
           </button>
+          <div class="settings-info-pop" id="settings-info-restore" role="note" hidden>The app saves a cloud backup about once an hour while it's open, and keeps the recent ones. Tap a backup to see what it would bring back. "Merge missing" only adds back things you no longer have; "Replace all" swaps everything for the backup.</div>
         </div>
-        <div id="restoreCloudList" hidden></div>
-        <div id="restoreBackupList" hidden></div>
-        <label id="restoreFileLabel">
-          Choose a backup file
-          <input id="restoreFileInput" type="file" accept="application/json,.json" />
-        </label>
-        <div class="restore-preview" id="restorePreview">
-          Select a backup above to preview what will be restored.
-        </div>
-        <div class="dialog-actions">
-          <span></span>
-          <div>
-            <button class="secondary-btn" type="button" id="cancelRestoreBtn">Cancel</button>
-            <button class="secondary-btn" type="button" id="fullRestoreBtn" disabled>Replace all data</button>
-            <button class="primary-btn" type="button" id="mergeRestoreBtn" disabled>Merge missing items</button>
+        <div id="restoreCloudList"></div>
+        <div class="restore-detail" id="restoreDetail" hidden>
+          <div class="restore-preview" id="restorePreview" hidden></div>
+          <div class="restore-actions">
+            <button class="primary-btn" type="button" id="mergeRestoreBtn" disabled>Merge missing</button>
+            <button class="secondary-btn" type="button" id="fullRestoreBtn" disabled>Replace all</button>
           </div>
         </div>
       </div>

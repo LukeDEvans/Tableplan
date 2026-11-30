@@ -246,10 +246,14 @@ export function createSecondStepModule(deps) {
         : `
           <div class="second-step-row">
             <div>
-              <strong>Authenticator code</strong>
-              <span class="settings-hint">${st.on
+              <span class="info-head">
+                <strong>Authenticator code</strong>
+                <button type="button" class="settings-info-btn" data-settings-info="second-step-totp" aria-expanded="false" aria-controls="settings-info-second-step-totp" aria-label="About the authenticator code">i</button>
+              </span>
+              ${st.on ? `<span class="settings-hint">On</span>` : ""}
+              <div class="settings-info-pop" id="settings-info-second-step-totp" role="note" hidden>${st.on
                 ? "On. A new sign-in asks for the code from your Passwords app."
-                : "After signing in on a new device, enter a code from your Passwords app."}</span>
+                : "After signing in on a new device, you'll enter a 6-digit code from your Passwords app. Nothing to download."}</div>
               ${st.error ? `<span class="import-status">${escapeHtml(st.error)}</span>` : ""}
             </div>
             <button type="button" class="${st.on ? "secondary-btn" : "primary-btn"}" data-second-step="${st.on ? "totp-off" : "totp-on"}" ${st.on ? `data-factor-id="${escapeHtml(st.factor.id)}"` : ""}>${st.on ? "Turn off" : "Set up"}</button>

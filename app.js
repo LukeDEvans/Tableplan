@@ -788,27 +788,28 @@ async function refreshChangedSectionsOnResume() {
   }
 }
 
-// The gateable app pages — the single source of truth for every page-access
-// list (household "Members can access", personal visibility, admin-wide).
-// Keep in sync with the home nav and the isPageEnabled() keys. Note: "read"
-// is the Media page's key (historical name). Inventory has no entry: it is a
-// space of the Shop page, so its access follows Shop's (accessPageKey).
-// The pages people can turn on or off (Settings › Pages, Household › Members can
-// access, Admin › Global Pages). One switch per page in the page menu; features
-// that live inside a page share its switch (Luke, 2026-10-14): Tasks is part of
-// Calendar, Contacts of Mail; Recreate's switch covers Explore, Exercise, Leisure
-// and Scores (Luke, 2026-10-17).
+// The pages people can turn on or off — the single source of truth for every
+// page-access list (Settings › Pages, Household › Members can access, Admin ›
+// Global Pages). One switch per page in the page menu, in the page menu's order;
+// features that live inside a page share its switch (Luke, 2026-10-14): Tasks is
+// part of Calendar, Contacts of Message; Recreate's switch covers Explore,
+// Exercise and Leisure (2026-10-17). "read" is Listen's key (historical name).
+// Inventory has no entry: it is a space of the Shop page (accessPageKey).
+// ⚠ Keep this in step with pageNavButtons(): a new page needs a row here or it
+// can't be turned on or off (Documents was missing until 2026-11-29). The test
+// in test/architecture-page-groups.test.js fails when a menu page has no row.
 const PAGE_ACCESS_GROUPS = [
-  { key: "plan",     label: "Calendar",  keys: ["plan", "do"],                  note: "Includes Tasks" },
-  { key: "finance",  label: "Finance",   keys: ["finance"] },
-  { key: "read",     label: "Listen",    keys: ["read"] },
-  { key: "mail",     label: "Message",   keys: ["mail", "contacts"],            note: "Messages, Mail and Contacts" },
-  { key: "eat",      label: "Meal Plan", keys: ["eat"] },
-  { key: "news",     label: "News",      keys: ["news"],                         note: "Includes Scores" },
-  { key: "recreate", label: "Recreate",  keys: ["recreate", "play", "explore"], note: "Explore, Exercise and Leisure" },
-  { key: "shop",     label: "Shop",      keys: ["shop"] },
-  { key: "watch",    label: "Watch",     keys: ["watch"] },
-  { key: "photos",   label: "Photos",    keys: ["photos"] },
+  { key: "plan",      label: "Calendar",  keys: ["plan", "do"],                  note: "Includes Tasks" },
+  { key: "eat",       label: "Meal Plan", keys: ["eat"] },
+  { key: "news",      label: "News",      keys: ["news"],                         note: "Includes Scores" },
+  { key: "finance",   label: "Finance",   keys: ["finance"] },
+  { key: "shop",      label: "Shop",      keys: ["shop"],                         note: "Includes Inventory" },
+  { key: "documents", label: "Document",  keys: ["documents"],                    note: "Includes the Safe and Passwords" },
+  { key: "watch",     label: "Watch",     keys: ["watch"] },
+  { key: "read",      label: "Listen",    keys: ["read"] },
+  { key: "photos",    label: "Photos",    keys: ["photos"] },
+  { key: "mail",      label: "Message",   keys: ["mail", "contacts"],            note: "Messages, Mail and Contacts" },
+  { key: "recreate",  label: "Recreate",  keys: ["recreate", "play", "explore"], note: "Explore, Exercise and Leisure" },
 ];
 const pageGroupKeys = (value) => String(value || "").split(",").filter(Boolean);
 
@@ -1241,10 +1242,10 @@ const elements = {
   menuScoresBtn: document.querySelector("#menuScoresBtn"),
   contextSettingsDialog: document.querySelector("#contextSettingsDialog"),
   contextSettingsTitle: document.querySelector("#contextSettingsTitle"),
+  contextSettingsTitleInfo: document.querySelector("#contextSettingsTitleInfo"),
   contextSettingsBody: document.querySelector("#contextSettingsBody"),
   closeContextSettingsBtn: document.querySelector("#closeContextSettingsBtn"),
   contextSettingsBackBtn: document.querySelector("#contextSettingsBackBtn"),
-  doneContextSettingsBtn: document.querySelector("#doneContextSettingsBtn"),
   homeMainPage: document.querySelector("#homeMainPage"),
   homeEatBtn: document.querySelector("#homeEatBtn"),
   homeWatchBtn: document.querySelector("#homeWatchBtn"),
@@ -1772,14 +1773,11 @@ const elements = {
   doneTagsBtn: document.querySelector("#doneTagsBtn"),
   restoreDialog: document.querySelector("#restoreDialog"),
   restoreCloudList: document.querySelector("#restoreCloudList"),
-  restoreBackupList: document.querySelector("#restoreBackupList"),
-  restoreFileLabel: document.querySelector("#restoreFileLabel"),
-  restoreFileInput: document.querySelector("#restoreFileInput"),
+  restoreDetail: document.querySelector("#restoreDetail"),
   restorePreview: document.querySelector("#restorePreview"),
   mergeRestoreBtn: document.querySelector("#mergeRestoreBtn"),
   fullRestoreBtn: document.querySelector("#fullRestoreBtn"),
   closeRestoreBtn: document.querySelector("#closeRestoreBtn"),
-  cancelRestoreBtn: document.querySelector("#cancelRestoreBtn"),
   trashDialog: document.querySelector("#trashDialog"),
   trashList: document.querySelector("#trashList"),
   closeTrashBtn: document.querySelector("#closeTrashBtn"),
@@ -2621,6 +2619,7 @@ initializeApp().catch((error) => {
 });
 
 function bindEvents() {
+  bindInfoButtons();
   elements.previousWeek.addEventListener("click", () => {
     if (activeAppArea === "finance") { navigateFinanceMonth(-1); return; }
     if (activeAppArea === "plan") { navigatePlanView(-1); return; }
@@ -2976,7 +2975,6 @@ function bindEvents() {
     openContextSettingsDialog("general");
   }));
   elements.contextSettingsBackBtn.addEventListener("click", () => renderContextSettingsDialog(elements.contextSettingsBackBtn.dataset.parent || "general"));
-  elements.doneContextSettingsBtn.addEventListener("click", () => elements.contextSettingsDialog.close());
   elements.contextSettingsDialog.addEventListener("close", () => { stopVoicePreview(); closeCallTest(); });
   elements.contextSettingsBody.addEventListener("click", handleContextSettingsAction);
   elements.contextSettingsBody.addEventListener("change", handleContextSettingsChange);
@@ -3235,11 +3233,9 @@ function bindEvents() {
   elements.saveCookSessionNotesBtn.addEventListener("click", completeCookingWithLog);
   elements.cookSessionPhoto.addEventListener("change", handleCookSessionPhotoSelection);
   elements.cookSessionPhotoPreview.addEventListener("click", () => elements.cookSessionPhoto.click());
-  elements.restoreFileInput.addEventListener("change", previewRestoreFile);
   elements.mergeRestoreBtn.addEventListener("click", mergeMissingRecipesFromBackup);
   elements.fullRestoreBtn.addEventListener("click", fullRestoreFromBackup);
   elements.closeRestoreBtn.addEventListener("click", closeRestoreDialog);
-  elements.cancelRestoreBtn.addEventListener("click", closeRestoreDialog);
   elements.closeTrashBtn.addEventListener("click", () => elements.trashDialog.close());
   elements.doneTrashBtn.addEventListener("click", () => elements.trashDialog.close());
   elements.recentlyDeletedRecipesBtn?.addEventListener("click", openTrashDialog);
@@ -5595,11 +5591,13 @@ function persist() {
   scheduleReminderSync(); // iPhone: keep scheduled event reminders in line (debounced, local only)
 }
 
-function trackUsage(key) {
-  if (!state.apiUsage || typeof state.apiUsage !== "object") state.apiUsage = {};
-  state.apiUsage[key] = (state.apiUsage[key] || 0) + 1;
-  persist();
-}
+// Settings › API Usage was removed (Luke, 2026-11-29): it counted only the
+// calls this device made (not the server's AI work — News tagging, Mail AI,
+// nightly jobs), so it never matched the bills, and Anthropic's usage/cost API
+// isn't available to individual accounts. The callers stay so a real usage view
+// can come back; until then this does nothing — and no longer saves the whole
+// config section on every chat message or read-aloud.
+function trackUsage(_key) {}
 
 // App Name was removed from Settings (Luke, 2026-10-14); the app is "Live".
 function getAppName() {
@@ -19665,7 +19663,7 @@ function openSettingsMenuDialog(openDialog) {
 function openContextSettingsDialog(kind) {
   paperSignInCheckStarted = false;
   paperSignInCheckDone = false;
-  const normalizedKind = ["general", "watch", "watch-services", "family", "recreate", "pages", "admin-pages", "read-sync", "assistant", "podcasts", "radio", "display", "beta", "link-test", "photos-check", "mail-ai", "voice", "api-usage", "ai-log", "apple-health"].includes(kind) ? kind : "general";
+  const normalizedKind = ["general", "watch", "watch-services", "family", "recreate", "pages", "admin-pages", "read-sync", "assistant", "podcasts", "radio", "display", "beta", "link-test", "photos-check", "mail-ai", "voice", "ai-log", "apple-health"].includes(kind) ? kind : "general";
   closeAppMenu();
   closeFloatingMenus();
   renderContextSettingsDialog(normalizedKind);
@@ -19878,9 +19876,8 @@ function displaySettingsTemplate() {
   const prefs = currentViewDisplayPrefs();
   const viewName = viewLabel(view);
   const defaultName = VIEW_LABELS[view] || "";
-  const viewNote = viewIsSwitchable()
-    ? `<p class="display-hint">This is the look for your <strong>${escapeHtml(viewName)}</strong> view. Each view keeps its own; switch views to set another.</p>`
-    : "";
+  // The window's (i) carries what used to sit at the top and the foot.
+  displaySettingsTemplate.info = `${viewIsSwitchable() ? `This is the look for your ${viewName} view. Each view keeps its own; switch views to set another. ` : ""}Your logos, names, mode and theme are just yours. They don't change what anyone else in the household sees.`;
   const now = new Date();
   const seasonNow = seasonalTheme(now);
   const modes = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]];
@@ -19894,8 +19891,7 @@ function displaySettingsTemplate() {
   const iconRow = nativeAppIcon() ? `
       <div class="mail-ai-feature-row display-icon-row">
         <div class="mail-ai-feature-text">
-          <span class="mail-ai-feature-label">Change the app icon too</span>
-          <span class="mail-ai-feature-desc">The iPhone icon follows the theme (Halloween is orange on black, Christmas gold on green). iPhone shows a short notice each time it changes.</span>
+          ${infoRowText("display-icon", "Change the app icon too", "The iPhone icon follows the theme (Halloween is orange on black, Christmas gold on green). iPhone shows a short notice each time it changes.")}
         </div>
         <input type="checkbox" class="live-toggle" aria-label="Change the app icon with the theme" data-display-icon ${prefs.icon ? "checked" : ""}>
       </div>
@@ -19911,8 +19907,7 @@ function displaySettingsTemplate() {
         <h3 class="display-group-title">Layout</h3>
         <div class="mail-ai-feature-row">
           <div class="mail-ai-feature-text">
-            <span class="mail-ai-feature-label">Controls at bottom</span>
-            <span class="mail-ai-feature-desc">On a phone, the page name, settings and tools move to the bottom of the screen and the player and ticker move to the top. Switch off to go back.</span>
+            ${infoRowText("display-controls", "Controls at bottom", "On a phone, the page name, settings and tools move to the bottom of the screen and the player and ticker move to the top. Switch off to go back.")}
           </div>
           <input type="checkbox" class="live-toggle" aria-label="Controls at bottom" data-display-controls ${currentDisplayPrefs().controls === "bottom" ? "checked" : ""}>
         </div>
@@ -19922,12 +19917,15 @@ function displaySettingsTemplate() {
   const logo = viewLogoUrl(view);
   const identity = `
       <section class="display-group display-identity">
-        <h3 class="display-group-title">Logo &amp; name</h3>
+        ${infoHeading({ cls: "display-group-title", title: "Logo & name", id: "display-identity", text: `Tap the logo to pick your own picture. The name shows under the logo and wherever the app names this view; leave it empty for “${defaultName}”.` })}
         <div class="display-logo-row">
-          <span class="display-logo-preview${logo ? " is-custom" : ""}"><img src="${logo ? escapeHtml(logo) : "./home-logo.png"}" alt="" /></span>
+          <!-- The logo is the button (Luke, 2026-11-29): tap it to pick a picture. -->
+          <button type="button" class="display-logo-preview display-logo-btn${logo ? " is-custom" : ""}" data-display-logo-pick aria-label="${logo ? "Change the logo" : "Upload a logo"}">
+            <img src="${logo ? escapeHtml(logo) : "./home-logo.png"}" alt="" />
+            <span class="display-logo-edit" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
+          </button>
           <div class="display-logo-actions">
-            <button type="button" class="secondary-btn compact-btn" data-display-logo-pick>${logo ? "Change logo" : "Upload a logo"}</button>
-            ${logo ? `<button type="button" class="secondary-btn compact-btn" data-display-logo-remove>Use the sailboat</button>` : ""}
+            ${logo ? `<button type="button" class="text-btn compact-btn" data-display-logo-remove>Use the sailboat</button>` : ""}
             <input type="file" accept="image/*" hidden data-display-logo-input />
           </div>
         </div>
@@ -19936,7 +19934,6 @@ function displaySettingsTemplate() {
           <span class="display-name-label">Name</span>
           <input type="text" maxlength="40" autocomplete="off" data-display-name value="${escapeHtml(prefs.name || "")}" placeholder="${escapeHtml(defaultName)}" />
         </label>
-        <p class="display-hint">Shown under the logo and wherever the app names this view. Leave it empty for “${escapeHtml(defaultName)}”.</p>
       </section>`;
 
   // Automatic changes: holidays, and game days for the teams switched on below.
@@ -19946,57 +19943,37 @@ function displaySettingsTemplate() {
   const shown = applyThemeMode.shown;
   const nowLine = shown?.reason === "game" ? `Showing ${escapeHtml(THEMES[shown.theme]?.label || "")} colors — ${escapeHtml(shown.team ? teamLabel(shown.team) : "")} are playing.`
     : shown?.reason === "holiday" ? `Showing ${escapeHtml(THEMES[shown.theme]?.label || "")} today.` : "";
-  const teamRows = sports.teams.map((t, i) => {
-    const theme = teamTheme(t);
-    const label = escapeHtml(teamLabel(t, { full: true }));
-    return `
-          <li class="display-team${theme ? "" : " is-unthemed"}" data-display-team="${escapeHtml(t.key)}">
-            <span class="display-team-rank">${i + 1}</span>
-            ${theme ? `<span class="display-team-swatch" aria-hidden="true">${THEMES[theme].swatch.slice(0, 3).map((c) => `<i style="background:${c}"></i>`).join("")}</span>` : `<span class="display-team-swatch is-empty" aria-hidden="true"></span>`}
-            <span class="display-team-text">
-              <span class="display-team-name">${label}</span>
-              ${theme ? "" : `<span class="display-team-note">No team colors yet</span>`}
-            </span>
-            <span class="display-team-move">
-              <button type="button" class="display-team-btn" data-display-team-move="-1" aria-label="Rank ${label} higher" ${i === 0 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button>
-              <button type="button" class="display-team-btn" data-display-team-move="1" aria-label="Rank ${label} lower" ${i === sports.teams.length - 1 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg></button>
-            </span>
-            <input type="checkbox" class="live-toggle" aria-label="Show ${label} colors while they play" data-display-team-on ${theme && onTeams.has(t.key) ? "checked" : ""} ${theme ? "" : "disabled"}>
-          </li>`;
-  }).join("");
   const dynamicGroup = `
       <section class="display-group display-dynamic">
         <h3 class="display-group-title">Automatic</h3>
         <div class="mail-ai-feature-row">
           <div class="mail-ai-feature-text">
-            <span class="mail-ai-feature-label">Holidays</span>
-            <span class="mail-ai-feature-desc">On a holiday, its theme shows all day.${next ? ` Next: ${escapeHtml(next.label)}, ${escapeHtml(next.date.toLocaleDateString(undefined, { month: "short", day: "numeric" }))}.` : ""}</span>
+            ${infoRowText("display-holidays", "Holidays", `On a holiday, its theme shows all day.${next ? ` Next: ${next.label}, ${next.date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}.` : ""}`)}
           </div>
           <input type="checkbox" class="live-toggle" aria-label="Holiday themes" data-display-holidays ${prefs.holidays ? "checked" : ""}>
         </div>
         <div class="mail-ai-feature-row">
           <div class="mail-ai-feature-text">
-            <span class="mail-ai-feature-label">Game days</span>
-            <span class="mail-ai-feature-desc">While a team switched on below is playing, its colors show. If two play at once, the higher one wins.</span>
+            ${infoRowText("display-gameday", "Game days", "While a team switched on in Your teams is playing, its colors show. If two play at once, the higher-ranked one wins.")}
           </div>
           <input type="checkbox" class="live-toggle" aria-label="Team colors on game days" data-display-gameday ${prefs.gameday ? "checked" : ""}>
         </div>
         ${nowLine ? `<p class="display-hint display-now">${nowLine}</p>` : ""}
-        <div class="display-teams-block${prefs.gameday ? "" : " is-off"}">
-          <h4 class="display-theme-group-title">Your teams</h4>
-          ${sports.teams.length ? `
-          <ol class="display-teams">${teamRows}</ol>
-          <p class="display-hint">Ranked top to bottom. The order is your favorites' order everywhere, and the teams you switch on are the same in every view.</p>`
-          : `<p class="display-hint">Star teams in News › Sports to choose them here.</p>`}
-        </div>
+        <!-- Your teams opens its own window (Luke, 2026-11-29) to keep Display short. -->
+        <button type="button" class="settings-nav-row" data-context-settings-action="display-teams">
+          <span class="settings-nav-row-text">
+            <span class="mail-ai-feature-label">Your teams</span>
+            <span class="settings-nav-row-meta">${sports.teams.length ? `${sports.teams.length} ranked · ${sports.teams.filter((t) => teamTheme(t) && onTeams.has(t.key)).length} with game-day colors` : "None yet"}</span>
+          </span>
+          <svg class="settings-nav-row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        </button>
       </section>`;
 
   return `
     <div class="display-settings">
-      ${viewNote}
       ${identity}
       <section class="display-group">
-        <h3 class="display-group-title">Mode</h3>
+        ${infoHeading({ cls: "display-group-title", title: "Mode", id: "display-mode", text: "Auto follows your device's light or dark setting." })}
         <div class="display-seg" role="radiogroup" aria-label="Mode">
           ${modes.map(([v, label]) => `
             <label class="display-seg-opt">
@@ -20004,7 +19981,6 @@ function displaySettingsTemplate() {
               <span>${label}</span>
             </label>`).join("")}
         </div>
-        <p class="display-hint">Auto follows your device's light or dark setting.</p>
       </section>
       <section class="display-group" role="radiogroup" aria-label="Theme">
         <h3 class="display-group-title">Theme</h3>
@@ -20027,7 +20003,38 @@ function displaySettingsTemplate() {
       ${controlsRow}
       ${dynamicGroup}
       ${view === primaryView(currentViewList()) ? iconRow : ""}
-      <p class="display-hint">Your logos, names, mode and theme are just yours. They don't change what anyone else in the household sees.</p>
+    </div>`;
+}
+
+// Settings › Display › Your teams (Luke, 2026-11-29): the ranking and game-day
+// switches, in their own window so Display stays short.
+function displayTeamsTemplate() {
+  const prefs = currentDisplayPrefs();
+  const sports = normalizeSportsPrefs(state.sportsPrefs);
+  const onTeams = new Set(prefs.gamedayTeams || []);
+  const teamRows = sports.teams.map((t, i) => {
+    const theme = teamTheme(t);
+    const label = escapeHtml(teamLabel(t, { full: true }));
+    return `
+          <li class="display-team${theme ? "" : " is-unthemed"}" data-display-team="${escapeHtml(t.key)}">
+            <span class="display-team-rank">${i + 1}</span>
+            ${theme ? `<span class="display-team-swatch" aria-hidden="true">${THEMES[theme].swatch.slice(0, 3).map((c) => `<i style="background:${c}"></i>`).join("")}</span>` : `<span class="display-team-swatch is-empty" aria-hidden="true"></span>`}
+            <span class="display-team-text">
+              <span class="display-team-name">${label}</span>
+              ${theme ? "" : `<span class="display-team-note">No team colors yet</span>`}
+            </span>
+            <span class="display-team-move">
+              <button type="button" class="display-team-btn" data-display-team-move="-1" aria-label="Rank ${label} higher" ${i === 0 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button>
+              <button type="button" class="display-team-btn" data-display-team-move="1" aria-label="Rank ${label} lower" ${i === sports.teams.length - 1 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg></button>
+            </span>
+            <input type="checkbox" class="live-toggle" aria-label="Show ${label} colors while they play" data-display-team-on ${theme && onTeams.has(t.key) ? "checked" : ""} ${theme ? "" : "disabled"}>
+          </li>`;
+  }).join("");
+  if (!sports.teams.length) return `<p class="settings-panel-note">Star teams in News › Scores to choose them here.</p>`;
+  return `
+    <div class="display-settings">
+      ${prefs.gameday ? "" : `<p class="display-hint">Game days are off in Display, so team colors won't show until you turn them on.</p>`}
+      <ol class="display-teams">${teamRows}</ol>
     </div>`;
 }
 
@@ -20069,7 +20076,7 @@ function moveFavoriteTeam(key, delta) {
   state.sportsPrefs = { ...prefs, teams };
   persist();
   applyThemeMode();
-  renderContextSettingsDialog("display");
+  renderContextSettingsDialog("display-teams");
   const moved = elements.contextSettingsBody?.querySelector(`[data-display-team="${CSS.escape(key)}"] [data-display-team-move="${delta}"]:not([disabled])`)
     || elements.contextSettingsBody?.querySelector(`[data-display-team="${CSS.escape(key)}"] [data-display-team-move]:not([disabled])`);
   moved?.focus();
@@ -20550,7 +20557,7 @@ async function forgetPhotoSyncDevice() {
 }
 
 // Where a Settings panel's back arrow goes (anything not listed → the main list).
-const SETTINGS_PANEL_PARENT = { assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "call-test": "beta", "assistant-keys": "beta" };
+const SETTINGS_PANEL_PARENT = { "display-teams": "display", assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "call-test": "beta", "assistant-keys": "beta" };
 // Settings › Beta › Connected Assistants (assistant-connectors-ui.js).
 const assistantConnectorsPanel = createAssistantConnectorsPanel({
   baseUrl: () => supabaseBaseUrl(),
@@ -20560,23 +20567,58 @@ const assistantConnectorsPanel = createAssistantConnectorsPanel({
   stillShowing: () => contextSettingsKind === "assistant-keys" && elements.contextSettingsDialog?.open,
 });
 
-// A small (i) button beside a setting; tapping it opens that setting's write-up
-// in a little window under the row (Luke, 2026-10-14), so long explanations
-// stay out of the list. Pair with settingsInfoPanel(id, text).
+// The (i) info button — the app-wide way to show a description (Luke,
+// 2026-11-29: "make these i buttons the standard app wide"). A section title,
+// row label or window title gets a small (i); tapping it opens the write-up in
+// a little window under it, so descriptions don't clutter the page. Pair
+// settingsInfoButton(id, label) with settingsInfoPanel(id, text), or use
+// infoHeading()/infoLabel() which render both. One click handler on the
+// document (bindInfoButtons) opens and closes every one of them.
 function settingsInfoButton(id, label) {
   return `<button type="button" class="settings-info-btn" data-settings-info="${escapeHtml(id)}" aria-expanded="false" aria-controls="settings-info-${escapeHtml(id)}" aria-label="About ${escapeHtml(label)}">i</button>`;
 }
-function settingsInfoPanel(id, text) {
-  return `<div class="settings-info-pop" id="settings-info-${escapeHtml(id)}" role="note" hidden>${escapeHtml(text)}</div>`;
+function settingsInfoPanel(id, text, { html = false } = {}) {
+  return `<div class="settings-info-pop" id="settings-info-${escapeHtml(id)}" role="note" hidden>${html ? text : escapeHtml(text)}</div>`;
+}
+// A switch row's label with its (i); the write-up opens under the label.
+function infoRowText(id, label, text, { cls = "mail-ai-feature-label" } = {}) {
+  return `<span class="info-head"><span class="${cls}">${escapeHtml(label)}</span>${text ? settingsInfoButton(id, label) : ""}</span>${text ? settingsInfoPanel(id, text) : ""}`;
+}
+// A section heading with its (i) beside the title and the write-up below it.
+// `tag`/`cls` keep each window's own heading style; no text → a plain heading.
+function infoHeading({ tag = "h3", cls = "", title, id, text, html = false, after = "" }) {
+  const heading = `<${tag} class="${cls}">${escapeHtml(title)}</${tag}>`;
+  if (!text) return after ? `<div class="info-head">${heading}${after}</div>` : heading;
+  return `<div class="info-head">${heading}${settingsInfoButton(id, title)}${after}</div>${settingsInfoPanel(id, text, { html })}`;
 }
 function toggleSettingsInfo(btn) {
   const pop = document.getElementById(btn.getAttribute("aria-controls"));
   if (!pop) return;
   const open = pop.hidden;
-  elements.contextSettingsBody.querySelectorAll(".settings-info-pop").forEach((p) => { p.hidden = true; });
-  elements.contextSettingsBody.querySelectorAll("[data-settings-info]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+  // One open at a time within the same window (or page).
+  const scope = btn.closest("dialog") || btn.closest("[data-info-scope]") || document;
+  scope.querySelectorAll(".settings-info-pop").forEach((p) => { p.hidden = true; });
+  scope.querySelectorAll("[data-settings-info]").forEach((b) => b.setAttribute("aria-expanded", "false"));
   pop.hidden = !open;
   btn.setAttribute("aria-expanded", String(open));
+}
+function bindInfoButtons() {
+  document.addEventListener("click", (event) => {
+    const btn = event.target.closest?.("[data-settings-info]");
+    if (!btn) return;
+    event.preventDefault(); // inside a <label>, don't flip its switch
+    event.stopPropagation();
+    toggleSettingsInfo(btn);
+  });
+}
+// The window title's own (i) (Settings): a write-up for the whole window.
+function setContextSettingsTitleInfo(text) {
+  const slot = elements.contextSettingsTitleInfo;
+  if (!slot) return;
+  slot.innerHTML = text ? settingsInfoButton("window", elements.contextSettingsTitle.textContent || "this window") : "";
+  const head = elements.contextSettingsDialog?.querySelector(".dialog-head");
+  head?.querySelector(".settings-info-pop")?.remove();
+  if (text) head?.insertAdjacentHTML("beforeend", settingsInfoPanel("window", text));
 }
 
 // Settings rows that open their own window (Users, Households, Restore Backup)
@@ -20596,17 +20638,22 @@ let householdEditMode = false;
 // One row per page group (PAGE_ACCESS_GROUPS) with the house toggle. `attr` is
 // the data attribute the change handler listens for; its value is the group's
 // keys, comma-separated, so one switch turns the whole page on or off.
+// A page's note ("Includes Tasks") sits behind an (i) by its name (Luke,
+// 2026-11-29); "Turned off for your household" is a status, so it stays shown.
+// The note's window is outside the <label> so tapping it doesn't flip the switch.
 function pageAccessListTemplate({ attr, isOn, isLocked = () => false }) {
+  const prefix = attr.replace(/^data-/, "");
   return `<div class="page-access-list" role="group" aria-label="Pages">
     ${PAGE_ACCESS_GROUPS.map((g) => {
       const locked = isLocked(g.keys);
-      return `<label class="page-access-row${locked ? " is-locked" : ""}">
+      const infoId = `${prefix}-${g.key}`;
+      return `<div class="page-access-item"><label class="page-access-row${locked ? " is-locked" : ""}">
         <span class="page-access-text">
-          <span class="page-access-name">${escapeHtml(g.label)}</span>
-          ${locked ? `<span class="page-access-note">Turned off for your household</span>` : (g.note ? `<span class="page-access-note">${escapeHtml(g.note)}</span>` : "")}
+          <span class="info-head"><span class="page-access-name">${escapeHtml(g.label)}</span>${g.note ? settingsInfoButton(infoId, g.label) : ""}</span>
+          ${locked ? `<span class="page-access-note">Turned off for your household</span>` : ""}
         </span>
         <input type="checkbox" class="live-toggle" ${attr}="${escapeHtml(g.keys.join(","))}" aria-label="${escapeHtml(g.label)}" ${isOn(g.keys) ? "checked" : ""} ${locked ? "disabled" : ""} />
-      </label>`;
+      </label>${g.note ? settingsInfoPanel(infoId, g.note) : ""}</div>`;
     }).join("")}
   </div>`;
 }
@@ -20625,12 +20672,12 @@ function renderContextSettingsDialog(kind) {
     pages: "Pages",
     "admin-pages": "Global Pages",
     "read-sync": "Sync Settings",
-    "api-usage": "API Usage",
     "assistant": "Assistant",
     "mail-ai": "Automation",
     "voice": "Voice",
     "podcasts": "Podcasts",
     "display": "Display",
+    "display-teams": "Your teams",
     "sign-in": "Sign-in",
     "beta": "Beta",
     "link-test": "Link Test",
@@ -20644,6 +20691,7 @@ function renderContextSettingsDialog(kind) {
   elements.contextSettingsBackBtn.hidden = !isSubPanel;
   elements.contextSettingsBackBtn.dataset.parent = SETTINGS_PANEL_PARENT[kind] || "general";
   elements.contextSettingsTitle.textContent = titles[kind] || "Settings";
+  setContextSettingsTitleInfo("");
   if (kind === "general") {
     // Settings list (Luke, 2026-10-14). Admin holds account tools, API usage and
     // Beta — features still being developed.
@@ -20665,7 +20713,6 @@ function renderContextSettingsDialog(kind) {
             <button type="button" data-context-settings-action="admin-users">Users</button>
             <button type="button" data-context-settings-action="admin-households">Households</button>
             <button type="button" data-context-settings-action="restore-backup">Restore Backup</button>
-            <button type="button" data-context-settings-action="api-usage">API Usage</button>
             <button type="button" data-context-settings-action="beta">Beta</button>
           </div>
         </div>
@@ -20729,6 +20776,17 @@ function renderContextSettingsDialog(kind) {
     return;
   }
 
+  if (kind === "display-teams") {
+    const body = elements.contextSettingsBody;
+    const scroller = body.closest(".settings-scroll, .recipe-form") || body;
+    const top = scroller.scrollTop;
+    body.innerHTML = displayTeamsTemplate();
+    setContextSettingsTitleInfo("Ranked top to bottom: the order is your favorites' order everywhere, including which team's colors win if two play at once. Switch a team on to show its colors while it plays. Your teams are the same in every view.");
+    wireDisplaySettings(body);
+    scroller.scrollTop = top;
+    return;
+  }
+
   // Display mode + theme (THEMES_DESIGN.md). Per person; saves as you tap.
   if (kind === "display") {
     // Theme rows scroll sideways (like Leisure). Re-rendering after a pick keeps
@@ -20740,6 +20798,7 @@ function renderContextSettingsDialog(kind) {
     const scroller = body.closest(".settings-scroll, dialog") || body;
     const top = scroller.scrollTop;
     body.innerHTML = displaySettingsTemplate();
+    setContextSettingsTitleInfo(displaySettingsTemplate.info);
     wireDisplaySettings(body);
     scroller.scrollTop = top;
     body.querySelectorAll("[data-theme-group]").forEach((row) => {
@@ -20933,10 +20992,8 @@ function renderContextSettingsDialog(kind) {
 
   if (kind === "admin-pages") {
     if (userGroup?.role !== "admin") return;
-    elements.contextSettingsBody.innerHTML = `
-      <p class="settings-panel-note">Turn a page off here and it's hidden for everyone, in every household.</p>
-      ${pageAccessListTemplate({ attr: "data-admin-page-visibility", isOn: (keys) => !keys.some((k) => adminDisabledPages.includes(k)) })}
-    `;
+    elements.contextSettingsBody.innerHTML = pageAccessListTemplate({ attr: "data-admin-page-visibility", isOn: (keys) => !keys.some((k) => adminDisabledPages.includes(k)) });
+    setContextSettingsTitleInfo("Turn a page off here and it's hidden for everyone, in every household.");
     return;
   }
 
@@ -20946,6 +21003,7 @@ function renderContextSettingsDialog(kind) {
       isOn: (keys) => isPagePersonallyEnabled(keys[0]),
       isLocked: (keys) => !isPageEnabled(keys[0]),
     });
+    setContextSettingsTitleInfo("Turn off pages you don't use; they leave your page menu and home screen. Your choices are just yours.");
     return;
   }
 
@@ -21003,87 +21061,6 @@ function renderContextSettingsDialog(kind) {
       state.aiActionLog = [];
       persist();
       renderContextSettingsDialog("ai-log");
-    });
-    return;
-  }
-
-  if (kind === "api-usage") {
-    const u = state.apiUsage || {};
-    const services = [
-      {
-        name: "Anthropic (Claude)",
-        color: "#d97706",
-        billing: "https://console.anthropic.com/settings/billing",
-        rows: [
-          { label: "Chat messages", key: "claude_chat" },
-          { label: "Voice commands", key: "claude_voice" },
-          { label: "Recipe imports", key: "claude_recipe_import" },
-          { label: "Recipe scans", key: "claude_recipe_scan" },
-          { label: "Receipt scans", key: "claude_receipt_scan" },
-          { label: "Nutrition estimates", key: "claude_nutrition" },
-        ]
-      },
-      {
-        name: "Google",
-        color: "#1a73e8",
-        billing: "https://console.cloud.google.com/billing",
-        rows: [
-          { label: "Gmail threads opened", key: "gmail_thread" },
-          { label: "Text-to-speech", key: "google_tts" },
-        ]
-      },
-      {
-        name: "TMDB (Movies & TV)",
-        color: "#01b4e4",
-        billing: "https://www.themoviedb.org/settings/api",
-        note: "Free tier — 1M requests/month",
-        rows: [
-          { label: "Searches", key: "tmdb_search" },
-        ]
-      },
-      {
-        name: "Supabase",
-        color: "#3ecf8e",
-        billing: "https://supabase.com/dashboard/account/billing",
-        note: "Check dashboard for storage & bandwidth",
-        rows: []
-      },
-      {
-        name: "Netlify",
-        color: "#00ad9f",
-        billing: "https://app.netlify.com/teams/user/billing",
-        note: "Check dashboard for bandwidth & function invocations",
-        rows: []
-      },
-    ];
-    elements.contextSettingsBody.innerHTML = `
-      ${services.map((svc) => `
-        <div class="usage-service-card">
-          <div class="usage-service-header">
-            <span class="usage-service-dot" style="background:${escapeHtml(svc.color)}"></span>
-            <strong class="usage-service-name">${escapeHtml(svc.name)}</strong>
-            <a class="usage-billing-link" href="${escapeHtml(svc.billing)}" target="_blank" rel="noopener noreferrer">Billing ↗</a>
-          </div>
-          ${svc.rows.length ? `
-            <div class="usage-rows">
-              ${svc.rows.map((r) => `
-                <div class="usage-row">
-                  <span class="usage-row-label">${escapeHtml(r.label)}</span>
-                  <span class="usage-row-count">${(u[r.key] || 0).toLocaleString()}</span>
-                </div>
-              `).join("")}
-            </div>
-          ` : ""}
-          ${svc.note ? `<p class="usage-service-note">${escapeHtml(svc.note)}</p>` : ""}
-        </div>
-      `).join("")}
-      <button class="usage-reset-btn" type="button" id="resetUsageCountersBtn">Reset counters</button>
-    `;
-    document.getElementById("resetUsageCountersBtn")?.addEventListener("click", () => {
-      if (!confirm("Reset all usage counters to zero?")) return;
-      state.apiUsage = {};
-      persist();
-      renderContextSettingsDialog("api-usage");
     });
     return;
   }
@@ -21287,17 +21264,32 @@ function renderContextSettingsDialog(kind) {
         </div>`;
     };
 
+    // Inviting someone lives with adding members (Luke, 2026-11-29): "+ Add
+    // member" is for someone without an account (a child); an invite brings in
+    // someone who'll sign in.
+    const canInvite = viewerIsAdmin && !!authSession?.access_token && !!userGroup;
+    const inviteHtml = canInvite ? `
+      <div class="household-invite-block">
+        ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Invite someone", id: "household-invite", text: "They get an email with a link. Once they sign in, they join this household and show up in Members." })}
+        <div class="household-invite">
+          <input type="email" class="config-input" id="groupInviteEmail" placeholder="email@example.com" autocomplete="email" />
+          <button class="secondary-btn" type="button" data-context-settings-action="send-invite">Invite</button>
+        </div>
+        <p class="import-status" id="groupInviteStatus"></p>
+      </div>` : "";
+    const membersInfo = "Everyone in the household. Names and birthdays help the meal plan count servings. Admins can change roles and which pages members see.";
     const membersHtml = householdEditMode ? `
-      <div class="household-head"><p class="settings-subheading">Members</p></div>
+      <div class="household-head">${infoHeading({ tag: "p", cls: "settings-subheading", title: "Members", id: "household-members", text: membersInfo })}</div>
       <div class="household-edit-list" data-family-members-list>${allMembers.map(editRow).join("")}</div>
       <button class="text-btn household-add-btn" type="button" data-context-settings-action="add-family-member">+ Add member</button>
+      ${inviteHtml}
       <div class="household-edit-actions">
         <button class="secondary-btn" type="button" data-context-settings-action="cancel-family-edit">Cancel</button>
         <button class="primary-btn" type="button" data-context-settings-action="save-family-members">Save</button>
       </div>` : `
       <div class="household-head">
-        <p class="settings-subheading">Members</p>
-        <button class="text-btn household-edit-btn" type="button" data-context-settings-action="edit-family">Edit</button>
+        ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Members", id: "household-members", text: membersInfo })}
+        <button class="text-btn household-edit-btn" type="button" data-context-settings-action="edit-family">Add/Edit</button>
       </div>
       <ul class="household-list">${allMembers.map(viewRow).join("")}</ul>`;
 
@@ -21305,25 +21297,14 @@ function renderContextSettingsDialog(kind) {
       if (!authSession?.access_token || householdEditMode) return "";
       if (!userGroup) return `
         <div class="family-group-section">
-          <p class="settings-subheading">Shared account</p>
-          <p class="settings-panel-note">Set up a family group to share this app with others.</p>
+          ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Shared account", id: "household-group", text: "Set up a family group to share this app with others." })}
           <button class="secondary-btn" type="button" data-context-settings-action="setup-group">Set Up Group</button>
         </div>
       `;
       return `
-        ${viewerIsAdmin ? `
-          <div class="family-group-section">
-            <p class="settings-subheading">Invite someone</p>
-            <div class="household-invite">
-              <input type="email" class="config-input" id="groupInviteEmail" placeholder="email@example.com" autocomplete="email" />
-              <button class="secondary-btn" type="button" data-context-settings-action="send-invite">Invite</button>
-            </div>
-            <p class="import-status" id="groupInviteStatus"></p>
-          </div>
-        ` : ""}
         ${canManageHousehold ? `
           <div class="family-group-section">
-            <p class="settings-subheading">Members can access</p>
+            ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Members can access", id: "household-access", text: "Pages switched off here are hidden for everyone in this household except admins. Each person can also hide pages for themselves in Settings › Pages." })}
             ${pageAccessListTemplate({ attr: "data-group-page", isOn: (keys) => !keys.some((k) => (userGroup.disabled_pages || []).includes(k)) })}
           </div>
         ` : ""}
@@ -21591,8 +21572,6 @@ function handleContextSettingsChange(event) {
 }
 
 function handleContextSettingsAction(event) {
-  const infoBtn = event.target.closest?.("[data-settings-info]");
-  if (infoBtn) { toggleSettingsInfo(infoBtn); return; }
   const button = event.target.closest?.("[data-context-settings-action]");
   if (!button) return;
   const action = button.dataset.contextSettingsAction;
@@ -21604,6 +21583,7 @@ function handleContextSettingsAction(event) {
     "calendars": () => closeAndRun(openPlanCalDialog),
     "mail-ai": () => renderContextSettingsDialog("mail-ai"),
     "display": () => renderContextSettingsDialog("display"),
+    "display-teams": () => renderContextSettingsDialog("display-teams"),
     "voice": () => renderContextSettingsDialog("voice"),
     "sign-in": () => renderContextSettingsDialog("sign-in"),
     "restore-backup": () => openFromSettingsWithBack(elements.restoreDialog, openRestoreDialog),
@@ -21629,7 +21609,6 @@ function handleContextSettingsAction(event) {
     "pages": () => renderContextSettingsDialog("pages"),
     "ai-log": () => renderContextSettingsDialog("ai-log"),
     "assistant": () => renderContextSettingsDialog("assistant"),
-    "api-usage": () => renderContextSettingsDialog("api-usage"),
     "beta": () => renderContextSettingsDialog("beta"),
     "link-test": () => renderContextSettingsDialog("link-test"),
     "photos-check": () => renderContextSettingsDialog("photos-check"),
@@ -22196,12 +22175,14 @@ function openRestoreDialog(event) {
   event?.stopPropagation();
   closeSettingsMenu();
   pendingRestore = null;
-  elements.restoreFileInput.value = "";
   elements.mergeRestoreBtn.disabled = true;
-  elements.restorePreview.textContent = "Select a backup above to preview what will be restored.";
+  elements.restorePreview.textContent = "Tap a backup to see what it would bring back.";
+  elements.restorePreview.hidden = true;
   elements.fullRestoreBtn.disabled = true;
   elements.restoreDialog.showModal();
-  loadRestoreBackupList();
+  // Cloud only (Luke, 2026-11-29): the file picker and the dev-only "Backups
+  // on this Mac" list are gone — every backup worth restoring is in the cloud.
+  loadCloudBackupList();
 }
 
 function closeRestoreDialog() {
@@ -22209,39 +22190,16 @@ function closeRestoreDialog() {
   elements.restoreDialog.close();
 }
 
-async function loadRestoreBackupList() {
-  loadCloudBackupList();
-  if (!isLocalDevHost()) {
-    elements.restoreBackupList.hidden = true;
-    delete elements.restoreFileLabel.dataset.secondary;
-    elements.restorePreview.textContent = "Choose a backup above or upload a JSON file to preview what will be restored.";
+async function loadCloudBackupList() {
+  const list = elements.restoreCloudList;
+  // Park the preview + buttons back at the foot while the list redraws.
+  list.after(elements.restoreDetail);
+  elements.restoreDetail.hidden = true;
+  if (!authSession?.access_token || !userGroup?.id) {
+    list.innerHTML = `<p class="restore-backup-list-empty">Sign in to see your cloud backups.</p>`;
     return;
   }
-  elements.restoreBackupList.hidden = false;
-  elements.restoreFileLabel.dataset.secondary = "";
-  elements.restoreBackupList.innerHTML = `<p class="restore-backup-list-loading">Loading backups…</p>`;
-  try {
-    const response = await fetch("/api/backup", { cache: "no-store" });
-    if (!response.ok) throw new Error(`Status ${response.status}`);
-    const status = await response.json();
-    const backups = (status.backups || []);
-    if (!backups.length) {
-      elements.restoreBackupList.innerHTML = `<p class="restore-backup-list-empty">No local backups found yet.</p>`;
-      return;
-    }
-    elements.restoreBackupList.innerHTML = restoreBackupListTemplate(backups);
-    elements.restoreBackupList.querySelectorAll("[data-select-backup]").forEach((card) => {
-      card.addEventListener("click", () => selectRestoreBackup(card.dataset.selectBackup, card));
-    });
-  } catch (error) {
-    elements.restoreBackupList.innerHTML = `<p class="restore-backup-list-empty">Could not load backups: ${escapeHtml(error.message)}</p>`;
-  }
-}
-
-async function loadCloudBackupList() {
-  if (!authSession?.access_token || !userGroup?.id) { elements.restoreCloudList.hidden = true; return; }
-  elements.restoreCloudList.hidden = false;
-  elements.restoreCloudList.innerHTML = `<p class="restore-backup-list-loading">Loading cloud backups…</p>`;
+  list.innerHTML = `<p class="restore-backup-list-loading">Loading backups…</p>`;
   try {
     const res = await fetch(
       `${supabaseBaseUrl()}/rest/v1/tableplan_state_history?group_id=eq.${encodeURIComponent(userGroup.id)}&select=id,created_at&order=created_at.desc`,
@@ -22249,40 +22207,46 @@ async function loadCloudBackupList() {
     );
     if (!res.ok) throw new Error(`Status ${res.status}`);
     const rows = await res.json();
-    if (!rows.length) { elements.restoreCloudList.innerHTML = `<p class="restore-backup-list-empty">No cloud backups yet — one will be created on your next save.</p>`; return; }
-    elements.restoreCloudList.innerHTML = restoreCloudListTemplate(rows);
-    elements.restoreCloudList.querySelectorAll("[data-select-cloud-backup]").forEach((card) => {
+    if (!rows.length) { list.innerHTML = `<p class="restore-backup-list-empty">No backups yet — one is made within the hour while the app is open.</p>`; return; }
+    list.innerHTML = restoreCloudListTemplate(rows);
+    list.querySelectorAll("[data-select-cloud-backup]").forEach((card) => {
       card.addEventListener("click", () => selectCloudBackup(card.dataset.selectCloudBackup, card));
     });
   } catch (e) {
-    elements.restoreCloudList.innerHTML = `<p class="restore-backup-list-empty">Could not load cloud backups: ${escapeHtml(e.message)}</p>`;
+    list.innerHTML = `<p class="restore-backup-list-empty">Could not load backups: ${escapeHtml(e.message)}</p>`;
   }
 }
 
+// One scrolling list, newest first, grouped by day (Luke, 2026-11-29). The
+// preview and the restore buttons open right under the backup you tap.
 function restoreCloudListTemplate(rows) {
-  return `
-    <p class="restore-backup-list-label">Cloud backups</p>
-    <div class="restore-backup-list">
-      ${rows.map((row) => {
-        const date = new Date(row.created_at);
-        const timeStr = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-        const today = new Date(); today.setHours(0,0,0,0);
-        const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
-        const dateDay = new Date(date); dateDay.setHours(0,0,0,0);
-        const dateStr = dateDay >= today ? `Today at ${timeStr}` : dateDay >= yesterday ? `Yesterday at ${timeStr}` : `${date.toLocaleDateString([], { month: "short", day: "numeric" })} at ${timeStr}`;
-        return `<button type="button" class="restore-backup-card" data-select-cloud-backup="${escapeHtml(row.id)}">
-          <span class="restore-backup-card-date">${escapeHtml(dateStr)}</span>
-          <span class="restore-backup-card-meta">Cloud</span>
-        </button>`;
-      }).join("")}
-    </div>
-  `;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
+  const days = new Map();
+  for (const row of rows) {
+    const date = new Date(row.created_at);
+    const day = new Date(date); day.setHours(0, 0, 0, 0);
+    const label = day >= today ? "Today" : day >= yesterday ? "Yesterday"
+      : date.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+    if (!days.has(label)) days.set(label, []);
+    days.get(label).push({ id: row.id, time: date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) });
+  }
+  return [...days].map(([label, items]) => `
+    <section class="restore-day">
+      <p class="restore-backup-list-label">${escapeHtml(label)}</p>
+      <div class="restore-backup-list">
+        ${items.map((it) => `<button type="button" class="restore-backup-card" data-select-cloud-backup="${escapeHtml(it.id)}">
+          <span class="restore-backup-card-date">${escapeHtml(it.time)}</span>
+        </button>`).join("")}
+      </div>
+    </section>`).join("");
 }
 
 async function selectCloudBackup(id, cardEl) {
   elements.restoreCloudList.querySelectorAll(".restore-backup-card").forEach((c) => c.classList.remove("is-selected"));
-  elements.restoreBackupList?.querySelectorAll(".restore-backup-card").forEach((c) => c.classList.remove("is-selected"));
   cardEl?.classList.add("is-selected");
+  elements.restorePreview.hidden = false;
+  if (cardEl) { cardEl.after(elements.restoreDetail); elements.restoreDetail.hidden = false; }
   pendingRestore = null;
   elements.mergeRestoreBtn.disabled = true;
   elements.fullRestoreBtn.disabled = true;
@@ -22295,51 +22259,11 @@ async function selectCloudBackup(id, cardEl) {
     if (!res.ok) throw new Error("Could not load cloud backup.");
     const [row] = await res.json();
     if (!row) throw new Error("Backup not found.");
-    applyRestorePreview(row.state, `cloud-${id}`);
+    // Title the preview with the backup's time rather than its row id.
+    const label = cardEl?.closest(".restore-day")?.querySelector(".restore-backup-list-label")?.textContent || "";
+    applyRestorePreview(row.state, `Backup from ${label} ${cardEl?.textContent.trim() || ""}`.replace(/\s+/g, " ").trim());
   } catch (e) {
     elements.restorePreview.textContent = `Could not load this backup: ${e.message}`;
-  }
-}
-
-function restoreBackupListTemplate(backups) {
-  const now = Date.now();
-  return `
-    <p class="restore-backup-list-label">Backups on this Mac</p>
-    <div class="restore-backup-list">
-      ${backups.map((backup) => {
-        const date = new Date(backup.modifiedAt);
-        const timeStr = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-        const today = new Date(); today.setHours(0,0,0,0);
-        const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
-        const dateDay = new Date(date); dateDay.setHours(0,0,0,0);
-        const dateStr = dateDay >= today ? `Today at ${timeStr}` : dateDay >= yesterday ? `Yesterday at ${timeStr}` : `${date.toLocaleDateString([], { month: "short", day: "numeric" })} at ${timeStr}`;
-        const isSafety = backup.fileName.startsWith("eat-safety-");
-        const sizeKb = Math.round(backup.size / 1024);
-        return `
-          <button type="button" class="restore-backup-card" data-select-backup="${escapeHtml(backup.fileName)}">
-            <span class="restore-backup-card-date">${escapeHtml(dateStr)}</span>
-            <span class="restore-backup-card-meta">${sizeKb} KB${isSafety ? " · Safety" : ""}</span>
-          </button>
-        `;
-      }).join("")}
-    </div>
-  `;
-}
-
-async function selectRestoreBackup(fileName, cardEl) {
-  elements.restoreBackupList.querySelectorAll(".restore-backup-card").forEach((c) => c.classList.remove("is-selected"));
-  elements.restoreCloudList?.querySelectorAll(".restore-backup-card").forEach((c) => c.classList.remove("is-selected"));
-  cardEl?.classList.add("is-selected");
-  pendingRestore = null;
-  elements.mergeRestoreBtn.disabled = true;
-  elements.fullRestoreBtn.disabled = true;
-  elements.restorePreview.textContent = "Loading backup…";
-  try {
-    const response = await fetch(`/api/backup?file=${encodeURIComponent(fileName)}`, { cache: "no-store" });
-    if (!response.ok) throw new Error("Backup file could not be loaded.");
-    applyRestorePreview(await response.json(), fileName);
-  } catch (error) {
-    elements.restorePreview.textContent = `Could not load this backup: ${error.message}`;
   }
 }
 
@@ -22362,23 +22286,6 @@ function applyRestorePreview(parsed, fileName) {
     elements.restorePreview.innerHTML = restorePreviewTemplate(pendingRestore);
   } catch (error) {
     elements.restorePreview.textContent = `This backup could not be read: ${error.message || "Invalid file."}`;
-  }
-}
-
-async function previewRestoreFile() {
-  elements.restoreBackupList?.querySelectorAll(".restore-backup-card").forEach((c) => c.classList.remove("is-selected"));
-  pendingRestore = null;
-  elements.mergeRestoreBtn.disabled = true;
-  elements.fullRestoreBtn.disabled = true;
-  const file = elements.restoreFileInput.files?.[0];
-  if (!file) {
-    elements.restorePreview.textContent = "Select a backup above to preview what will be restored.";
-    return;
-  }
-  try {
-    applyRestorePreview(JSON.parse(await file.text()), file.name);
-  } catch (error) {
-    elements.restorePreview.textContent = `This backup could not be read: ${error.message || "Invalid JSON file."}`;
   }
 }
 
