@@ -27318,7 +27318,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   border: 2px solid var(--window-border); border-radius: 10px; background: var(--window-bg); color: var(--ink);
 }
 .fin-square-btn:hover, .fin-square-btn:focus-visible { border-color: var(--accent); color: var(--accent-dark, var(--accent)); outline: none; }
-.fin-txn-card-foot { display: flex; justify-content: flex-end; padding-top: 2px; }
+.fin-txn-card-foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px 18px; padding-top: 2px; }
 .fin-link-btn {
   font: inherit; font-size: 0.86rem; font-weight: 750; color: var(--accent-dark, var(--accent));
   background: none; border: none; padding: 2px 0; min-height: 0; cursor: pointer;

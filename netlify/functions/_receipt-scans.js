@@ -11,7 +11,10 @@
 // ":"); only these functions can, with the service role. One row each keeps the
 // reads small: a device asks only for rows changed since it last looked, so the
 // usual answer is an empty list. Rows older than 21 days are deleted on the next save.
+const crypto = require("node:crypto");
 const { SUPABASE_URL, serviceHeaders } = require("./_state-sections.js");
+
+const sha256Hex = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 
 const MAX_RESULTS = 25;
 const MAX_AGE_MS = 21 * 24 * 3600 * 1000;
@@ -80,6 +83,14 @@ async function photoDataUrl(serviceKey, ref) {
   if (!res.ok) throw new Error(`Couldn't load a receipt photo (${res.status}).`);
   const buf = Buffer.from(await res.arrayBuffer());
   if (!buf.length || buf.length > MAX_PHOTO_BYTES) throw new Error("A receipt photo was empty or too large.");
+  // The path is the photo's own sha-256, so a photo changed on the way up (the
+  // iPhone's native HTTP layer did this before binary-safe-fetch.js) is caught
+  // here, with a message the phone knows to repair, rather than as the reader's
+  // "Could not process image".
+  const expected = String(ref.path || "").split("/").pop();
+  if (/^[0-9a-f]{64}$/.test(expected) && sha256Hex(buf) !== expected) {
+    throw new Error("A receipt photo arrived damaged. Sending it again from the phone fixes it.");
+  }
   return `data:${ref.mimeType};base64,${buf.toString("base64")}`;
 }
 

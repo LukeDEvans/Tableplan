@@ -46,7 +46,7 @@ export function createContentStore({ storage, cloudClient = null, bucket = null,
      * domain persists in its own metadata. An offline/failed upload keeps the local
      * copy and simply omits the cloud location — it can be re-uploaded later.
      */
-    async putBytes(blobId, bytes, { mimeType = null, ownership = "owned" } = {}) {
+    async putBytes(blobId, bytes, { mimeType = null, ownership = "owned", overwrite = false } = {}) {
       await storage.put(bytesStore, blobId, bytes);
       const hash = await hashBytes(bytes);
       let asset = makeBlobAsset({
@@ -55,7 +55,7 @@ export function createContentStore({ storage, cloudClient = null, bucket = null,
       });
       if (cloudClient && bucket) {
         try {
-          const { path } = await uploadBlob(cloudClient, { userId, hash, bytes, mimeType, bucket });
+          const { path } = await uploadBlob(cloudClient, { userId, hash, bytes, mimeType, bucket, overwrite });
           asset = addLocation(asset, cloudLocation({ bucket, path }));
         } catch { /* backstop unavailable (offline / transient) — local stands; retry later */ }
       }

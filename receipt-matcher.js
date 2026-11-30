@@ -130,6 +130,7 @@ export function matchReceipts(receipts, txns) {
 //   matched   linked or fits a transaction  unmatched   nothing fits yet
 export function receiptStatus(receipt, fit = null) {
   if (!receipt) return "reading";
+  if (receipt.unread) return "unread"; // the read failed; retried, or typed in by hand
   if (receipt.needsReview) return "needs-look";
   if (!(num(receipt.total) > 0)) return "needs-look";
   const items = Array.isArray(receipt.items) ? receipt.items : [];
@@ -137,7 +138,7 @@ export function receiptStatus(receipt, fit = null) {
   return fit ? "matched" : "unmatched";
 }
 // "duplicate" (Possible duplicate) is decided by receipt-duplicates.js, not here.
-export const RECEIPT_STATUS_LABEL = { reading: "Reading…", "needs-look": "Needs a look", itemized: "Itemized", matched: "Matched", unmatched: "Unmatched", duplicate: "Possible duplicate" };
+export const RECEIPT_STATUS_LABEL = { reading: "Reading…", unread: "Needs a read", "needs-look": "Needs a look", itemized: "Itemized", matched: "Matched", unmatched: "Unmatched", duplicate: "Possible duplicate" };
 
 // The split a matched receipt can fill in on its own: every line has a category,
 // the categories add up to the charge (±2¢), and the transaction hasn't been
