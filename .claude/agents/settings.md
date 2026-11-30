@@ -22,7 +22,7 @@ so flag changes to them (CLAUDE.md "Shared infrastructure — flag, don't silent
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `theme.js`, `theme-dynamic.js`, `view-logo.js`, `assistant-connectors-ui.js`
+- files: `theme.js`, `theme-dynamic.js`, `view-logo.js`, `assistant-connectors-ui.js`, `cloud-snapshot-retention.js` (which cloud backups Restore Backup keeps)
 - state: `displayPrefs`, `themeMode`, `viewDisplayPrefs`
 
 ## Your scope (edit these)

@@ -1,3 +1,4 @@
+import { snapshotIdsToDelete } from "./cloud-snapshot-retention.js";
 import * as LiveGroceryCatalog from './grocery-catalog.js';
 import { binarySafeFetch } from "./binary-safe-fetch.js";
 import { historySortOptions, resolveHistorySort, nextHistorySort, sortHistoryLogs, formatLogSpeed } from './exercise-history.js';
@@ -369,8 +370,6 @@ let activeSharedStorageProvider = null;
 let rowStorageReady = false;
 let lastCloudSnapshotAt = 0;
 const CLOUD_SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
-const CLOUD_SNAPSHOT_KEEP = 30;        // dense recent snapshots
-const CLOUD_SNAPSHOT_HOURLY_MAX = 72;  // then 1 per hour back ~3 days (plenty for a personal app; snapshots are stripped + bounded)
 
 // Each section is stored as its own Supabase row: id = "{stateId}:{section}"
 const STATE_SECTIONS = {
@@ -8385,8 +8384,9 @@ function snapshotPayload(src) {
   return out;
 }
 
-// Tiered retention prune shared by BOTH snapshot writers. Keep the N most recent
-// (dense), then 1 per hour back CLOUD_SNAPSHOT_HOURLY_MAX hours; delete the rest.
+// Tiered retention prune shared by BOTH snapshot writers — which rows survive is
+// decided in cloud-snapshot-retention.js (24 newest, 48 hourly, 30 daily, 13
+// weekly: about 3 months back in ~100 rows; Luke, 2026-11-30).
 // Deletes are CHUNKED — an id=in.(...) URL with thousands of UUIDs exceeds the
 // URL length limit and silently fails, which is exactly how the backlog became
 // unprunable and grew without bound.
@@ -8397,17 +8397,7 @@ async function pruneCloudSnapshots() {
     { headers: supabaseHeaders() }
   );
   if (!listRes.ok) return;
-  const rows = await listRes.json();
-  const seenHours = new Set();
-  const toDelete = [];
-  rows.slice(CLOUD_SNAPSHOT_KEEP).forEach((row) => {
-    const hour = new Date(row.created_at).toISOString().slice(0, 13);
-    if (!seenHours.has(hour) && seenHours.size < CLOUD_SNAPSHOT_HOURLY_MAX) {
-      seenHours.add(hour);
-    } else {
-      toDelete.push(row.id);
-    }
-  });
+  const toDelete = snapshotIdsToDelete(await listRes.json());
   for (let i = 0; i < toDelete.length; i += 100) {
     const chunk = toDelete.slice(i, i + 100);
     await fetch(
