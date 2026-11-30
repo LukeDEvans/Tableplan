@@ -25506,7 +25506,8 @@ body[data-theme="dark"] .scores-mine-dialog { --scores-live: #ff7a66; }
 .display-icon-status .display-hint:empty { display: none; }
 .display-seg {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr; /* as many equal columns as options (Mode 3, Layout 2) */
   border: 2px solid var(--window-border);
   border-radius: 12px;
   overflow: hidden;
@@ -27546,13 +27547,16 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .workout-log-health { color: var(--muted); font-size: 0.78rem; }
 
 
-/* ══ Controls at bottom (Luke, 2026-11-29, a trial) ═════════════════════════
-   Settings › Display › Layout. On a phone, the page header (settings, page name,
-   tools, and any row a page adds under it, like Meal Plan's week arrows) moves
-   to the bottom of the screen and the dock (mini-player, ticker) to the top.
-   Everything here hangs off body[data-controls="bottom"] (theme.js
-   applyControlsPlace) and phone widths, so switching it off is the whole undo:
-   nothing above this block is changed by it.
+/* ══ Bottom-up layout (Luke, 2026-11-29; a permanent choice 2026-11-30) ══════
+   Settings › Display › Layout › Bottom-up. On a phone, the page header
+   (settings, page name, tools, and any row a page adds under it, like Meal
+   Plan's week arrows) moves to the bottom of the screen and the dock
+   (mini-player, ticker) to the top. Top-down — the original — is everything
+   outside this block, and it stays a supported choice for good.
+   RULE (checked by test/theme-layouts.test.js): every selector in this
+   block hangs off [data-controls="bottom"] (theme.js applyControlsPlace), and no
+   rule outside it mentions data-controls. Improve Bottom-up here; never by
+   changing the base styles, so Top-down can't drift.
    - The dock's colour runs up behind the status bar (2026-11-29); on the iPhone
      the clock and battery text turns white over it (app.js syncStatusBarStyle).
      Every theme's dock is dark with light text, so white reads in all of them.
@@ -27688,3 +27692,4 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   body.app-authed[data-controls="bottom"].has-bottom-dock :is(.voice-mic-btn, .voice-toast, .mail-toast, .sync-status) { bottom: calc(var(--safe-bottom) + var(--bar-h) + 16px); }
   body.app-authed[data-controls="bottom"] .recipe-timer-widget { bottom: calc(var(--safe-bottom) + var(--bar-h) + 16px); }
 }
+/* ══ end Bottom-up layout ══ */
