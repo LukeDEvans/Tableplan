@@ -19,7 +19,8 @@ Decisions (Luke, 2026-10-14):
   every new theme goes in that list. Danger red must also differ from the accent hue by at
   least 25°, so a warning never reads as decoration.
 - **Seasonal app icon (iPhone).** Halloween uses an all-orange logo on black
-  (`AppIconHalloween`). The icon follows the active theme unless the person turns off
+  (`AppIconHalloween`); Christmas the logo in metallic gold with a few glints on
+  evergreen (`AppIconChristmas`, 2026-11-29). The icon follows the active theme unless the person turns off
   "Change the app icon too". iOS always shows its own short notice when the icon changes,
   so the app only asks when the icon really differs.
 - **Halloween is orange, black and purple** (Luke, 2026-10-14). Orange stays the accent

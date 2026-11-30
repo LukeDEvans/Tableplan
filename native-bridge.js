@@ -246,7 +246,7 @@ export function nativeShareToken() {
 }
 
 // Home-screen icon (AppIcon plugin): get() → { name }, set({ name }) where name
-// "" = the default icon, "AppIconHalloween" = the seasonal one. null in a
+// "" = the default icon, "AppIconHalloween" / "AppIconChristmas" = a seasonal one. null in a
 // browser/PWA or an app build from before the plugin existed. theme.js decides
 // which icon the chosen theme wants.
 let _appIcon;

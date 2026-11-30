@@ -62,7 +62,8 @@ export const THEMES = Object.freeze({
   // chocolate #43291f, and a vivid sparkly gold in place of the palette's pale yellow.
   christmas: Object.freeze({
     label: "Christmas",
-    icon: "",
+    // Evergreen with the logo in metallic gold and a few glints (2026-11-29).
+    icon: "AppIconChristmas",
     themeColor: Object.freeze({ light: "#226f54", dark: "#226f54" }),
     swatch: Object.freeze(["#da2c38", "#226f54", "#f5c400", "#87c38f"]),
   }),
