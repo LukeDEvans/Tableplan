@@ -1473,6 +1473,13 @@ h3 {
 .week-tools.plan-mode .prep-window-copy {
   flex: 1; /* absorb the middle so the actions sit hard-right */
 }
+/* Phones: no ‹ › beside the Calendar's month — a swipe on the calendar changes
+   it (Luke, 2026-11-29). Tapping the month still opens the jump list. */
+@media (max-width: 640px) {
+  .week-tools.plan-mode #previousWeek,
+  .week-tools.plan-mode #nextWeek { display: none; }
+  .week-tools.plan-mode .prep-window-copy { display: flex; justify-content: center; }
+}
 .week-today-btn {
   padding: 6px 12px;
   border-radius: 999px;
@@ -12621,7 +12628,7 @@ body[data-theme="dark"] .watch-provider-link:hover {
 .plan-search-result-title { font-weight: 600; font-size: 0.88rem; }
 .plan-search-result-date { font-size: 0.75rem; color: var(--muted); }
 .plan-search-empty { font-size: 0.85rem; color: var(--muted); padding: 6px 8px; }
-.plan-sidebar-toggle { flex-shrink: 0; border: none; background: transparent; box-shadow: none; }
+.plan-sidebar-toggle { flex-shrink: 0; }
 .plan-sidebar-toggle svg { stroke: currentColor; stroke-width: 2; fill: none; width: 20px; height: 20px; }
 
 @media (max-width: 860px) {
@@ -12802,8 +12809,28 @@ body[data-theme="dark"] .watch-provider-link:hover {
   }
 }
 
+/* The calendars (☰) button wears the same ring as the bell — the plain
+   .icon-btn look (Luke, 2026-11-29). */
+.plan-search-btn svg { stroke: currentColor; stroke-width: 2; fill: none; width: 20px; height: 20px; }
+.plan-search-btn, .plan-search-cancel { display: none; }
+
 /* Compact toolbar on mobile so all items fit on one line */
 @media (max-width: 560px) {
+  /* Phones (Luke, 2026-11-29): the bar moves to the foot of the window, and
+     search becomes a magnifier button that turns the bar into the search box. */
+  .plan-topbar { order: 2; }
+  .plan-cal-toolbar {
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  }
+  .plan-search-btn { display: inline-flex; flex: 0 0 auto; }
+  .plan-search-wrap { display: none; }
+  .plan-view-actions { margin-left: auto; }
+  .plan-cal-toolbar.is-searching > :not(.plan-search-wrap):not(.plan-search-cancel) { display: none; }
+  .plan-cal-toolbar.is-searching .plan-search-wrap { display: block; }
+  .plan-cal-toolbar.is-searching .plan-search-cancel { display: inline-flex; flex: 0 0 auto; }
+  /* Results open upward from the bar. */
+  .plan-search-results { top: auto; bottom: calc(100% + 12px); right: 0; max-width: none; max-height: min(320px, 50dvh); }
   .plan-cal-toolbar { gap: 6px; padding: 8px; }
   .plan-view-actions { gap: 4px; }
   .plan-view-select { padding: 5px 22px 5px 9px; font-size: 0.78rem; background-position: right 6px center; }
@@ -12951,12 +12978,51 @@ body[data-theme="dark"] .watch-provider-link:hover {
   .plan-month-chip > * { display: none; }
   .plan-month-more { align-self: center; padding-left: 0; }
 }
-/* Phones (Luke, 2026-10-26, option C): a calm grid of dots — at most three per
-   day, tasks as one hollow dot — with the selected day listed underneath. */
+/* Desktop shows five titled chips and "+N"; the rest are phone-only dots. */
+.plan-month-more-dot { display: none; }
+@media (min-width: 561px) {
+  .plan-month-chip.is-desk-extra { display: none; }
+}
+/* Phones (Luke, 2026-10-26, option C): a calm grid of dots with the selected day
+   listed above the month (moved above 2026-11-29).
+   Cells (Luke, 2026-11-29): no circle behind the date — the selected box does
+   that job — and the date sits in the top-left corner. The cell is a 4-wide
+   grid of 8px slots: the date takes the first two of the top row, then up to
+   2 + 4 + 4 = ten dots (payday, events, the hollow task dot; a "+" in the last
+   slot when more won't fit — the JS decides which dots get a slot). */
 .plan-month-daylist { display: none; }
 @media (max-width: 560px) {
   .plan-month-grid { flex: 0 0 auto; grid-auto-rows: 50px; }
-  .plan-month-chip:nth-child(n+4), .plan-month-more { display: none; }
+  .plan-month-day {
+    display: grid;
+    grid-template-columns: repeat(4, 8px);
+    grid-template-rows: 16px;
+    grid-auto-rows: 8px;
+    justify-content: space-between;
+    align-content: start;
+    align-items: center;
+    row-gap: 5px;
+    column-gap: 0;
+    padding: 4px 5px;
+  }
+  .plan-month-day-head { grid-column: 1 / span 2; grid-row: 1; min-width: 0; }
+  .plan-month-events { display: contents; }
+  .plan-month-day .plan-day-number {
+    width: auto; height: 16px; border-radius: 0;
+    justify-content: flex-start; background: none; color: inherit;
+  }
+  /* Today without the circle: the date in the accent colour. */
+  .plan-month-day.is-today .plan-day-number { color: var(--accent); font-weight: 800; background: none; }
+  .plan-month-day .plan-payday-dot {
+    position: static; width: 8px; height: 8px; min-width: 0; padding: 0;
+    font-size: 0; color: transparent; overflow: hidden;
+  }
+  .plan-month-chip.is-phone-extra, .plan-month-more { display: none; }
+  .plan-month-more-dot {
+    display: flex; align-items: center; justify-content: center;
+    width: 8px; height: 8px;
+    font-size: 0.7rem; font-weight: 800; line-height: 1; color: var(--muted);
+  }
   .plan-month-chip:hover { background: var(--evt-color); } /* a tap leaves hover stuck on phones */
   .plan-month-events .plan-month-task-count {
     width: 8px; height: 8px; padding: 0; border-radius: 50%;
@@ -12964,13 +13030,13 @@ body[data-theme="dark"] .watch-provider-link:hover {
   }
   .plan-month-events .plan-month-task-count > * { display: none; }
   .plan-month-day.is-selected { box-shadow: inset 0 0 0 2px var(--accent); }
-  .plan-month-day.is-selected:not(.is-today) .plan-day-number {
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-  }
+  /* The selected day's list sits above the weekday header and grid, so the
+     month is nearest the bar at the window's foot. */
   .plan-month-daylist {
     display: flex; flex-direction: column;
     flex: 1 1 auto; min-height: 0; overflow-y: auto;
-    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+    order: -1;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
   }
   .plan-month-daylist-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 2px 16px; }
   .plan-month-daylist-date {
@@ -27541,6 +27607,28 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   }
   /* The landing list runs down between the corner buttons, so it needs no scroll. */
   body.app-authed[data-controls="bottom"]:has(#homeMainPage:not([hidden])) .app-shell { padding-bottom: 0; }
+
+  /* Calendar: the month name stays at the top of the page, under the dock, over
+     the calendar window (Luke, 2026-11-29); the header below keeps only the
+     page name and its corner buttons. */
+  body.app-authed[data-controls="bottom"]:has(#planMainPage:not([hidden])) {
+    --plan-month-label-h: 44px;
+  }
+  body.app-authed[data-controls="bottom"]:has(#planMainPage:not([hidden])) .week-tools.plan-mode {
+    position: fixed;
+    top: var(--dock-top);
+    left: 14px;
+    right: 14px;
+    width: auto;
+    height: var(--plan-month-label-h);
+    z-index: 30;
+  }
+  /* The calendar's bar sits at the window's foot, so the window ends above the
+     corner buttons rather than running behind them. */
+  body.app-authed[data-controls="bottom"] #planMainPage:not([hidden]) { margin-bottom: 26px; }
+  body.app-authed[data-controls="bottom"].has-mini-player:has(#planMainPage:not([hidden])) .app-shell {
+    padding-top: calc(var(--mini-player-h) + var(--dock-ticker-h) + var(--mini-player-gap) - var(--dock-lift) + var(--plan-month-label-h));
+  }
 
   /* Windows over a page start under the dock (their bottoms follow --dock-h). */
   body.app-authed[data-controls="bottom"] :is(.meal-trash-overlay, .shop-move-sheet, .plan-detail, .ai-chat-panel, .priority-overlay, .fin-review-overlay, .wx-map-overlay) { top: var(--dock-top); }
