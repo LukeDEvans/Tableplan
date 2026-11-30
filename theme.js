@@ -62,7 +62,8 @@ export const THEMES = Object.freeze({
   // chocolate #43291f, and a vivid sparkly gold in place of the palette's pale yellow.
   christmas: Object.freeze({
     label: "Christmas",
-    icon: "",
+    // Evergreen with the logo in metallic gold and a few glints (2026-11-29).
+    icon: "AppIconChristmas",
     themeColor: Object.freeze({ light: "#226f54", dark: "#226f54" }),
     swatch: Object.freeze(["#da2c38", "#226f54", "#f5c400", "#87c38f"]),
   }),
@@ -248,8 +249,10 @@ export function resolveTheme(prefs, { systemDark = false, now = new Date() } = {
   };
 }
 
-// Where the page header sits (prefs.controls): data-controls="bottom" on <body>
-// switches the flipped layout on (styles.css, "Controls at bottom"); top removes it.
+// The layout (prefs.controls), a permanent choice of two (Luke, 2026-11-30):
+// "top" = Top-down (the original, the base styles), "bottom" = Bottom-up —
+// data-controls="bottom" on <body> switches on the block in styles.css
+// ("Bottom-up layout"); top removes it.
 export function applyControlsPlace(controls, doc = globalThis.document) {
   const body = doc?.body;
   if (!body) return;

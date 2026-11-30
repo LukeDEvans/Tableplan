@@ -74,9 +74,12 @@ describe("resolveTheme", () => {
   });
   it("the icon follows the theme unless turned off", () => {
     expect(resolveTheme({ theme: "halloween" }, { now: oct }).icon).toBe("AppIconHalloween");
+    expect(resolveTheme({ theme: "christmas" }, { now: oct }).icon).toBe("AppIconChristmas");
+    expect(resolveTheme({ theme: "seasonal" }, { now: new Date(2026, 11, 10) }).icon).toBe("AppIconChristmas");
     expect(resolveTheme({ theme: "halloween", icon: false }, { now: oct }).icon).toBe("");
     expect(resolveTheme({ theme: "seasonal" }, { now: nov1 }).icon).toBe("");
-    expect(resolveTheme({ theme: "seasonal" }, { now: dec1 }).icon).toBe("");
+    expect(resolveTheme({ theme: "seasonal" }, { now: dec1 }).icon).toBe("AppIconChristmas");
+    expect(resolveTheme({ theme: "seasonal" }, { now: sep30 }).icon).toBe("");
   });
   it("every theme has a theme-color for both modes", () => {
     for (const t of Object.values(THEMES)) {

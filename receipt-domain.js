@@ -350,6 +350,10 @@ return {
       returnBy: receipt.returnBy || "",
       warrantyUntil: receipt.warrantyUntil || "",
       needsReview: Boolean(receipt.extraction && receipt.extraction.status && receipt.extraction.status !== "ok"),
+      // A scan whose read failed: kept as a receipt (photo, date) so the purchase is
+      // listed anyway; the read is retried, or the total typed in by hand
+      // (FINANCE_EVIDENCE_DESIGN.md §2.3).
+      unread: receipt.extraction?.status === "unread",
       hasImage: (receipt.imageRefs || []).length > 0,
       items: (receipt.lineItems || []).map((line) => ({ ...(line.owedBy ? { owedBy: line.owedBy } : {}), id: line.id || "", name: line.normalizedName || line.rawText, price: number(line.totalPrice), category: line.budgetCategory || "" })),
       portions: receiptFinancePortions(receipt)

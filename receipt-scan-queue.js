@@ -52,6 +52,21 @@ export function itemsToResend(queue, now = Date.now()) {
     || (i.state === "uploading" && now - Date.parse(i.at || 0) > UPLOAD_STALE_MS));
 }
 
+// A read that failed because the photo reached the server damaged: the iPhone's
+// native HTTP layer changed the bytes on upload (binary-safe-fetch.js). The fix
+// is to upload the phone's own copy again, replacing the damaged one.
+//   "Could not process image" — the reader's answer to a damaged photo
+//   "arrived damaged"         — the server's own check (photo bytes ≠ their hash)
+const DAMAGED_PHOTO_RE = /could not process image|arrived damaged/i;
+export function isDamagedPhotoError(error) {
+  return DAMAGED_PHOTO_RE.test(String(error || ""));
+}
+
+// Failed reads to repair once, on their own: a damaged photo, not yet repaired.
+export function itemsToRepair(queue) {
+  return (queue.items || []).filter((i) => i.state === "failed" && isDamagedPhotoError(i.error) && !((Number(i.repairs) || 0) >= 1));
+}
+
 // Is a read out that this device is waiting on?
 export function awaitingResults(queue) {
   return (queue.items || []).some((i) => i.state === "sent");
@@ -65,7 +80,9 @@ export function awaitingResults(queue) {
 //   attach  — { id, refs }: receipts already in the list (another device imported
 //             them first) that this device holds the photo refs for
 // Sent items with no answer after SENT_TIMEOUT_MS are marked failed too.
-export function applyScanResults(queue, scans, { existingIds = new Set(), deletedIds = new Set(), now = Date.now(), latest = "" } = {}) {
+//   unreadIds — receipts in the list that are unread placeholders: a finished
+//             read replaces them (imports with replace: true)
+export function applyScanResults(queue, scans, { existingIds = new Set(), deletedIds = new Set(), unreadIds = new Set(), now = Date.now(), latest = "" } = {}) {
   let next = { ...queue, items: [...(queue.items || [])] };
   const imports = [];
   const failed = [];
@@ -77,10 +94,11 @@ export function applyScanResults(queue, scans, { existingIds = new Set(), delete
     if (scan.status === "done" && scan.receipt) {
       if (mine) next = removeFromQueue(next, scan.id);
       if (deletedIds.has(scan.id)) continue;
-      if (existingIds.has(scan.id)) {
+      if (existingIds.has(scan.id) && !unreadIds.has(scan.id)) {
         if (mine?.refs?.length) attach.push({ id: scan.id, refs: mine.refs });
         continue;
       }
+      if (unreadIds.has(scan.id)) { imports.push({ scan, refs: mine?.refs || null, replace: true }); continue; }
       imports.push({ scan, refs: mine?.refs || null });
     } else if (scan.status === "failed" && mine) {
       next = updateInQueue(next, scan.id, { state: "failed", error: scan.error || "The receipt couldn't be read." });
@@ -95,6 +113,47 @@ export function applyScanResults(queue, scans, { existingIds = new Set(), delete
   }
   if (latest && (!next.since || latest > next.since)) next.since = latest;
   return { queue: next, imports, failed, attach };
+}
+
+// A scan whose read failed still becomes a receipt, so the purchase is listed in
+// Finance right away (FINANCE_EVIDENCE_DESIGN.md §2.3): the date it was scanned,
+// its photos and status "unread". The read is retried; a later "done" result
+// replaces it (applyScanResults → imports with replace).
+export function unreadReceiptFromQueueItem(item, { scannedBy = "" } = {}) {
+  const at = String(item?.at || "");
+  const day = /^\d{4}-\d{2}-\d{2}/.test(at) ? localDay(at) : "";
+  return {
+    id: item.id,
+    source: "scan",
+    purchaseDate: day,
+    storeName: "",
+    total: 0,
+    lineItems: [],
+    scannedBy,
+    fileRef: item.fileRef || "",
+    createdAt: at || new Date().toISOString(),
+    ...(Array.isArray(item.refs) && item.refs.length ? { imageRefs: item.refs } : {}),
+    extraction: { engine: "claude-vision", kind: "receipt", status: "unread", rawOutput: String(item.error || "").slice(0, 300), extractedAt: new Date().toISOString() },
+  };
+}
+
+// The scan's own day where the phone is (a 11 pm scan is that day, not UTC's next).
+function localDay(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+export function isUnreadReceipt(receipt) {
+  return receipt?.extraction?.status === "unread";
+}
+
+// Failed reads in the queue with no receipt in the list yet → unread receipts.
+export function unreadReceiptsToAdd(queue, existingIds = new Set(), deletedIds = new Set(), opts = {}) {
+  return (queue.items || [])
+    .filter((i) => i.state === "failed" && !existingIds.has(i.id) && !deletedIds.has(i.id))
+    .map((i) => unreadReceiptFromQueueItem(i, opts));
 }
 
 // The receipt to add for a finished read. This device's photo refs (local hashes,

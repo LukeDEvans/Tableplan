@@ -724,10 +724,16 @@
                 <button class="icon-btn plan-sidebar-toggle" type="button" id="planSidebarToggle" title="Calendars" aria-label="Toggle calendars">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
                 </button>
+                <!-- Phones: search is a magnifier button; tapping it turns the bar into
+                     the search box (Luke, 2026-11-29). Wider screens keep the box. -->
+                <button class="icon-btn plan-search-btn" type="button" id="planSearchBtn" title="Search" aria-label="Search or quick-add an event" aria-controls="planSearchInput" aria-expanded="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+                </button>
                 <div class="plan-search-wrap">
                   <input type="search" id="planSearchInput" class="plan-search-input" placeholder="Search or add…" aria-label="Search or quick-add an event" title="Search events, or press Enter to add one — e.g. &quot;standup every weekday 9am&quot; or &quot;dentist 8/14 2pm&quot;" autocomplete="off" />
                   <div class="plan-search-results" id="planSearchResults" hidden></div>
                 </div>
+                <button class="plan-view-tab plan-search-cancel" type="button" id="planSearchCancelBtn">Cancel</button>
                 <div class="plan-view-actions">
                   <select class="plan-view-select" id="planViewSelect" aria-label="Calendar view">
                     <option value="month">Month</option>
@@ -763,10 +769,15 @@
               <button class="icon-btn mail-sidebar-toggle" type="button" id="newsSidebarToggle" title="Saved articles" aria-label="Saved articles" aria-controls="newsSidebar" aria-expanded="false">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
               </button>
-              <div class="mail-search-wrap">
+              <!-- Search is a button mirroring the ☰ (Luke, 2026-11-29); the box only
+                   opens over the header row while searching. -->
+              <div class="mail-search-wrap news-search-wrap" id="newsSearchWrap" hidden>
                 <svg class="mail-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
                 <input class="mail-search-input" id="newsSearchInput" type="search" placeholder="Search news" aria-label="Search news" />
               </div>
+              <button class="icon-btn news-search-toggle" type="button" id="newsSearchToggle" title="Search news" aria-label="Search news" aria-controls="newsSearchWrap" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+              </button>
             </div>
             <div class="article-layout">
               <nav class="article-sidebar news-sidebar" id="newsSidebar" aria-label="Saved articles"></nav>
@@ -959,7 +970,7 @@
         </section>
       </main>
 
-      <dialog class="recipe-dialog auth-dialog context-settings-dialog" id="contextSettingsDialog">
+      <dialog class="recipe-dialog auth-dialog context-settings-dialog settings-window" id="contextSettingsDialog">
         <div class="recipe-form">
           <div class="dialog-head">
             <div class="dialog-head-title-row">
@@ -967,18 +978,13 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
               </button>
               <h2 id="contextSettingsTitle">Settings</h2>
+              <span class="dialog-head-info" id="contextSettingsTitleInfo"></span>
             </div>
             <button class="icon-btn" id="closeContextSettingsBtn" type="button" title="Close" aria-label="Close">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
             </button>
           </div>
           <div class="context-settings-body" id="contextSettingsBody"></div>
-          <div class="dialog-actions">
-            <span></span>
-            <div>
-              <button class="primary-btn" type="button" id="doneContextSettingsBtn">Done</button>
-            </div>
-          </div>
         </div>
       </dialog>
 
@@ -2195,7 +2201,7 @@
       </div>
     </dialog>
 
-    <dialog class="recipe-dialog admin-data-dialog" id="adminUsersDialog">
+    <dialog class="recipe-dialog admin-data-dialog settings-window" id="adminUsersDialog">
       <div class="recipe-form">
         <div class="dialog-head">
           <div class="dialog-head-title-row">
@@ -2212,7 +2218,7 @@
       </div>
     </dialog>
 
-    <dialog class="recipe-dialog admin-data-dialog" id="adminHouseholdsDialog">
+    <dialog class="recipe-dialog admin-data-dialog settings-window" id="adminHouseholdsDialog">
       <div class="recipe-form">
         <div class="dialog-head">
           <div class="dialog-head-title-row">
@@ -2924,37 +2930,27 @@
       </div>
     </dialog>
 
-    <dialog class="recipe-dialog restore-dialog" id="restoreDialog">
+    <dialog class="recipe-dialog restore-dialog settings-window" id="restoreDialog">
       <div class="recipe-form">
         <div class="dialog-head">
           <div class="dialog-head-title-row">
             <button class="icon-btn context-settings-back-btn" data-settings-back type="button" title="Back to Settings" aria-label="Back to Settings" hidden>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
             </button>
-            <div>
-              <p class="muted-label">Backup</p>
-              <h2>Restore backup</h2>
-            </div>
+            <h2>Restore Backup</h2>
+            <button type="button" class="settings-info-btn" data-settings-info="restore" aria-expanded="false" aria-controls="settings-info-restore" aria-label="About backups">i</button>
           </div>
           <button class="icon-btn" id="closeRestoreBtn" type="button" title="Close" aria-label="Close">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
           </button>
+          <div class="settings-info-pop" id="settings-info-restore" role="note" hidden>The app saves a cloud backup about once an hour while it's open, and keeps the recent ones. Tap a backup to see what it would bring back. "Merge missing" only adds back things you no longer have; "Replace all" swaps everything for the backup.</div>
         </div>
-        <div id="restoreCloudList" hidden></div>
-        <div id="restoreBackupList" hidden></div>
-        <label id="restoreFileLabel">
-          Choose a backup file
-          <input id="restoreFileInput" type="file" accept="application/json,.json" />
-        </label>
-        <div class="restore-preview" id="restorePreview">
-          Select a backup above to preview what will be restored.
-        </div>
-        <div class="dialog-actions">
-          <span></span>
-          <div>
-            <button class="secondary-btn" type="button" id="cancelRestoreBtn">Cancel</button>
-            <button class="secondary-btn" type="button" id="fullRestoreBtn" disabled>Replace all data</button>
-            <button class="primary-btn" type="button" id="mergeRestoreBtn" disabled>Merge missing items</button>
+        <div id="restoreCloudList"></div>
+        <div class="restore-detail" id="restoreDetail" hidden>
+          <div class="restore-preview" id="restorePreview" hidden></div>
+          <div class="restore-actions">
+            <button class="primary-btn" type="button" id="mergeRestoreBtn" disabled>Merge missing</button>
+            <button class="secondary-btn" type="button" id="fullRestoreBtn" disabled>Replace all</button>
           </div>
         </div>
       </div>

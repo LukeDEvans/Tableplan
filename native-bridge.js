@@ -246,7 +246,7 @@ export function nativeShareToken() {
 }
 
 // Home-screen icon (AppIcon plugin): get() → { name }, set({ name }) where name
-// "" = the default icon, "AppIconHalloween" = the seasonal one. null in a
+// "" = the default icon, "AppIconHalloween" / "AppIconChristmas" = a seasonal one. null in a
 // browser/PWA or an app build from before the plugin existed. theme.js decides
 // which icon the chosen theme wants.
 let _appIcon;
@@ -406,6 +406,25 @@ export function nativePhotoLibrary() {
     _photoLibrary = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("PhotoLibrary")) ? p : null;
   } catch { _photoLibrary = null; }
   return _photoLibrary;
+}
+
+// Call Test (CallTest plugin, CALLS_DESIGN.md §3 step 0): the native iOS call
+// screen (CallKit) for the throwaway call check — reportIncoming({ afterSecs, video,
+// name }), startOutgoing({ name, video }), connected(), end(), status() →
+// { thermal, battery, appState, callKit, onMac }, and "callEvent" listeners. null in a
+// browser or an app build from before the plugin.
+let _callTest;
+export function nativeCallTest() {
+  if (_callTest !== undefined) return _callTest;
+  try {
+    if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
+      _callTest = null;
+      return _callTest;
+    }
+    const p = registerPlugin("CallTest");
+    _callTest = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("CallTest")) ? p : null;
+  } catch { _callTest = null; }
+  return _callTest;
 }
 
 // Apple Health (LiveHealth plugin, HEALTH_DESIGN.md §3): available(), status(),

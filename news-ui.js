@@ -814,6 +814,29 @@ export function createNewsModule(deps) {
     updateTopButton();
   }
 
+  const searchOpen = () => !!$("newsSearchWrap") && !$("newsSearchWrap").hidden;
+  function openSearch() {
+    const wrap = $("newsSearchWrap");
+    if (!wrap) return;
+    if (sectionMenuOpen) setSectionMenu(false);
+    wrap.hidden = false;
+    $("newsMainPage")?.querySelector(".news-topbar")?.classList.add("is-searching");
+    $("newsSearchToggle")?.setAttribute("aria-expanded", "true");
+    $("newsSearchInput")?.focus();
+  }
+  function closeSearch() {
+    const wrap = $("newsSearchWrap");
+    if (!wrap || wrap.hidden) return;
+    wrap.hidden = true;
+    $("newsMainPage")?.querySelector(".news-topbar")?.classList.remove("is-searching");
+    $("newsSearchToggle")?.setAttribute("aria-expanded", "false");
+    const input = $("newsSearchInput");
+    if (input && input.value) {
+      input.value = "";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
+
   function openSidebar() {
     const sb = $("newsSidebar");
     if (!sb) return;
@@ -896,8 +919,11 @@ export function createNewsModule(deps) {
         ${group("Muted", "Never shown in For you.", learned.muted, "data-news-unmute")}
         <button type="button" class="news-more news-learned-reset${armed ? " is-armed" : ""}" data-news-reset>${armed ? "Tap again to reset" : "Reset what News has learned"}</button>`;
     }
-    return `<div class="news-scroll">
-      <div class="news-head"><h2 class="news-title">What News has learned</h2></div>
+    // Same header row as the sections, so the title lines up with ‹ and search.
+    return `<div class="news-section-bar is-static"><span class="news-section-peek" aria-hidden="true"></span>
+        <h2 class="news-title"><span class="news-section-btn">What News has learned</span></h2>
+        <span class="news-section-peek" aria-hidden="true"></span></div>
+      <div class="news-scroll">
       <div class="news-head-sub">Remove anything that's off. Your favorite teams come from Scores.</div>
       ${body}
     </div>`;
@@ -938,7 +964,9 @@ export function createNewsModule(deps) {
     const list = headerList();
     const prev = stepView(list, view, -1), next = stepView(list, view, 1);
     const peek = (v, dir) => v
-      ? `<button type="button" class="news-section-peek is-${dir < 0 ? "prev" : "next"}" data-news-step="${dir}" tabindex="-1" aria-label="${esc(viewLabel(v))}"><span>${esc(viewLabel(v))}</span></button>`
+      // Just a small gray arrow beside the title (Luke, 2026-11-29) — the cue that
+      // the header swipes; the neighbour's name stays in the button's label.
+      ? `<button type="button" class="news-section-peek is-${dir < 0 ? "prev" : "next"}" data-news-step="${dir}" tabindex="-1" aria-label="${esc(viewLabel(v))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${dir < 0 ? "m15 5-7 7 7 7" : "m9 5 7 7-7 7"}"/></svg></button>`
       : `<span class="news-section-peek" aria-hidden="true"></span>`;
     const slide = slideDir ? ` is-slide-${slideDir > 0 ? "next" : "prev"}` : "";
     slideDir = 0;
@@ -1104,6 +1132,17 @@ export function createNewsModule(deps) {
     wirePullToRefresh($("newsContent"), refreshAll);
     // Search runs on the server (titles across the whole window), debounced.
     // The Saved list, once it has been opened, filters on the device as well.
+    // The search button (Luke, 2026-11-29) opens the box over the header row; it
+    // closes again from the button (which also clears the search), Escape, or
+    // leaving the box empty.
+    $("newsSearchToggle")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (searchOpen()) closeSearch(); else openSearch();
+    });
+    $("newsSearchInput")?.addEventListener("blur", () => {
+      // Let a tap on the button itself run first (it closes and clears).
+      setTimeout(() => { if (!String(query || "").trim() && document.activeElement !== $("newsSearchInput")) closeSearch(); }, 150);
+    });
     $("newsSearchInput")?.addEventListener("input", (e) => {
       query = e.target.value;
       clearTimeout(searchTimer);
@@ -1252,6 +1291,7 @@ export function createNewsModule(deps) {
       if (e.key !== "Escape" || !isActive()) return;
       if (openMenuId) { openMenuId = null; renderContent(); }
       else if (sectionMenuOpen) { setSectionMenu(false); $("newsContent")?.querySelector("[data-news-section-btn]")?.focus(); }
+      else if (searchOpen()) { closeSearch(); $("newsSearchToggle")?.focus(); }
       else if (sidebarOpen()) closeSidebar();
     });
     document.addEventListener("visibilitychange", () => {

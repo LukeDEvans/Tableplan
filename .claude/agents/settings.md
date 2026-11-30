@@ -47,13 +47,14 @@ so flag changes to them (CLAUDE.md "Shared infrastructure — flag, don't silent
 
 ## Decisions (Luke) — keep these true
 - **Settings list** (2026-10-14): Display, Pages, Household, Mail AI, Voice, Export My Data;
-  Admin: Global Pages, Users, Households, Restore Backup, API Usage, Beta (Assistant, AI
-  Action Log, Link Test). Every subsection has a back arrow to its parent. The gear menu's
+  Admin: Global Pages, Users, Households, Restore Backup, Beta (Assistant, AI
+  Action Log, Link Test). (API Usage removed 2026-11-29: it only counted this device's calls.) Every subsection has a back arrow to its parent. The gear menu's
   "User" is "User Profile".
 - **Removed, don't bring back:** Notifications panel (the reminders switch lives in the
   Calendar's Add Calendar window), the weekly review Email, Mail Reading, Import from AI
   Chat, Location Services, Backup Health, App Name, AI Notes, Siri/Alexa voice commands,
-  the legacy iCal calendar editor, the Apple Music settings panel (Apple Music itself
+  the legacy iCal calendar editor, API Usage, Restore Backup's file picker and "Backups on
+  this Mac" list (cloud only, 2026-11-29), the Apple Music settings panel (Apple Music itself
   stays, always on), the old full-page Settings, the Household/Personal scope switch
   (replaced by views). Recipe trash is "Recently deleted" in the Recipe Box.
 - **Page settings live on their pages** where Luke moved them: Finance has none in Settings
@@ -68,8 +69,29 @@ so flag changes to them (CLAUDE.md "Shared infrastructure — flag, don't silent
   list (4.5:1). Display is per view for the admin; Settings › Display edits the view on
   screen and says which. The iPhone icon follows the primary view only.
 - Conventions for every settings screen: saves as you change it (house `live-toggle`,
-  `persist()`), no Save/Cancel except for forms editing a list item; one line saying what
-  a row does, longer write-ups behind an (i); nothing scrolls sideways at ~360px.
+  `persist()`), no Save/Cancel except for forms editing a list item; nothing scrolls
+  sideways at ~360px.
+- **(2026-11-29) Descriptions live behind (i) buttons** — no subtext under titles/rows or
+  notes at a section's end (the app-wide rule in CLAUDE.md › UI conventions; helpers
+  `infoHeading` / `infoRowText` / `setContextSettingsTitleInfo`). Status lines stay shown.
+- **(2026-11-29) Settings windows** (`.settings-window`): title, back arrow and ✕ pinned at
+  the top; no Done button at the bottom. Restore Backup is one scrolling list of cloud
+  backups grouped by day, preview + Merge/Replace opening under the tapped backup; no Cancel.
+- **(2026-11-29) Display:** the logo itself is the upload button (bold outline, pencil
+  badge; "Use the sailboat" when custom); **Your teams** (ranking + game-day switches) is
+  its own window (`display-teams`, back to Display).
+- **(2026-11-30) Two layouts, both permanent:** Display › **Layout** is a Top-down |
+  Bottom-up picker (`displayPrefs.controls` = `"top"` | `"bottom"`; Top-down is the
+  default). Luke keeps improving Bottom-up but must always be able to go back, so
+  **Bottom-up is built only inside styles.css's "Bottom-up layout" block, every selector
+  hanging off `[data-controls="bottom"]`**, and JS differences gate on
+  `controls === "bottom"` — never by changing the base (Top-down) styles.
+  `test/theme-layouts.test.js` enforces the CSS half; run `npm run qa:layouts` after
+  any layout change (it checks Top-down on every page, then Bottom-up).
+- **(2026-11-29) Pages lists** (Pages, Household › Members can access, Global Pages) all
+  come from `PAGE_ACCESS_GROUPS`, in page-menu order; a menu page with no row fails
+  `test/architecture-page-groups.test.js`. Household: **Add/Edit** button; **Invite someone**
+  lives inside Add/Edit, under "+ Add member".
 
 ## Not built yet (SETTINGS_AUDIT §6, step 2)
 The `SETTINGS_REGISTRY` (id, label, group, owning agent, scope you/household/device,

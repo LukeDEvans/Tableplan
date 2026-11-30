@@ -36,9 +36,11 @@ export function createScanImages({ storage, cloudClient = null, userId = "person
     // Store one prepared scan image locally (always) + in the backstop (when a cloud
     // client is configured). Returns the small `ref` to persist on the receipt so
     // another device can fetch it later — or null when there's nothing to store.
-    async saveImage(recordId, index, bytes, mimeType = "image/jpeg") {
+    // overwrite: replace the cloud copy even if one exists at that path (repairing
+    // a photo the iPhone uploaded damaged; see binary-safe-fetch.js).
+    async saveImage(recordId, index, bytes, mimeType = "image/jpeg", { overwrite = false } = {}) {
       if (!recordId || !bytes || !bytes.length) return null;
-      const asset = await store.putBytes(scanBlobId(recordId, index), bytes, { mimeType, ownership: "owned" });
+      const asset = await store.putBytes(scanBlobId(recordId, index), bytes, { mimeType, ownership: "owned", overwrite });
       const cloud = (asset.locations || []).find((l) => l.kind === "cloud");
       return { index, hash: asset.hash, size: asset.size, mimeType, cloud: cloud ? { bucket: cloud.bucket, path: cloud.path } : null };
     },
