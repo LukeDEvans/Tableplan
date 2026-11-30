@@ -128,6 +128,12 @@ open News → Scores. Scores has no menu entry of its own.
   to Scores; no wrap-around. Sections and papers left the sidebar; it holds
   only the Saved list (the Saved view is gone; old links open the sidebar). QA:
   `npm run qa:news-header`.
+- **One header row (Luke, 2026-11-29):** no "Search news" bar — a square search button
+  on the right mirrors the ☰/‹ button on the left, and the section title sits between
+  them on the same line (the button row lies over the section header). The neighbouring
+  sections show as small gray ‹ › arrows only (names kept in their labels). The search
+  button opens the box over the row; the button (which also clears), Escape, or leaving
+  it empty closes it.
 - **Front page + For you, blended (Luke, 2026-11-20; NEWS_FRONT_PAGE_DESIGN.md §12):**
   one page — **Top stories** chosen by importance (`rankFrontFor`: the angle the person
   reads most stands for an event; up to 2 near-misses with strong interest lifted, a

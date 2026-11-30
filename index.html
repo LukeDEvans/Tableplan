@@ -769,10 +769,15 @@
               <button class="icon-btn mail-sidebar-toggle" type="button" id="newsSidebarToggle" title="Saved articles" aria-label="Saved articles" aria-controls="newsSidebar" aria-expanded="false">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
               </button>
-              <div class="mail-search-wrap">
+              <!-- Search is a button mirroring the ☰ (Luke, 2026-11-29); the box only
+                   opens over the header row while searching. -->
+              <div class="mail-search-wrap news-search-wrap" id="newsSearchWrap" hidden>
                 <svg class="mail-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
                 <input class="mail-search-input" id="newsSearchInput" type="search" placeholder="Search news" aria-label="Search news" />
               </div>
+              <button class="icon-btn news-search-toggle" type="button" id="newsSearchToggle" title="Search news" aria-label="Search news" aria-controls="newsSearchWrap" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+              </button>
             </div>
             <div class="article-layout">
               <nav class="article-sidebar news-sidebar" id="newsSidebar" aria-label="Saved articles"></nav>
