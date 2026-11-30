@@ -113,6 +113,16 @@ as security-critical.
   isn't readable. Envelope limits (`LIMITS`) must keep the largest envelope under the
   ciphertext cap.
 
+## Calls (CALLS_DESIGN.md — agreed 2026-11-29, not built)
+- Calls ride on messaging: offers/answers are a sealed `call` envelope type; a per-call
+  key encrypts the fast signals on a private Realtime channel. 1:1 and groups up to 4
+  (mesh), same contacts as Messages, CallKit + VoIP push on the iPhone, Cloudflare TURN.
+- **Step 0 test only so far:** `messaging/call-test.js` (Settings › Beta › Call Test,
+  admin) with the `CallTest` plugin in `MainViewController.swift` and
+  `migrations/2026-11-29-call-test.sql`. Throwaway — plain JSON signaling, STUN only.
+  QA: `npm run qa:call-test`. Delete it (and the two `calltest:` realtime policies) when
+  the real calls build replaces it.
+
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a

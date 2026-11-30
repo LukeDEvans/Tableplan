@@ -1,4 +1,5 @@
 import * as LiveGroceryCatalog from './grocery-catalog.js';
+import { binarySafeFetch } from "./binary-safe-fetch.js";
 import { historySortOptions, resolveHistorySort, nextHistorySort, sortHistoryLogs, formatLogSpeed } from './exercise-history.js';
 import { fileHealthWorkout, healthLogFields, healthInbox, ringFractions, ringWeek, healthLogSummary, activityLabel, HEALTH_ACTIVITIES } from './health-workouts.js';
 import { safeUrl, isSafeHref, isSafeSrc, parseInertHtml, scrubActiveAttributes, sanitizeUntrustedHtml } from './html-sanitize.js';
@@ -70,7 +71,7 @@ import { proposeGoogleLinks, appCalendarIdForGoogle, buildSeveranceReport, googl
 import { gcalApi, loadGcalCache, saveGcalCache, buildEventsRequest, applyEventsResponse, cacheEntriesFor, reconcileGoogleLinks, readdAppCalendarId, panelRows as gcalPanelRows, feedEventsFor } from './calendar/google-client.js';
 import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './finance-review-gesture.js';
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.js';
 import { reminderInstances, legacyReminderFolds, reminderSelectValue, reminderValueFromSelect, googleReminderKey, reminderDescription, normalizeReminderValue } from './calendar/reminders.js';
@@ -2108,6 +2109,7 @@ const _groceries = createGroceriesModule({
   canMarkPersonal: () => currentViewList().includes("personal"),
   showPersonalReceipts: () => currentViewKey() === "personal",
   onReceiptsMerged: (...a) => relinkMergedReceiptFiles(...a),
+  loadReceiptDocumentBytes: (...a) => loadReceiptDocumentBytes(...a),
   handOff: (...a) => handOff(...a),
   getHomeLocation: () => homeLocation(),
   getActiveAppArea: () => activeAppArea,
@@ -2975,7 +2977,7 @@ function bindEvents() {
   }));
   elements.contextSettingsBackBtn.addEventListener("click", () => renderContextSettingsDialog(elements.contextSettingsBackBtn.dataset.parent || "general"));
   elements.doneContextSettingsBtn.addEventListener("click", () => elements.contextSettingsDialog.close());
-  elements.contextSettingsDialog.addEventListener("close", () => stopVoicePreview());
+  elements.contextSettingsDialog.addEventListener("close", () => { stopVoicePreview(); closeCallTest(); });
   elements.contextSettingsBody.addEventListener("click", handleContextSettingsAction);
   elements.contextSettingsBody.addEventListener("change", handleContextSettingsChange);
   // Right-click label/sub/account management inside the Accounts panel (mirrors
@@ -3537,7 +3539,7 @@ async function initializeSupabaseAuth() {
   const oauthFailure = oauthReturnError(window.location.href);
   if (oauthFailure) history.replaceState(null, "", stripOauthReturnError(window.location.href));
 
-  supabaseClient = window.supabase.createClient(supabaseBaseUrl(), supabaseConfig().anonKey);
+  supabaseClient = window.supabase.createClient(supabaseBaseUrl(), supabaseConfig().anonKey, { global: { fetch: binarySafeFetch() } });
   const { data, error } = await supabaseClient.auth.getSession();
   if (error) {
     authCheckCompleted = true;
@@ -4384,6 +4386,7 @@ function setupDiagnostics() {
     },
     financeMoveSeedForQa: (accounts) => { if (!localDevMode) return null; state.financeAccounts = normalizeFinanceAccounts(accounts, createId); return true; },
     financeAccountsForQa: () => (localDevMode ? JSON.parse(JSON.stringify(state.financeAccounts || [])) : null),
+    financeStateForQa: (key) => (localDevMode ? JSON.parse(JSON.stringify(state[key] ?? null)) : null),
     personalFinanceFlagForQa: () => (localDevMode ? hasPersonalFinance : null),
     financeRecheckLinkForQa: () => (localDevMode ? checkFinanceLinkStatus() : null),
     financeSeedAccount: () => {
@@ -4847,7 +4850,7 @@ async function toggleAuth() {
     return;
   }
   if (!supabaseClient && canUseCloudStorage() && window.supabase?.createClient) {
-    supabaseClient = window.supabase.createClient(supabaseBaseUrl(), supabaseConfig().anonKey);
+    supabaseClient = window.supabase.createClient(supabaseBaseUrl(), supabaseConfig().anonKey, { global: { fetch: binarySafeFetch() } });
   }
 
   if (authSession?.access_token) {
@@ -19451,6 +19454,30 @@ async function queueReceiptForDocuments(files, { camera = false, receiptId = "" 
   fileWaitingReceipts(scope).catch(() => {}); // now; whatever fails waits for the next try
 }
 
+// A receipt's photo from its Document copy (Household › Receipts, linked by
+// source.receiptId), made scan-sized again. Used to repair a scan whose uploaded
+// photo arrived damaged when this phone no longer has its own copy
+// (FINANCE_EVIDENCE_DESIGN.md §1). Bytes or null.
+async function loadReceiptDocumentBytes(receiptId) {
+  if (!receiptId || localDevMode || !authSession?.user?.id || !userGroup?.id) return null;
+  const [{ createEverydayLibrary }, { createDocumentsStorage, edgePresigner }, { createRestTransport }] = await Promise.all([
+    import("./documents/everyday.js"), import("./documents/storage.js"), import("./messaging/server.js"),
+  ]);
+  const library = createEverydayLibrary({
+    transport: createRestTransport({ baseUrl: () => supabaseBaseUrl(), headers: () => supabaseHeaders() }),
+    storage: createDocumentsStorage({ presign: edgePresigner({ functionsUrl: `${supabaseBaseUrl()}/functions/v1`, getToken: async () => authSession?.access_token || "" }), tier: "everyday" }),
+  });
+  for (const scope of [userGroup.id, `u-${authSession.user.id}`]) {
+    const file = (await library.files(scope).catch(() => [])).find((f) => String(f?.source?.receiptId || "") === String(receiptId) && /^image\//.test(f.mime || ""));
+    if (!file) continue;
+    const { bytes, mime } = await library.open(scope, file.id);
+    if (!bytes?.length) continue;
+    const prepared = await prepareScanImage(new Blob([bytes], { type: mime || "image/jpeg" }), {}, { maxDimension: 1600, quality: 0.82 });
+    return new Uint8Array(await prepared.arrayBuffer());
+  }
+  return null;
+}
+
 // Files this device's waiting receipts into the household's everyday Receipts folder.
 // One run at a time (Web Locks keep a second tab out too). Returns { filed, failed, dropped }.
 let receiptFiling = null;
@@ -20124,6 +20151,38 @@ function renderLinkTestPanel() {
   });
 }
 
+// Call Test (Settings › Beta, admin; CALLS_DESIGN.md §3). messaging/call-test.js does
+// the call; this only mounts it. Signaling uses a private Realtime channel for the
+// household (else just me), checked by doc_can_access (migrations/2026-11-29-call-test.sql).
+let callTestHandle = null;
+function closeCallTest() {
+  if (!callTestHandle) return;
+  try { callTestHandle.destroy(); } catch { /* gone */ }
+  callTestHandle = null;
+}
+async function renderCallTestPanel() {
+  closeCallTest();
+  const body = elements.contextSettingsBody;
+  const { mountCallTest } = await import("./messaging/call-test.js");
+  if (contextSettingsKind !== "call-test") return;
+  const scope = userGroup?.id || (authSession?.user?.id ? `u-${authSession.user.id}` : "");
+  if (!scope || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection !== "function") {
+    body.innerHTML = `<p class="settings-panel-note">${!scope ? "Sign in to use the call test." : "This device can't make WebRTC calls."}</p>`;
+    return;
+  }
+  const ua = navigator.userAgent || "";
+  const deviceLabel = isNativeApp() ? (/Macintosh/.test(ua) || navigator.maxTouchPoints === 0 ? "Mac app" : "iPhone") : (/Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser");
+  body.innerHTML = `<div data-call-test></div>`;
+  callTestHandle = mountCallTest(body.querySelector("[data-call-test]"), {
+    openChannel: (topic, handlers) => openLiveDocChannel(topic, handlers),
+    scope,
+    native: nativeCallTest(),
+    deviceLabel,
+    escapeHtml,
+    toast: (text) => showMailToast(text),
+  });
+}
+
 // Photos Check (Settings › Beta, admin; PHOTOS_DESIGN.md §12 step 1). The iPhone's
 // PhotoLibrary plugin counts the library (photos, videos, screenshots, sizes, how many
 // originals are on the phone vs only in iCloud); photos/probe.js turns that into the
@@ -20491,7 +20550,7 @@ async function forgetPhotoSyncDevice() {
 }
 
 // Where a Settings panel's back arrow goes (anything not listed → the main list).
-const SETTINGS_PANEL_PARENT = { assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "assistant-keys": "beta" };
+const SETTINGS_PANEL_PARENT = { assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "call-test": "beta", "assistant-keys": "beta" };
 // Settings › Beta › Connected Assistants (assistant-connectors-ui.js).
 const assistantConnectorsPanel = createAssistantConnectorsPanel({
   baseUrl: () => supabaseBaseUrl(),
@@ -20554,6 +20613,7 @@ function pageAccessListTemplate({ attr, isOn, isLocked = () => false }) {
 
 function renderContextSettingsDialog(kind) {
   if (kind !== "voice") stopVoicePreview(); // leaving the Voice panel silences any preview
+  if (kind !== "call-test") closeCallTest(); // leaving Call Test hangs up
   contextSettingsKind = kind;
   const titles = {
     general: "Settings",
@@ -20575,6 +20635,7 @@ function renderContextSettingsDialog(kind) {
     "beta": "Beta",
     "link-test": "Link Test",
     "photos-check": "Photos Check",
+    "call-test": "Call Test",
     "apple-health": "Apple Health",
     "assistant-keys": "Connected Assistants",
     "ai-log": "AI Action Log"
@@ -20629,6 +20690,7 @@ function renderContextSettingsDialog(kind) {
         <button type="button" data-context-settings-action="ai-log">AI Action Log</button>
         <button type="button" data-context-settings-action="link-test">Link Test</button>
         <button type="button" data-context-settings-action="photos-check">Photos Check</button>
+        <button type="button" data-context-settings-action="call-test">Call Test</button>
         <button type="button" data-context-settings-action="assistant-keys">Connected Assistants</button>
       </div>
     `;
@@ -20652,6 +20714,13 @@ function renderContextSettingsDialog(kind) {
 
   if (kind === "photos-check") {
     renderPhotosCheckPanel();
+    return;
+  }
+
+  // Call Test (admin, CALLS_DESIGN.md §3 step 0): a throwaway WebRTC call to check
+  // locked-phone / background audio and the iOS call screen before calls are built.
+  if (kind === "call-test") {
+    renderCallTestPanel();
     return;
   }
 
@@ -21564,6 +21633,7 @@ function handleContextSettingsAction(event) {
     "beta": () => renderContextSettingsDialog("beta"),
     "link-test": () => renderContextSettingsDialog("link-test"),
     "photos-check": () => renderContextSettingsDialog("photos-check"),
+    "call-test": () => renderContextSettingsDialog("call-test"),
     "assistant-keys": () => renderContextSettingsDialog("assistant-keys"),
     "paper-signin": () => signInToArticlePaper(SUBSCRIBER_PAPERS.find((p) => p.key === button.dataset.paper)),
     "paper-signout": async () => {
@@ -30013,7 +30083,7 @@ function planEventPillTemplate(event) {
 // (and start time for timed events) when the cell is wide enough, collapsing to
 // a bare colour dot on phones (see .plan-month-chip CSS). All-day chips fill
 // with the event colour. Personal single-day events stay draggable.
-function planMonthChipTemplate(event) {
+function planMonthChipTemplate(event, extraClass = "") {
   const personal = !event.source || event.source === "personal";
   const movable = personal && !event.recurrence && !event.occurrenceOf;
   const occMovable = personal && event.recurrence && event.occurrenceOf;
@@ -30021,7 +30091,7 @@ function planMonthChipTemplate(event) {
   const timeLabel = (!event.allDay && event.startTime) ? planFormatTime(event.startTime) : "";
   const tip = `${timeLabel ? timeLabel + " · " : ""}${event.title || ""}`;
   const recur = (event.recurrence || event.occurrenceOf) ? '<span class="plan-month-chip-recur" aria-hidden="true">↻</span>' : "";
-  const cls = `plan-month-chip${event.allDay ? " is-allday" : ""}${movable || occMovable ? " is-movable" : ""}`;
+  const cls = `plan-month-chip${event.allDay ? " is-allday" : ""}${movable || occMovable ? " is-movable" : ""}${extraClass}`;
   return `<span class="${cls}" style="--evt-color:${escapeHtml(event.color || PLAN_COLORS[0])}" ` +
     `data-plan-event-id="${escapeHtml(event.id)}" data-plan-event-date="${escapeHtml(event.date || "")}" data-plan-event-source="${escapeHtml(event.source || "")}" data-plan-event-layer="${escapeHtml(event.layerView || "")}" ` +
     `data-tip="${escapeHtml(tip)}" tabindex="0" role="button" aria-label="${escapeHtml(tip)}"${dragAttrs}>` +
@@ -30075,10 +30145,22 @@ function renderPlanMonthView() {
     const eventChips = dayEvts.filter((e) => !planIsTaskEvent(e));
     const taskCount = dayEvts.length - eventChips.length;
     // Cap so busy days can't silently clip; the remainder shows as "+N".
-    // 5 titled rows fit a desktop cell, and the chips collapse to dots on phones.
+    // 5 titled rows fit a desktop cell. On phones the chips are dots in a
+    // 4-wide grid: 2 beside the date, then two rows of 4 — ten slots shared by
+    // the payday dot, the events and the hollow task dot (Luke, 2026-11-29).
+    // More than fits: the last slot becomes a small "+".
     const MONTH_CHIP_CAP = 5;
-    const shown = eventChips.slice(0, MONTH_CHIP_CAP);
-    const hidden = eventChips.length - shown.length;
+    const PHONE_SLOTS = 10;
+    const phoneRoom = PHONE_SLOTS - (paydaysByDay[key]?.length ? 1 : 0) - (taskCount ? 1 : 0);
+    const phoneOverflow = eventChips.length > phoneRoom;
+    const phoneShown = phoneOverflow ? phoneRoom - 1 : eventChips.length;
+    const shown = eventChips.slice(0, Math.max(MONTH_CHIP_CAP, phoneShown));
+    const hidden = Math.max(0, eventChips.length - MONTH_CHIP_CAP);
+    const chipsHtml = shown.map((e, i) => {
+      const extra = `${i >= MONTH_CHIP_CAP ? " is-desk-extra" : ""}${i >= phoneShown ? " is-phone-extra" : ""}`;
+      return planMonthChipTemplate(e, extra);
+    }).join("");
+    const phoneMore = phoneOverflow ? `<span class="plan-month-more-dot" aria-hidden="true">+</span>` : "";
     const taskChip = taskCount ? `<span class="plan-month-task-count" role="button" tabindex="0" aria-label="${taskCount} task${taskCount > 1 ? "s" : ""} — open day" title="${taskCount} task${taskCount > 1 ? "s" : ""}"><span aria-hidden="true">☑ ${taskCount}</span></span>` : "";
     const ariaParts = [];
     if (eventChips.length) ariaParts.push(`${eventChips.length} event${eventChips.length > 1 ? "s" : ""}`);
@@ -30090,7 +30172,7 @@ function renderPlanMonthView() {
         <span class="plan-day-number">${date.getDate()}</span>
       </div>
       ${paydayDotHtml(paydaysByDay[key])}
-      ${(shown.length || hidden || taskChip) ? `<div class="plan-month-events">${shown.map(planMonthChipTemplate).join("")}${hidden ? `<span class="plan-month-more" role="button" aria-label="${hidden} more — open day">+${hidden}</span>` : ""}${taskChip}</div>` : ""}
+      ${(shown.length || hidden || taskChip) ? `<div class="plan-month-events">${chipsHtml}${hidden ? `<span class="plan-month-more" role="button" aria-label="${hidden} more — open day">+${hidden}</span>` : ""}${phoneMore}${taskChip}</div>` : ""}
     </div>`;
   }).join("");
   // Phones (Luke, 2026-10-26, option C): the grid stays dots only and the
@@ -31563,9 +31645,33 @@ function initPlanCalListDelegation() {
       const box = document.getElementById("planSearchResults");
       if (box) box.hidden = true;
       searchInput.value = "";
+      document.querySelector(".plan-cal-toolbar")?.classList.remove("is-searching");
       openPlanEventDialog(parsed.date, null, { title: parsed.title, allDay: parsed.allDay, startTime: parsed.startTime, endTime: parsed.endTime, recurrence: parsed.recurrence });
     });
   }
+  // Phones (Luke, 2026-11-29): search is a magnifier button. Tapping it turns the
+  // bar into the search box (CSS: .plan-cal-toolbar.is-searching); Cancel, or
+  // leaving an empty box, turns it back. Wider screens always show the box.
+  const toolbar = document.querySelector(".plan-cal-toolbar");
+  const searchBtn = document.getElementById("planSearchBtn");
+  const setPlanSearching = (on) => {
+    if (!toolbar) return;
+    toolbar.classList.toggle("is-searching", on);
+    searchBtn?.setAttribute("aria-expanded", on ? "true" : "false");
+    if (on) { searchInput?.focus(); return; }
+    if (searchInput) searchInput.value = "";
+    const box = document.getElementById("planSearchResults");
+    if (box) { box.hidden = true; box.innerHTML = ""; }
+  };
+  searchBtn?.addEventListener("click", () => setPlanSearching(true));
+  // pointerdown (not click) so the input's blur below doesn't close it first.
+  document.getElementById("planSearchCancelBtn")?.addEventListener("pointerdown", (e) => { e.preventDefault(); setPlanSearching(false); });
+  document.getElementById("planSearchCancelBtn")?.addEventListener("click", () => setPlanSearching(false));
+  searchInput?.addEventListener("blur", () => setTimeout(() => {
+    const box = document.getElementById("planSearchResults");
+    if (toolbar?.classList.contains("is-searching") && !searchInput.value.trim() && !(box && box.matches(":hover"))) setPlanSearching(false);
+  }, 150));
+  searchInput?.addEventListener("keydown", (e) => { if (e.key === "Escape") setPlanSearching(false); });
   // Top-bar controls are static markup wired once here (renderPlanPage no longer
   // rebuilds the top bar, so these listeners persist).
   document.getElementById("planSidebarToggle")?.addEventListener("click", togglePlanSidebar);
@@ -31922,6 +32028,7 @@ function renderPlanSearch(q) {
       box.hidden = true;
       const input = document.getElementById("planSearchInput");
       if (input) input.value = "";
+      document.querySelector(".plan-cal-toolbar")?.classList.remove("is-searching");
       setWeekToolsMode("plan");
       renderPlanPage();
       openPlanEventDialog(date, btn.dataset.searchEvent);

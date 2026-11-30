@@ -38,6 +38,7 @@ const SHARED_FILES = {
   "vite.config.mjs": "build config",
   "vitest.config.mjs": "test config",
   "supabase-config.js": "Supabase client config",
+  "binary-safe-fetch.js": "the Supabase client's fetch: byte uploads bypass CapacitorHttp (every domain's storage uploads)",
   "state-sync.js": "state + sync",
   "stamped-lists.js": "state + sync: add/remove stamps for small union-merged lists (radio, Next Stop)",
   "settings-sync.js": "synced-settings stamps",
