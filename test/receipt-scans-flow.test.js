@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import {
   emptyQueue, parseQueue, addToQueue, updateInQueue, itemsToResend, awaitingResults,
   applyScanResults, receiptFromScanResult, resultsToast, SENT_TIMEOUT_MS, UPLOAD_STALE_MS,
+  isDamagedPhotoError, itemsToRepair,
 } from "../receipt-scan-queue.js";
 import { ACCOUNT_SCOPED_STORAGE_KEYS } from "../auth-account-reset.js";
 
@@ -110,7 +111,8 @@ describe("server: scan-receipt-background and receipt-scans", () => {
   afterEach(() => { vi.unstubAllGlobals(); delete process.env.SUPABASE_SERVICE_ROLE_KEY; delete process.env.ANTHROPIC_API_KEY; });
 
   const uid = "11111111-2222-3333-4444-555555555555";
-  const hash = "b".repeat(64);
+  // The photo path is the photo's sha-256; the fake storage returns "jpegbytes".
+  const hash = require("node:crypto").createHash("sha256").update("jpegbytes").digest("hex");
   const good = {
     storeName: "Costco", purchaseDate: "2026-10-23", subtotal: 13.4, tax: 0.5, total: 13.9,
     lines: [{ text: "EGGS", name: "Eggs", price: 8 }, { text: "/123", k: "d", price: 2, for: 0 }, { text: "BREAD", name: "Bread", price: 7.4 }],
@@ -173,5 +175,35 @@ describe("server: scan-receipt-background and receipt-scans", () => {
     await handler({ httpMethod: "POST", headers: { authorization: "Bearer t" }, body: JSON.stringify({ receiptId: "receipt-abc124", photos: [{ bucket: "reading-content", path: `other/${hash}` }] }) });
     expect(be.writes[0].state).toMatchObject({ status: "failed" });
     expect(be.fn.mock.calls.some((c) => String(c[0]).includes("anthropic"))).toBe(false);
+  });
+
+  it("a photo changed on the way up (bytes ≠ its hash) → 'arrived damaged', no AI call", async () => {
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "svc";
+    process.env.ANTHROPIC_API_KEY = "k";
+    const be = fakeBackend();
+    const { handler } = require("../netlify/functions/scan-receipt-background.js");
+    await handler({ httpMethod: "POST", headers: { authorization: "Bearer t" }, body: JSON.stringify({ receiptId: "receipt-abc125", photos: [{ bucket: "reading-content", path: `${uid}/${"c".repeat(64)}`, mimeType: "image/jpeg" }] }) });
+    expect(be.writes[0].state).toMatchObject({ status: "failed" });
+    expect(be.writes[0].state.error).toMatch(/arrived damaged/);
+    expect(isDamagedPhotoError(be.writes[0].state.error)).toBe(true);
+    expect(be.fn.mock.calls.some((c) => String(c[0]).includes("anthropic"))).toBe(false);
+  });
+});
+
+describe("repairing a photo that arrived damaged", () => {
+  it("knows the reader's and the server's damaged-photo messages", () => {
+    expect(isDamagedPhotoError("Could not process image")).toBe(true);
+    expect(isDamagedPhotoError("A receipt photo arrived damaged. Sending it again from the phone fixes it.")).toBe(true);
+    expect(isDamagedPhotoError("No answer came back from the reader.")).toBe(false);
+    expect(isDamagedPhotoError(undefined)).toBe(false);
+  });
+
+  it("repairs each damaged read once, on its own", () => {
+    let q = emptyQueue();
+    q = addToQueue(q, { id: "a", state: "failed", error: "Could not process image" });
+    q = addToQueue(q, { id: "b", state: "failed", error: "Could not process image", repairs: 1 });
+    q = addToQueue(q, { id: "c", state: "failed", error: "No answer came back from the reader." });
+    q = addToQueue(q, { id: "d", state: "sent", error: "Could not process image" });
+    expect(itemsToRepair(q).map((i) => i.id)).toEqual(["a"]);
   });
 });

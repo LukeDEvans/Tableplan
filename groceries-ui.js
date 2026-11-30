@@ -460,7 +460,7 @@ export function createGroceriesModule(deps) {
   const showPersonalReceipts = deps.showPersonalReceipts || (() => true);
   const onReceiptsMerged = deps.onReceiptsMerged || (() => {});
   const {
-    state, elements, persist, meals, prepDays, getActiveAppArea, getAuthSession, getPendingMealIngredientSelection, getPendingAutoRuleIngredientSelection, clearPendingMealIngredientSelection, clearPendingAutoRuleIngredientSelection, activeRecipes, applyScanImageAction, canUseLocalBackend, isLocalDevHost, chooseIngredientForPendingAutoRule, chooseIngredientForPendingMeal, closeFloatingMenus, closeFloatingMenusOnPageScroll, closeFolderMenu, closeSettingsMenu, combinedMealSectionsForWeek, dailyDozenCategories, dailyDozenItemKey, dateFromWeekKey, dateKeyFromDate, escapeHtml, fileToDataUrl, formatShortDate, formatWeekRange, getScanContent, groceryRecipeForSlot, maybeWriteCloudSnapshot, mealKeysForDay, mealSlotsForWeek, normalizeIngredients, openRecipeDialog, parseIngredientLine, prepareScanImage, priceObservationAgeDays, recipeForSlot, recordDeletion, renderDailyDozen, renderIngredientSuggestions, renderScanImagePreviews, retainScanImageEdits, scaleIngredientAmount, scaledIngredientToText, sectionScope, setWeekToolsMode, showInventoryApp, showMailToast, showShopApp, slotEntries, storeDirectionsUrl, trackUsage, updateTabIndicator, weekKey, weekState, inventoryItemList, renderInventoryPage, isNativeApp, getHomeLocation, getFreshAccessToken, recognizeReceiptText, isStateReady, handOff,
+    state, elements, persist, meals, prepDays, getActiveAppArea, getAuthSession, getPendingMealIngredientSelection, getPendingAutoRuleIngredientSelection, clearPendingMealIngredientSelection, clearPendingAutoRuleIngredientSelection, activeRecipes, applyScanImageAction, canUseLocalBackend, isLocalDevHost, chooseIngredientForPendingAutoRule, chooseIngredientForPendingMeal, closeFloatingMenus, closeFloatingMenusOnPageScroll, closeFolderMenu, closeSettingsMenu, combinedMealSectionsForWeek, dailyDozenCategories, dailyDozenItemKey, dateFromWeekKey, dateKeyFromDate, escapeHtml, fileToDataUrl, formatShortDate, formatWeekRange, getScanContent, groceryRecipeForSlot, maybeWriteCloudSnapshot, mealKeysForDay, mealSlotsForWeek, normalizeIngredients, openRecipeDialog, parseIngredientLine, prepareScanImage, priceObservationAgeDays, recipeForSlot, recordDeletion, renderDailyDozen, renderIngredientSuggestions, renderScanImagePreviews, retainScanImageEdits, scaleIngredientAmount, scaledIngredientToText, sectionScope, setWeekToolsMode, showInventoryApp, showMailToast, showShopApp, slotEntries, storeDirectionsUrl, trackUsage, updateTabIndicator, weekKey, weekState, inventoryItemList, renderInventoryPage, isNativeApp, getHomeLocation, getFreshAccessToken, recognizeReceiptText, isStateReady, handOff, loadReceiptDocumentBytes,
   } = deps;
   _appState = state; // wire the module-scope live-state ref used by pure exports
 
@@ -1838,10 +1838,17 @@ async function sendReceiptForReading(files, { ocrPages = null, edits = null, id:
 
 // Upload any photo that didn't reach the backstop yet (from this phone's copy),
 // then start the background read. Used for the first send and every retry.
-async function postReceiptForReading(id, { announce = false } = {}) {
+// repair: upload every photo again from this phone's copy, replacing the cloud
+// copy (it arrived damaged; receipt-scan-queue.js isDamagedPhotoError).
+async function postReceiptForReading(id, { announce = false, repair = false } = {}) {
   let item = readReceiptQueue().items.find((i) => i.id === id);
   if (!item) return false;
   let refs = Array.isArray(item.refs) ? item.refs : [];
+  if (repair) {
+    const fixed = await repairReceiptPhotos(id, item).catch(() => null);
+    item = patchReceiptQueue(id, { repairs: (Number(item.repairs) || 0) + 1, ...(fixed ? { refs: fixed } : {}) });
+    if (fixed) refs = fixed;
+  }
   if (refs.length < (item.pages || 1) || refs.some((r) => !r?.cloud)) {
     try {
       const sc = await getScanContent();
@@ -1888,6 +1895,26 @@ async function postReceiptForReading(id, { announce = false } = {}) {
   return true;
 }
 
+// Every page again from the phone's own copy (or, when this phone has none, the
+// receipt's file in Document), replacing the damaged cloud copy. Returns the new
+// refs, or null when a page has no good copy anywhere.
+async function repairReceiptPhotos(id, item) {
+  const sc = await getScanContent();
+  if (!sc) return null;
+  const pages = Math.max(1, item?.pages || (item?.refs || []).length || 1);
+  const out = [];
+  for (let i = 0; i < pages; i++) {
+    const existing = (item?.refs || []).find((r) => r?.index === i) || null;
+    let bytes = await sc.store.getBytes(`receipt:${id}:${i}`).catch(() => null);
+    if (!bytes && i === 0 && typeof loadReceiptDocumentBytes === "function") bytes = await loadReceiptDocumentBytes(id).catch(() => null);
+    if (!bytes || !bytes.length) return null;
+    const ref = await sc.saveImage(id, i, bytes, existing?.mimeType || "image/jpeg", { overwrite: true });
+    if (!ref?.cloud) return null;
+    out.push(ref);
+  }
+  return out;
+}
+
 function scheduleReceiptResultChecks() {
   receiptCheckTimers.forEach((t) => clearTimeout(t));
   receiptCheckTimers = RECEIPT_CHECK_DELAYS_MS.map((delay) => setTimeout(() => {
@@ -1924,12 +1951,38 @@ function handleReceiptScanResults(data) {
   const out = ReceiptQueue.applyScanResults(readReceiptQueue(), data?.scans || [], {
     existingIds: new Set((state.receipts || []).map((r) => r.id)),
     deletedIds: new Set((state.tombstones?.receipts || []).map(String)),
+    unreadIds: new Set((state.receipts || []).filter(ReceiptQueue.isUnreadReceipt).map((r) => r.id)),
     latest: data?.latest || "",
   });
   writeReceiptQueue(out.queue);
   const added = importScannedReceipts(out.imports, out.attach);
-  if (out.failed.length) showMailToast(`${out.failed.length === 1 ? "A receipt" : `${out.failed.length} receipts`} couldn't be read — open Receipts to try again`);
-  return { added: added.map((r) => r.id), failed: out.failed };
+  const unread = addUnreadReceipts();
+  if (out.failed.length) {
+    // A damaged photo is repaired on its own (photos again from this phone); say so
+    // rather than asking for a Retry. Either way the purchase is already listed.
+    const damaged = out.failed.filter((id) => ReceiptQueue.isDamagedPhotoError(out.queue.items.find((i) => i.id === id)?.error));
+    if (damaged.length) resumeReceiptQueue().catch(() => {});
+    showMailToast(damaged.length === out.failed.length
+      ? `${out.failed.length === 1 ? "A receipt photo" : `${out.failed.length} receipt photos`} didn't arrive right — sending again. It's listed in Finance meanwhile`
+      : `${out.failed.length === 1 ? "A receipt" : `${out.failed.length} receipts`} couldn't be read — it's listed in Finance; open Receipts to try again or type the total`);
+  }
+  return { added: added.map((r) => r.id), failed: out.failed, unread };
+}
+
+// Failed reads become unread receipts in the one list, so the purchase shows in
+// Finance at once (FINANCE_EVIDENCE_DESIGN.md §2.3). Returns the ids added.
+function addUnreadReceipts() {
+  const toAdd = ReceiptQueue.unreadReceiptsToAdd(
+    readReceiptQueue(),
+    new Set((state.receipts || []).map((r) => r.id)),
+    new Set((state.tombstones?.receipts || []).map(String)),
+    { scannedBy: getAuthSession()?.user?.id || "" },
+  );
+  if (!toAdd.length) return [];
+  state.receipts = normalizeReceipts([...(state.receipts || []), ...toAdd]);
+  persist();
+  renderShopReceipts();
+  return toAdd.map((r) => r.id);
 }
 
 // Finished reads join the one list. A receipt that adds up feeds price history
@@ -1937,13 +1990,26 @@ function handleReceiptScanResults(data) {
 function importScannedReceipts(imports, attach = []) {
   const attachById = new Map((attach || []).map((a) => [a.id, a.refs]));
   if (!(imports || []).length && !attachById.size) return [];
+  // A read that replaces an unread receipt keeps what was decided on it meanwhile:
+  // its bank link, its view, Keep-both pairs, and the photos already shown.
+  const replaced = new Map((imports || []).filter((i) => i.replace)
+    .map((i) => [i.scan.id, (state.receipts || []).find((r) => r.id === i.scan.id)]).filter(([, r]) => r));
   const added = (imports || []).map(({ scan, refs }) => {
-    const receipt = LiveReceiptDomain.normalizeReceipt(ReceiptQueue.receiptFromScanResult(scan, refs), createId);
+    const before = replaced.get(scan.id);
+    const receipt = LiveReceiptDomain.normalizeReceipt(ReceiptQueue.receiptFromScanResult(scan, refs || before?.imageRefs || null), createId);
+    if (before) {
+      if (before.financeTxnId) receipt.financeTxnId = before.financeTxnId;
+      if (before.view) receipt.view = before.view;
+      if ((before.notDuplicateOf || []).length) receipt.notDuplicateOf = before.notDuplicateOf;
+      if (before.createdAt) receipt.createdAt = before.createdAt;
+    }
     if (!receipt.storeId) receipt.storeId = matchReceiptStoreId(receipt.storeName);
-    if (!receipt.scannedBy) receipt.scannedBy = getAuthSession()?.user?.id || ""; // who scanned it (FINANCE_AUDIT D5)
+    if (!receipt.scannedBy) receipt.scannedBy = before?.scannedBy || getAuthSession()?.user?.id || ""; // who scanned it (FINANCE_AUDIT D5)
     return LiveReceiptDomain.applyReceiptMappings(receipt, receiptItemMappings());
   });
-  const current = (state.receipts || []).map((r) => (attachById.has(r.id) && !(r.imageRefs || []).length ? { ...r, imageRefs: attachById.get(r.id) } : r));
+  const current = (state.receipts || [])
+    .filter((r) => !replaced.has(r.id))
+    .map((r) => (attachById.has(r.id) && !(r.imageRefs || []).length ? { ...r, imageRefs: attachById.get(r.id) } : r));
   state.receipts = normalizeReceipts([...current, ...added]);
   const ready = added.filter((r) => r.extraction?.status === "ok" && LiveReceiptDomain.feedsPriceHistory(r));
   if (ready.length) {
@@ -2017,6 +2083,14 @@ async function resumeReceiptQueue() {
   for (const item of ReceiptQueue.itemsToResend(readReceiptQueue())) {
     await postReceiptForReading(item.id).catch(() => {});
   }
+  addUnreadReceipts();
+  // Reads that failed on a damaged photo get one automatic repair (photos again
+  // from this phone's copy). This is how the receipts scanned before the upload
+  // fix come back once the new build opens.
+  for (const item of ReceiptQueue.itemsToRepair(readReceiptQueue())) {
+    patchReceiptQueue(item.id, { state: "uploading", at: new Date().toISOString(), error: "" });
+    await postReceiptForReading(item.id, { repair: true }).catch(() => {});
+  }
   await refreshReceiptScanResults().catch(() => {});
 }
 
@@ -2031,9 +2105,13 @@ function startReceiptScanQueue() {
 }
 
 function retryReceiptScan(id) {
+  const before = readReceiptQueue().items.find((i) => i.id === id);
+  // A Retry always repairs: sending the same damaged photo again can't help, and
+  // uploading this phone's copy over a good one changes nothing.
+  const repair = !!before && (ReceiptQueue.isDamagedPhotoError(before.error) || before.state === "failed");
   patchReceiptQueue(id, { state: "uploading", at: new Date().toISOString(), error: "" });
   showMailToast("Sending receipt again…");
-  postReceiptForReading(id, { announce: true }).catch(() => {});
+  postReceiptForReading(id, { announce: true, repair }).catch(() => {});
 }
 
 function removeReceiptScan(id) {
@@ -5863,6 +5941,7 @@ function renderShopReceipts() {
           ${sourceTag ? `<span class="shop-receipt-source">${sourceTag}</span>` : ""}
           ${dupes.has(r.id) ? `<span class="shop-receipt-source is-check">Possible duplicate</span>` : ""}
           ${r.extraction?.status === "check" ? `<span class="shop-receipt-source is-check">Needs a look</span>` : ""}
+          ${r.extraction?.status === "unread" ? `<span class="shop-receipt-source is-check">Needs a read</span>` : ""}
           ${r.financeTxnId ? `<span class="shop-receipt-source">In Finance</span>` : ""}
           ${date ? `<span>${escapeHtml(date)}</span>` : ""}
           ${itemCount ? `<span>${itemCount} item${itemCount !== 1 ? "s" : ""}</span>` : ""}

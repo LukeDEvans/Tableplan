@@ -1,4 +1,5 @@
 import * as LiveGroceryCatalog from './grocery-catalog.js';
+import { binarySafeFetch } from "./binary-safe-fetch.js";
 import { historySortOptions, resolveHistorySort, nextHistorySort, sortHistoryLogs, formatLogSpeed } from './exercise-history.js';
 import { fileHealthWorkout, healthLogFields, healthInbox, ringFractions, ringWeek, healthLogSummary, activityLabel, HEALTH_ACTIVITIES } from './health-workouts.js';
 import { safeUrl, isSafeHref, isSafeSrc, parseInertHtml, scrubActiveAttributes, sanitizeUntrustedHtml } from './html-sanitize.js';
@@ -2108,6 +2109,7 @@ const _groceries = createGroceriesModule({
   canMarkPersonal: () => currentViewList().includes("personal"),
   showPersonalReceipts: () => currentViewKey() === "personal",
   onReceiptsMerged: (...a) => relinkMergedReceiptFiles(...a),
+  loadReceiptDocumentBytes: (...a) => loadReceiptDocumentBytes(...a),
   handOff: (...a) => handOff(...a),
   getHomeLocation: () => homeLocation(),
   getActiveAppArea: () => activeAppArea,
@@ -3537,7 +3539,7 @@ async function initializeSupabaseAuth() {
   const oauthFailure = oauthReturnError(window.location.href);
   if (oauthFailure) history.replaceState(null, "", stripOauthReturnError(window.location.href));
 
-  supabaseClient = window.supabase.createClient(supabaseBaseUrl(), supabaseConfig().anonKey);
+  supabaseClient = window.supabase.createClient(supabaseBaseUrl(), supabaseConfig().anonKey, { global: { fetch: binarySafeFetch() } });
   const { data, error } = await supabaseClient.auth.getSession();
   if (error) {
     authCheckCompleted = true;
@@ -4384,6 +4386,7 @@ function setupDiagnostics() {
     },
     financeMoveSeedForQa: (accounts) => { if (!localDevMode) return null; state.financeAccounts = normalizeFinanceAccounts(accounts, createId); return true; },
     financeAccountsForQa: () => (localDevMode ? JSON.parse(JSON.stringify(state.financeAccounts || [])) : null),
+    financeStateForQa: (key) => (localDevMode ? JSON.parse(JSON.stringify(state[key] ?? null)) : null),
     personalFinanceFlagForQa: () => (localDevMode ? hasPersonalFinance : null),
     financeRecheckLinkForQa: () => (localDevMode ? checkFinanceLinkStatus() : null),
     financeSeedAccount: () => {
@@ -4847,7 +4850,7 @@ async function toggleAuth() {
     return;
   }
   if (!supabaseClient && canUseCloudStorage() && window.supabase?.createClient) {
-    supabaseClient = window.supabase.createClient(supabaseBaseUrl(), supabaseConfig().anonKey);
+    supabaseClient = window.supabase.createClient(supabaseBaseUrl(), supabaseConfig().anonKey, { global: { fetch: binarySafeFetch() } });
   }
 
   if (authSession?.access_token) {
@@ -19432,6 +19435,30 @@ async function queueReceiptForDocuments(files, { camera = false, receiptId = "" 
     await (await receiptOutbox()).queue(pages, { scope, camera, receiptId });
   } catch { return; /* best-effort: the receipt itself is unaffected */ }
   fileWaitingReceipts(scope).catch(() => {}); // now; whatever fails waits for the next try
+}
+
+// A receipt's photo from its Document copy (Household › Receipts, linked by
+// source.receiptId), made scan-sized again. Used to repair a scan whose uploaded
+// photo arrived damaged when this phone no longer has its own copy
+// (FINANCE_EVIDENCE_DESIGN.md §1). Bytes or null.
+async function loadReceiptDocumentBytes(receiptId) {
+  if (!receiptId || localDevMode || !authSession?.user?.id || !userGroup?.id) return null;
+  const [{ createEverydayLibrary }, { createDocumentsStorage, edgePresigner }, { createRestTransport }] = await Promise.all([
+    import("./documents/everyday.js"), import("./documents/storage.js"), import("./messaging/server.js"),
+  ]);
+  const library = createEverydayLibrary({
+    transport: createRestTransport({ baseUrl: () => supabaseBaseUrl(), headers: () => supabaseHeaders() }),
+    storage: createDocumentsStorage({ presign: edgePresigner({ functionsUrl: `${supabaseBaseUrl()}/functions/v1`, getToken: async () => authSession?.access_token || "" }), tier: "everyday" }),
+  });
+  for (const scope of [userGroup.id, `u-${authSession.user.id}`]) {
+    const file = (await library.files(scope).catch(() => [])).find((f) => String(f?.source?.receiptId || "") === String(receiptId) && /^image\//.test(f.mime || ""));
+    if (!file) continue;
+    const { bytes, mime } = await library.open(scope, file.id);
+    if (!bytes?.length) continue;
+    const prepared = await prepareScanImage(new Blob([bytes], { type: mime || "image/jpeg" }), {}, { maxDimension: 1600, quality: 0.82 });
+    return new Uint8Array(await prepared.arrayBuffer());
+  }
+  return null;
 }
 
 // Files this device's waiting receipts into the household's everyday Receipts folder.
