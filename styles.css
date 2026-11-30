@@ -24978,16 +24978,17 @@ body[data-theme="dark"] .news-page {
 @keyframes news-section-in-prev { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
 @keyframes news-section-bump { 30% { transform: translateX(-6px); } 60% { transform: translateX(5px); } }
 @media (prefers-reduced-motion: reduce) { .news-section-btn { animation: none !important; transition: none; } }
+/* The neighbours are just small gray arrows hugging the title (Luke, 2026-11-29),
+   the cue that the header swipes; their names live in the buttons' labels. */
 .news-section-peek {
-  min-width: 0; border: 0; background: none; padding: 6px 4px; color: var(--muted); opacity: 0.6;
-  font: inherit; font-size: 0.8rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  min-width: 0; border: 0; background: none; padding: 6px 2px; color: var(--muted); opacity: 0.6;
+  display: flex; align-items: center; cursor: pointer;
 }
-.news-section-peek > span { display: block; overflow: hidden; text-overflow: ellipsis; }
-.news-section-peek.is-prev { text-align: left; }
-.news-section-peek.is-next { text-align: right; }
-.news-section-peek.is-prev > span::before { content: "‹ "; }
-.news-section-peek.is-next > span::after { content: " ›"; }
+.news-section-peek svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.news-section-peek.is-prev { justify-content: flex-end; }
+.news-section-peek.is-next { justify-content: flex-start; }
 .news-section-peek:hover { opacity: 1; color: var(--ink); }
+.news-section-bar.is-static .news-section-btn { cursor: default; color: var(--ink); }
 /* The list of sections — the page menu's look: centered under the title, the
    current one in the accent colour. */
 .news-section-menu {
@@ -25010,7 +25011,7 @@ body[data-theme="dark"] .news-page {
   margin: 8px 0 2px; padding-top: 8px; border-top: 1px solid var(--line);
   text-align: center; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
 }
-@media (max-width: 420px) { .news-section-btn { font-size: 1.25rem; max-width: 56vw; } .news-section-peek { font-size: 0.74rem; } }
+@media (max-width: 420px) { .news-section-btn { font-size: 1.25rem; max-width: calc(100vw - 170px); } }
 
 /* The sidebar is the Saved list (Luke, 2026-11-20): closed by default on every
    screen, the menu button slides it in over the page, a tap beside it closes it. */
@@ -25104,7 +25105,36 @@ body[data-theme="dark"] .news-card { box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
 /* News fills its window edge to edge (Luke, 2026-11-20): no margin inside the
    border; the top bar and the stories keep their own padding. */
 #newsMainPage { padding: 0; }
-#newsMainPage .news-topbar { padding: 10px 12px 8px; }
+/* One header row (Luke, 2026-11-29): the ☰/‹ button on the left, the search
+   button mirroring it on the right, and the section title between them on the
+   same line. The button row lies over the section header (which is rendered with
+   the stories), letting swipes through everywhere but the buttons; the header
+   keeps the buttons' width clear on both sides. */
+#newsMainPage { --news-bar-h: 54px; --news-bar-side: 58px; }
+#newsMainPage .article-page-inner { position: relative; }
+#newsMainPage .news-topbar {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 27;
+  height: var(--news-bar-h); box-sizing: border-box; padding: 0 12px; gap: 8px;
+  border-bottom: 0; pointer-events: none;
+}
+#newsMainPage .news-topbar > * { pointer-events: auto; }
+#newsMainPage .news-search-toggle { margin-left: auto; }
+#newsMainPage .news-search-toggle svg { width: 20px; height: 20px; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; }
+#newsMainPage .news-search-toggle[aria-expanded="true"] { border-color: var(--accent); }
+#newsMainPage .news-search-toggle[aria-expanded="true"] svg { stroke: var(--accent); }
+/* While searching, the box opens across the row between the two buttons, over
+   the title; the header underneath stays put. */
+#newsMainPage .news-search-wrap { margin: 0; padding: 7px 14px; background: var(--paper, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); }
+#newsMainPage .news-search-wrap[hidden] { display: none; }
+#newsMainPage .news-search-wrap:focus-within { box-shadow: 0 1px 4px rgba(0,0,0,0.18); }
+#newsMainPage .news-section-bar {
+  min-height: var(--news-bar-h); box-sizing: border-box;
+  padding: 0 var(--news-bar-side); gap: 2px;
+}
+#newsMainPage .news-topbar.is-searching ~ .article-layout .news-section-bar > * { visibility: hidden; }
+/* The Saved list opens below the header row, so ☰ and the title stay in view. */
+#newsMainPage .news-sidebar { top: var(--news-bar-h); height: auto; }
+#newsMainPage .article-layout:has(> .news-sidebar.is-expanded)::after { top: var(--news-bar-h); }
 /* The top-left button turns into a square ‹ while there's a page to go back to. */
 #newsSidebarToggle.is-back svg { stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
