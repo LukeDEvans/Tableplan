@@ -724,10 +724,16 @@
                 <button class="icon-btn plan-sidebar-toggle" type="button" id="planSidebarToggle" title="Calendars" aria-label="Toggle calendars">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
                 </button>
+                <!-- Phones: search is a magnifier button; tapping it turns the bar into
+                     the search box (Luke, 2026-11-29). Wider screens keep the box. -->
+                <button class="icon-btn plan-search-btn" type="button" id="planSearchBtn" title="Search" aria-label="Search or quick-add an event" aria-controls="planSearchInput" aria-expanded="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+                </button>
                 <div class="plan-search-wrap">
                   <input type="search" id="planSearchInput" class="plan-search-input" placeholder="Search or add…" aria-label="Search or quick-add an event" title="Search events, or press Enter to add one — e.g. &quot;standup every weekday 9am&quot; or &quot;dentist 8/14 2pm&quot;" autocomplete="off" />
                   <div class="plan-search-results" id="planSearchResults" hidden></div>
                 </div>
+                <button class="plan-view-tab plan-search-cancel" type="button" id="planSearchCancelBtn">Cancel</button>
                 <div class="plan-view-actions">
                   <select class="plan-view-select" id="planViewSelect" aria-label="Calendar view">
                     <option value="month">Month</option>
