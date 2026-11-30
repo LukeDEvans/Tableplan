@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Controls at bottom (Luke, 2026-11-29, a trial): Settings › Display › Layout
-// moves the page header to the bottom of a phone screen and the dock to the top.
-// Checks the switch, where the bars land on several pages, that the header's
-// menus open upward and stay on screen, and that switching off restores the
-// normal layout.
+// Layouts (Luke, 2026-11-29; both permanent 2026-11-30): Settings › Display ›
+// Layout picks Top-down (header at the top, dock at the bottom — the original)
+// or Bottom-up (header along the bottom of a phone screen, dock at the top).
+// Checks Top-down on every page first, then Bottom-up: where the bars land, that
+// the header's menus open upward and stay on screen, and that picking Top-down
+// again puts everything back. Run it after any Bottom-up change — Top-down must
+// still pass.
 //
 //   node scripts/qa-controls-bottom.mjs [url]   (default http://localhost:4174/; needs `npm run dev:local`)
 //   QA_SHOTS=dir to save screenshots.
@@ -33,7 +35,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 page.on("dialog", (d) => d.dismiss());
 const shot = async (name) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
 
-console.log(`▸ Controls-at-bottom QA against ${URL}`);
+console.log(`▸ Layouts (Top-down / Bottom-up) QA against ${URL}`);
 await page.goto(URL, { waitUntil: "domcontentloaded" });
 await page.waitForFunction(() => document.body.classList.contains("app-authed") || (document.getElementById("lockDevSignInBtn") && !document.getElementById("lockDevSignInBtn").hidden), { timeout: 20000 });
 if (!(await page.evaluate(() => document.body.classList.contains("app-authed")))) await page.click("#lockDevSignInBtn");
@@ -46,8 +48,8 @@ const setControls = async (on) => {
   await page.evaluate(() => document.querySelector('#contextSettingsBody [data-context-settings-action="display"]')?.click());
   await page.waitForTimeout(250);
   await page.evaluate((want) => {
-    const box = document.querySelector("[data-display-controls]");
-    if (box && box.checked !== want) box.click();
+    const opt = document.querySelector(`input[name="displayLayout"][value="${want ? "bottom" : "top"}"]`);
+    if (opt && !opt.checked) opt.click();
   }, on);
   await page.waitForTimeout(150);
   await page.evaluate(() => document.getElementById("contextSettingsDialog")?.close());
@@ -65,23 +67,32 @@ const boxes = () => page.evaluate(() => {
 
 const PAGES = [["meal", "titleMealPlanBtn"], ["calendar", "titlePlanBtn"], ["news", "titleNewsBtn"], ["finance", "titleFinanceBtn"], ["shop", "titleShopBtn"], ["watch", "titleWatchBtn"], ["listen", "titleListenBtn"]];
 
-await setControls(false); // a previous run may have left it on
-check(await page.evaluate(() => document.body.dataset.controls === undefined), "starts with controls at the top");
+await setControls(false); // a previous run may have left Bottom-up on
+check(await page.evaluate(() => document.body.dataset.controls === undefined), "Top-down: picked");
 await shot("00-home-top");
-await goPage("titleMealPlanBtn");
-await shot("01-meal-top");
-
-await setControls(true);
-check(await page.evaluate(() => document.body.dataset.controls === "bottom"), "the switch flips the layout on");
+// Top-down on every page: header at the top, dock at the bottom, page between.
 for (const [name, id] of PAGES) {
   await goPage(id);
   const b = await boxes();
-  check(b.dock && b.dock.top <= 2, `${name}: dock along the top`, JSON.stringify(b.dock));
-  check(b.gear && b.gear.bottom <= b.vh && b.gear.top > b.vh * 0.8, `${name}: settings button along the bottom`, JSON.stringify(b.gear));
-  check(b.workspace && b.workspace.top >= b.dock.bottom - 1, `${name}: page window starts below the dock`, JSON.stringify({ ws: b.workspace, dock: b.dock }));
-  check(b.workspace && b.bar && b.workspace.bottom <= b.bar.top + 1, `${name}: page window ends above the header`, JSON.stringify({ ws: b.workspace, bar: b.bar }));
+  check(!b.flipped && b.gear && b.gear.top < b.vh * 0.2, `top-down ${name}: settings button along the top`, JSON.stringify(b.gear));
+  check(b.dock && b.dock.top > b.vh / 2, `top-down ${name}: dock along the bottom`, JSON.stringify(b.dock));
+  check(b.workspace && b.bar && b.workspace.top >= b.bar.bottom - 1, `top-down ${name}: page window starts below the header`, JSON.stringify({ ws: b.workspace, bar: b.bar }));
   const fit = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
-  check(fit.sw <= fit.cw + 1, `${name}: no sideways scroll`, JSON.stringify(fit));
+  check(fit.sw <= fit.cw + 1, `top-down ${name}: no sideways scroll`, JSON.stringify(fit));
+  await shot(`01-${name}-top`);
+}
+
+await setControls(true);
+check(await page.evaluate(() => document.body.dataset.controls === "bottom"), "Bottom-up: picked");
+for (const [name, id] of PAGES) {
+  await goPage(id);
+  const b = await boxes();
+  check(b.dock && b.dock.top <= 2, `bottom-up ${name}: dock along the top`, JSON.stringify(b.dock));
+  check(b.gear && b.gear.bottom <= b.vh && b.gear.top > b.vh * 0.8, `bottom-up ${name}: settings button along the bottom`, JSON.stringify(b.gear));
+  check(b.workspace && b.workspace.top >= b.dock.bottom - 1, `bottom-up ${name}: page window starts below the dock`, JSON.stringify({ ws: b.workspace, dock: b.dock }));
+  check(b.workspace && b.bar && b.workspace.bottom <= b.bar.top + 1, `bottom-up ${name}: page window ends above the header`, JSON.stringify({ ws: b.workspace, bar: b.bar }));
+  const fit = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  check(fit.sw <= fit.cw + 1, `bottom-up ${name}: no sideways scroll`, JSON.stringify(fit));
   await shot(`10-${name}-bottom`);
 }
 
@@ -147,7 +158,7 @@ check(corners.homeScroll <= 2, "landing page needs no vertical scroll", JSON.str
 await setControls(false);
 await goPage("titleMealPlanBtn");
 const back = await boxes();
-check(!back.flipped && back.dock.top > back.vh / 2 && back.gear.top < back.vh / 3, "switching off puts everything back", JSON.stringify(back));
+check(!back.flipped && back.dock.top > back.vh / 2 && back.gear.top < back.vh / 3, "picking Top-down again puts everything back", JSON.stringify(back));
 await shot("40-meal-back");
 
 check(errors.length === 0, "no page errors", errors.join(" | "));

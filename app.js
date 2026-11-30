@@ -19900,16 +19900,20 @@ function displaySettingsTemplate() {
         <button type="button" class="text-btn compact-btn" data-display-icon-now>Switch now</button>
       </div>` : "";
 
-  // The page header along the bottom (Luke, 2026-11-29, a trial). The person's,
-  // the same in every view; phone widths only.
+  // Layout (Luke, 2026-11-29; a permanent choice 2026-11-30): Top-down (the page
+  // header at the top, the dock at the bottom — the original) or Bottom-up (the
+  // header along the bottom, the dock at the top). Both stay supported for good;
+  // see CLAUDE.md "Two layouts". The person's, the same in every view; phone widths only.
+  const layout = currentDisplayPrefs().controls === "bottom" ? "bottom" : "top";
   const controlsRow = `
       <section class="display-group display-controls">
-        <h3 class="display-group-title">Layout</h3>
-        <div class="mail-ai-feature-row">
-          <div class="mail-ai-feature-text">
-            ${infoRowText("display-controls", "Controls at bottom", "On a phone, the page name, settings and tools move to the bottom of the screen and the player and ticker move to the top. Switch off to go back.")}
-          </div>
-          <input type="checkbox" class="live-toggle" aria-label="Controls at bottom" data-display-controls ${currentDisplayPrefs().controls === "bottom" ? "checked" : ""}>
+        ${infoHeading({ cls: "display-group-title", title: "Layout", id: "display-controls", text: "On a phone. Top-down keeps the page name, settings and tools at the top and the player and ticker at the bottom. Bottom-up swaps them: the player and ticker at the top, the page name, settings and tools at the bottom." })}
+        <div class="display-seg" role="radiogroup" aria-label="Layout">
+          ${[["top", "Top-down"], ["bottom", "Bottom-up"]].map(([v, label]) => `
+            <label class="display-seg-opt">
+              <input type="radio" name="displayLayout" value="${v}" data-display-controls ${layout === v ? "checked" : ""} />
+              <span>${label}</span>
+            </label>`).join("")}
         </div>
       </section>`;
 
@@ -21543,7 +21547,7 @@ function handleContextSettingsChange(event) {
   const displayIconInput = event.target.closest?.("[data-display-icon]");
   if (displayIconInput) setDisplayPref("icon", displayIconInput.checked);
   const displayControlsInput = event.target.closest?.("[data-display-controls]");
-  if (displayControlsInput) setDisplayPref("controls", displayControlsInput.checked ? "bottom" : "top");
+  if (displayControlsInput) setDisplayPref("controls", displayControlsInput.value === "bottom" ? "bottom" : "top");
   const displayAuto = event.target.closest?.("[data-display-holidays], [data-display-gameday]");
   if (displayAuto) {
     setDisplayPref(displayAuto.hasAttribute("data-display-holidays") ? "holidays" : "gameday", displayAuto.checked);

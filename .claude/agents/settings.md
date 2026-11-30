@@ -80,6 +80,14 @@ so flag changes to them (CLAUDE.md "Shared infrastructure — flag, don't silent
 - **(2026-11-29) Display:** the logo itself is the upload button (bold outline, pencil
   badge; "Use the sailboat" when custom); **Your teams** (ranking + game-day switches) is
   its own window (`display-teams`, back to Display).
+- **(2026-11-30) Two layouts, both permanent:** Display › **Layout** is a Top-down |
+  Bottom-up picker (`displayPrefs.controls` = `"top"` | `"bottom"`; Top-down is the
+  default). Luke keeps improving Bottom-up but must always be able to go back, so
+  **Bottom-up is built only inside styles.css's "Bottom-up layout" block, every selector
+  hanging off `[data-controls="bottom"]`**, and JS differences gate on
+  `controls === "bottom"` — never by changing the base (Top-down) styles.
+  `test/theme-layouts.test.js` enforces the CSS half; run `npm run qa:layouts` after
+  any layout change (it checks Top-down on every page, then Bottom-up).
 - **(2026-11-29) Pages lists** (Pages, Household › Members can access, Global Pages) all
   come from `PAGE_ACCESS_GROUPS`, in page-menu order; a menu page with no row fails
   `test/architecture-page-groups.test.js`. Household: **Add/Edit** button; **Invite someone**
