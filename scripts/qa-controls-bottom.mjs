@@ -1,0 +1,156 @@
+#!/usr/bin/env node
+// Controls at bottom (Luke, 2026-11-29, a trial): Settings › Display › Layout
+// moves the page header to the bottom of a phone screen and the dock to the top.
+// Checks the switch, where the bars land on several pages, that the header's
+// menus open upward and stay on screen, and that switching off restores the
+// normal layout.
+//
+//   node scripts/qa-controls-bottom.mjs [url]   (default http://localhost:4174/; needs `npm run dev:local`)
+//   QA_SHOTS=dir to save screenshots.
+import { chromium } from "playwright";
+import { existsSync, mkdirSync } from "node:fs";
+
+const URL = process.argv[2] || "http://localhost:4174/";
+const SHOTS = process.env.QA_SHOTS || "";
+const fails = [];
+const check = (ok, label, detail = "") => {
+  console.log(`  ${ok ? "✓" : "✗"} ${label}${ok || !detail ? "" : ` — ${detail}`}`);
+  if (!ok) fails.push(label);
+};
+async function launch() {
+  const args = { headless: true };
+  try { return await chromium.launch({ ...args, channel: "chrome" }); } catch { /* not here */ }
+  try { return await chromium.launch(args); } catch { /* not here */ }
+  const sandbox = `${process.env.PLAYWRIGHT_BROWSERS_PATH || "/opt/pw-browsers"}/chromium`;
+  if (existsSync(sandbox)) return chromium.launch({ ...args, executablePath: sandbox });
+  throw new Error("No Chromium found");
+}
+
+const browser = await launch();
+const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+page.on("dialog", (d) => d.dismiss());
+const shot = async (name) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
+
+console.log(`▸ Controls-at-bottom QA against ${URL}`);
+await page.goto(URL, { waitUntil: "domcontentloaded" });
+await page.waitForFunction(() => document.body.classList.contains("app-authed") || (document.getElementById("lockDevSignInBtn") && !document.getElementById("lockDevSignInBtn").hidden), { timeout: 20000 });
+if (!(await page.evaluate(() => document.body.classList.contains("app-authed")))) await page.click("#lockDevSignInBtn");
+await page.waitForFunction(() => document.body.classList.contains("app-authed"), { timeout: 10000 });
+await page.waitForTimeout(1500);
+
+const setControls = async (on) => {
+  await page.evaluate(() => { document.getElementById("contextSettingsDialog")?.close(); document.getElementById("generalSettingsMenuBtn")?.click(); });
+  await page.waitForTimeout(150);
+  await page.evaluate(() => document.querySelector('#contextSettingsBody [data-context-settings-action="display"]')?.click());
+  await page.waitForTimeout(250);
+  await page.evaluate((want) => {
+    const box = document.querySelector("[data-display-controls]");
+    if (box && box.checked !== want) box.click();
+  }, on);
+  await page.waitForTimeout(150);
+  await page.evaluate(() => document.getElementById("contextSettingsDialog")?.close());
+  await page.waitForTimeout(300);
+};
+const goPage = async (btnId) => {
+  await page.evaluate((id) => document.getElementById(id)?.click(), btnId);
+  await page.waitForTimeout(900);
+};
+const boxes = () => page.evaluate(() => {
+  const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), h: Math.round(b.height) }; };
+  const ws = document.querySelector(".workspace");
+  return { vh: innerHeight, dock: r(document.getElementById("bottomDock")), bar: r(document.querySelector(".topbar")), gear: r(document.getElementById("appMenuBtn")), workspace: r(ws), flipped: document.body.dataset.controls === "bottom" };
+});
+
+const PAGES = [["meal", "titleMealPlanBtn"], ["calendar", "titlePlanBtn"], ["news", "titleNewsBtn"], ["finance", "titleFinanceBtn"], ["shop", "titleShopBtn"], ["watch", "titleWatchBtn"], ["listen", "titleListenBtn"]];
+
+await setControls(false); // a previous run may have left it on
+check(await page.evaluate(() => document.body.dataset.controls === undefined), "starts with controls at the top");
+await shot("00-home-top");
+await goPage("titleMealPlanBtn");
+await shot("01-meal-top");
+
+await setControls(true);
+check(await page.evaluate(() => document.body.dataset.controls === "bottom"), "the switch flips the layout on");
+for (const [name, id] of PAGES) {
+  await goPage(id);
+  const b = await boxes();
+  check(b.dock && b.dock.top <= 2, `${name}: dock along the top`, JSON.stringify(b.dock));
+  check(b.gear && b.gear.bottom <= b.vh && b.gear.top > b.vh * 0.8, `${name}: settings button along the bottom`, JSON.stringify(b.gear));
+  check(b.workspace && b.workspace.top >= b.dock.bottom - 1, `${name}: page window starts below the dock`, JSON.stringify({ ws: b.workspace, dock: b.dock }));
+  check(b.workspace && b.bar && b.workspace.bottom <= b.bar.top + 1, `${name}: page window ends above the header`, JSON.stringify({ ws: b.workspace, bar: b.bar }));
+  const fit = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  check(fit.sw <= fit.cw + 1, `${name}: no sideways scroll`, JSON.stringify(fit));
+  await shot(`10-${name}-bottom`);
+}
+
+// The ticker sits under the player; the dock's colour reaches the top of the
+// screen (simulated 47px status-bar inset), the page window starts under it.
+await goPage("titleMealPlanBtn");
+await page.evaluate(() => {
+  document.documentElement.style.setProperty("--safe-top", "47px");
+  document.body.classList.add("has-dock-ticker");
+  const t = document.getElementById("dockTicker"); t.hidden = false;
+  document.getElementById("dockTickerStage").innerHTML = '<div class="dtk-item" style="color:#fff;font-size:13px">Vikings 24, Packers 17 · Final</div>';
+});
+await page.waitForTimeout(300);
+const tk = await page.evaluate(() => {
+  const r = (id) => document.getElementById(id).getBoundingClientRect();
+  return { dockTop: Math.round(r("bottomDock").top), player: Math.round(r("miniPlayer").bottom), ticker: Math.round(r("dockTicker").top), playerTop: Math.round(r("miniPlayer").top), dockBottom: Math.round(r("bottomDock").bottom), ws: Math.round(document.querySelector(".workspace").getBoundingClientRect().top) };
+});
+// The player tucks 10px up into the inset's spare room (2026-11-29), never higher.
+check(tk.dockTop === 0 && tk.playerTop >= 37, "dock colour reaches the top; the player starts just under the clock", JSON.stringify(tk));
+const prog = await page.evaluate(() => {
+  const p = document.querySelector("#miniPlayer .mini-player-progress").getBoundingClientRect();
+  const m = document.getElementById("miniPlayer").getBoundingClientRect();
+  return { progBottom: Math.round(p.bottom), playerBottom: Math.round(m.bottom) };
+});
+check(Math.abs(prog.progBottom - prog.playerBottom) <= 1, "progress line along the player's bottom edge", JSON.stringify(prog));
+check(tk.ticker >= tk.player - 1, "ticker sits under the player", JSON.stringify(tk));
+check(tk.ws >= tk.dockBottom - 1, "page window starts under the dock", JSON.stringify(tk));
+await shot("15-ticker-statusbar");
+await page.evaluate(() => { document.documentElement.style.removeProperty("--safe-top"); document.body.classList.remove("has-dock-ticker"); document.getElementById("dockTicker").hidden = true; });
+
+// Menus off the header open upward and stay on screen, clear of the dock.
+await goPage("titleMealPlanBtn");
+for (const [label, btn, menu] of [["settings", "appMenuBtn", "appMenu"], ["page", "pageTitleWrap", "pageTitleMenu"], ["tools", "utilitiesBtn", "utilitiesMenu"]]) {
+  await page.evaluate((id) => (id === "pageTitleWrap" ? document.getElementById("pageTitleBtn") : document.getElementById(id))?.click(), btn);
+  await page.waitForTimeout(350);
+  const m = await page.evaluate(([mid, bid]) => {
+    const el = document.getElementById(mid); if (!el || el.hidden) return null;
+    const b = el.getBoundingClientRect(); const dock = document.getElementById("bottomDock").getBoundingClientRect(); const bar = document.querySelector(".topbar").getBoundingClientRect();
+    return { top: Math.round(b.top), bottom: Math.round(b.bottom), dockBottom: Math.round(dock.bottom), btnTop: Math.round(document.getElementById(bid).getBoundingClientRect().top) };
+  }, [menu, btn]);
+  check(m && m.bottom <= m.btnTop + 2 && m.top >= m.dockBottom - 2, `${label} menu opens upward, between the dock and the header`, JSON.stringify(m));
+  await shot(`20-menu-${label}`);
+  await page.keyboard.press("Escape");
+  await page.mouse.click(195, 420);
+  await page.waitForTimeout(250);
+}
+
+// Landing page.
+await page.evaluate(() => document.querySelector(".brand-home, #homeBtn, [data-go-home]")?.click());
+await page.evaluate(() => window.__liveQA?.goHome?.());
+await page.waitForTimeout(600);
+await shot("30-home-bottom");
+
+const corners = await page.evaluate(() => {
+  const g = document.getElementById("appMenuBtn").getBoundingClientRect(), t = document.getElementById("utilitiesBtn").getBoundingClientRect();
+  const h = document.getElementById("homeMainPage");
+  return { gearL: Math.round(g.left), toolsR: Math.round(innerWidth - t.right), gearB: Math.round(innerHeight - g.bottom), toolsB: Math.round(innerHeight - t.bottom), homeScroll: h ? h.scrollHeight - h.clientHeight : 0 };
+});
+check(Math.abs(corners.gearB - corners.toolsB) <= 2 && corners.gearB <= 24, "settings and tools sit low in the bottom corners", JSON.stringify(corners));
+check(corners.homeScroll <= 2, "landing page needs no vertical scroll", JSON.stringify(corners));
+
+// Back to normal.
+await setControls(false);
+await goPage("titleMealPlanBtn");
+const back = await boxes();
+check(!back.flipped && back.dock.top > back.vh / 2 && back.gear.top < back.vh / 3, "switching off puts everything back", JSON.stringify(back));
+await shot("40-meal-back");
+
+check(errors.length === 0, "no page errors", errors.join(" | "));
+await browser.close();
+console.log(fails.length ? `\n✗ ${fails.length} failed` : "\n✓ all passed");
+process.exit(fails.length ? 1 : 0);

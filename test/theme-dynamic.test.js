@@ -26,7 +26,12 @@ describe("holidays", () => {
   });
   it("names the next holiday, wrapping into next year", () => {
     expect(nextHoliday(new Date(2026, 10, 4)).theme).toBe("thanksgiving");
-    expect(nextHoliday(new Date(2026, 11, 1)).theme).toBe("halloween");
+    expect(nextHoliday(new Date(2026, 11, 1)).theme).toBe("christmas");
+    expect(nextHoliday(new Date(2026, 11, 26)).theme).toBe("halloween");
+  });
+  it("finds Christmas on Dec 25 (Luke, 2026-11-29)", () => {
+    expect(holidayTheme(new Date(2026, 11, 25, 9))).toBe("christmas");
+    expect(holidayTheme(new Date(2026, 11, 24, 9))).toBe("");
   });
 });
 

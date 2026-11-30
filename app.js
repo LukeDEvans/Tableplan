@@ -1,4 +1,5 @@
 import * as LiveGroceryCatalog from './grocery-catalog.js';
+import { binarySafeFetch } from "./binary-safe-fetch.js";
 import { historySortOptions, resolveHistorySort, nextHistorySort, sortHistoryLogs, formatLogSpeed } from './exercise-history.js';
 import { fileHealthWorkout, healthLogFields, healthInbox, ringFractions, ringWeek, healthLogSummary, activityLabel, HEALTH_ACTIVITIES } from './health-workouts.js';
 import { safeUrl, isSafeHref, isSafeSrc, parseInertHtml, scrubActiveAttributes, sanitizeUntrustedHtml } from './html-sanitize.js';
@@ -40,7 +41,7 @@ import { normalizeUserLessons, normalizeUserWords, mergeUserLessons, mergeUserWo
 import { createNewsTickerModule } from './news-ticker.js';
 import { normalizeSportsPrefs, dateKeyOf, shiftDateKey, teamLabel } from './sports-model.js';
 import { dynamicTheme, rankedGamedayTeams, nextGamedayCheckMs, teamTheme, nextHoliday } from './theme-dynamic.js';
-import { THEMES, THEME_CHOICES, THEME_GROUPS, cleanViewName, cleanDisplayPrefs, normalizeDisplayPrefs, resolveTheme, applyResolvedTheme, seasonalTheme, seasonalSummary } from './theme.js';
+import { THEMES, THEME_CHOICES, THEME_GROUPS, cleanViewName, cleanDisplayPrefs, normalizeDisplayPrefs, resolveTheme, applyResolvedTheme, applyControlsPlace, seasonalTheme, seasonalSummary } from './theme.js';
 import { createMailReceiptModule } from './mail-receipt-ui.js';
 import { createInventoryModule, normalizeInventoryBoxes, normalizeInventoryItems, ensureDefaultInventoryRooms, normalizeInventoryRoomVisibility } from './inventory-ui.js';
 import { createFinanceModule, financeNudgeInstance, defaultFinanceBudgetGroups, retirementTargetMultiple, normalizeFinancePeople, normalizeFinanceBudgetGroups, normalizeFinanceAccounts, financeDebtPayoff, normalizeFinanceGoals, inferFinanceAccountKind, financeAccountKind, financeAccountBalance, normalizeFinanceSubLabels, normalizeFinancePersonal, normalizeFinanceTxnReceipts, FINANCE_ACCOUNT_KINDS, FINANCE_ALERTS } from './finance-ui.js';
@@ -70,7 +71,7 @@ import { proposeGoogleLinks, appCalendarIdForGoogle, buildSeveranceReport, googl
 import { gcalApi, loadGcalCache, saveGcalCache, buildEventsRequest, applyEventsResponse, cacheEntriesFor, reconcileGoogleLinks, readdAppCalendarId, panelRows as gcalPanelRows, feedEventsFor } from './calendar/google-client.js';
 import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './finance-review-gesture.js';
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.js';
 import { reminderInstances, legacyReminderFolds, reminderSelectValue, reminderValueFromSelect, googleReminderKey, reminderDescription, normalizeReminderValue } from './calendar/reminders.js';
@@ -2108,6 +2109,7 @@ const _groceries = createGroceriesModule({
   canMarkPersonal: () => currentViewList().includes("personal"),
   showPersonalReceipts: () => currentViewKey() === "personal",
   onReceiptsMerged: (...a) => relinkMergedReceiptFiles(...a),
+  loadReceiptDocumentBytes: (...a) => loadReceiptDocumentBytes(...a),
   handOff: (...a) => handOff(...a),
   getHomeLocation: () => homeLocation(),
   getActiveAppArea: () => activeAppArea,
@@ -2975,7 +2977,7 @@ function bindEvents() {
   }));
   elements.contextSettingsBackBtn.addEventListener("click", () => renderContextSettingsDialog(elements.contextSettingsBackBtn.dataset.parent || "general"));
   elements.doneContextSettingsBtn.addEventListener("click", () => elements.contextSettingsDialog.close());
-  elements.contextSettingsDialog.addEventListener("close", () => stopVoicePreview());
+  elements.contextSettingsDialog.addEventListener("close", () => { stopVoicePreview(); closeCallTest(); });
   elements.contextSettingsBody.addEventListener("click", handleContextSettingsAction);
   elements.contextSettingsBody.addEventListener("change", handleContextSettingsChange);
   // Right-click label/sub/account management inside the Accounts panel (mirrors
@@ -3537,7 +3539,7 @@ async function initializeSupabaseAuth() {
   const oauthFailure = oauthReturnError(window.location.href);
   if (oauthFailure) history.replaceState(null, "", stripOauthReturnError(window.location.href));
 
-  supabaseClient = window.supabase.createClient(supabaseBaseUrl(), supabaseConfig().anonKey);
+  supabaseClient = window.supabase.createClient(supabaseBaseUrl(), supabaseConfig().anonKey, { global: { fetch: binarySafeFetch() } });
   const { data, error } = await supabaseClient.auth.getSession();
   if (error) {
     authCheckCompleted = true;
@@ -4384,6 +4386,7 @@ function setupDiagnostics() {
     },
     financeMoveSeedForQa: (accounts) => { if (!localDevMode) return null; state.financeAccounts = normalizeFinanceAccounts(accounts, createId); return true; },
     financeAccountsForQa: () => (localDevMode ? JSON.parse(JSON.stringify(state.financeAccounts || [])) : null),
+    financeStateForQa: (key) => (localDevMode ? JSON.parse(JSON.stringify(state[key] ?? null)) : null),
     personalFinanceFlagForQa: () => (localDevMode ? hasPersonalFinance : null),
     financeRecheckLinkForQa: () => (localDevMode ? checkFinanceLinkStatus() : null),
     financeSeedAccount: () => {
@@ -4847,7 +4850,7 @@ async function toggleAuth() {
     return;
   }
   if (!supabaseClient && canUseCloudStorage() && window.supabase?.createClient) {
-    supabaseClient = window.supabase.createClient(supabaseBaseUrl(), supabaseConfig().anonKey);
+    supabaseClient = window.supabase.createClient(supabaseBaseUrl(), supabaseConfig().anonKey, { global: { fetch: binarySafeFetch() } });
   }
 
   if (authSession?.access_token) {
@@ -7111,6 +7114,9 @@ function applyThemeMode() {
   applyThemeMode.shown = shown;
   const resolved = resolveTheme({ ...prefs, theme: shown.theme }, { systemDark, now });
   applyResolvedTheme(resolved, document);
+  applyControlsPlace(base.controls, document); // the person's, the same in every view
+  try { watchHeaderHeight(base.controls === "bottom"); } catch { /* layout only */ }
+  try { syncStatusBarStyle(base.controls === "bottom"); } catch { /* never block the icon below */ }
   // What a cold start should open in: today's look without a game (a game
   // that's over by the next launch mustn't flash its colors first).
   const calm = shown.reason === "game" ? resolveTheme({ ...prefs, theme: dynamicTheme({ ...prefs, gameday: false }, { now }).theme }, { systemDark, now }) : resolved;
@@ -7142,6 +7148,36 @@ function applyThemeMode() {
     scheduleGamedayCheck(null);
   }
   return resolved;
+}
+
+// Controls at bottom: the header's real height (it grows with a page's own row,
+// like Meal Plan's week arrows) as --bar-h, so floating bits and menus clear it.
+function watchHeaderHeight(on) {
+  const self = watchHeaderHeight;
+  const bar = document.querySelector(".topbar");
+  if (!on || !bar || typeof ResizeObserver !== "function") {
+    self.observer?.disconnect(); self.observer = null;
+    document.body?.style.removeProperty("--bar-h");
+    return;
+  }
+  if (self.observer) return;
+  self.observer = new ResizeObserver(() => {
+    const h = Math.round(bar.getBoundingClientRect().height);
+    if (h > 0) document.body.style.setProperty("--bar-h", `${h + 14}px`);
+  });
+  self.observer.observe(bar);
+}
+
+// Controls at bottom runs the dock's dark colour up behind the clock and battery
+// (styles.css), so on the iPhone their text goes white; otherwise it follows the
+// system. Phone widths only, like the layout itself.
+function syncStatusBarStyle(on) {
+  const plugin = nativeStatusBarStyle();
+  if (!plugin) return;
+  const want = on && window.matchMedia?.("(max-width: 640px)")?.matches ? "light" : "default";
+  if (syncStatusBarStyle.last === want) return;
+  syncStatusBarStyle.last = want;
+  plugin.set({ style: want }).catch(() => { syncStatusBarStyle.last = undefined; });
 }
 
 // The person's switched-on favorites with a theme, in their favorites' order.
@@ -7207,10 +7243,27 @@ function syncAppIcon(name) {
   const want = name || "";
   if (syncAppIcon.last === want) return;
   syncAppIcon.last = want;
-  plugin.get().then(({ name: current }) => {
-    if ((current || "") === want) return;
-    return plugin.set({ name: want });
-  }).catch(() => { syncAppIcon.last = undefined; });
+  setAppIconNow(want).catch(() => { syncAppIcon.last = undefined; });
+}
+// Asks iOS for `want` unless it's already the icon; remembers the outcome for the
+// status line under "Change the app icon too" (2026-11-29: the Christmas icon
+// didn't appear and nothing said why).
+function setAppIconNow(want) {
+  const plugin = nativeAppIcon();
+  if (!plugin) return Promise.reject(new Error("Not on the iPhone"));
+  return plugin.get().then(({ name: current }) => {
+    if ((current || "") === want) { syncAppIcon.status = { want, ok: true }; return; }
+    return plugin.set({ name: want }).then(() => { syncAppIcon.status = { want, ok: true }; });
+  }).catch((err) => {
+    syncAppIcon.status = { want, ok: false, error: String(err?.message || err || "unknown error") };
+    throw err;
+  });
+}
+function appIconStatusText() {
+  const s = syncAppIcon.status;
+  const label = (n) => n === "AppIconChristmas" ? "Christmas" : n === "AppIconHalloween" ? "Halloween" : "the regular";
+  if (!s) return syncAppIcon.ready ? "" : "Waiting for your settings to load.";
+  return s.ok ? `Showing ${label(s.want)} icon.` : `Couldn't switch to ${label(s.want)} icon: ${s.error}`;
 }
 
 function setDisplayPref(key, value) {
@@ -19401,6 +19454,30 @@ async function queueReceiptForDocuments(files, { camera = false, receiptId = "" 
   fileWaitingReceipts(scope).catch(() => {}); // now; whatever fails waits for the next try
 }
 
+// A receipt's photo from its Document copy (Household › Receipts, linked by
+// source.receiptId), made scan-sized again. Used to repair a scan whose uploaded
+// photo arrived damaged when this phone no longer has its own copy
+// (FINANCE_EVIDENCE_DESIGN.md §1). Bytes or null.
+async function loadReceiptDocumentBytes(receiptId) {
+  if (!receiptId || localDevMode || !authSession?.user?.id || !userGroup?.id) return null;
+  const [{ createEverydayLibrary }, { createDocumentsStorage, edgePresigner }, { createRestTransport }] = await Promise.all([
+    import("./documents/everyday.js"), import("./documents/storage.js"), import("./messaging/server.js"),
+  ]);
+  const library = createEverydayLibrary({
+    transport: createRestTransport({ baseUrl: () => supabaseBaseUrl(), headers: () => supabaseHeaders() }),
+    storage: createDocumentsStorage({ presign: edgePresigner({ functionsUrl: `${supabaseBaseUrl()}/functions/v1`, getToken: async () => authSession?.access_token || "" }), tier: "everyday" }),
+  });
+  for (const scope of [userGroup.id, `u-${authSession.user.id}`]) {
+    const file = (await library.files(scope).catch(() => [])).find((f) => String(f?.source?.receiptId || "") === String(receiptId) && /^image\//.test(f.mime || ""));
+    if (!file) continue;
+    const { bytes, mime } = await library.open(scope, file.id);
+    if (!bytes?.length) continue;
+    const prepared = await prepareScanImage(new Blob([bytes], { type: mime || "image/jpeg" }), {}, { maxDimension: 1600, quality: 0.82 });
+    return new Uint8Array(await prepared.arrayBuffer());
+  }
+  return null;
+}
+
 // Files this device's waiting receipts into the household's everyday Receipts folder.
 // One run at a time (Web Locks keep a second tab out too). Returns { filed, failed, dropped }.
 let receiptFiling = null;
@@ -19818,10 +19895,28 @@ function displaySettingsTemplate() {
       <div class="mail-ai-feature-row display-icon-row">
         <div class="mail-ai-feature-text">
           <span class="mail-ai-feature-label">Change the app icon too</span>
-          <span class="mail-ai-feature-desc">The iPhone icon follows the theme (Halloween is orange on black). iPhone shows a short notice each time it changes.</span>
+          <span class="mail-ai-feature-desc">The iPhone icon follows the theme (Halloween is orange on black, Christmas gold on green). iPhone shows a short notice each time it changes.</span>
         </div>
         <input type="checkbox" class="live-toggle" aria-label="Change the app icon with the theme" data-display-icon ${prefs.icon ? "checked" : ""}>
+      </div>
+      <div class="display-icon-status">
+        <p class="display-hint" id="displayIconStatus" aria-live="polite">${escapeHtml(appIconStatusText())}</p>
+        <button type="button" class="text-btn compact-btn" data-display-icon-now>Switch now</button>
       </div>` : "";
+
+  // The page header along the bottom (Luke, 2026-11-29, a trial). The person's,
+  // the same in every view; phone widths only.
+  const controlsRow = `
+      <section class="display-group display-controls">
+        <h3 class="display-group-title">Layout</h3>
+        <div class="mail-ai-feature-row">
+          <div class="mail-ai-feature-text">
+            <span class="mail-ai-feature-label">Controls at bottom</span>
+            <span class="mail-ai-feature-desc">On a phone, the page name, settings and tools move to the bottom of the screen and the player and ticker move to the top. Switch off to go back.</span>
+          </div>
+          <input type="checkbox" class="live-toggle" aria-label="Controls at bottom" data-display-controls ${currentDisplayPrefs().controls === "bottom" ? "checked" : ""}>
+        </div>
+      </section>`;
 
   // This view's logo and name.
   const logo = viewLogoUrl(view);
@@ -19929,6 +20024,7 @@ function displaySettingsTemplate() {
             </div>
           </div>`).join("")}
       </section>
+      ${controlsRow}
       ${dynamicGroup}
       ${view === primaryView(currentViewList()) ? iconRow : ""}
       <p class="display-hint">Your logos, names, mode and theme are just yours. They don't change what anyone else in the household sees.</p>
@@ -19938,6 +20034,13 @@ function displaySettingsTemplate() {
 // Settings › Display: the controls the change handler doesn't cover (logo
 // buttons, the name box, team ranking). Wired after each render.
 function wireDisplaySettings(body) {
+  body.querySelector("[data-display-icon-now]")?.addEventListener("click", () => {
+    const line = body.querySelector("#displayIconStatus");
+    const base = currentDisplayPrefs();
+    const want = resolveTheme({ ...base, theme: dynamicTheme({ ...base, gameday: false }, { now: new Date() }).theme }).icon || "";
+    if (line) line.textContent = "Switching…";
+    setAppIconNow(want).then(() => { syncAppIcon.last = want; }, () => {}).finally(() => { if (line) line.textContent = appIconStatusText(); });
+  });
   const fileInput = body.querySelector("[data-display-logo-input]");
   body.querySelector("[data-display-logo-pick]")?.addEventListener("click", () => fileInput?.click());
   fileInput?.addEventListener("change", (e) => {
@@ -20045,6 +20148,38 @@ function renderLinkTestPanel() {
   body.querySelector("[data-link-test-clear]")?.addEventListener("click", () => {
     try { localStorage.removeItem(LINK_TEST_KEY); } catch { /* noop */ }
     renderLinkTestPanel();
+  });
+}
+
+// Call Test (Settings › Beta, admin; CALLS_DESIGN.md §3). messaging/call-test.js does
+// the call; this only mounts it. Signaling uses a private Realtime channel for the
+// household (else just me), checked by doc_can_access (migrations/2026-11-29-call-test.sql).
+let callTestHandle = null;
+function closeCallTest() {
+  if (!callTestHandle) return;
+  try { callTestHandle.destroy(); } catch { /* gone */ }
+  callTestHandle = null;
+}
+async function renderCallTestPanel() {
+  closeCallTest();
+  const body = elements.contextSettingsBody;
+  const { mountCallTest } = await import("./messaging/call-test.js");
+  if (contextSettingsKind !== "call-test") return;
+  const scope = userGroup?.id || (authSession?.user?.id ? `u-${authSession.user.id}` : "");
+  if (!scope || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection !== "function") {
+    body.innerHTML = `<p class="settings-panel-note">${!scope ? "Sign in to use the call test." : "This device can't make WebRTC calls."}</p>`;
+    return;
+  }
+  const ua = navigator.userAgent || "";
+  const deviceLabel = isNativeApp() ? (/Macintosh/.test(ua) || navigator.maxTouchPoints === 0 ? "Mac app" : "iPhone") : (/Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser");
+  body.innerHTML = `<div data-call-test></div>`;
+  callTestHandle = mountCallTest(body.querySelector("[data-call-test]"), {
+    openChannel: (topic, handlers) => openLiveDocChannel(topic, handlers),
+    scope,
+    native: nativeCallTest(),
+    deviceLabel,
+    escapeHtml,
+    toast: (text) => showMailToast(text),
   });
 }
 
@@ -20415,7 +20550,7 @@ async function forgetPhotoSyncDevice() {
 }
 
 // Where a Settings panel's back arrow goes (anything not listed → the main list).
-const SETTINGS_PANEL_PARENT = { assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "assistant-keys": "beta" };
+const SETTINGS_PANEL_PARENT = { assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "call-test": "beta", "assistant-keys": "beta" };
 // Settings › Beta › Connected Assistants (assistant-connectors-ui.js).
 const assistantConnectorsPanel = createAssistantConnectorsPanel({
   baseUrl: () => supabaseBaseUrl(),
@@ -20478,6 +20613,7 @@ function pageAccessListTemplate({ attr, isOn, isLocked = () => false }) {
 
 function renderContextSettingsDialog(kind) {
   if (kind !== "voice") stopVoicePreview(); // leaving the Voice panel silences any preview
+  if (kind !== "call-test") closeCallTest(); // leaving Call Test hangs up
   contextSettingsKind = kind;
   const titles = {
     general: "Settings",
@@ -20499,6 +20635,7 @@ function renderContextSettingsDialog(kind) {
     "beta": "Beta",
     "link-test": "Link Test",
     "photos-check": "Photos Check",
+    "call-test": "Call Test",
     "apple-health": "Apple Health",
     "assistant-keys": "Connected Assistants",
     "ai-log": "AI Action Log"
@@ -20553,6 +20690,7 @@ function renderContextSettingsDialog(kind) {
         <button type="button" data-context-settings-action="ai-log">AI Action Log</button>
         <button type="button" data-context-settings-action="link-test">Link Test</button>
         <button type="button" data-context-settings-action="photos-check">Photos Check</button>
+        <button type="button" data-context-settings-action="call-test">Call Test</button>
         <button type="button" data-context-settings-action="assistant-keys">Connected Assistants</button>
       </div>
     `;
@@ -20576,6 +20714,13 @@ function renderContextSettingsDialog(kind) {
 
   if (kind === "photos-check") {
     renderPhotosCheckPanel();
+    return;
+  }
+
+  // Call Test (admin, CALLS_DESIGN.md §3 step 0): a throwaway WebRTC call to check
+  // locked-phone / background audio and the iOS call screen before calls are built.
+  if (kind === "call-test") {
+    renderCallTestPanel();
     return;
   }
 
@@ -21416,6 +21561,8 @@ function handleContextSettingsChange(event) {
   }
   const displayIconInput = event.target.closest?.("[data-display-icon]");
   if (displayIconInput) setDisplayPref("icon", displayIconInput.checked);
+  const displayControlsInput = event.target.closest?.("[data-display-controls]");
+  if (displayControlsInput) setDisplayPref("controls", displayControlsInput.checked ? "bottom" : "top");
   const displayAuto = event.target.closest?.("[data-display-holidays], [data-display-gameday]");
   if (displayAuto) {
     setDisplayPref(displayAuto.hasAttribute("data-display-holidays") ? "holidays" : "gameday", displayAuto.checked);
@@ -21486,6 +21633,7 @@ function handleContextSettingsAction(event) {
     "beta": () => renderContextSettingsDialog("beta"),
     "link-test": () => renderContextSettingsDialog("link-test"),
     "photos-check": () => renderContextSettingsDialog("photos-check"),
+    "call-test": () => renderContextSettingsDialog("call-test"),
     "assistant-keys": () => renderContextSettingsDialog("assistant-keys"),
     "paper-signin": () => signInToArticlePaper(SUBSCRIBER_PAPERS.find((p) => p.key === button.dataset.paper)),
     "paper-signout": async () => {

@@ -10,6 +10,7 @@ import { usableViewportBottom, notificationsWindowBox } from './dock-space.js';
 import { linkOutAttrs } from './link-out.js';
 import { matchReceipts, receiptStatus, RECEIPT_STATUS_LABEL, receiptAutoSplit } from './receipt-matcher.js';
 import { duplicateMap } from './receipt-duplicates.js';
+import { receiptOnlyPurchases, carryReceiptRowAnnotations, isReceiptRowId, receiptIdFromRow } from './finance-evidence.js';
 import { financeOwedLedger, suggestSettlement, oweLabel, owedByLabel } from './finance-settle.js';
 import { merchantDecision, guessForMerchant, guessForLine, splitFromLines, addCount, itemKey, cleanMerchantName, financeMerchantFilterKey, ITEM_PREFIX, AI_PREFIX } from './finance-guess.js';
 import { subscriptionReview, cashForecast, everydaySpendPerDay, goalProgress } from './finance-plan.js';
@@ -1069,7 +1070,7 @@ function financeReceiptFits() {
   const list = financeReceiptList();
   const sig = `${list.length}:${list.reduce((n, r) => n + (r.financeTxnId ? 1 : 0), 0)}:${list[0]?.id || ""}:${list[list.length - 1]?.id || ""}`;
   if (financeReceiptFitCache && financeReceiptFitCache.txns === txns && financeReceiptFitCache.sig === sig) return financeReceiptFitCache;
-  const spend = txns.filter((t) => (t.amount || 0) < 0);
+  const spend = txns.filter((t) => (t.amount || 0) < 0 && !t.isReceiptOnly);
   const byReceipt = matchReceipts(list, spend);
   const byTxn = new Map();
   const byId = new Map(list.map((r) => [r.id, r]));
@@ -1082,33 +1083,23 @@ function financeReceiptFits() {
 // fits it. Used to prefill the split editor with categorized portions.
 function financeReceiptForTxn(t) {
   if (!t || (t.amount || 0) >= 0) return null;
+  // A receipt's own row: the receipt is the evidence (finance-evidence.js).
+  if (t.isReceiptOnly) return financeReceiptList().find((r) => r.id === t.receiptId) || null;
   return financeReceiptFits().byTxn.get(t.id)?.receipt || null;
 }
 
-// Receipts with no bank charge yet, as transaction-shaped rows for the list
-// (Luke, 2026-11-23): a purchase shows up as soon as its receipt is in, before
-// SimpleFIN has the charge. Once the charge arrives the receipt fits it
-// (financeReceiptFits) and the row is gone — the bank's charge carries the
-// receipt from then on. Recent ones only (the bank window), no duplicates, and
-// only once the bank data is on screen, so a cold start doesn't flash every
-// receipt as unmatched. These rows are never in any total.
+// Receipts with no bank charge yet are purchases of their own (Luke, 2026-11-23,
+// counted from 2026-11-29; finance-evidence.js). The ones still waiting for the
+// bank are in financeLabeledTxns() — labeled, in the deck and in every total.
+// This returns only the ones the bank never matched in time ("stale"): shown in
+// the list with Paid cash / Not a purchase, and counted nowhere until answered.
 function financeReceiptOnlyRows() {
-  if (!financeLive?.accounts?.length) return [];
-  const cutoff = Date.now() - 45 * 86400000;
-  const fits = financeReceiptFits().byReceipt;
-  const dups = financeReceiptDuplicates();
-  return financeReceiptList()
-    .filter((r) => r && r.id && Number(r.total) > 0 && !fits.has(r.id) && !dups.has(r.id) && (!r.date || new Date(r.date).getTime() >= cutoff))
-    .map((r) => {
-      const day = String(r.date || "").slice(0, 10);
-      const store = cleanMerchantName(r.merchant || "") || "Receipt";
-      return {
-        id: `rcpt:${r.id}`, receiptId: r.id, isReceiptOnly: true,
-        posted: day ? `${day}T12:00:00` : "", description: r.merchant || "Receipt",
-        displayName: store, amount: -Math.abs(Number(r.total) || 0),
-        account: "Receipt", accountId: "", label: "", items: r.items || [], source: r.source || "scan",
-      };
-    });
+  financeLabeledTxns(); // fills financeStaleReceiptRows
+  return financeStaleReceiptRows.map((t) => ({
+    ...t,
+    displayName: t.unread ? "Receipt · needs a read" : (cleanMerchantName(t.description || "") || "Receipt"),
+    label: "",
+  }));
 }
 
 // Receipts that look like the same purchase saved twice (receipt-duplicates.js),
@@ -1347,10 +1338,22 @@ const FIN_INCOME_KEYWORDS = /payroll|direct dep|dir dep|dirdep|salary/i;
 let financeLabeledCache = null;
 function invalidateFinanceLabeled() { financeLabeledCache = null; }
 
+// Receipts are evidence of purchases too (finance-evidence.js), so the labeled
+// list is rebuilt when they change (a scan arrives, a receipt is linked or edited).
+let financeLabeledReceiptSig = "";
+let financeStaleReceiptRows = [];
+function financeReceiptSig(list) {
+  return list.map((r) => `${r.id}:${r.total}:${r.tip}:${r.date}:${r.financeTxnId || ""}:${r.merchant || ""}:${r.unread ? 1 : 0}:${(r.notDuplicateOf || []).length}`).join("|");
+}
+
 // Flattened transactions with resolved labels; cached per live payload +
 // manual-entry list.
 function financeLabeledTxns() {
-  if (financeLabeledCache) return financeLabeledCache;
+  const receiptsNow = financeReceiptList();
+  const receiptSig = financeReceiptSig(receiptsNow);
+  if (financeLabeledCache && receiptSig === financeLabeledReceiptSig) return financeLabeledCache;
+  financeLabeledReceiptSig = receiptSig;
+  financeStaleReceiptRows = [];
   // A handful of institutions/rails (seen with P2P "gift" deposits) report a
   // transaction's amount with the wrong sign — money received shows up as a
   // debit. financeTxnSignFlips holds manually-confirmed corrections; applied
@@ -1424,6 +1427,20 @@ function financeLabeledTxns() {
   // Transfer pairs: same magnitude, opposite signs, different accounts, ≤5d apart
   // (bank rows only — manual entries never pair; see finance-actuals.js).
   const mgmtPairs = financeTransferPairIds(txns);
+
+  // A purchase is listed from its first evidence (FINANCE_EVIDENCE_DESIGN.md): a
+  // receipt with no bank charge yet is a row of its own, labeled like any charge
+  // and counted in the budget while the bank catches up (Luke, 2026-11-29). Once
+  // linked to its charge, what was decided on the row moves to the charge. Added
+  // after transfer/offset detection so a receipt can never pair as a transfer, and
+  // only once bank data is on screen (no flash of every receipt on a cold start).
+  if (financeLive?.accounts?.length) {
+    const rows = receiptOnlyPurchases(receiptsNow, txns, { duplicates: financeReceiptDuplicates() });
+    if (carryReceiptRowAnnotations(state, receiptsNow, rows.sure)) persist();
+    const dismissed = state.financeNotifDismissed || {};
+    financeStaleReceiptRows = rows.stale.filter((r) => !dismissed[r.id]);
+    txns = [...txns, ...rows.waiting];
+  } else if (carryReceiptRowAnnotations(state, receiptsNow)) persist();
   const names = state.financeMerchantNames || {};
   const noteOverrides = state.financeTxnNoteOverrides || {};
   const noteCounts = state.financeTxnNoteCounts || {};
@@ -1449,6 +1466,7 @@ function financeLabeledTxns() {
     const note = hasOverride ? noteOverrides[t.id] : financeSuggestedNote(noteCounts[merchantKey]);
     t.noteIsOverride = hasOverride;
     t.displayName = note ? `${merchantPart} - ${note}` : merchantPart;
+    if (t.isReceiptOnly && t.unread) t.displayName = "Receipt · needs a read";
     const ex = explicit[t.id];
     if (ex) {
       // A split stores { split: [{label, amount}] } — amounts are positive
@@ -1658,6 +1676,43 @@ function saveManualTxnForm(fields) {
   financeManualForm = null;
   setPageNotifCount("finance", financeBellCount());
   updateFinanceMonthActuals();
+  persist();
+  renderFinancePage();
+}
+
+// A receipt the bank never matched, answered "Paid cash": it becomes a cash
+// transaction and the receipt is linked to it, so it counts again and keeps its
+// category (carried from the receipt's row; finance-evidence.js).
+function financeReceiptPaidCash(receiptId) {
+  const row = financeStaleReceiptRows.find((r) => r.receiptId === receiptId);
+  if (!row || !(Math.abs(row.amount || 0) > 0)) return;
+  if (!state.financeManualTxns) state.financeManualTxns = [];
+  const entry = {
+    id: createId("fin-man"),
+    posted: `${String(row.posted || "").slice(0, 10)}T12:00:00.000Z`,
+    amount: row.amount,
+    description: String(row.description || "Receipt").slice(0, 120),
+    account: "Cash",
+  };
+  state.financeManualTxns.unshift(entry);
+  financeStoreUpsertManual(entry);
+  try { linkReceiptToFinanceTxn(receiptId, entry.id); } catch { /* receipt gone */ }
+  financeReceiptFitCache = null;
+  invalidateFinanceLabeled();
+  financeDetailTxnId = entry.id;
+  setPageNotifCount("finance", financeBellCount());
+  updateFinanceMonthActuals();
+  persist();
+  renderFinancePage();
+  showMailToast("Saved as a cash purchase");
+}
+
+// "Not a purchase": the receipt stays a receipt (Shop, Document) but leaves the list.
+function financeReceiptNotPurchase(receiptId) {
+  if (!state.financeNotifDismissed || typeof state.financeNotifDismissed !== "object") state.financeNotifDismissed = {};
+  state.financeNotifDismissed[`rcpt:${receiptId}`] = true;
+  invalidateFinanceLabeled();
+  financeDetailTxnId = null;
   persist();
   renderFinancePage();
 }
@@ -2016,6 +2071,7 @@ function financeUnlabeledByMerchant(txns) {
   const byKey = new Map();
   for (const t of (txns || [])) {
     if (t.label) continue;
+    if (t.unread) continue; // a receipt not read yet has nothing to categorize
     if (dismissed[t.id]) continue; // swiped left out of the notifications deck (keeps its red list dot until confirmed)
     const k = financeMerchantKey(t.description) || `id:${t.id}`;
     if (skips[k]) continue; // user chose to skip labeling this merchant's charges
@@ -3261,6 +3317,7 @@ function financeBatchMatchTxn(receipt, claimed) {
   const rDate = receipt.date ? new Date(receipt.date).getTime() : null;
   const cands = financeLabeledTxns().filter((t) => {
     if ((t.amount || 0) >= 0) return false;              // spend only
+    if (t.isReceiptOnly) return false;                   // a receipt's own row isn't a charge
     if (claimed.has(t.id)) return false;                 // one receipt per txn
     if (t.labelSource === "manual") return false;        // never overwrite a user's own label/split
     if (Math.abs(Math.abs(t.amount) - total) > 0.02) return false;
@@ -3402,7 +3459,9 @@ function recordFinanceReceiptCategories(txnId, description, receiptId, lines) {
     const byLineId = {};
     for (const l of lines) if (l.id && l.label) byLineId[l.id] = l.label;
     try { setReceiptLineCategories(receiptId, byLineId); } catch { /* receipt gone */ }
-    try { linkReceiptToFinanceTxn(receiptId, txnId); } catch { /* already linked */ }
+    // A receipt's own row isn't a charge to link to (finance-evidence.js); its
+    // categories are on the receipt's lines and its label moves to the charge later.
+    if (!isReceiptRowId(txnId)) { try { linkReceiptToFinanceTxn(receiptId, txnId); } catch { /* already linked */ } }
     financeReceiptFitCache = null;
   }
   if (!state.financeTxnRules || typeof state.financeTxnRules !== "object") state.financeTxnRules = {};
@@ -3631,7 +3690,7 @@ function renderFinanceAccountsPanel() {
   const finAcctRow = (a) => {
     const live = a.linkedId ? liveById.get(a.linkedId) : null;
     const editing = financeExpanded.has(`edit:${a.id}`);
-    const subs = ownerSubs(a.owner || "Other");
+    const subs = [...new Set(owners.flatMap((o) => ownerSubs(o)))];
     const shownBal = live ? (live.balance ?? 0) : a.manualBalance;
     // The account's name opens its bank's app (or website) when the bank is known
     // — in place of the old "Your banks" buttons. A linked account that has gone
@@ -3657,14 +3716,14 @@ function renderFinanceAccountsPanel() {
         <input class="fin-item-name" type="text" value="${escapeHtml(a.name)}" data-fin-edit="account-name" data-id="${a.id}" aria-label="Account name" />
       </div>
       <div class="fin-item-row">
-        <select class="fin-scenario-select fin-editor-select" data-fin-edit="account-owner" data-id="${a.id}" title="Label" aria-label="Label for ${escapeHtml(a.name)}">
+        <select class="fin-scenario-select fin-editor-select" data-fin-edit="account-owner" data-id="${a.id}" title="Person" aria-label="Person for ${escapeHtml(a.name)}">
           ${owners.map((o) => `<option value="${escapeHtml(o)}" ${o === (a.owner || "Other") ? "selected" : ""}>${escapeHtml(o)}</option>`).join("")}
-          <option value="__new__">New label…</option>
+          <option value="__new__">New person…</option>
         </select>
-        <select class="fin-scenario-select fin-editor-select" data-fin-edit="account-sub" data-id="${a.id}" title="Sub-label" aria-label="Sub-label for ${escapeHtml(a.name)}">
-          <option value="">no sub-label</option>
+        <select class="fin-scenario-select fin-editor-select" data-fin-edit="account-sub" data-id="${a.id}" title="Category" aria-label="Category for ${escapeHtml(a.name)}">
+          <option value="">no category</option>
           ${subs.map((s) => `<option value="${escapeHtml(s)}" ${s === a.sub ? "selected" : ""}>${escapeHtml(s)}</option>`).join("")}
-          <option value="__new__">New sub-label…</option>
+          <option value="__new__">New category…</option>
         </select>
       </div>
       <div class="fin-item-row">
@@ -3710,39 +3769,61 @@ function renderFinanceAccountsPanel() {
     </div>` : ""}`;
   };
 
-  const ownerBlocks = owners.map((owner) => {
-    const ownerAccts = (state.financeAccounts || []).filter((x) => (x.owner || "Other") === owner);
-    const subs = ownerSubs(owner);
-    const noSub = ownerAccts.filter((x) => !x.sub);
-    return `
-    <div class="fin-label-head" data-fin-owner="${escapeHtml(owner)}">
-      <span class="fin-subhead">${escapeHtml(owner)}</span>
-      ${!editMode ? "" : `<span class="fin-label-actions">
-        <button class="fin-label-btn" type="button" data-fin-action="add-sublabel" data-label="${escapeHtml(owner)}" title="Add sub-label" aria-label="Add a sub-label under ${escapeHtml(owner)}">＋</button>
-        <button class="fin-label-btn" type="button" data-fin-action="rename-label" data-label="${escapeHtml(owner)}" title="Rename label" aria-label="Rename ${escapeHtml(owner)}">✎</button>
-        <button class="fin-label-btn fin-danger" type="button" data-fin-action="delete-label" data-label="${escapeHtml(owner)}" title="Delete label" aria-label="Delete ${escapeHtml(owner)}">✕</button>
+  // Accounts are listed by kind first, then by person (Luke, 2026-11-25):
+  // Retirement › Luke, Marijane; Credit cards › Luke, Family … The data is
+  // unchanged — `owner` is the person label, `sub` the category — so a category
+  // is simply every account sharing that sub name, whoever owns it. Categories
+  // keep the order they first appear in (walking owners in their label order);
+  // accounts with no category sit under "Other" at the end.
+  const categories = [...new Set(owners.flatMap((o) => ownerSubs(o)))];
+  const catHead = (cat, title) => `
+    <div class="fin-label-head fin-cat-head"${cat ? ` data-fin-sub="${escapeHtml(cat)}"` : ""}>
+      <span class="fin-subhead">${escapeHtml(title)}</span>
+      ${!editMode || !cat ? "" : `<span class="fin-label-actions">
+        <button class="fin-label-btn" type="button" data-fin-action="rename-category" data-sub="${escapeHtml(cat)}" title="Rename category" aria-label="Rename category ${escapeHtml(cat)}">✎</button>
+        <button class="fin-label-btn fin-danger" type="button" data-fin-action="delete-category" data-sub="${escapeHtml(cat)}" title="Delete category" aria-label="Delete category ${escapeHtml(cat)}">✕</button>
       </span>`}
-    </div>
-    ${noSub.map(finAcctRow).join("")}
-    ${subs.map((sub) => `
-      <div class="fin-label-head fin-sublabel-head" data-fin-owner="${escapeHtml(owner)}" data-fin-sub="${escapeHtml(sub)}">
-        <span class="fin-sublabel">${escapeHtml(sub)}</span>
-        ${!editMode ? "" : `<span class="fin-label-actions">
-          <button class="fin-label-btn" type="button" data-fin-action="rename-sublabel" data-label="${escapeHtml(owner)}" data-sub="${escapeHtml(sub)}" title="Rename sub-label" aria-label="Rename sub-label ${escapeHtml(sub)}">✎</button>
-          <button class="fin-label-btn fin-danger" type="button" data-fin-action="delete-sublabel" data-label="${escapeHtml(owner)}" data-sub="${escapeHtml(sub)}" title="Delete sub-label" aria-label="Delete sub-label ${escapeHtml(sub)}">✕</button>
-        </span>`}
+    </div>`;
+  const catBody = (inCat) => owners.map((owner) => {
+    const accts = inCat.filter((x) => (x.owner || "Other") === owner);
+    if (!accts.length) return "";
+    return `
+      <div class="fin-label-head fin-sublabel-head" data-fin-owner="${escapeHtml(owner)}">
+        <span class="fin-sublabel">${escapeHtml(owner)}</span>
       </div>
-      <div class="fin-sub-group">
-        ${ownerAccts.filter((x) => x.sub === sub).map(finAcctRow).join("") || (editMode ? `<p class="fin-hint">Empty — open an account's ✎ and pick this sub-label.</p>` : "")}
-      </div>`).join("")}
-    ${!ownerAccts.length && !subs.length && editMode ? `<p class="fin-hint">No accounts under this label yet — open an account's ✎ and pick this label.</p>` : ""}`;
+      <div class="fin-sub-group">${accts.map(finAcctRow).join("")}</div>`;
   }).join("");
+  const allAccts = state.financeAccounts || [];
+  const categoryBlocks = [
+    ...categories.map((cat) => {
+      const inCat = allAccts.filter((x) => x.sub === cat);
+      if (!inCat.length && !editMode) return "";
+      return `${catHead(cat, cat)}${catBody(inCat) || `<p class="fin-hint">Empty — open an account's ✎ and pick this category.</p>`}`;
+    }),
+    (() => {
+      const unfiled = allAccts.filter((x) => !x.sub);
+      return unfiled.length ? `${catHead("", categories.length ? "Other" : "Accounts")}${catBody(unfiled)}` : "";
+    })(),
+  ].join("");
+
+  // Edit mode keeps the people labels manageable in one place, below the list.
+  const ownerManage = !editMode ? "" : `
+    <div class="fin-subhead fin-owner-manage-head">People</div>
+    ${owners.map((owner) => `
+      <div class="fin-label-head fin-owner-manage" data-fin-owner="${escapeHtml(owner)}">
+        <span class="fin-acct-name">${escapeHtml(owner)}</span>
+        <span class="fin-label-actions">
+          <button class="fin-label-btn" type="button" data-fin-action="rename-label" data-label="${escapeHtml(owner)}" title="Rename" aria-label="Rename ${escapeHtml(owner)}">✎</button>
+          <button class="fin-label-btn fin-danger" type="button" data-fin-action="delete-label" data-label="${escapeHtml(owner)}" title="Delete" aria-label="Delete ${escapeHtml(owner)}">✕</button>
+        </span>
+      </div>`).join("")}`;
 
   // Viewing: labels, names and balances only. Edit accounts (the ⋯) adds the
   // label buttons, a ✎ per account, the bank's unlinked accounts and the add row.
-  if (!editMode) return ownerBlocks || `<p class="fin-hint">No accounts yet — use ⋯ › Edit accounts to add one, or link a bank from the gear menu.</p>`;
+  if (!editMode) return categoryBlocks || `<p class="fin-hint">No accounts yet — use ⋯ › Edit accounts to add one, or link a bank from the gear menu.</p>`;
   return `
-    ${ownerBlocks}
+    ${categoryBlocks}
+    ${ownerManage}
     ${unlinkedLive.length ? `
     <div class="fin-subhead">Live accounts not linked yet</div>
     ${unlinkedLive.map((a) => `
@@ -3751,11 +3832,11 @@ function renderFinanceAccountsPanel() {
         <span class="fin-live-bal${(a.balance ?? 0) < 0 ? " is-neg" : ""}">${formatFinMoney(a.balance ?? 0)}</span>
       </div>`).join("")}` : ""}
     <div class="fin-account-add">
-      <input class="fin-item-name" type="text" list="finOwnerList" data-fin-new="owner" placeholder="Label (e.g. Family)" />
+      <input class="fin-item-name" type="text" list="finOwnerList" data-fin-new="owner" placeholder="Person (e.g. Family)" />
       <datalist id="finOwnerList">${owners.map((o) => `<option value="${escapeHtml(o)}"></option>`).join("")}</datalist>
       <input class="fin-item-name" type="text" data-fin-new="name" placeholder="Institution — account" />
       <button class="secondary-btn fin-add-btn" type="button" data-fin-action="add-account">Add</button>
-      <button class="secondary-btn fin-add-btn" type="button" data-fin-action="add-label">+ Label</button>
+      <button class="secondary-btn fin-add-btn" type="button" data-fin-action="add-label">+ Person</button>
     </div>`;
 }
 
@@ -4392,10 +4473,10 @@ function renderFinancePage() {
   // which reads as "it's gone." No query = the viewed month's ledger as before.
   // A date range likewise spans everything loaded, ignoring the month pager.
   const hasRange = Boolean(f.from || f.to);
-  // Receipts with no bank charge yet show in the list as their own rows (Luke,
-  // 2026-11-23): a purchase is on the list as soon as its receipt is in, and the
-  // row gives way to the bank's charge once the two are matched. Display only —
-  // they count toward no totals until the charge arrives.
+  // Receipts with no bank charge yet are purchases of their own (Luke, 2026-11-23;
+  // counted from 2026-11-29, finance-evidence.js): the ones waiting for the bank
+  // are already in allTxns; these are the ones the bank never matched in time,
+  // shown but counted nowhere until answered (Paid cash / Not a purchase).
   const receiptRows = financeReceiptOnlyRows();
   const receiptMonthRows = receiptRows.filter((t) => (t.posted || "").slice(0, 7) === monthKey);
   let shownTxns = (query || hasRange || f.merchant ? [...allTxns, ...receiptRows] : [...monthTxns, ...receiptMonthRows])
@@ -4405,7 +4486,7 @@ function renderFinancePage() {
   if (f.to) shownTxns = shownTxns.filter((t) => (t.posted || "").slice(0, 10) && (t.posted || "").slice(0, 10) <= f.to);
   if (query) shownTxns = shownTxns.filter((t) => `${t.description || ""} ${t.displayName || ""}`.toLowerCase().includes(query));
   if (f.account) shownTxns = shownTxns.filter((t) => t.accountId === f.account);
-  if (f.kind) shownTxns = shownTxns.filter((t) => !t.isReceiptOnly); // a category filter is about charges
+  if (f.kind) shownTxns = shownTxns.filter((t) => !t.stale); // receipts never matched count nowhere, so no category filter finds them
   if (f.kind === "unlabeled") shownTxns = shownTxns.filter((t) => !t.label);
   else if (f.kind === "auto") shownTxns = shownTxns.filter((t) => t.labelSource === "auto");
   else if (f.kind === "split") shownTxns = shownTxns.filter((t) => t.label === "split");
@@ -4521,17 +4602,20 @@ function renderFinancePage() {
     // notifications deck) gets a thin red underline under its name — the same
     // cue as a page with notifications on the landing page (Luke, 2026-11-23).
     // Categories aren't shown on the row: the card shows one tap away.
-    const needsReview = !t.isReceiptOnly && (!t.label || financeTxnNeedsConfirm(t));
+    const needsReview = !t.stale && !t.unread && (!t.label || financeTxnNeedsConfirm(t));
+    const receiptTitle = t.unread ? "A scanned receipt that couldn't be read yet — it's being tried again"
+      : t.stale ? "From a receipt — no bank charge found for it"
+      : "From a receipt — counted now, waiting for the bank's charge";
     const reviewTitle = !t.label ? "Needs a category" : "Skipped in notifications — still to review";
     const open = financeDetailTxnId === t.id;
     return `
     <div class="fin-txn-row fin-txn-row--clickable${t.pending ? " is-pending" : ""}${needsReview ? " is-review" : ""}${t.isReceiptOnly ? " is-receipt-only" : ""}${open ? " is-open" : ""}" data-fin-action="open-txn-detail" data-id="${escapeHtml(t.id)}" ${t.isReceiptOnly ? "" : `data-fin-txn-id="${escapeHtml(t.id)}"`} role="button" tabindex="0" aria-expanded="${open}">
       ${grouped ? "" : `<span class="fin-txn-date">${t.posted ? escapeHtml(new Date(t.posted).toLocaleDateString(undefined, { month: "short", day: "numeric" })) : "—"}</span>`}
-      <span class="fin-txn-desc" title="${needsReview ? `${reviewTitle} · ` : ""}${t.isReceiptOnly ? "From a receipt — waiting for the bank's charge" : descTitle}"><span class="fin-txn-name">${escapeHtml(t.isReceiptOnly ? t.displayName : financeTxnRowName(t, receiptFits))}</span></span>
-      ${t.isReceiptOnly ? `<span class="fin-txn-receipt" title="From a receipt — waiting for the bank's charge" aria-label="From a receipt">${FIN_RECEIPT_ICON}</span>`
+      <span class="fin-txn-desc" title="${needsReview ? `${reviewTitle} · ` : ""}${t.isReceiptOnly ? receiptTitle : descTitle}"><span class="fin-txn-name">${escapeHtml(t.isReceiptOnly ? t.displayName : financeTxnRowName(t, receiptFits))}</span></span>
+      ${t.isReceiptOnly ? `<span class="fin-txn-receipt" title="${receiptTitle}" aria-label="From a receipt">${FIN_RECEIPT_ICON}</span><span class="fin-txn-flag fin-txn-flag--pending">${t.unread ? "needs a read" : t.stale ? "no charge" : "waiting"}</span>`
         : receiptFits.get(t.id) && (receiptFits.get(t.id).fit.confidence !== "likely") ? `<span class="fin-txn-receipt" title="Has a receipt" aria-label="Has a receipt">${FIN_RECEIPT_ICON}</span>` : ""}
       ${t.pending ? `<span class="fin-txn-flag fin-txn-flag--pending" title="Pending — the amount may still change">pending</span>` : ""}
-      <span class="fin-txn-amt${(t.amount || 0) < 0 ? " is-neg" : ""}">${formatFinMoney(t.amount || 0)}</span>
+      <span class="fin-txn-amt${(t.amount || 0) < 0 ? " is-neg" : ""}">${t.unread ? "—" : formatFinMoney(t.amount || 0)}</span>
     </div>`;
   };
   const returnLinkHtml = (t) => {
@@ -4605,16 +4689,32 @@ function renderFinancePage() {
   const receiptOnlyDetailHtml = (t) => {
     const items = (t.items || []).filter((i) => i && (i.name || i.price));
     const day = t.posted ? new Date(t.posted).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : "";
+    const src = t.source === "email" ? "From an emailed receipt" : (t.source === "extension" || t.source === "share") ? "From an online order" : "From a receipt";
+    const id = escapeHtml(t.receiptId);
+    // What this purchase is waiting on, in one line (finance-evidence.js).
+    const note = t.unread
+      ? "The photo couldn't be read yet. It's being tried again; or open the receipt and type the store and total."
+      : t.stale
+        ? `No bank charge has matched this receipt in ${t.ageDays} days, so it isn't counted. Paid in cash? Or not a purchase after all?`
+        : `Counted in your budget now. When the bank's charge comes in, the two are matched and the charge takes this receipt's place, keeping its category${items.length > 1 ? " and items" : ""}.`;
+    const category = t.stale || t.unread ? ""
+      : t.label === "split" ? `<div class="fin-txn-card-facts">Split into ${(t.split || []).length} categories</div>`
+      : t.label && t.labelSource === "manual" ? `<div class="fin-txn-card-facts">${escapeHtml(financeTxnLabelName(t.label))}</div>`
+      : `<div class="fin-txn-card-cat">${txnSelect(t)}</div>`;
     return `
-    <div class="fin-txn-detail fin-txn-card" data-fin-receipt-only="${escapeHtml(t.receiptId)}">
+    <div class="fin-txn-detail fin-txn-card" data-fin-receipt-only="${id}">
       <div class="fin-txn-card-head">
         <div class="fin-txn-card-title"><span class="fin-txn-card-merchant">${escapeHtml(t.displayName)}</span></div>
       </div>
-      <div class="fin-txn-card-amount is-neg"><span>${formatFinMoney(t.amount)}</span></div>
-      <div class="fin-txn-card-facts">${escapeHtml([day, "From a receipt"].filter(Boolean).join(" · "))}</div>
-      <p class="fin-hint fin-txn-card-note">Waiting for the bank's charge. When it comes in, the two are matched and the charge takes this receipt's place${items.length > 1 ? " — its items can then be split into categories" : ""}.</p>
+      <div class="fin-txn-card-amount is-neg"><span>${t.unread ? "Total not read yet" : formatFinMoney(t.amount)}</span></div>
+      <div class="fin-txn-card-facts">${escapeHtml([day, src].filter(Boolean).join(" · "))}</div>
+      ${category}
+      <p class="fin-hint fin-txn-card-note">${escapeHtml(note)}</p>
       ${items.length ? `<div class="fin-txn-card-items">${items.slice(0, 12).map((i) => `<div class="fin-txn-card-item"><span>${escapeHtml(i.name || "Item")}</span><span>${formatFinMoney(Number(i.price) || 0)}</span></div>`).join("")}${items.length > 12 ? `<div class="fin-hint">+ ${items.length - 12} more</div>` : ""}</div>` : ""}
-      <div class="fin-txn-card-foot"><button class="fin-link-btn" type="button" data-fin-action="open-receipt" data-id="${escapeHtml(t.receiptId)}">View Receipt</button></div>
+      <div class="fin-txn-card-foot">
+        ${t.stale ? `<button class="fin-link-btn" type="button" data-fin-action="receipt-paid-cash" data-id="${id}">Paid cash</button><button class="fin-link-btn" type="button" data-fin-action="receipt-not-purchase" data-id="${id}">Not a purchase</button>` : ""}
+        <button class="fin-link-btn" type="button" data-fin-action="open-receipt" data-id="${id}">${t.unread ? "Open receipt" : "View Receipt"}</button>
+      </div>
     </div>`;
   };
   const txnDetailHtml = (t) => {
@@ -4785,7 +4885,7 @@ function renderFinancePage() {
       days[days.length - 1].items.push(t);
     }
     txnListHtml = days.map((g) => {
-      const spend = g.items.reduce((s, t) => s + Math.min(0, t.amount || 0), 0);
+      const spend = g.items.reduce((s, t) => s + (t.stale ? 0 : Math.min(0, t.amount || 0)), 0); // a receipt never matched counts nowhere
       return `<div class="fin-txn-day">
         <div class="fin-txn-day-head"><span>${escapeHtml(txnDayLabel(g.day))}</span>${spend < 0 ? `<span class="fin-txn-day-total">${formatFinMoney(spend)}</span>` : ""}</div>
         ${g.items.map(renderTxnBlock).join("")}
@@ -4851,7 +4951,7 @@ function renderFinancePage() {
       </div>` : "";
   // What a tap on a category or a merchant name narrowed the list to.
   const scopeChips = [
-    f.merchant ? { key: "merchant", text: (() => { const t = [...allTxns, ...receiptRows].find((x) => financeMerchantKey(x.description || "") === f.merchant); const n = t ? financeTxnRowName(t, receiptFits) : ""; return (n.includes(" - ") ? n.slice(0, n.indexOf(" - ")) : n) || "This merchant"; })() } : null,
+    f.merchant ? { key: "merchant", text: (() => { const t = [...allTxns, ...receiptRows].find((x) => financeMerchantFilterKey(x.description || "") === f.merchant); const n = t ? financeTxnRowName(t, receiptFits) : ""; return (n.includes(" - ") ? n.slice(0, n.indexOf(" - ")) : n) || "This merchant"; })() } : null,
     f.kind.startsWith("cat:") ? { key: "kind", text: financeTxnLabelShortName(f.kind) } : null,
     f.kind.startsWith("group:") ? { key: "kind", text: (state.financeBudgetGroups || []).find((g) => g.id === f.kind.slice(6))?.label || "Group" } : null,
   ].filter(Boolean);
@@ -5370,14 +5470,13 @@ function showFinAcctMenu(x, y, opts) {
     ];
   } else if (opts.type === "owner") {
     items = [
-      { label: "Add sub-label", action: "add-sublabel", data: { label: opts.label } },
-      { label: "Rename label", action: "rename-label", data: { label: opts.label } },
-      { label: "Delete label", danger: true, action: "delete-label", data: { label: opts.label } },
+      { label: "Rename person", action: "rename-label", data: { label: opts.label } },
+      { label: "Delete person", danger: true, action: "delete-label", data: { label: opts.label } },
     ];
   } else {
     items = [
-      { label: "Rename sub-label", action: "rename-sublabel", data: { label: opts.label, sub: opts.sub } },
-      { label: "Delete sub-label", danger: true, action: "delete-sublabel", data: { label: opts.label, sub: opts.sub } },
+      { label: "Rename category", action: "rename-category", data: { sub: opts.sub } },
+      { label: "Delete category", danger: true, action: "delete-category", data: { sub: opts.sub } },
     ];
   }
   const menu = document.createElement("div");
@@ -5683,6 +5782,8 @@ function onFinanceGridClick(e) {
   }
   if (action === "start-split") { startSplitTxn(btn.dataset.id); return; }
   if (action === "open-receipt") { openReceiptDetail(btn.dataset.id); return; }
+  if (action === "receipt-paid-cash") { financeReceiptPaidCash(btn.dataset.id); return; }
+  if (action === "receipt-not-purchase") { financeReceiptNotPurchase(btn.dataset.id); return; }
   if (action === "itemize-email") {
     const t = financeLabeledTxns().find((x) => x.id === btn.dataset.id);
     const receipt = t && financeReceiptForTxn(t);
@@ -6089,7 +6190,7 @@ function onFinanceGridClick(e) {
     state.financeAccounts = state.financeAccounts.filter((a) => a.id !== btn.dataset.id);
     recordDeletion("financeAccounts", btn.dataset.id);
   } else if (action === "add-label") {
-    const name = prompt("New label name?");
+    const name = prompt("New person?");
     if (!name?.trim()) return;
     if (!Array.isArray(state.financeAccountLabels)) state.financeAccountLabels = [];
     if (!state.financeAccountLabels.includes(name.trim())) state.financeAccountLabels.push(name.trim());
@@ -6106,12 +6207,35 @@ function onFinanceGridClick(e) {
     const old = btn.dataset.label;
     const count = state.financeAccounts.filter((a) => (a.owner || "Other") === old).length;
     const msg = count
-      ? `Delete the label "${old}"? Its ${count} account${count === 1 ? "" : "s"} will move to "Other".`
-      : `Delete the label "${old}"?`;
+      ? `Delete "${old}"? Their ${count} account${count === 1 ? "" : "s"} will move to "Other".`
+      : `Delete "${old}"?`;
     if (!confirm(msg)) return;
     state.financeAccountLabels = (state.financeAccountLabels || []).filter((l) => l !== old);
     if (state.financeAccountSubLabels) delete state.financeAccountSubLabels[old];
     state.financeAccounts.forEach((a) => { if ((a.owner || "Other") === old) a.owner = "Other"; });
+  } else if (action === "rename-category") {
+    // A category is every account with that sub name, under any person.
+    const old = btn.dataset.sub;
+    const name = prompt(`Rename "${old}" to:`, old);
+    if (!name?.trim() || name.trim() === old) return;
+    const label = name.trim();
+    const subs = state.financeAccountSubLabels && typeof state.financeAccountSubLabels === "object" ? state.financeAccountSubLabels : (state.financeAccountSubLabels = {});
+    for (const owner of Object.keys(subs)) {
+      if (!Array.isArray(subs[owner]) || !subs[owner].includes(old)) continue;
+      subs[owner] = [...new Set(subs[owner].map((x) => (x === old ? label : x)))];
+    }
+    state.financeAccounts.forEach((a) => { if (a.sub === old) a.sub = label; });
+  } else if (action === "delete-category") {
+    const sub = btn.dataset.sub;
+    const count = state.financeAccounts.filter((a) => a.sub === sub).length;
+    if (!confirm(count ? `Delete the category "${sub}"? Its ${count} account${count === 1 ? "" : "s"} move to "Other".` : `Delete the category "${sub}"?`)) return;
+    const subs = state.financeAccountSubLabels || {};
+    for (const owner of Object.keys(subs)) {
+      if (!Array.isArray(subs[owner])) continue;
+      subs[owner] = subs[owner].filter((x) => x !== sub);
+      if (!subs[owner].length) delete subs[owner];
+    }
+    state.financeAccounts.forEach((a) => { if (a.sub === sub) a.sub = ""; });
   } else if (action === "add-sublabel") {
     const owner = btn.dataset.label;
     const name = prompt(`New sub-label under "${owner}"?`);
@@ -6270,7 +6394,7 @@ function onFinanceGridChange(e) {
     const a = state.financeAccounts.find((x) => x.id === el.dataset.id);
     if (!a) return;
     if (el.value === "__new__") {
-      const name = prompt("New label name?");
+      const name = prompt("New person?");
       if (!name?.trim()) { renderFinancePage(); return; } // reset the select
       const label = name.trim();
       if (!Array.isArray(state.financeAccountLabels)) state.financeAccountLabels = [];
@@ -6279,12 +6403,19 @@ function onFinanceGridChange(e) {
     } else {
       a.owner = el.value;
     }
-    a.sub = ""; // sub-labels belong to an owner; moving owners unfiles it
+    // Categories are shared across people now (Accounts lists by category,
+    // then person), so moving an account to another person keeps its category;
+    // register it under the new person so the stored per-person list agrees.
+    if (a.sub) {
+      if (!state.financeAccountSubLabels || typeof state.financeAccountSubLabels !== "object") state.financeAccountSubLabels = {};
+      const list = state.financeAccountSubLabels[a.owner] || [];
+      if (!list.includes(a.sub)) state.financeAccountSubLabels[a.owner] = [...list, a.sub];
+    }
   } else if (kind === "account-sub") {
     const a = state.financeAccounts.find((x) => x.id === el.dataset.id);
     if (!a) return;
     if (el.value === "__new__") {
-      const name = prompt("New sub-label name?");
+      const name = prompt("New category name?");
       if (!name?.trim()) { renderFinancePage(); return; }
       const sub = name.trim();
       const owner = a.owner || "Other";

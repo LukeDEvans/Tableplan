@@ -8,6 +8,10 @@
 //           seasonal = the theme of the current season (Halloween in October),
 //           Classic the rest of the year. Opt-in: the default is classic.
 //   icon  — true: on the iPhone, the home-screen icon follows the active theme.
+//   controls — "top" | "bottom" (Luke, 2026-11-29, a trial): "bottom" puts the
+//           page header (settings, page name, tools) along the bottom of a phone
+//           screen and the dock (mini-player, ticker) along the top. Phone
+//           widths only; one switch, so going back is a tap.
 //
 // Auto is resolved HERE, so CSS only ever sees data-theme="light" | "dark" and
 // there is one dark rule set (the old CSS copy of it for Auto had drifted).
@@ -15,6 +19,7 @@
 // test/theme.test.js; applyResolvedTheme() is the only DOM writer.
 
 export const THEME_MODES = Object.freeze(["light", "dark", "auto"]);
+export const CONTROLS_PLACES = Object.freeze(["top", "bottom"]);
 
 export const THEMES = Object.freeze({
   classic: Object.freeze({
@@ -52,6 +57,15 @@ export const THEMES = Object.freeze({
     icon: "",
     themeColor: Object.freeze({ light: "#4e2d0a", dark: "#1a1208" }),
     swatch: Object.freeze(["#b4470a", "#ecb206", "#3f6b21", "#ac2411", "#4e2d0a"]),
+  }),
+  // Luke, 2026-11-29: red #da2c38, evergreen #226f54, mint #87c38f, a subtle
+  // chocolate #43291f, and a vivid sparkly gold in place of the palette's pale yellow.
+  christmas: Object.freeze({
+    label: "Christmas",
+    // Evergreen with the logo in metallic gold and a few glints (2026-11-29).
+    icon: "AppIconChristmas",
+    themeColor: Object.freeze({ light: "#226f54", dark: "#226f54" }),
+    swatch: Object.freeze(["#da2c38", "#226f54", "#f5c400", "#87c38f"]),
   }),
   // Sports (Luke, 2026-10-25): his favorite teams, in their official colors.
   vikings: Object.freeze({
@@ -103,7 +117,7 @@ export const THEMES = Object.freeze({
 // "seasonal" sits with the holiday themes it switches between.
 export const THEME_GROUPS = Object.freeze([
   Object.freeze({ key: "general", label: "General", themes: Object.freeze(["classic", "household"]) }),
-  Object.freeze({ key: "holiday", label: "Holiday", themes: Object.freeze(["halloween", "thanksgiving", "seasonal"]) }),
+  Object.freeze({ key: "holiday", label: "Holiday", themes: Object.freeze(["halloween", "thanksgiving", "christmas", "seasonal"]) }),
   Object.freeze({ key: "business", label: "Business", themes: Object.freeze(["urbangreens"]) }),
   Object.freeze({ key: "sports", label: "Sports", themes: Object.freeze(["vikings", "wolves", "wild", "twins", "gophers", "ajax", "mnufc"]) }),
 ]);
@@ -115,13 +129,14 @@ export const THEME_CHOICES = Object.freeze(THEME_GROUPS.flatMap((g) => g.themes)
 export const SEASONS = Object.freeze([
   Object.freeze({ theme: "halloween", from: Object.freeze([10, 1]), to: Object.freeze([10, 31]) }),
   Object.freeze({ theme: "thanksgiving", from: Object.freeze([11, 1]), to: Object.freeze([11, 30]) }),
+  Object.freeze({ theme: "christmas", from: Object.freeze([12, 1]), to: Object.freeze([12, 31]) }),
 ]);
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 // The Display screen's line for Seasonal: what it is now and what comes next
 // ("Thanksgiving now, Classic from Dec 1"), or, outside every season, the list
-// ("Halloween in October, Thanksgiving in November, Classic the rest of the year").
+// ("Halloween in October, Thanksgiving in November, Christmas in December, Classic the rest of the year").
 export function seasonalSummary(date = new Date(), formatDate = (d) => d.toDateString()) {
   const now = seasonalTheme(date);
   if (now === "classic") {
@@ -161,6 +176,7 @@ export function cleanDisplayPrefs(prefs) {
   if (THEME_MODES.includes(p.mode)) out.mode = p.mode;
   if (THEME_CHOICES.includes(p.theme)) out.theme = p.theme;
   if (typeof p.icon === "boolean") out.icon = p.icon;
+  if (CONTROLS_PLACES.includes(p.controls)) out.controls = p.controls;
   Object.assign(out, cleanViewExtras(p));
   if (Array.isArray(p.gamedayTeams)) out.gamedayTeams = cleanGamedayTeams(p.gamedayTeams);
   return out;
@@ -211,6 +227,7 @@ export function normalizeDisplayPrefs(prefs, legacyMode) {
     : THEME_MODES.includes(legacyMode) ? legacyMode : "light";
   out.theme = THEME_CHOICES.includes(p.theme) ? p.theme : "classic";
   out.icon = p.icon !== false;
+  out.controls = p.controls === "bottom" ? "bottom" : "top";
   out.name = cleanViewName(p.name);
   out.holidays = p.holidays === true;
   out.gameday = p.gameday === true;
@@ -230,6 +247,15 @@ export function resolveTheme(prefs, { systemDark = false, now = new Date() } = {
     icon: p.icon ? def.icon : "",
     favicon: def.favicon || "",
   };
+}
+
+// Where the page header sits (prefs.controls): data-controls="bottom" on <body>
+// switches the flipped layout on (styles.css, "Controls at bottom"); top removes it.
+export function applyControlsPlace(controls, doc = globalThis.document) {
+  const body = doc?.body;
+  if (!body) return;
+  if (controls === "bottom") { if (body.dataset.controls !== "bottom") body.dataset.controls = "bottom"; }
+  else if (body.dataset.controls !== undefined) delete body.dataset.controls;
 }
 
 // Writes the resolved theme onto the page. Idempotent; safe to call often.
