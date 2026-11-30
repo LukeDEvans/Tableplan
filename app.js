@@ -7112,8 +7112,8 @@ function applyThemeMode() {
   const resolved = resolveTheme({ ...prefs, theme: shown.theme }, { systemDark, now });
   applyResolvedTheme(resolved, document);
   applyControlsPlace(base.controls, document); // the person's, the same in every view
-  watchHeaderHeight(base.controls === "bottom");
-  syncStatusBarStyle(base.controls === "bottom");
+  try { watchHeaderHeight(base.controls === "bottom"); } catch { /* layout only */ }
+  try { syncStatusBarStyle(base.controls === "bottom"); } catch { /* never block the icon below */ }
   // What a cold start should open in: today's look without a game (a game
   // that's over by the next launch mustn't flash its colors first).
   const calm = shown.reason === "game" ? resolveTheme({ ...prefs, theme: dynamicTheme({ ...prefs, gameday: false }, { now }).theme }, { systemDark, now }) : resolved;
@@ -7240,10 +7240,27 @@ function syncAppIcon(name) {
   const want = name || "";
   if (syncAppIcon.last === want) return;
   syncAppIcon.last = want;
-  plugin.get().then(({ name: current }) => {
-    if ((current || "") === want) return;
-    return plugin.set({ name: want });
-  }).catch(() => { syncAppIcon.last = undefined; });
+  setAppIconNow(want).catch(() => { syncAppIcon.last = undefined; });
+}
+// Asks iOS for `want` unless it's already the icon; remembers the outcome for the
+// status line under "Change the app icon too" (2026-11-29: the Christmas icon
+// didn't appear and nothing said why).
+function setAppIconNow(want) {
+  const plugin = nativeAppIcon();
+  if (!plugin) return Promise.reject(new Error("Not on the iPhone"));
+  return plugin.get().then(({ name: current }) => {
+    if ((current || "") === want) { syncAppIcon.status = { want, ok: true }; return; }
+    return plugin.set({ name: want }).then(() => { syncAppIcon.status = { want, ok: true }; });
+  }).catch((err) => {
+    syncAppIcon.status = { want, ok: false, error: String(err?.message || err || "unknown error") };
+    throw err;
+  });
+}
+function appIconStatusText() {
+  const s = syncAppIcon.status;
+  const label = (n) => n === "AppIconChristmas" ? "Christmas" : n === "AppIconHalloween" ? "Halloween" : "the regular";
+  if (!s) return syncAppIcon.ready ? "" : "Waiting for your settings to load.";
+  return s.ok ? `Showing ${label(s.want)} icon.` : `Couldn't switch to ${label(s.want)} icon: ${s.error}`;
 }
 
 function setDisplayPref(key, value) {
@@ -19851,9 +19868,13 @@ function displaySettingsTemplate() {
       <div class="mail-ai-feature-row display-icon-row">
         <div class="mail-ai-feature-text">
           <span class="mail-ai-feature-label">Change the app icon too</span>
-          <span class="mail-ai-feature-desc">The iPhone icon follows the theme (Halloween is orange on black). iPhone shows a short notice each time it changes.</span>
+          <span class="mail-ai-feature-desc">The iPhone icon follows the theme (Halloween is orange on black, Christmas gold on green). iPhone shows a short notice each time it changes.</span>
         </div>
         <input type="checkbox" class="live-toggle" aria-label="Change the app icon with the theme" data-display-icon ${prefs.icon ? "checked" : ""}>
+      </div>
+      <div class="display-icon-status">
+        <p class="display-hint" id="displayIconStatus" aria-live="polite">${escapeHtml(appIconStatusText())}</p>
+        <button type="button" class="text-btn compact-btn" data-display-icon-now>Switch now</button>
       </div>` : "";
 
   // The page header along the bottom (Luke, 2026-11-29, a trial). The person's,
@@ -19986,6 +20007,13 @@ function displaySettingsTemplate() {
 // Settings › Display: the controls the change handler doesn't cover (logo
 // buttons, the name box, team ranking). Wired after each render.
 function wireDisplaySettings(body) {
+  body.querySelector("[data-display-icon-now]")?.addEventListener("click", () => {
+    const line = body.querySelector("#displayIconStatus");
+    const base = currentDisplayPrefs();
+    const want = resolveTheme({ ...base, theme: dynamicTheme({ ...base, gameday: false }, { now: new Date() }).theme }).icon || "";
+    if (line) line.textContent = "Switching…";
+    setAppIconNow(want).then(() => { syncAppIcon.last = want; }, () => {}).finally(() => { if (line) line.textContent = appIconStatusText(); });
+  });
   const fileInput = body.querySelector("[data-display-logo-input]");
   body.querySelector("[data-display-logo-pick]")?.addEventListener("click", () => fileInput?.click());
   fileInput?.addEventListener("change", (e) => {
