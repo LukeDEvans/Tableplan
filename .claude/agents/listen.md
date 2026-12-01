@@ -72,6 +72,13 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   Saved shows/episodes stay per view. Watch is unchanged (shared in Household). A
   one-time move (`seedListenRowOnce`) folds the old per-view copies in. QA:
   `npm run qa:listen-queue`.
+- **Bottom-up queue (Luke, 2026-12-01):** in the Bottom-up layout the queue starts at
+  the bottom, by the bar, and goes up, like Mail: Now Playing lowest, Up Next above it
+  in play order. `#mediaAllList` is a `column-reverse` scroller (styles.css Bottom-up
+  block), so it opens at its bottom and stays anchored there on re-render;
+  `renderMediaAllList` writes each section head after its rows when
+  `data-controls="bottom"`. `sortable.js` reads `column-reverse` lists the right way up
+  (drag and Alt+arrows). Top-down is unchanged. QA: `npm run qa:listen-queue-bottom`.
 - **Data (`media` section — the library; the queue keys above moved to `listen`):** `podcasts`, `podcastProgress`, `podcastQueue`,
   `podcast*` settings and tiers, `mediaProgress`, `mediaHistory`, `mediaSaved`,
   `mediaQueueAdded` / `mediaQueueRemoved` / `mediaQueueFallback`,
