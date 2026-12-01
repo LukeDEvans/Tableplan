@@ -76,6 +76,7 @@ changes to the Calendar (and its sibling Tasks) domain only.
   `planAgendaRowTemplate`); it no longer opens the new-event dialog — the list's **+**
   does, and its date opens the day view. Opens on today (or the 1st). Wider screens
   keep titled chips and no list. QA: `npm run qa:calendar-month`.
+- **(2026-11-30) Bottom-up layout only:** the bar is ☰ 🔍 · view ▾ Today · + 🔔 (`#planBarAddBtn`, hidden in Top-down); month view's day list has no date line or + — one line per event (`.plan-agenda-start` start time, then the title with "…"; no calendar names or ↻) — and the header over the window names the selected day (`planMonthHeaderDayLabel`).
 
 ## Domain landmines (do NOT change without flagging)
 - **The authority flip is HELD.** Never make `calendarSources` authoritative or
