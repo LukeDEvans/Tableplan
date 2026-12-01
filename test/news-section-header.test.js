@@ -29,9 +29,15 @@ describe("stepView", () => {
     expect(name(stepView(list, { kind: "front" }, -1))).toBe("scores");
     expect(name(stepView(list, { kind: "scores" }, -1))).toBe("foryou");
   });
-  it("stops at either end (no wrap-around)", () => {
-    expect(stepView(list, { kind: "foryou" }, -1)).toBeNull();
-    expect(stepView(list, list[list.length - 1], 1)).toBeNull();
+  it("is a cycle: past either end it wraps to the other (Luke, 2026-12-01)", () => {
+    expect(name(stepView(list, { kind: "foryou" }, -1))).toBe(name(list[list.length - 1]));
+    expect(name(stepView(list, list[list.length - 1], 1))).toBe("foryou");
+    let v = { kind: "front" };
+    for (let k = 0; k < list.length; k++) v = stepView(list, v, 1);
+    expect(name(v)).toBe("front");
+  });
+  it("a one-view list has nowhere to go", () => {
+    expect(stepView([{ kind: "front" }], { kind: "front" }, 1)).toBeNull();
   });
   it("a paper (not in the header's order) steps from the Front page", () => {
     expect(name(stepView(list, { kind: "paper", key: "nyt" }, 1))).toBe("section:world");

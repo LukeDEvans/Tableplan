@@ -1519,6 +1519,9 @@ h3 {
   line-height: 1;
   white-space: nowrap;
   transition: opacity 0.3s;
+  /* Only a status, never a control: touches go through to what's under it
+     (News's header row sits at the foot of its window since 2026-12-01). */
+  pointer-events: none;
 }
 .sync-status[data-status="saving"] { color: var(--muted); }
 .sync-status[data-status="saved"] { color: var(--accent-dark); }
@@ -25179,6 +25182,19 @@ body[data-theme="dark"] .news-card { box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
 /* The Saved list opens below the header row, so ☰ and the title stay in view. */
 #newsMainPage .news-sidebar { top: var(--news-bar-h); height: auto; }
 #newsMainPage .article-layout:has(> .news-sidebar.is-expanded)::after { top: var(--news-bar-h); }
+/* The header row sits at the BOTTOM of the window (Luke, 2026-12-01), in both
+   layouts: the section header follows the stories (order), the ☰ / search row
+   lies over it along the foot, and the Saved list and the section list open
+   upward from it. */
+#newsMainPage .news-section-bar {
+  order: 2;
+  border-bottom: 0; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+}
+#newsMainPage .news-topbar { top: auto; bottom: 0; }
+#newsMainPage .news-sidebar { top: 0; bottom: var(--news-bar-h); }
+#newsMainPage .article-layout:has(> .news-sidebar.is-expanded)::after { top: 0; bottom: var(--news-bar-h); }
+#newsMainPage .news-section-menu { top: auto; bottom: calc(100% + 6px); box-sizing: border-box; animation-name: news-section-menu-up; }
+@keyframes news-section-menu-up { from { opacity: 0; transform: translate(-50%, 6px) scale(0.98); } to { opacity: 1; transform: translateX(-50%); } }
 /* The top-left button turns into a square ‹ while there's a page to go back to. */
 #newsSidebarToggle.is-back svg { stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
