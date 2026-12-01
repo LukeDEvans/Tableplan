@@ -149,6 +149,7 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   normal speed); forward past the end finishes the article. A skip while paused
   stays paused. Every `tts.<method>()` call must be registered in the plugin's
   `pluginMethods` (checked by the same test).
+- **(2026-11-30) Bottom-up layout:** each panel's tab row (`.podcast-playlist-bar`) along the window's foot and Listen's bar (☰, search, bell) floating just above it; the search box is ringed like the buttons.
 
 ## Shared infrastructure you steward (flag cross-domain effects)
 `playback-engine.js`, `playback-coordinator.js`, `playback-speed.js` (one speed for

@@ -143,6 +143,7 @@ all your work is there. Make focused changes to the Finance domain only.
   `receipt-attachments` Storage bucket (per-user RLS, `<auth.uid()>/…`). A new or restructured
   `finance*` key **needs** a `STATE_SCHEMA_VERSION` bump (the `tp_protect_finance_merge`
   trigger relies on it) — that bump is a decision for Luke, so ask first.
+- **(2026-11-30)** The window has no inner buffer: `.fin-tabbar` sits at top 0, `.fin-tab-body` keeps a 10px gutter. **Bottom-up layout:** tabs along the window's foot (`--fin-bar-at-foot: 1`, read by `financeTabBarTopHeight`), the month swipes (app.js `bindWeekToolsSwipe`) with small gray hint arrows instead of ‹ › buttons.
 
 ## Module contract & cross-domain touchpoints (preserve)
 - **Injected deps** (from app.js): `state`, `persist`, `createId`, `escapeHtml`,

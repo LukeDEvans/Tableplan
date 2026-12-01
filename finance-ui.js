@@ -5631,7 +5631,14 @@ function financeStickyCover({ tools = !financeToolsTucked } = {}) {
   const grid = elements.financePlannerGrid;
   const bar = grid?.querySelector(".fin-tabbar");
   const toolsEl = grid?.querySelector("[data-fin-tools]");
-  return (bar?.offsetHeight || 0) + (tools && toolsEl ? toolsEl.offsetHeight : 0);
+  return financeTabBarTopHeight(bar) + (tools && toolsEl ? toolsEl.offsetHeight : 0);
+}
+// How much of the window's top the tab bar covers: none when the Bottom-up
+// layout puts the tabs along the window's foot (its CSS marks the bar with
+// --fin-bar-at-foot: 1; Luke, 2026-11-30).
+function financeTabBarTopHeight(bar) {
+  if (!bar) return 0;
+  return getComputedStyle(bar).getPropertyValue("--fin-bar-at-foot").trim() === "1" ? 0 : bar.offsetHeight;
 }
 function financeScrollTo(top, smooth) {
   const scroller = financeScroller();
@@ -5668,7 +5675,7 @@ function updateFinanceStickyVars() {
   if (!grid) return;
   const bar = grid.querySelector(".fin-tabbar");
   const tools = grid.querySelector("[data-fin-tools]");
-  const barH = bar?.offsetHeight || 0;
+  const barH = financeTabBarTopHeight(bar);
   const toolsH = tools?.offsetHeight || 0;
   grid.style.setProperty("--fin-bar-h", `${barH}px`);
   grid.style.setProperty("--fin-tools-h", `${toolsH}px`);
