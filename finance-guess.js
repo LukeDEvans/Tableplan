@@ -135,9 +135,17 @@ export function guessForLine({ name, readCategory, rules, categories }) {
   const kind = kindFrom(name, ITEM_KINDS);
   const common = kind && categoryForKind(kind, categories);
   if (common) return { label: common, source: "common", mixed: false };
+  // The AI's answer for an item never placed before (kept under ai:item:<key>).
+  const ai = labelProfile(key ? rules?.[AI_PREFIX + ITEM_PREFIX + key] : null);
+  if (ai?.best && ok(ai.best)) return { label: ai.best, source: "ai", mixed: false };
   if (readCategory && ok(readCategory)) return { label: readCategory, source: "receipt", mixed: false };
   return null;
 }
+
+// Whether a line's category files on its own (Luke, 2026-12-01): a category set
+// by hand on the receipt, or this item's own history when it has only ever gone
+// one way. Built-in and AI guesses wait for a tap.
+export const lineFilesItself = (line) => Boolean(line?.label) && (line.source === "set" || (line.source === "yours" && !line.mixed));
 
 // Add one approval to a counts map (returns a new object).
 export function addCount(counts, label) {
@@ -150,21 +158,52 @@ export function addCount(counts, label) {
 // Tax, fees and discounts are spread over the categories in proportion, so the
 // portions always add up to the charge. Null when any priced line has no label.
 // One category → [{ label, amount: charge }].
-export function splitFromLines(lines, charge) {
+//
+// Sales tax (Luke, 2026-12-01: "an equation to determine how much tax was charged
+// on an item"). In Minnesota, as in most states, groceries aren't taxed, so on a
+// mixed receipt the tax belongs to the other items. Given the receipt's printed
+// tax and which categories count as untaxed groceries, the tax goes only to the
+// taxed lines when that gives a believable rate:
+//     rate = tax ÷ (sum of the taxed lines)        believable: 3% to 12%
+//     a taxed line's share of the tax = its price × rate
+// Otherwise (no groceries on the receipt, or the rate doesn't fit — a receipt
+// where some food was taxed after all) the tax is spread over every line in
+// proportion, as before. Fees, tips and discounts are always spread in proportion.
+export const TAX_RATE_MIN = 0.03;
+export const TAX_RATE_MAX = 0.12;
+export function splitFromLines(lines, charge, { tax = 0, untaxed = null } = {}) {
   const total = Math.round((Number(charge) || 0) * 100) / 100;
   if (!(total > 0)) return null;
   const byLabel = new Map();
-  let sum = 0;
+  const taxedBy = new Map();
+  let sum = 0, taxedSum = 0;
   for (const l of lines || []) {
     const price = Number(l?.price) || 0;
     if (!(price > 0)) continue; // discounts are absorbed by scaling to the charge
     if (!l.label) return null;
     byLabel.set(l.label, (byLabel.get(l.label) || 0) + price);
     sum += price;
+    if (!(typeof untaxed === "function" && untaxed(l.label))) {
+      taxedBy.set(l.label, (taxedBy.get(l.label) || 0) + price);
+      taxedSum += price;
+    }
   }
   if (!byLabel.size || !(sum > 0)) return null;
-  const scale = total / sum;
-  const portions = [...byLabel.entries()].map(([label, amount]) => ({ label, amount: Math.round(amount * scale * 100) / 100 }));
+  const t = Math.round((Number(tax) || 0) * 100) / 100;
+  const rate = taxedSum > 0 ? t / taxedSum : 0;
+  const taxOnTaxedOnly = t > 0 && taxedSum > 0 && taxedSum < sum && rate >= TAX_RATE_MIN && rate <= TAX_RATE_MAX && t < total;
+  let portions;
+  if (taxOnTaxedOnly) {
+    // Each category: its items, plus its share of the tax, then everything else
+    // (fees, tips, discounts) spread in proportion to reach the charge.
+    const withTax = [...byLabel.entries()].map(([label, amount]) => [label, amount + (taxedBy.get(label) || 0) * rate]);
+    const withTaxSum = withTax.reduce((a, [, v]) => a + v, 0);
+    const rest = total / withTaxSum;
+    portions = withTax.map(([label, amount]) => ({ label, amount: Math.round(amount * rest * 100) / 100 }));
+  } else {
+    const scale = total / sum;
+    portions = [...byLabel.entries()].map(([label, amount]) => ({ label, amount: Math.round(amount * scale * 100) / 100 }));
+  }
   const drift = Math.round((total - portions.reduce((s, p) => s + p.amount, 0)) * 100) / 100;
   if (drift) {
     const biggest = portions.reduce((a, b) => (b.amount > a.amount ? b : a));

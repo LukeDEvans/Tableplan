@@ -2115,6 +2115,9 @@ const _groceries = createGroceriesModule({
   onReceiptsMerged: (...a) => relinkMergedReceiptFiles(...a),
   financeAccountChoices: () => _finance.financeAccountChoices(),
   financeReceiptInfo: (id) => _finance.financeReceiptInfo(id),
+  rememberItemCategories: (lines) => _finance.financeRememberItemCategories(lines),
+  // Finance behind the receipt editor shows the new categories at once.
+  afterReceiptSaved: () => { if (activeAppArea === "finance") { _finance.invalidateFinanceLabeled(); _finance.renderFinancePage(); } },
   householdMemberList: () => householdMemberList(),
   loadReceiptDocumentBytes: (...a) => loadReceiptDocumentBytes(...a),
   handOff: (...a) => handOff(...a),

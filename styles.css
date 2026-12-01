@@ -28017,3 +28017,38 @@ button.fin-txn-card-item {
 }
 button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { background: color-mix(in srgb, var(--ink) 4%, transparent); outline: none; }
 .fin-txn-card-item-tag { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); font-size: 0.7rem; font-weight: 800; }
+
+/* The receipt editor's top and bottom bars stay put while it scrolls (Luke,
+   2026-12-01): ‹ Edit receipt ✕ pinned at the top; Delete receipt (left) and
+   Save changes (right) pinned at the bottom. The panel's own top and bottom
+   padding move onto the bars so nothing peeks past them. */
+.shop-receipts-page:has(#shopReceiptsEditView:not([hidden])) { padding-top: 0; padding-bottom: 0; }
+.rcpt-edit-head {
+  position: sticky; top: 0; z-index: 5;
+  margin: 0 -20px 4px; padding: 16px 20px 10px;
+  background: var(--window-bg);
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
+}
+#receiptEditForm > .rcpt-edit-foot {
+  position: sticky; bottom: 0; z-index: 5;
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  margin: 4px -20px 0; padding: 12px 20px max(12px, var(--safe-bottom, 0px));
+  background: var(--window-bg);
+  border-top: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
+}
+#receiptEditForm > .rcpt-edit-foot > * { margin: 0; }
+.rcpt-edit-add { width: 36px; height: 36px; min-height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+
+/* Items on a transaction card: name · where it's sorted · price (Luke, 2026-12-01). */
+.fin-txn-card-item { align-items: baseline; }
+.fin-txn-card-item-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fin-txn-card-item-cat { flex: 0 1 auto; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 0.78rem; }
+.fin-txn-card-item-cat.is-guess { font-style: italic; }
+.fin-txn-card-item-cat.is-none { color: var(--tomato); }
+.fin-txn-card-item-price { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+/* Short receipts too: the editor fills the window so its bottom bar sits at the
+   bottom edge, not under the last item. */
+.shop-receipts-page:has(#shopReceiptsEditView:not([hidden])) { min-height: 100%; }
+#shopReceiptsEditView:not([hidden]) { display: flex; flex-direction: column; flex: 1 0 auto; }
+#receiptEditForm { display: flex; flex-direction: column; flex: 1 0 auto; }
+#receiptEditForm > .rcpt-edit-foot { margin-top: auto; }

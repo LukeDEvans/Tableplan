@@ -84,6 +84,9 @@ almost all your work is there. Make focused changes to the Groceries domain only
   in `editReceiptLines` while the editor is open. The "adds up" box is gone: the banner shows
   **only when something doesn't add up**. The windows live inside `#receiptEditForm`, so their
   boxes count as the form's; Enter in one closes the window instead of saving.
+  **Pinned bars (Luke, 2026-12-01):** ‹ Edit receipt ✕ sticks to the top; Delete receipt (left)
+  and Save changes (right) stick to the bottom, even on a short receipt; Add item is a "+".
+  Saving remembers each item's new Budget category for Finance (`rememberItemCategories`).
   `npm run qa:receipts` checks it at 390 and 360 px.
 
 - **Possible duplicate receipts (Luke, 2026-11-22): the app always asks.** `receipt-duplicates.js`

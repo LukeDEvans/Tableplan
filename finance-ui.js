@@ -12,7 +12,7 @@ import { matchReceipts, receiptStatus, RECEIPT_STATUS_LABEL, receiptAutoSplit } 
 import { duplicateMap } from './receipt-duplicates.js';
 import { receiptOnlyPurchases, carryReceiptRowAnnotations, isReceiptRowId, receiptIdFromRow } from './finance-evidence.js';
 import { financeOwedLedger, suggestSettlement, oweLabel, owedByLabel } from './finance-settle.js';
-import { merchantDecision, guessForMerchant, guessForLine, splitFromLines, addCount, itemKey, cleanMerchantName, financeMerchantFilterKey, ITEM_PREFIX, AI_PREFIX } from './finance-guess.js';
+import { merchantDecision, guessForMerchant, guessForLine, splitFromLines, addCount, itemKey, cleanMerchantName, financeMerchantFilterKey, lineFilesItself, categoryForKind, ITEM_PREFIX, AI_PREFIX } from './finance-guess.js';
 import { subscriptionReview, cashForecast, everydaySpendPerDay, goalProgress } from './finance-plan.js';
 import { TAX_KINDS, taxLabel, taxTagFor, taxYearSummary, taxYearCsv, tripCandidates, tripCharges } from './finance-tags.js';
 import { upcomingReturns, returnReminderInstances } from './receipt-returns.js';
@@ -1357,6 +1357,39 @@ function financeCategoryChoices() {
   return (state.financeBudgetGroups || []).flatMap((g) => (g.categories || []).map((c) => ({ key: `cat:${g.id}:${c.id}`, name: `${g.label} · ${c.name}` })));
 }
 
+// A receipt's priced items with a category each (Luke, 2026-12-01):
+//   source "set"    chosen by hand (the receipt editor or the review card)
+//   source "yours"  where this item has gone before (mixed: more than one place)
+//   source "common" / "ai"  a suggestion only
+// An item marked as one person's (owedBy) goes to them, in the household's books.
+function financeReceiptLines(receipt) {
+  const items = Array.isArray(receipt?.items) ? receipt.items : [];
+  const choices = financeCategoryChoices();
+  const valid = new Set(choices.map((c) => c.key));
+  const rules = state.financeTxnRules || {};
+  return items.filter((i) => Number(i.price) > 0).map((i, n) => {
+    const base = { id: i.id || `line-${n}`, name: i.name || "Item", price: Number(i.price) || 0 };
+    if (i.owedBy && financeOwesAllowed()) return { ...base, label: oweLabel(i.owedBy), source: "set", mixed: false };
+    if (i.category && valid.has(i.category)) return { ...base, label: i.category, source: "set", mixed: false };
+    const g = guessForLine({ name: i.name, readCategory: "", rules, categories: choices });
+    return { ...base, label: g?.label || "", source: g?.source || "", mixed: Boolean(g?.mixed) };
+  });
+}
+// Groceries are untaxed (Minnesota): the household's grocery category.
+function financeUntaxedLabel() {
+  const key = categoryForKind("groceries", financeCategoryChoices());
+  return (label) => Boolean(key) && label === key;
+}
+// → { lines, portions } for a purchase with an itemized receipt (portions null
+// until every item files itself), or null when the receipt has no priced items.
+function financeItemizedLabel(t, receipt) {
+  const lines = financeReceiptLines(receipt);
+  if (!lines.length) return null;
+  const charge = Math.abs(Number(t.amount) || 0);
+  const portions = lines.every(lineFilesItself) ? splitFromLines(lines, charge, { tax: receipt.tax, untaxed: financeUntaxedLabel() }) : null;
+  return { lines, portions };
+}
+
 const FIN_MGMT_KEYWORDS = /payment thank you|autopay|auto pay|online payment|internet transfer|online transfer|transfer (to|from)|crcardpmt|epay/i;
 const FIN_INCOME_KEYWORDS = /payroll|direct dep|dir dep|dirdep|salary/i;
 
@@ -1371,7 +1404,8 @@ function invalidateFinanceLabeled() { financeLabeledCache = null; }
 let financeLabeledReceiptSig = "";
 let financeStaleReceiptRows = [];
 function financeReceiptSig(list) {
-  return list.map((r) => `${r.id}:${r.total}:${r.tip}:${r.date}:${r.financeTxnId || ""}:${r.merchant || ""}:${r.unread ? 1 : 0}:${(r.notDuplicateOf || []).length}`).join("|");
+  // Items count too: their categories decide the purchase's (Luke, 2026-12-01).
+  return list.map((r) => `${r.id}:${r.total}:${r.tip}:${r.tax || 0}:${r.date}:${r.financeTxnId || ""}:${r.merchant || ""}:${r.unread ? 1 : 0}:${(r.notDuplicateOf || []).length}:${(r.items || []).map((i) => `${i.id}/${i.price}/${i.category || ""}/${i.owedBy || ""}`).join(",")}`).join("|");
 }
 
 // Flattened transactions with resolved labels; cached per live payload +
@@ -1462,8 +1496,15 @@ function financeLabeledTxns() {
   // linked to its charge, what was decided on the row moves to the charge. Added
   // after transfer/offset detection so a receipt can never pair as a transfer, and
   // only once bank data is on screen (no flash of every receipt on a cold start).
+  // Which receipt each purchase has, for categorizing it by its items: a receipt
+  // linked to its charge, a certain match not linked yet, or a receipt's own row.
+  const receiptByTxn = new Map();
+  const receiptById = new Map(receiptsNow.map((r) => [r.id, r]));
+  for (const r of receiptsNow) if (r.financeTxnId && !isReceiptRowId(r.financeTxnId)) receiptByTxn.set(String(r.financeTxnId), r);
   if (financeLive?.accounts?.length) {
     const rows = receiptOnlyPurchases(receiptsNow, txns, { duplicates: financeReceiptDuplicates() });
+    for (const [rid, txnId] of rows.sure || []) if (receiptById.has(rid) && !receiptByTxn.has(String(txnId))) receiptByTxn.set(String(txnId), receiptById.get(rid));
+    for (const row of rows.waiting) if (receiptById.has(row.receiptId)) receiptByTxn.set(row.id, receiptById.get(row.receiptId));
     if (carryReceiptRowAnnotations(state, receiptsNow, rows.sure)) persist();
     const dismissed = state.financeNotifDismissed || {};
     financeStaleReceiptRows = rows.stale.filter((r) => !dismissed[r.id]);
@@ -1496,6 +1537,22 @@ function financeLabeledTxns() {
     t.displayName = note ? `${merchantPart} - ${note}` : merchantPart;
     if (t.isReceiptOnly && t.unread) t.displayName = "Receipt · needs a read";
     const ex = explicit[t.id];
+    // A purchase with an itemized receipt is categorized by its items, never as a
+    // whole by its store (Luke, 2026-12-01): each item files where you put it on
+    // the receipt or where that item has always gone; the tax goes to the taxed
+    // items (splitFromLines). Built-in and AI guesses wait for a tap. A split
+    // filled in automatically from the receipt before follows the items too.
+    const rc = receiptByTxn.get(t.id);
+    const byItems = rc && (!ex || (typeof ex === "object" && ex.auto)) ? financeItemizedLabel(t, rc) : null;
+    if (byItems) {
+      t.receiptItemized = true;
+      if (byItems.portions) {
+        if (byItems.portions.length === 1) t.label = byItems.portions[0].label;
+        else { t.label = "split"; t.split = byItems.portions; }
+        t.labelSource = "auto";
+      } else { t.label = ""; t.labelSource = ""; }
+      continue;
+    }
     if (ex) {
       // A split stores { split: [{label, amount}] } — amounts are positive
       // magnitudes; portions land in their categories individually.
@@ -2319,6 +2376,65 @@ function openFinanceTxnReview() {
   wireFinanceReviewDeck(overlay);
   overlay.querySelector("[data-fin-review-deck]")?.focus();
   requestFinanceAiGuesses(overlay).catch(() => {});
+  // Items on the deck's receipts that nothing knows yet (refreshes the page).
+  const deckLines = financeReviewGroups().flatMap((g) => { const rc = financeReceiptForTxn(g.rep); return rc ? financeReceiptLines(rc) : []; });
+  requestFinanceItemAiGuesses(deckLines).catch(() => {});
+}
+
+// Items never placed before and not on the built-in list get one small AI call
+// too (Luke, 2026-12-01: "AI may also be helpful in determining things such as
+// food items"). Asked once per item, kept as ai:item:<name>; a suggestion only,
+// approved with a tap like any other.
+const financeItemAiAsked = new Set();
+async function requestFinanceItemAiGuesses(lines) {
+  const rules = state.financeTxnRules || {};
+  const want = new Map();
+  for (const l of lines || []) {
+    if (l.label) continue;
+    const k = itemKey(l.name);
+    if (!k || financeItemAiAsked.has(k) || rules[AI_PREFIX + ITEM_PREFIX + k] || rules[ITEM_PREFIX + k]) continue;
+    if (!want.has(k)) want.set(k, l.name);
+    if (want.size >= 40) break;
+  }
+  if (!want.size) return 0;
+  for (const k of want.keys()) financeItemAiAsked.add(k);
+  const data = await callNetlifyFunction("simplefin", { action: "guessMerchants", kind: "items", merchants: [...want].map(([key, text]) => ({ key, text })) });
+  const guesses = data?.guesses && typeof data.guesses === "object" ? data.guesses : {};
+  if (!state.financeTxnRules || typeof state.financeTxnRules !== "object") state.financeTxnRules = {};
+  let saved = 0;
+  for (const [key, label] of Object.entries(guesses)) {
+    if (!want.has(key) || typeof label !== "string" || !financeTxnLabelName(label)) continue;
+    state.financeTxnRules[AI_PREFIX + ITEM_PREFIX + key] = { [label]: 1 };
+    saved += 1;
+  }
+  if (!saved) return 0;
+  trimFinanceRules();
+  invalidateFinanceLabeled();
+  persist();
+  if (getActiveAppArea() === "finance") renderFinancePage();
+  return saved;
+}
+
+// Remembers where items were put by hand in the receipt editor, so the same item
+// sorts itself next time (Luke, 2026-12-01). lines: [{ name, label }].
+function financeRememberItemCategories(lines) {
+  if (!state.financeTxnRules || typeof state.financeTxnRules !== "object") state.financeTxnRules = {};
+  let n = 0;
+  for (const l of lines || []) {
+    const k = l?.label && String(l.label).startsWith("cat:") && itemKey(l.name);
+    if (!k) continue;
+    const key = ITEM_PREFIX + k;
+    const counts = addCount(state.financeTxnRules[key], l.label);
+    delete state.financeTxnRules[key];
+    state.financeTxnRules[key] = counts;
+    n += 1;
+  }
+  if (!n) return 0;
+  trimFinanceRules();
+  invalidateFinanceLabeled();
+  updateFinanceMonthActuals();
+  setPageNotifCount("finance", financeBellCount());
+  return n;
 }
 
 // Merchants the app has never seen and the built-in list doesn't know get one
@@ -2527,18 +2643,10 @@ function financeFrequentLabels() {
 }
 
 // A receipt's priced lines with a guess for each.
+// Discount and coupon lines (negative) aren't categorized; like tax, they are
+// spread over the categories when the charge is split.
 function financeReviewLines(receipt) {
-  const items = Array.isArray(receipt?.items) ? receipt.items : [];
-  if (!items.some((i) => Number(i.price) > 0)) return [];
-  const choices = financeCategoryChoices();
-  const rules = state.financeTxnRules || {};
-  // Discount and coupon lines (negative) aren't categorized; like tax, they are
-  // spread over the categories when the charge is split.
-  return items.filter((i) => Number(i.price) > 0).map((i, n) => {
-    const g = guessForLine({ name: i.name, readCategory: i.category, rules, categories: choices });
-    if (i.owedBy && financeOwesAllowed()) return { id: i.id || `line-${n}`, name: i.name || "Item", price: Number(i.price) || 0, label: oweLabel(i.owedBy), source: "yours" };
-    return { id: i.id || `line-${n}`, name: i.name || "Item", price: Number(i.price) || 0, label: g?.label || "", source: g?.source || "" };
-  });
+  return financeReceiptLines(receipt).map((l) => ({ ...l, source: l.source === "set" ? "yours" : l.source }));
 }
 
 // The category that covers the most money on the receipt (the "All one" default).
@@ -3488,7 +3596,8 @@ function trimFinanceRules() {
 function recordFinanceReceiptCategories(txnId, description, receiptId, lines) {
   const t = financeLabeledTxns().find((x) => x.id === txnId);
   if (!t) return false;
-  const portions = splitFromLines(lines, Math.abs(t.amount || 0));
+  const rc = receiptId ? financeReceiptList().find((r) => r.id === receiptId) : null;
+  const portions = splitFromLines(lines, Math.abs(t.amount || 0), { tax: rc?.tax || 0, untaxed: financeUntaxedLabel() });
   if (!portions) return false;
   if (receiptId) {
     const byLineId = {};
@@ -3509,8 +3618,30 @@ function recordFinanceReceiptCategories(txnId, description, receiptId, lines) {
     state.financeTxnRules[key] = counts;
   }
   trimFinanceRules();
-  if (portions.length === 1) recordFinanceTxnLabel(txnId, portions[0].label, description);
-  else recordFinanceTxnSplit(txnId, portions);
+  if (!receiptId) {
+    if (portions.length === 1) recordFinanceTxnLabel(txnId, portions[0].label, description);
+    else recordFinanceTxnSplit(txnId, portions);
+    return true;
+  }
+  // With a receipt, the items now carry the categories, so the charge follows them
+  // (Luke, 2026-12-01): stored as filled in from the receipt, it updates when an
+  // item is changed later in the receipt editor. One category still teaches the store.
+  if (portions.length === 1) {
+    const key = financeMerchantKey(description);
+    if (key) {
+      const counts = addCount(state.financeTxnRules[key], portions[0].label);
+      delete state.financeTxnRules[key];
+      state.financeTxnRules[key] = counts;
+      trimFinanceRules();
+    }
+  }
+  if (!state.financeTxnLabels || typeof state.financeTxnLabels !== "object") state.financeTxnLabels = {};
+  delete state.financeTxnLabels[txnId];
+  state.financeTxnLabels[txnId] = { split: portions, auto: true, receiptId };
+  invalidateFinanceLabeled();
+  setPageNotifCount("finance", financeBellCount());
+  updateFinanceMonthActuals();
+  persist();
   return true;
 }
 
@@ -4733,14 +4864,35 @@ function renderFinancePage() {
   const receiptMarkBtn = (attrs, title) => `<button class="icon-btn fin-txn-mark" type="button" ${attrs} title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${receiptMarkSvg}</button>`;
   // Every item, in a box that scrolls once it's long (no "+ N more"). Each one
   // opens that item in the receipt editor (Luke, 2026-12-01).
-  const cardItemsHtml = (items, receiptId) => items.length
+  // Each item shows where it's sorted (Luke, 2026-12-01): its category in plain
+  // text, a suggestion with "?" (it waits for a tap), or "Not sorted".
+  const cardItemsHtml = (items, receiptId, lineInfo = null) => items.length
     ? `<div class="fin-txn-card-items${items.length > 10 ? " is-scroll" : ""}">${items.map((i) => {
-      const inner = `<span>${escapeHtml(i.name || "Item")}${i.owedBy ? `<span class="fin-txn-card-item-tag">${escapeHtml(i.owedBy === getAuthSession()?.user?.id ? "Mine" : `${financeMemberFirstName(i.owedBy)}'s`)}</span>` : ""}</span><span>${formatFinMoney(Number(i.price) || 0)}</span>`;
+      const info = lineInfo?.get(i.id);
+      const cat = !lineInfo || !(Number(i.price) > 0) ? ""
+        : !info?.label ? `<span class="fin-txn-card-item-cat is-none">Not sorted</span>`
+        : lineFilesItself(info) ? `<span class="fin-txn-card-item-cat">${escapeHtml(financeTxnLabelShortName(info.label))}</span>`
+        : `<span class="fin-txn-card-item-cat is-guess" title="${escapeHtml(FIN_GUESS_HINT[info.source] || "Suggested")}">${escapeHtml(financeTxnLabelShortName(info.label))}?</span>`;
+      const inner = `<span class="fin-txn-card-item-name">${escapeHtml(i.name || "Item")}${i.owedBy ? `<span class="fin-txn-card-item-tag">${escapeHtml(i.owedBy === getAuthSession()?.user?.id ? "Mine" : `${financeMemberFirstName(i.owedBy)}'s`)}</span>` : ""}</span>${cat}<span class="fin-txn-card-item-price">${formatFinMoney(Number(i.price) || 0)}</span>`;
       return receiptId && i.id
         ? `<button class="fin-txn-card-item" type="button" data-fin-action="open-receipt-item" data-id="${escapeHtml(receiptId)}" data-line="${escapeHtml(i.id)}" title="Edit this item">${inner}</button>`
         : `<div class="fin-txn-card-item">${inner}</div>`;
     }).join("")}</div>`
     : "";
+  // A purchase with an itemized receipt: its items' categories, and Approve when
+  // every item has at least a suggestion (it files the purchase item by item).
+  const itemSorting = (t, receipt) => {
+    if (!receipt) return null;
+    const lines = financeReceiptLines(receipt);
+    if (!lines.length) return null;
+    const info = new Map(lines.map((l) => [l.id, l]));
+    const waiting = lines.filter((l) => !lineFilesItself(l));
+    const unsorted = waiting.filter((l) => !l.label).length;
+    const approve = t.label || !waiting.length ? ""
+      : unsorted ? `<span class="fin-hint">${unsorted === 1 ? "1 item isn't sorted yet" : `${unsorted} items aren't sorted yet`} — tap one to sort it.</span>`
+      : `<button class="fin-link-btn" type="button" data-fin-action="approve-receipt-items" data-id="${escapeHtml(t.id)}" data-receipt="${escapeHtml(receipt.id)}">Approve ${waiting.length === 1 ? "the suggestion" : `${waiting.length} suggestions`}</button>`;
+    return { info, approve };
+  };
   const receiptOnlyDetailHtml = (t) => {
     const items = (t.items || []).filter((i) => i && (i.name || i.price));
     const day = t.posted ? new Date(t.posted).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : "";
@@ -4754,9 +4906,12 @@ function renderFinancePage() {
         ? `No bank charge has matched this receipt in ${t.ageDays} days, so it isn't counted. Paid in cash? Or not a purchase after all?`
         : "";
     const rcAccount = (state.receipts || []).find((r) => r.id === t.receiptId)?.accountId || "";
+    // Sorted by its items, not as a whole (Luke, 2026-12-01): no category dropdown.
+    const sorting = itemSorting(t, financeReceiptForTxn(t));
     const category = t.stale || t.unread ? ""
       : t.label === "split" ? `<div class="fin-txn-card-facts">Split into ${(t.split || []).length} categories</div>`
-      : t.label && t.labelSource === "manual" ? `<div class="fin-txn-card-facts">${escapeHtml(financeTxnLabelName(t.label))}</div>`
+      : t.label ? `<div class="fin-txn-card-facts">${escapeHtml(financeTxnLabelName(t.label))}</div>`
+      : sorting ? ""
       : `<div class="fin-txn-card-cat">${txnSelect(t)}</div>`;
     return `
     <div class="fin-txn-detail fin-txn-card" data-fin-receipt-only="${id}">
@@ -4768,7 +4923,8 @@ function renderFinancePage() {
       <div class="fin-txn-card-facts">${escapeHtml([day, src].filter(Boolean).join(" · "))}</div>
       ${category}
       ${note ? `<p class="fin-hint fin-txn-card-note">${escapeHtml(note)}</p>` : ""}
-      ${cardItemsHtml(items, t.receiptId)}
+      ${cardItemsHtml(items, t.receiptId, sorting?.info)}
+      ${sorting?.approve ? `<div class="fin-txn-card-foot">${sorting.approve}</div>` : ""}
       ${t.stale ? `<div class="fin-txn-card-foot"><button class="fin-link-btn" type="button" data-fin-action="receipt-paid-cash" data-id="${id}">Paid cash</button><button class="fin-link-btn" type="button" data-fin-action="receipt-not-purchase" data-id="${id}">Not a purchase</button></div>` : ""}
     </div>`;
   };
@@ -4862,8 +5018,15 @@ function renderFinancePage() {
       </div>
     </div>`;
     }
-    // Category: one line, the name as plain text (a link to filter by it).
-    const categoryRow = isSplit ? `
+    // Category: one line, the name as plain text (a link to filter by it). With an
+    // itemized receipt the items decide it: no dropdown (Luke, 2026-12-01).
+    const sorting = spend ? itemSorting(t, rc) : null;
+    const categoryRow = isSplit && t.split.length === 1 ? `
+      <div class="fin-txn-card-line">
+        <span class="fin-txn-card-key">Category</span>
+        <span class="fin-txn-card-val">${catLink(t.split[0].label, financeTxnLabelShortName(t.split[0].label))}${t.labelSource === "auto" ? `<span class="fin-of"> · from items</span>` : ""}</span>
+      </div>`
+      : isSplit ? `
       <div class="fin-txn-card-line fin-txn-card-line--split">
         <span class="fin-txn-card-key">Split</span>
         <span class="fin-txn-card-splits">${t.split.map((p) => `<span class="fin-txn-card-split">${catLink(p.label, financeTxnLabelShortName(p.label))}<span class="fin-txn-card-split-amt">${formatFinMoney(-Math.abs(p.amount || 0))}</span></span>`).join("")}</span>
@@ -4871,7 +5034,11 @@ function renderFinancePage() {
       : t.label ? `
       <div class="fin-txn-card-line">
         <span class="fin-txn-card-key">Category</span>
-        <span class="fin-txn-card-val">${catLink(t.label, financeTxnLabelShortName(t.label))}${t.labelSource === "auto" ? `<span class="fin-of"> · auto</span>` : ""}</span>
+        <span class="fin-txn-card-val">${catLink(t.label, financeTxnLabelShortName(t.label))}${t.labelSource === "auto" ? `<span class="fin-of"> · ${t.receiptItemized ? "from items" : "auto"}</span>` : ""}</span>
+      </div>` : sorting ? `
+      <div class="fin-txn-card-line">
+        <span class="fin-txn-card-key">Category</span>
+        <span class="fin-txn-card-val"><span class="fin-of">By item</span></span>
       </div>` : `
       <div class="fin-txn-card-line">
         <span class="fin-txn-card-key">Category</span>
@@ -4895,7 +5062,8 @@ function renderFinancePage() {
       <div class="fin-txn-card-facts">${escapeHtml(facts)}</div>
       <div class="fin-txn-card-lines">${categoryRow}${tagRows}${noReceiptRow}</div>
       ${returnLinkHtml(t)}
-      ${cardItemsHtml((rc?.items || []).filter((i) => i && (i.name || i.price)), rc?.id)}
+      ${cardItemsHtml((rc?.items || []).filter((i) => i && (i.name || i.price)), rc?.id, sorting?.info)}
+      ${sorting?.approve ? `<div class="fin-txn-card-foot">${sorting.approve}</div>` : ""}
     </div>`;
   };
   // A brand-new user (nothing connected, no manual accounts) gets the connect
@@ -5846,6 +6014,22 @@ function onFinanceGridClick(e) {
   }
   if (action === "start-split") { startSplitTxn(btn.dataset.id); return; }
   if (action === "open-receipt") { openReceiptDetail(btn.dataset.id); return; }
+  if (action === "approve-receipt-items") {
+    // Every item's suggestion becomes its category, and the purchase is filed item
+    // by item (recordFinanceReceiptCategories also remembers each item).
+    const t = financeLabeledTxns().find((x) => x.id === btn.dataset.id);
+    const rc = financeReceiptList().find((r) => r.id === btn.dataset.receipt);
+    if (!t || !rc) return;
+    const lines = financeReceiptLines(rc).map((l) => ({ id: l.id, name: l.name, price: l.price, label: l.label }));
+    if (recordFinanceReceiptCategories(t.id, t.description, rc.id, lines)) {
+      invalidateFinanceLabeled();
+      updateFinanceMonthActuals();
+      setPageNotifCount("finance", financeBellCount());
+      persist();
+      renderFinancePage();
+    }
+    return;
+  }
   if (action === "open-receipt-item") { openReceiptDetail(btn.dataset.id, { lineId: btn.dataset.line || "" }); return; }
   if (action === "receipt-paid-cash") { financeReceiptPaidCash(btn.dataset.id); return; }
   if (action === "receipt-not-purchase") { financeReceiptNotPurchase(btn.dataset.id); return; }
@@ -6045,6 +6229,11 @@ function onFinanceGridClick(e) {
     // Bring the opened charge to the top of the window so its card is in full
     // view without scrolling (Luke, 2026-11-23).
     if (opening) scrollFinanceTxnToTop(btn.dataset.id);
+    if (opening) {
+      const t = financeLabeledTxns().find((x) => x.id === btn.dataset.id);
+      const rc = t ? financeReceiptForTxn(t) : null;
+      if (rc) requestFinanceItemAiGuesses(financeReceiptLines(rc)).catch(() => {});
+    }
     return;
   }
   if (action === "txn-more") { showFinTxnMoreMenu(btn, btn.dataset.id); return; }
@@ -6669,5 +6858,5 @@ function refreshFinanceSettingsIfOpen() {
   function getFinanceViewMonth() { return financeViewMonth; }
   function getFinanceLinkStatus() { return financeLinkStatus; }
 
-  return { financeAccountChoices, openFinanceSettingsPanel, financePersonalAccountsAvailable, financeGroceryPace, financeMonthGlance, financePaydays, financeReturnReminders: () => returnReminderInstances(financeReceiptList()), financeReceiptInfo, financeToCategorizeCount, financeTripSpend, financeTagTrip, onFinanceScopeChanged, financeAssistantTxns, purgeLocalFinanceTxnStore, financeExportTransactions, checkFinanceLinkStatus, financeAlertPref, financeCurrentMonthKey, financePaydaysInRange, formatFinMoney, invalidateFinanceLabeled, jumpToFinanceMonth, navigateFinanceMonth, onFinanceGridChange, onFinanceGridClick, refreshFinanceLive, refreshFinanceSettingsIfOpen, renderFinanceAccountsPanel, renderFinanceMonthMenu, renderFinancePage, showFinAcctMenu, onEnterFinancePage, refreshFinanceInboxReceipts, resetFinanceViewMonth, getFinanceViewMonth, getFinanceLinkStatus };
+  return { financeAccountChoices, financeRememberItemCategories, openFinanceSettingsPanel, financePersonalAccountsAvailable, financeGroceryPace, financeMonthGlance, financePaydays, financeReturnReminders: () => returnReminderInstances(financeReceiptList()), financeReceiptInfo, financeToCategorizeCount, financeTripSpend, financeTagTrip, onFinanceScopeChanged, financeAssistantTxns, purgeLocalFinanceTxnStore, financeExportTransactions, checkFinanceLinkStatus, financeAlertPref, financeCurrentMonthKey, financePaydaysInRange, formatFinMoney, invalidateFinanceLabeled, jumpToFinanceMonth, navigateFinanceMonth, onFinanceGridChange, onFinanceGridClick, refreshFinanceLive, refreshFinanceSettingsIfOpen, renderFinanceAccountsPanel, renderFinanceMonthMenu, renderFinancePage, showFinAcctMenu, onEnterFinancePage, refreshFinanceInboxReceipts, resetFinanceViewMonth, getFinanceViewMonth, getFinanceLinkStatus };
 }
