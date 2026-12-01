@@ -17,6 +17,8 @@ import * as LiveMealPlanServings from './meal-plan-servings.js';
 import { isFridayBeforeLastMeal } from './meal-plan-time.js';
 import { categoriesFor, categoryById, resolveGenreId, filterSavedLibrary, filterTracks, textMatches, entityText, greetingFor } from './music-discover.js';
 import { pickBestMusicResult, mergeArtistSongs } from './music-search-best.js';
+import { rankListenSearch, nameScore, foldName, looksLikeFeedUrl } from './listen-search-rank.js';
+import { searchPodcastShows, searchPodcastEpisodes, searchBooks, withTimeout } from './listen-search-sources.js';
 import * as LiveReceiptDomain from './receipt-domain.js';
 import { ocrRowsFromObservations } from './receipt-reconcile.js';
 import * as NutritionDomain from './nutrition-domain.js';
@@ -32812,7 +32814,6 @@ function wireMediaTabs() {
 
   // (Reset-order moved into the Playlist settings modal.)
 
-  document.getElementById("bookSearchBtn")?.addEventListener("click", openReadingSearchDialog);
   document.getElementById("bookArchiveBtn")?.addEventListener("click", openReadingArchive);
 }
 
@@ -33899,11 +33900,6 @@ let radioNative = null;
 let radioNativeError = "";
 let radioMod = null, radioRegistry = null, radioCatalog = null, radioPrograms = null;
 let radioPanelWired = false;
-let radioSearchQuery = "";
-let radioSearchResults = null; // { stations, providerStatuses } | null
-let radioSearchLoading = false;
-let radioSearchToken = 0;
-let radioSearchDebounce = null;
 let radioViewIndex = new Map();
 let musicStreamMod = null;     // lazy music-streaming.js
 let musicProviderRegistry = null;
@@ -33944,18 +33940,6 @@ function initPodcastPanel() {
 function wirePodcastPanel() {
   if (podcastPanelWired) return;
   podcastPanelWired = true;
-  document.getElementById("closePodcastAddBtn")?.addEventListener("click", closePodcastAddDialog);
-  document.getElementById("cancelPodcastAddBtn")?.addEventListener("click", closePodcastAddDialog);
-  document.getElementById("confirmPodcastAddBtn")?.addEventListener("click", confirmAddPodcast);
-  document.getElementById("podcastFeedUrlInput")?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") confirmAddPodcast();
-  });
-  document.getElementById("podcastModeToggleBtn")?.addEventListener("click", togglePodcastAddMode);
-  const searchInput = document.getElementById("podcastSearchInput");
-  searchInput?.addEventListener("input", () => debouncePodcastSearch(searchInput.value.trim()));
-  searchInput?.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { closePodcastAddDialog(); }
-  });
   document.getElementById("podcastPlayerCloseBtn")?.addEventListener("click", closePodcastPlayer);
   document.getElementById("podcastPlayPauseBtn")?.addEventListener("click", togglePodcastPlayPause);
   document.getElementById("podcastSkipBackBtn")?.addEventListener("click", () => skipPodcast(-15));
@@ -34005,9 +33989,6 @@ function renderPodcastPlaylistBar() {
       }
     </div>
     <div class="podcast-tabs-actions">
-      <button class="podcast-tabs-action-btn${activePodcastTab === "search" ? " is-active" : ""}" type="button" data-podcast-tab="search" title="Search podcasts" aria-label="Search podcasts">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-      </button>
       <button class="podcast-tabs-action-btn${activePodcastTab === "history" ? " is-active" : ""}" type="button" data-podcast-tab="history" title="Archive" aria-label="Podcast archive">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
       </button>
@@ -34016,7 +33997,7 @@ function renderPodcastPlaylistBar() {
   bar.querySelectorAll("[data-podcast-tab]").forEach(btn => {
     btn.addEventListener("click", () => switchPodcastTab(btn.dataset.podcastTab));
     btn.addEventListener("contextmenu", (e) => {
-      if (["playlist","recent","shows","saved","search","history"].includes(btn.dataset.podcastTab)) return;
+      if (["playlist","recent","shows","saved","history"].includes(btn.dataset.podcastTab)) return;
       e.preventDefault();
       showPodcastPlaylistTabMenu(btn.dataset.podcastTab, btn);
     });
@@ -34070,13 +34051,27 @@ function renderActiveMediaView() {
   else if (tab === "podcasts") switchPodcastTab(activePodcastTab); // re-dispatch the active podcast sub-tab
 }
 
-// ── Listen's top search bar (LISTEN_SEARCH_DESIGN.md §3.1) ─────────────────────
-// While it holds text, the Music panel shows the search: the catalog's results
-// (Best result, Songs, Artists, Albums, Playlists — the same rendering Music
-// used) in its body, then #listenSearchExtra with your own podcasts and books
-// and the "Find podcasts and radio" row. Clearing it returns to the tab you
+// ── Listen's one search bar (LISTEN_SEARCH_DESIGN.md §3.1, §5) ───────────────
+// While it holds text, the Music panel shows the search whatever tab is open.
+// It asks every catalog at once — Apple Music, podcast shows and episodes
+// (iTunes), radio stations (the radio registry) and books (Open Library) — then
+// shows one Best result picked across all of them (listen-search-rank.js), and
+// each kind's results below it, the best-matching kind first. Your own podcasts
+// and books that match are listed too. Clearing the bar returns to the tab you
 // were on. Articles are searched in News.
-const LISTEN_FIND_TYPES = ["podcast", "radio"]; // music is already searched above
+//
+// Layout: #listenSearchBest (the card), #musicModeBody (music, drawn by the
+// music code), and #listenSearchExtra's sections. While searching the panel is a
+// flex column and the extra container is `display: contents`, so each section
+// is ordered with `style.order`.
+function listenSearchBlank(q) {
+  return { q, loading: !!q, shows: [], episodes: [], stations: [], books: [], failed: [], rank: null, busy: {} };
+}
+let listenSearch = listenSearchBlank("");
+let listenSearchTimer = null;
+let listenSearchToken = 0;
+const LISTEN_SEARCH_LIMITS = { shows: 6, episodes: 5, stations: 6, books: 6, library: 40 };
+
 function runListenSearch(q, { now = false } = {}) {
   const panel = document.getElementById("mediaMusicPanel");
   if (!panel) return;
@@ -34094,20 +34089,397 @@ function runListenSearch(q, { now = false } = {}) {
     // Typing again from an artist or album page goes back to the results.
     musicOpenItem = null;
     musicOpenStack = [];
+    renderListenSearchView();
   }
-  renderListenSearchExtra(q);
-  updateMusicBody();
-  Promise.all([getMusicCanon(), getMusicProviders()]).then(() => {
-    if (!listenSearchActive || mediaSearchQuery !== q) return;
-    if (now) { clearTimeout(musicSearchDebounce); doMusicSearch(q); }
-    else queueMusicSearch(q);
-  }).catch((e) => { console.warn("music search load failed", e); updateMusicBody(); });
+  if (listenSearch.q !== q) {
+    listenSearchToken++; // an answer for the old text is dropped
+    // While you type, the last results stay up until the new search starts;
+    // the first letters show "Searching…" straight away.
+    if (starting || !listenSearch.q) { listenSearch = listenSearchBlank(q); renderListenSearchView(); }
+  }
+  clearTimeout(listenSearchTimer);
+  if (now) doListenSearch(q);
+  else listenSearchTimer = setTimeout(() => doListenSearch(q), 380);
 }
+
+async function doListenSearch(q) {
+  const token = ++listenSearchToken;
+  const stillWanted = () => token === listenSearchToken && listenSearchActive && mediaSearchQuery === q;
+  if (listenSearch.q !== q || !listenSearch.loading) { listenSearch = listenSearchBlank(q); renderListenSearchView(); }
+  if (looksLikeFeedUrl(q)) {
+    // A pasted feed link: offer to subscribe to it (the old Add podcast dialog's
+    // "Paste RSS URL"); searching the catalogs for a link finds nothing useful.
+    listenSearch = { ...listenSearchBlank(q), loading: false };
+    renderListenSearchView();
+    return;
+  }
+  const music = Promise.all([getMusicCanon(), getMusicProviders()]).then(() => doMusicSearch(q));
+  const radio = getRadio().then((reg) => reg.search(q, { limit: 10 }));
+  const [m, shows, episodes, stations, books] = await Promise.allSettled([
+    withTimeout(music, 9000),
+    withTimeout(searchPodcastShows(q, { limit: 8 })),
+    withTimeout(searchPodcastEpisodes(q, { limit: 8 })),
+    withTimeout(radio),
+    withTimeout(searchBooks(q, { limit: 8 })),
+  ]);
+  if (!stillWanted()) return;
+  const failed = [];
+  const val = (r, label, fallback) => { if (r.status === "fulfilled") return r.value; failed.push(label); console.warn(`listen search: ${label} failed`, r.reason); return fallback; };
+  val(m, "Music", null);
+  for (const st of (musicSearchResults?.providerStatuses || [])) if (!st.ok) failed.push(MUSIC_PROVIDER_LABELS[st.provider] || st.provider);
+  const radioRes = val(stations, "Radio", { stations: [] });
+  const eps = val(episodes, "Podcast episodes", []);
+  for (const e of eps) podcastTabEpisodeMap.set(e.id, e); // so they open and play like your own
+  listenSearch = {
+    ...listenSearch, q, loading: false, failed: [...new Set(failed)],
+    shows: listenSearchShowList(q, val(shows, "Podcasts", [])),
+    episodes: eps,
+    stations: (radioRes?.stations || []).filter((s) => s && s.id),
+    books: val(books, "Books", []),
+  };
+  listenSearch.rank = rankListenSearch(q, listenSearchCandidates());
+  renderListenSearchView();
+}
+
+// Shows you follow whose name matches come first, then the catalog's; a catalog
+// show you already follow is marked (and opens rather than subscribes).
+function listenSearchShowList(q, catalog) {
+  const mine = state.podcasts || [];
+  const byUrl = new Map(mine.map((p) => [p.url, p]));
+  const out = mine.filter((p) => nameScore(q, p.title) >= 0.5)
+    .map((p) => ({ id: `mine-${p.id}`, title: p.title || "", author: "", genre: "", art: p.art || "", feedUrl: p.url, subscribedId: p.id }));
+  const seen = new Set(out.map((s) => s.feedUrl));
+  for (const s of catalog) {
+    if (seen.has(s.feedUrl)) continue;
+    seen.add(s.feedUrl);
+    const have = byUrl.get(s.feedUrl);
+    out.push(have ? { ...s, subscribedId: have.id } : s);
+  }
+  return out;
+}
+
+function listenBookInLibrary(b) {
+  if (!b) return null;
+  const t = foldName(b.title);
+  return readingItemsList().find((x) => (b.olKey && x.googleBooksId === b.olKey) || (t && foldName(x.title) === t)) || null;
+}
+
+// Every result as a ranking candidate (listen-search-rank.js).
+function listenSearchCandidates() {
+  const q = listenSearch.q;
+  const items = (musicSearchQuery === q && musicSearchResults?.items) || [];
+  const apple = items.filter((i) => i.provider === "applemusic");
+  const seen = {};
+  const at = (type) => { seen[type] = (seen[type] || 0) + 1; return seen[type] - 1; };
+  const music = (apple.length ? apple : items).map((it) => {
+    const type = it.entity === "track" ? "song" : (it.kind || "album");
+    const sub = it.entity === "track" ? (it.artists?.[0]?.name || "") : (it.kind === "artist" ? "" : (it.artist || ""));
+    return { type, title: it.title, sub, index: at(type), bestMatch: !!it.bestMatch, item: it };
+  });
+  return {
+    music,
+    podcasts: listenSearch.shows.map((s, i) => ({ type: "podcast", title: s.title, sub: s.author, index: i, yours: !!s.subscribedId, item: s, key: i })),
+    episodes: listenSearch.episodes.map((e, i) => ({ type: "episode", title: e.title, sub: e.showTitle, index: i, item: e })),
+    radio: listenSearch.stations.map((s, i) => ({ type: "station", title: s.name, sub: s.category || "", index: i, yours: isRadioFav(s.id), item: s })),
+    books: listenSearch.books.map((b, i) => ({ type: "book", title: b.title, sub: (b.authors || []).join(" "), index: i, yours: !!listenBookInLibrary(b), item: b, key: i })),
+    library: listenLibraryMatches(q).map((r, i) => ({ type: "library", title: r.title, sub: r.sub, index: i, item: r })),
+  };
+}
+
+// The music item shown as the Best result card (so the music list leaves it out).
+function listenBestMusicItem() {
+  const b = listenSearchActive && !listenSearch.loading ? listenSearch.rank?.best : null;
+  return b && b.group === "music" ? b.item : null;
+}
+
+function renderListenSearchView() {
+  if (!listenSearchActive) return;
+  updateMusicBody(); // music results (and Best result visibility)
+  renderListenBest();
+  renderListenSearchSections();
+}
+
+function renderListenBest() {
+  const el = document.getElementById("listenSearchBest");
+  if (!el) return;
+  el.hidden = !listenSearchActive || !!musicOpenItem;
+  if (listenSearch.loading) { el.innerHTML = `<p class="music-status">Searching…</p>`; return; }
+  const best = listenSearch.rank?.best;
+  el.innerHTML = best ? listenBestCardHtml(best) : "";
+}
+
+const LS_PODCAST_SVG = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v4"/></svg>`;
+const LS_BOOK_SVG = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`;
+
+function listenBestCardHtml(best) {
+  if (best.group === "music") return musicBestResultHtml(best.item);
+  const it = best.item;
+  // A Subscribe / Add pill sits under the name (room for the title on a phone);
+  // a round Play button sits at the right, as on music's card.
+  const card = ({ attr, art, ph, title, sub, action, pill = /listen-best-pill/.test(action) }) => `<h4 class="music-section-h">Best result</h4>
+    <div class="music-best listen-best" ${attr} role="button" tabindex="0" aria-label="${escapeHtml(`${sub}: ${title}`)}">
+      ${art ? `<img class="music-best-art" src="${escapeHtml(art)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<span class="music-best-art music-thumb--ph" aria-hidden="true">${ph}</span>`}
+      <span class="music-best-main"><span class="music-best-title">${escapeHtml(title)}</span><span class="music-best-sub">${escapeHtml(sub)}</span>${pill ? action : ""}</span>
+      ${pill ? "" : action}
+    </div>`;
+  const play = (attr, label) => `<button class="music-best-play" type="button" ${attr} aria-label="Play ${escapeHtml(label)}">${MUSIC_PLAY_SVG}</button>`;
+  if (best.group === "podcasts") {
+    const state_ = listenShowState(it);
+    const action = it.subscribedId
+      ? play(`data-ls-show-play="${best.key}"`, `the newest episode of ${it.title}`)
+      : `<button class="listen-best-pill" type="button" data-ls-show="${best.key}">${escapeHtml(state_.label)}</button>`;
+    return card({ attr: `data-ls-show="${best.key}"`, art: it.art, ph: LS_PODCAST_SVG, title: it.title, sub: ["Podcast", it.author].filter(Boolean).join(" · "), action });
+  }
+  if (best.group === "episodes") {
+    return card({ attr: `data-ls-episode="${escapeHtml(it.id)}"`, art: it.art, ph: LS_PODCAST_SVG, title: it.title, sub: ["Episode", it.showTitle].filter(Boolean).join(" · "), action: play(`data-ls-episode="${escapeHtml(it.id)}"`, it.title) });
+  }
+  if (best.group === "radio") {
+    radioViewIndex.set(it.id, it);
+    return card({ attr: `data-radio-play="${escapeHtml(it.id)}"`, art: it.logoUrl, ph: RADIO_ICON_SVG, title: it.name, sub: ["Radio station", radioStationSubtitle(it)].filter(Boolean).join(" · "), action: play(`data-radio-play="${escapeHtml(it.id)}"`, it.name) });
+  }
+  if (best.group === "books") {
+    const have = listenBookInLibrary(it);
+    const label = have ? "In your books" : (listenSearch.busy[`book:${best.key}`] === "done" ? "Added ✓" : "Add");
+    return card({ attr: `data-ls-book="${best.key}"`, art: it.cover, ph: LS_BOOK_SVG, title: it.title, sub: ["Book", (it.authors || []).join(", ")].filter(Boolean).join(" · "), action: `<button class="listen-best-pill" type="button" data-ls-book="${best.key}">${escapeHtml(label)}</button>` });
+  }
+  return "";
+}
+
+// "Subscribe", "Loading…", "Subscribed" or "Failed: …" for a show in the results.
+function listenShowState(show) {
+  if (show.subscribedId) return { label: "Subscribed", done: true };
+  const b = listenSearch.busy[`show:${show.feedUrl}`];
+  if (b === "loading") return { label: "Loading…", busy: true };
+  if (b && b.startsWith("failed:")) return { label: podcastFetchFailLabel(b.slice(7)) };
+  return { label: "Subscribe" };
+}
+
+function renderListenSearchSections() {
+  const extra = document.getElementById("listenSearchExtra");
+  if (!extra) return;
+  extra.hidden = !listenSearchActive || !!musicOpenItem;
+  const q = listenSearch.q;
+  if (listenSearch.loading) { extra.innerHTML = ""; return; }
+  const sec = (group, title, inner) => inner ? `<section class="listen-search-sec" data-ls-group="${group}"><h4 class="music-section-h">${title}</h4>${inner}</section>` : "";
+  let html = "";
+
+  if (looksLikeFeedUrl(q)) {
+    const b = listenSearch.busy[`feed:${q}`];
+    const label = b === "loading" ? "Loading…" : b && b.startsWith("failed:") ? podcastFetchFailLabel(b.slice(7)) : "Subscribe to this podcast feed";
+    html += `<section class="listen-search-sec" data-ls-group="feed"><button class="media-search-discover-row" type="button" data-ls-feed>${LS_PODCAST_SVG}<span>${escapeHtml(label)}</span></button></section>`;
+  }
+
+  const best = listenSearch.rank?.best;
+  const notBest = (g, key) => !(best && best.group === g && best.key === key);
+
+  // Podcast shows: tap to subscribe (or open one you follow).
+  const shows = listenSearch.shows.map((s, i) => ({ s, i })).filter(({ i }) => notBest("podcasts", i)).slice(0, LISTEN_SEARCH_LIMITS.shows);
+  html += sec("podcasts", "Podcasts", shows.length ? `<div class="listen-search-list">${shows.map(({ s, i }) => {
+    const st = listenShowState(s);
+    return `<button class="podcast-search-result listen-search-result${s.subscribedId ? " is-subscribed" : ""}${st.busy ? " is-loading" : ""}" type="button" data-ls-show="${i}">
+        ${s.art ? `<img class="podcast-result-art" src="${escapeHtml(s.art)}" alt="" loading="lazy">` : `<div class="podcast-result-art podcast-result-art-placeholder">${LS_PODCAST_SVG}</div>`}
+        <div class="podcast-result-info">
+          <div class="podcast-result-name">${escapeHtml(s.title)}</div>
+          <div class="podcast-result-meta">${escapeHtml([s.author, s.genre].filter(Boolean).join(" · ") || (s.subscribedId ? "Your show" : ""))}</div>
+        </div>
+        <span class="podcast-result-action">${escapeHtml(st.label)}</span>
+      </button>`;
+  }).join("")}</div>` : "");
+
+  // Episodes from any show; they play like your own.
+  const bestEp = best && best.group === "episodes" ? best.item.id : null;
+  const eps = listenSearch.episodes.filter((e) => e.id !== bestEp).slice(0, LISTEN_SEARCH_LIMITS.episodes);
+  const hasPlaylists = (state.podcastPlaylists || []).length > 0;
+  html += sec("episodes", "Episodes", eps.length ? `<div class="article-list">${eps.map((e) => podcastEpisodeRowHtml(e, { showShowTitle: true, hasPlaylists })).join("")}</div>` : "");
+
+  // Radio stations: play, favourite.
+  const bestSt = best && best.group === "radio" ? best.item.id : null;
+  const sts = listenSearch.stations.filter((s) => s.id !== bestSt).slice(0, LISTEN_SEARCH_LIMITS.stations);
+  html += sec("radio", "Radio stations", sts.length ? `<div class="music-list">${sts.map(radioStationRow).join("")}</div>` : "");
+
+  // Books: tap to add to Books (or open one you have).
+  const books = listenSearch.books.map((b, i) => ({ b, i })).filter(({ i }) => notBest("books", i)).slice(0, LISTEN_SEARCH_LIMITS.books);
+  html += sec("books", "Books", books.length ? `<div class="listen-search-list">${books.map(({ b, i }) => {
+    const have = listenBookInLibrary(b);
+    const label = have ? "In your books" : "Add";
+    return `<button class="podcast-search-result listen-search-result${have ? " is-subscribed" : ""}" type="button" data-ls-book="${i}">
+        ${b.cover ? `<img class="podcast-result-art listen-book-art" src="${escapeHtml(b.cover)}" alt="" loading="lazy">` : `<div class="podcast-result-art podcast-result-art-placeholder listen-book-art">${LS_BOOK_SVG}</div>`}
+        <div class="podcast-result-info">
+          <div class="podcast-result-name">${escapeHtml(b.title)}</div>
+          <div class="podcast-result-meta">${escapeHtml([(b.authors || []).join(", "), b.year].filter(Boolean).join(" · "))}</div>
+        </div>
+        <span class="podcast-result-action">${escapeHtml(label)}</span>
+      </button>`;
+  }).join("")}</div>` : "");
+
+  // Your own episodes and books that match.
+  const TYPE_LABEL = { podcast: "Podcast", book: "Book" };
+  const lib = listenLibraryMatches(q).slice(0, LISTEN_SEARCH_LIMITS.library);
+  html += sec("library", "Your podcasts &amp; books", lib.length ? `<div class="article-list">${lib.map((r) => `
+    <div class="article-row" data-media-search-type="${r.type}" data-media-search-id="${escapeHtml(r.id)}" role="button" tabindex="0">
+      ${mediaRowArt(r.art, r.icon)}
+      <div class="article-row-main">
+        <div class="article-row-title">${escapeHtml(r.title)}</div>
+        <div class="article-row-meta">
+          <span class="article-row-pub">${escapeHtml(r.sub)}</span>
+          <span class="playlist-article-badge">${TYPE_LABEL[r.type]}</span>
+        </div>
+      </div>
+    </div>`).join("")}</div>` : "");
+
+  const anyMusic = !!(musicSearchResults?.items || []).length;
+  if (!html && !anyMusic && !best) html = `<section class="listen-search-sec"><p class="music-status">No results for “${escapeHtml(q)}”.</p></section>`;
+  if (listenSearch.failed.length) html += `<section class="listen-search-sec" data-ls-group="note"><p class="music-provider-note">${escapeHtml(listenSearch.failed.join(", "))} unavailable — showing the rest.</p></section>`;
+  extra.innerHTML = html;
+
+  // Order: Best result, then each kind by how well it matched (music included).
+  const order = listenSearch.rank?.order || [];
+  const pos = (g) => { const i = order.indexOf(g); return i < 0 ? 50 : i + 1; };
+  const body = document.getElementById("musicModeBody");
+  if (body) body.style.order = musicOpenItem ? "" : String(pos("music"));
+  extra.querySelectorAll("[data-ls-group]").forEach((el) => {
+    const g = el.dataset.lsGroup;
+    el.style.order = g === "feed" ? "0" : g === "note" ? "90" : String(pos(g));
+  });
+  wirePodcastEpisodeRows(extra);
+}
+
+// Clicks on the search's own rows (inside the Music panel). Returns true when handled.
+function handleListenSearchClick(e) {
+  if (!listenSearchActive) return false;
+  const showPlay = e.target.closest("[data-ls-show-play]");
+  if (showPlay) { e.stopPropagation(); playNewestListenShow(listenSearch.shows[+showPlay.dataset.lsShowPlay]); return true; }
+  const show = e.target.closest("[data-ls-show]");
+  if (show) { e.stopPropagation(); subscribeListenShow(+show.dataset.lsShow); return true; }
+  const book = e.target.closest("[data-ls-book]");
+  if (book) { e.stopPropagation(); addListenBook(+book.dataset.lsBook); return true; }
+  const ep = e.target.closest("[data-ls-episode]");
+  if (ep) { e.stopPropagation(); openPodcastEpisode(ep.dataset.lsEpisode); return true; }
+  if (e.target.closest("[data-ls-feed]")) { subscribeListenFeed(listenSearch.q); return true; }
+  const fav = e.target.closest("[data-radio-fav]");
+  if (fav) { e.stopPropagation(); toggleRadioFav(listenStation(fav.dataset.radioFav)); renderListenSearchSections(); return true; }
+  const del = e.target.closest("[data-radio-delete]");
+  if (del) {
+    e.stopPropagation();
+    const id = del.dataset.radioDelete;
+    deleteRadioUserStation(id).then(() => {
+      if (!(state.radioUserStations || []).some((s) => s.id === id)) { listenSearch.stations = listenSearch.stations.filter((s) => s.id !== id); renderListenSearchSections(); }
+    });
+    return true;
+  }
+  const play = e.target.closest("[data-radio-play]");
+  if (play) {
+    const st = listenStation(play.dataset.radioPlay);
+    if (st) {
+      if (radioCurStation && radioCurStation.id === st.id && (radioAudio || radioNative)) toggleRadioPlayPause();
+      else playRadioStation(st);
+      setTimeout(renderListenSearchSections, 400); // show it playing
+    }
+    return true;
+  }
+  return false;
+}
+function listenStation(id) { return listenSearch.stations.find((s) => s.id === id) || radioViewIndex.get(id) || null; }
+
+// Leave the search for somewhere in Listen (an opened show or book).
+function leaveListenSearch() {
+  const input = document.getElementById("mediaSearchInput");
+  if (input) { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); }
+  mediaSearchQuery = "";
+  endListenSearch();
+}
+function openListenShow(showId) {
+  leaveListenSearch();
+  activeMediaTab = "podcasts";
+  switchMediaTab("podcasts");
+  activePodcastTab = "shows";
+  renderPodcastPlaylistBar();
+  openPodcastShow(showId);
+}
+function playNewestListenShow(s) {
+  const show = s && (state.podcasts || []).find((p) => p.id === s.subscribedId);
+  const newest = show && [...(show.episodes || [])].sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0))[0];
+  if (newest) openPodcastEpisode(newest.id);
+  else if (s?.subscribedId) openListenShow(s.subscribedId);
+}
+
+// Fetch a feed and add it to your shows (the Podcasts tab's Subscribe and the
+// old Add podcast dialog). Returns the show's id.
+async function addPodcastFeed(feedUrl, fallback = {}) {
+  if (!Array.isArray(state.podcasts)) state.podcasts = [];
+  const existing = state.podcasts.find((p) => p.url === feedUrl);
+  if (existing) return existing.id;
+  const fetched = await callNetlifyFunction("fetch-podcast", { url: feedUrl });
+  if (!fetched || fetched.error) throw new Error((fetched && fetched.error) || "Couldn't load the feed");
+  const again = state.podcasts.find((p) => p.url === feedUrl); // added elsewhere meanwhile
+  if (again) return again.id;
+  const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `pod_${Date.now()}`;
+  state.podcasts.push({
+    id, url: feedUrl,
+    title: fetched.title || fallback.title || "Podcast",
+    description: fetched.description || "",
+    art: fetched.art || fallback.art || "",
+    episodes: fetched.episodes || [],
+    lastFetched: new Date().toISOString(),
+  });
+  persist();
+  return id;
+}
+async function subscribeListenShow(i) {
+  const s = listenSearch.shows[i];
+  if (!s) return;
+  if (s.subscribedId) { openListenShow(s.subscribedId); return; }
+  const key = `show:${s.feedUrl}`;
+  if (listenSearch.busy[key] === "loading") return;
+  const forQuery = listenSearch.q;
+  listenSearch.busy[key] = "loading";
+  renderListenBest(); renderListenSearchSections();
+  try {
+    s.subscribedId = await addPodcastFeed(s.feedUrl, { title: s.title, art: s.art });
+    delete listenSearch.busy[key];
+    showMailToast(`Subscribed to ${s.title}`);
+  } catch (err) {
+    listenSearch.busy[key] = `failed:${err.message || ""}`;
+  }
+  if (listenSearchActive && listenSearch.q === forQuery) { renderListenBest(); renderListenSearchSections(); }
+}
+async function subscribeListenFeed(url) {
+  const key = `feed:${url}`;
+  if (listenSearch.busy[key] === "loading") return;
+  listenSearch.busy[key] = "loading";
+  renderListenSearchSections();
+  try {
+    const id = await addPodcastFeed(url);
+    if (listenSearchActive && listenSearch.q === url) openListenShow(id);
+  } catch (err) {
+    listenSearch.busy[key] = `failed:${err.message || ""}`;
+    if (listenSearchActive && listenSearch.q === url) renderListenSearchSections();
+  }
+}
+
+// Add a book to Books as Want to Read — into the custom wishlist you were on, if
+// you came from one (what the Books tab's search button did).
+function addListenBook(i) {
+  const b = listenSearch.books[i];
+  if (!b) return;
+  const have = listenBookInLibrary(b);
+  if (have) { leaveListenSearch(); openMediaAllBook(have.id); return; }
+  const custom = activeMediaTab === "books" && bookCategories().some((c) => c.id === activeBookTab);
+  activeReadingCategory = custom ? activeBookTab : "all";
+  addReadingItemFromGoogle(b);
+  listenSearch.busy[`book:${i}`] = "done";
+  showMailToast(`Added ${b.title} to Books`);
+  renderListenBest(); renderListenSearchSections();
+}
+
 function endListenSearch() {
   if (!listenSearchActive) return;
   listenSearchActive = false;
+  clearTimeout(listenSearchTimer);
+  listenSearchToken++; // a search still in flight is dropped
+  listenSearch = listenSearchBlank("");
   clearTimeout(musicSearchDebounce);
-  musicSearchToken++; // a search still in flight is dropped
+  musicSearchToken++;
   musicSearchQuery = "";
   musicSearchResults = null;
   musicSearchLoading = false;
@@ -34118,6 +34490,10 @@ function endListenSearch() {
   panel?.classList.remove("is-listen-search");
   const extra = document.getElementById("listenSearchExtra");
   if (extra) { extra.hidden = true; extra.innerHTML = ""; }
+  const best = document.getElementById("listenSearchBest");
+  if (best) { best.hidden = true; best.innerHTML = ""; }
+  const body = document.getElementById("musicModeBody");
+  if (body) body.style.order = "";
 }
 function exitMediaSearch() {
   endListenSearch();
@@ -34131,6 +34507,13 @@ function setListenSearchText(q) {
   input.value = String(q || "").trim();
   input.dispatchEvent(new Event("input", { bubbles: true })); // runs the search and shows the clear "x"
   document.getElementById("mediaMainPage")?.scrollTo?.({ top: 0 });
+}
+// Podcasts' "Add show" card: finding a show is the one search bar now.
+function focusListenSearch(hint) {
+  const input = document.getElementById("mediaSearchInput");
+  if (!input) return;
+  input.focus();
+  if (hint) showMailToast(hint);
 }
 
 // Your podcast episodes and books whose title (or show / author) matches.
@@ -34153,44 +34536,11 @@ function listenLibraryMatches(query) {
   }
   return results.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 }
-// Drawn only when the query changes (not on every playback re-render), so the
-// "Find podcasts and radio" results it may hold aren't wiped while you look.
-function renderListenSearchExtra(query) {
-  const extra = document.getElementById("listenSearchExtra");
-  if (!extra) return;
-  const results = listenLibraryMatches(query);
-  const TYPE_LABEL = { podcast: "Podcast", book: "Book" };
-  const rows = results.slice(0, 40).map((r) => `
-    <div class="article-row" data-media-search-type="${r.type}" data-media-search-id="${escapeHtml(r.id)}" role="button" tabindex="0">
-      ${mediaRowArt(r.art, r.icon)}
-      <div class="article-row-main">
-        <div class="article-row-title">${escapeHtml(r.title)}</div>
-        <div class="article-row-meta">
-          <span class="article-row-pub">${escapeHtml(r.sub)}</span>
-          <span class="playlist-article-badge">${TYPE_LABEL[r.type]}</span>
-        </div>
-      </div>
-    </div>`).join("");
-  extra.innerHTML = (rows ? `<h4 class="music-section-h">Your podcasts &amp; books</h4><div class="article-list">${rows}</div>` : "") +
-    `<button class="media-search-discover-row" type="button" data-discover-q="${escapeHtml(query)}">` +
-    `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>` +
-    `<span>Find podcasts and radio for “${escapeHtml(query)}”</span></button>` +
-    `<div class="discover-results listen-discover-results" id="mediaDiscoverResults" hidden></div>`;
-  extra.hidden = !!musicOpenItem;
-}
 function openListenLibraryMatch(type, id) {
   if (type === "podcast") openPodcastEpisode(id);
-  else if (type === "book") openMediaAllBook(id);
+  else if (type === "book") { leaveListenSearch(); openMediaAllBook(id); }
 }
-// Podcasts and radio online, right here in Listen (search is split per page);
-// films and shows are the Watch page's own search.
-function runListenFindRow(row) {
-  const q = row.dataset.discoverQ || "";
-  row.hidden = true;
-  const results = document.getElementById("mediaDiscoverResults");
-  if (results) { results.hidden = false; results.innerHTML = `<p class="discover-hint">Searching…</p>`; }
-  runDiscoverSearch(q, { resultsId: "mediaDiscoverResults", types: LISTEN_FIND_TYPES });
-}
+
 // Universal Watch search for `q` (mediaApi.open).
 function goToDiscoverSearch(q) {
   watchSideView = "list"; // a search from elsewhere is the all-media search
@@ -34222,8 +34572,6 @@ function switchPodcastTab(tabId) {
     refreshPodcastUpcomingThenRedraw(); // the panels' "Coming …" rows
   } else if (tabId === "saved") {
     renderPodcastSavedEpisodes();
-  } else if (tabId === "search") {
-    renderPodcastSearchTab();
   } else if (tabId === "history") {
     renderPodcastHistoryTab();
   } else {
@@ -34584,7 +34932,7 @@ function renderPodcastShowsGrid() {
     }, "show", e.currentTarget.dataset.podcastShowMore);
   });
   listEl.querySelector("[data-podcast-show-all]")?.addEventListener("click", (e) => openPodcastShow(e.currentTarget.dataset.podcastShowAll));
-  listEl.querySelector("#podcastShowAddCard")?.addEventListener("click", openPodcastAddDialog);
+  listEl.querySelector("#podcastShowAddCard")?.addEventListener("click", () => focusListenSearch("Search for a show, or paste its feed link"));
   const detail = listEl.querySelector("[data-podcast-show-detail]");
   if (detail) {
     wirePodcastEpisodeRows(detail);
@@ -38199,6 +38547,8 @@ function initMusicPanel() {
   if (!musicPanelWired) {
     musicPanelWired = true;
     panel.addEventListener("click", (e) => {
+      // Listen search's podcasts, episodes, stations and books (LISTEN_SEARCH_DESIGN.md §5)
+      if (handleListenSearchClick(e)) return;
       // Tabs (Discover / Saved / Library / playlist tabs) + the inline new-playlist field
       const modeBtn = e.target.closest("[data-music-mode]");
       if (modeBtn) { enterMusicMode(modeBtn.dataset.musicMode); return; }
@@ -38248,11 +38598,9 @@ function initMusicPanel() {
         else queuedMusicItems({ kind: "album", item: it }).then((items) => { const t = items.map((x) => x.track).filter(Boolean); if (t.length) playStreamingTrack(t[0], t.slice(1)); }).catch((err) => console.warn("best play failed", err));
         return;
       }
-      // Your podcasts and books, and "Find podcasts and radio", under the search.
+      // Your podcasts and books that match, under the search.
       const libRow = e.target.closest("[data-media-search-id]");
       if (libRow) { openListenLibraryMatch(libRow.dataset.mediaSearchType, libRow.dataset.mediaSearchId); return; }
-      const findRow = e.target.closest(".media-search-discover-row");
-      if (findRow) { runListenFindRow(findRow); return; }
       const browse = e.target.closest("[data-music-browse]");
       if (browse) { openMusicCategory(browse.dataset.musicBrowse); return; }
       const replay = e.target.closest("[data-music-replay]");
@@ -38441,7 +38789,7 @@ function renderMusicPanel() {
   const panel = document.getElementById("mediaMusicPanel");
   if (!panel) return;
   if (!panel.querySelector("#musicModeBody")) {
-    panel.innerHTML = `<div class="podcast-playlist-bar music-bar" id="musicBar"></div><div id="musicSearchWrap"></div><div id="musicModeBody" class="music-mode-body"></div><div id="listenSearchExtra" class="listen-search-extra" hidden></div>`;
+    panel.innerHTML = `<div class="podcast-playlist-bar music-bar" id="musicBar"></div><div id="musicSearchWrap"></div><div id="listenSearchBest" class="listen-search-best" hidden></div><div id="musicModeBody" class="music-mode-body"></div><div id="listenSearchExtra" class="listen-search-extra" hidden></div>`;
   }
   // Don't redraw the tab strip under a half-typed playlist name (playback
   // state changes re-render the panel while the field is open).
@@ -38506,6 +38854,8 @@ function updateMusicBody() {
   }
   const extra = document.getElementById("listenSearchExtra");
   if (extra) extra.hidden = !listenSearchActive || !!musicOpenItem;
+  const best = document.getElementById("listenSearchBest");
+  if (best) best.hidden = !listenSearchActive || !!musicOpenItem;
   observeArtistSentinel(body);
 }
 
@@ -39234,10 +39584,16 @@ function discoverResultsHtml() {
   if (musicOpenItem) return musicOpenItemHtml();
   if (musicSearchLoading) return `<p class="music-status">Searching…</p>`;
   if (musicSearchResults) {
-    const { items, providerStatuses } = musicSearchResults;
-    const failed = (providerStatuses || []).filter((s) => !s.ok);
+    // In Listen's search the Best result card sits above every kind of result
+    // (#listenSearchBest); when it's a music item it isn't repeated here.
+    const lsBest = listenBestMusicItem();
+    if (lsBest) indexMusicItem(lsBest); // the card's taps look it up here
+    const { providerStatuses } = musicSearchResults;
+    const items = lsBest ? musicSearchResults.items.filter((i) => i.id !== lsBest.id) : musicSearchResults.items;
+    // (Listen's search lists unavailable sources once, under all the results.)
+    const failed = listenSearchActive ? [] : (providerStatuses || []).filter((s) => !s.ok);
     const note = failed.length ? `<p class="music-provider-note">${failed.map((s) => escapeHtml(MUSIC_PROVIDER_LABELS[s.provider] || s.provider)).join(", ")} unavailable — showing the rest.</p>` : "";
-    if (!items.length) return note + `<p class="music-status">No results for “${escapeHtml(musicSearchQuery)}”.</p>`;
+    if (!items.length) return listenSearchActive ? "" : note + `<p class="music-status">No results for “${escapeHtml(musicSearchQuery)}”.</p>`;
     // Apple Music is the primary catalog when connected: its results lead, and the
     // free/open sources follow in a collapsible section. Without Apple, the free
     // sources render exactly as before.
@@ -39275,7 +39631,9 @@ function musicAppleResultsHtml(items) {
     rest = items.filter((i) => !grouped.has(i.id));
   }
   // The Best result leads (LISTEN_SEARCH_DESIGN.md §3.2) and isn't repeated below.
-  const best = pickBestMusicResult(musicSearchQuery, items);
+  // In Listen's search it's picked across music, podcasts, radio and books and
+  // drawn above this list instead (§5).
+  const best = listenSearchActive ? null : pickBestMusicResult(musicSearchQuery, items);
   if (best) rest = rest.filter((i) => i.id !== best.id);
   const section = (title, list, cap) => list.length
     ? `<h4 class="music-section-h">${title}</h4><div class="music-results">${list.slice(0, cap).map(musicResultRow).join("")}</div>`
@@ -39325,8 +39683,11 @@ function updateDiscoverResults() {
 // The catalog part of Listen's search (the rest is #listenSearchExtra). Until the
 // first search answers it says "Searching…" rather than showing Discover's home.
 function listenSearchBodyHtml() {
-  const inner = (musicSearchResults || musicSearchLoading || musicOpenItem) ? discoverResultsHtml() : `<p class="music-status">Searching…</p>`;
-  return `<div class="music-discover"><div id="musicDiscoverResults" class="music-discover-results">${inner}</div></div>`;
+  // Nothing until every catalog has answered (the Best result card says
+  // "Searching…"); then only when there's music to show.
+  const show = musicOpenItem || (!listenSearch.loading && (musicSearchResults?.items || []).length);
+  if (!show) return "";
+  return `<div class="music-discover"><div id="musicDiscoverResults" class="music-discover-results">${discoverResultsHtml()}</div></div>`;
 }
 
 // ── Saved (personal library: favourites + playlists + recently played) ─────────
@@ -39851,21 +40212,6 @@ function toggleRadioFav(station) {
   renderRadioPanel();
 }
 
-function queueRadioSearch(q) { clearTimeout(radioSearchDebounce); radioSearchDebounce = setTimeout(() => doRadioSearch(q), 380); }
-async function doRadioSearch(query) {
-  const q = String(query || ""); radioSearchQuery = q;
-  const token = ++radioSearchToken;
-  if (!q.trim()) { radioSearchResults = null; radioSearchLoading = false; updateRadioBody(); return; }
-  radioSearchLoading = true; updateRadioBody();
-  try {
-    const reg = await getRadio();
-    const res = await reg.search(q, { limit: 20 });
-    if (token !== radioSearchToken) return;
-    radioSearchResults = res;
-  } catch (e) { if (token === radioSearchToken) radioSearchResults = { stations: [], providerStatuses: [] }; console.warn("radio search failed", e); }
-  finally { if (token === radioSearchToken) { radioSearchLoading = false; updateRadioBody(); } }
-}
-
 // ── Radio rendering ───────────────────────────────────────────────────────────
 const RADIO_ICON_SVG = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 10h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z"/><circle cx="8" cy="15" r="2.4"/><line x1="14" y1="13.5" x2="19" y2="13.5"/><line x1="14" y1="16.5" x2="17" y2="16.5"/><path d="M7 10l10-5"/></svg>`;
 function radioStationThumb(st) {
@@ -39950,18 +40296,8 @@ function radioHomeHtml() {
   const programsHtml = browseProgs.length ? `<h4 class="music-section-h">Programs</h4><div class="music-list">${browseProgs.map(radioProgramRow).join("")}</div>` : "";
   return `${radioNowCard()}${favHtml}${followedHtml}${catHtml}${programsHtml}${histHtml}`;
 }
-function radioBodyHtml() {
-  if (radioSearchLoading) return `<p class="music-status">Searching…</p>`;
-  if (radioSearchResults) {
-    radioViewIndex = new Map();
-    const { stations, providerStatuses } = radioSearchResults;
-    const failed = (providerStatuses || []).filter((s) => !s.ok);
-    const note = failed.length ? `<p class="music-provider-note">${failed.map((s) => escapeHtml(radioProviderLabel(s.provider))).join(", ")} unavailable.</p>` : "";
-    if (!stations.length) return note + `<p class="music-status">No stations for “${escapeHtml(radioSearchQuery)}”.</p>`;
-    return note + `<div class="music-list">${stations.map(radioStationRow).join("")}</div>`;
-  }
-  return radioHomeHtml();
-}
+// Finding a station is Listen's one search bar (LISTEN_SEARCH_DESIGN.md §5).
+function radioBodyHtml() { return radioHomeHtml(); }
 function updateRadioBody() { const el = document.getElementById("radioBody"); if (el) el.innerHTML = radioBodyHtml(); else if (activeMediaTab === "radio") renderRadioPanel(); }
 
 function renderRadioPanel() {
@@ -39972,17 +40308,8 @@ function renderRadioPanel() {
       <button class="icon-btn" type="button" data-radio-settings title="Radio settings" aria-label="Radio settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     </div></div>
     <div class="music-discover">
-      <div class="music-search-bar">
-        <svg class="music-search-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-        <input type="search" id="radioSearchInput" class="music-search-input" data-no-clear placeholder="Search stations…" autocomplete="off" spellcheck="false" value="${escapeHtml(radioSearchQuery)}">
-        <button type="button" class="music-search-clear" id="radioSearchClear" aria-label="Clear search"${radioSearchQuery ? "" : " hidden"}>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-      </div>
       <div id="radioBody" class="music-discover-results">${radioBodyHtml()}</div>
     </div>`;
-  const input = panel.querySelector("#radioSearchInput");
-  if (input && document.activeElement !== input) input.value = radioSearchQuery;
 }
 
 function initRadioPanel() {
@@ -39991,14 +40318,6 @@ function initRadioPanel() {
   if (!radioPanelWired) {
     radioPanelWired = true;
     panel.addEventListener("click", (e) => {
-      if (e.target.closest("#radioSearchClear")) {
-        const input = panel.querySelector("#radioSearchInput");
-        if (input) { input.value = ""; input.focus(); }
-        e.target.closest("#radioSearchClear").hidden = true;
-        clearTimeout(radioSearchDebounce);
-        doRadioSearch("");
-        return;
-      }
       if (e.target.closest("[data-radio-settings]")) { openContextSettingsDialog("radio"); return; }
       const del = e.target.closest("[data-radio-delete]");
       if (del) { e.stopPropagation(); deleteRadioUserStation(del.dataset.radioDelete); return; }
@@ -40020,13 +40339,6 @@ function initRadioPanel() {
       if (prog && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openRadioProgram(radioViewIndex.get(prog.dataset.radioProgram)); return; }
       const row = e.target.closest?.("[data-radio-play]");
       if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); const st = radioViewIndex.get(row.dataset.radioPlay); if (st) playRadioStation(st); return; }
-      if (e.target.id === "radioSearchInput" && e.key === "Enter") { e.preventDefault(); clearTimeout(radioSearchDebounce); doRadioSearch(e.target.value); }
-    });
-    panel.addEventListener("input", (e) => {
-      if (e.target.id !== "radioSearchInput") return;
-      const clear = panel.querySelector("#radioSearchClear");
-      if (clear) clear.hidden = !e.target.value;
-      queueRadioSearch(e.target.value);
     });
   }
   renderRadioPanel();
@@ -40878,56 +41190,6 @@ function toggleOpenEpisodePlayed() {
   setPodcastEpisodePlayed(openPodcastEpisodeId, !played);
 }
 
-// ── Add podcast dialog ────────────────────────────────────────────────────────
-
-let podcastSearchDebounceTimer = null;
-let podcastAddMode = "search"; // "search" | "url"
-
-function openPodcastAddDialog() {
-  const dialog = document.getElementById("podcastAddDialog");
-  if (!dialog) return;
-  podcastAddMode = "search";
-  setPodcastAddMode("search");
-  document.getElementById("podcastSearchInput").value = "";
-  document.getElementById("podcastSearchResults").hidden = true;
-  document.getElementById("podcastSearchResults").innerHTML = "";
-  dialog.showModal();
-  requestAnimationFrame(() => document.getElementById("podcastSearchInput")?.focus());
-}
-
-function closePodcastAddDialog() {
-  document.getElementById("podcastAddDialog")?.close();
-}
-
-function togglePodcastAddMode() {
-  setPodcastAddMode(podcastAddMode === "search" ? "url" : "search");
-}
-
-function setPodcastAddMode(mode) {
-  podcastAddMode = mode;
-  const searchMode = document.getElementById("podcastSearchMode");
-  const urlMode = document.getElementById("podcastUrlMode");
-  const urlActions = document.getElementById("podcastUrlActions");
-  const toggleBtn = document.getElementById("podcastModeToggleBtn");
-  const status = document.getElementById("podcastAddStatus");
-  const urlInput = document.getElementById("podcastFeedUrlInput");
-  if (mode === "search") {
-    if (searchMode) searchMode.hidden = false;
-    if (urlMode) urlMode.hidden = true;
-    if (urlActions) urlActions.hidden = true;
-    if (toggleBtn) toggleBtn.textContent = "Paste RSS URL instead";
-    requestAnimationFrame(() => document.getElementById("podcastSearchInput")?.focus());
-  } else {
-    if (searchMode) searchMode.hidden = true;
-    if (urlMode) urlMode.hidden = false;
-    if (urlActions) urlActions.hidden = false;
-    if (toggleBtn) toggleBtn.textContent = "Search by name instead";
-    if (status) { status.textContent = ""; status.classList.remove("is-error"); }
-    if (urlInput) urlInput.value = "";
-    requestAnimationFrame(() => urlInput?.focus());
-  }
-}
-
 // ── History tab ───────────────────────────────────────────────────────────────
 
 function renderPodcastHistoryTab() {
@@ -40990,325 +41252,9 @@ function renderPodcastHistoryTab() {
   });
 }
 
-// ── Search tab ────────────────────────────────────────────────────────────────
-
-let podcastTabSearchTimer = null;
-let podcastTabSearchQuery = "";
-let podcastTabSearchMode = "podcasts";
-let podcastTabSearchCache = { shows: [], episodes: [] };
-let podcastTabEpisodeMap = new Map(); // id → episode obj for iTunes results not in state.podcasts
-
-function renderPodcastSearchTab() {
-  const listEl = document.getElementById("podcastEpisodeList");
-  if (!listEl) return;
-  const emptyMsg = podcastTabSearchQuery.length >= 2 ? "Searching…"
-    : podcastTabSearchMode === "podcasts" ? "Search for podcasts to subscribe to."
-    : "Search for episodes within your subscribed shows.";
-  listEl.innerHTML = `
-    <div class="podcast-tab-search">
-      <div class="podcast-tab-search-bar">
-        <svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input class="podcast-tab-search-input" id="podcastTabSearchInput" type="search"
-               placeholder="${podcastTabSearchMode === "podcasts" ? "Search podcasts…" : "Search episodes…"}" autocomplete="off"
-               value="${escapeHtml(podcastTabSearchQuery)}" />
-      </div>
-      <div class="podcast-search-mode-toggle">
-        <button class="podcast-search-mode-btn${podcastTabSearchMode === "podcasts" ? " is-active" : ""}" data-mode="podcasts">Podcasts</button>
-        <button class="podcast-search-mode-btn${podcastTabSearchMode === "episodes" ? " is-active" : ""}" data-mode="episodes">Episodes</button>
-      </div>
-      <div id="podcastTabSearchResults">
-        <div class="podcast-search-empty">${emptyMsg}</div>
-      </div>
-    </div>`;
-
-  const input = listEl.querySelector("#podcastTabSearchInput");
-  input?.addEventListener("input", () => {
-    podcastTabSearchQuery = input.value.trim();
-    debounceTabSearch(podcastTabSearchQuery);
-  });
-
-  listEl.querySelectorAll(".podcast-search-mode-btn").forEach(btn => {
-    btn.addEventListener("click", () => switchPodcastSearchMode(btn.dataset.mode));
-  });
-
-  requestAnimationFrame(() => input?.focus());
-  if (podcastTabSearchQuery.length >= 2) runPodcastTabSearch(podcastTabSearchQuery);
-  else if (podcastTabSearchCache.shows.length || podcastTabSearchCache.episodes.length) {
-    renderPodcastTabSearchResults(podcastTabSearchCache.shows, podcastTabSearchCache.episodes);
-  }
-}
-
-function switchPodcastSearchMode(mode) {
-  podcastTabSearchMode = mode;
-  document.querySelectorAll(".podcast-search-mode-btn").forEach(b =>
-    b.classList.toggle("is-active", b.dataset.mode === mode)
-  );
-  const input = document.getElementById("podcastTabSearchInput");
-  if (input) input.placeholder = mode === "podcasts" ? "Search podcasts…" : "Search episodes…";
-  renderPodcastTabSearchResults(podcastTabSearchCache.shows, podcastTabSearchCache.episodes);
-}
-
-function debounceTabSearch(query) {
-  clearTimeout(podcastTabSearchTimer);
-  const resultsEl = document.getElementById("podcastTabSearchResults");
-  if (query.length < 2) {
-    podcastTabSearchCache = { shows: [], episodes: [] };
-    const emptyMsg = podcastTabSearchMode === "podcasts" ? "Search for podcasts to subscribe to." : "Search for episodes within your subscribed shows.";
-    if (resultsEl) resultsEl.innerHTML = `<div class="podcast-search-empty">${emptyMsg}</div>`;
-    return;
-  }
-  if (resultsEl) resultsEl.innerHTML = `<div class="podcast-search-empty">Searching…</div>`;
-  podcastTabSearchTimer = setTimeout(() => runPodcastTabSearch(query), 320);
-}
-
-async function runPodcastTabSearch(query) {
-  const term = encodeURIComponent(query);
-  const [showRes, episodeRes] = await Promise.allSettled([
-    fetch(`https://itunes.apple.com/search?term=${term}&entity=podcast&limit=10`),
-    fetch(`https://itunes.apple.com/search?term=${term}&media=podcast&entity=podcastEpisode&limit=25`)
-  ]);
-
-  if (!document.getElementById("podcastTabSearchResults")) return;
-
-  let showResults = [];
-  if (showRes.status === "fulfilled" && showRes.value.ok) {
-    showResults = (await showRes.value.json()).results || [];
-  }
-
-  let episodeResults = [];
-  if (episodeRes.status === "fulfilled" && episodeRes.value.ok) {
-    const raw = (await episodeRes.value.json()).results || [];
-    episodeResults = raw.map(r => {
-      const id = `itunes-ep-${r.trackId}`;
-      const ep = {
-        id,
-        title: r.trackName || "",
-        showTitle: r.collectionName || "",
-        pubDate: r.releaseDate || "",
-        duration: r.trackTimeMillis ? Math.round(r.trackTimeMillis / 1000) : 0,
-        description: r.description || r.shortDescription || "",
-        audioUrl: r.episodeUrl || r.previewUrl || "",
-        art: r.artworkUrl600 || r.artworkUrl100 || "",
-      };
-      podcastTabEpisodeMap.set(id, ep);
-      return ep;
-    });
-  }
-
-  podcastTabSearchCache = { shows: showResults, episodes: episodeResults };
-  renderPodcastTabSearchResults(showResults, episodeResults);
-}
-
-function renderPodcastTabSearchResults(shows, episodes) {
-  const resultsEl = document.getElementById("podcastTabSearchResults");
-  if (!resultsEl) return;
-
-  const showingPodcasts = podcastTabSearchMode === "podcasts";
-  const active = showingPodcasts ? shows : episodes;
-
-  if (!active.length) {
-    const emptyMsg = (shows.length === 0 && episodes.length === 0)
-      ? "No results found."
-      : showingPodcasts ? "No podcasts found. Try Episodes." : "No episodes found in your subscribed shows.";
-    resultsEl.innerHTML = `<div class="podcast-search-empty">${emptyMsg}</div>`;
-    return;
-  }
-
-  const addedUrls = new Set((state.podcasts || []).map(p => p.url));
-  const hasPlaylists = (state.podcastPlaylists || []).length > 0;
-  let html = "";
-
-  if (showingPodcasts) {
-    html += shows.map((r, i) => {
-      const art = (r.artworkUrl100 || "").replace("100x100", "300x300");
-      const added = addedUrls.has(r.feedUrl);
-      return `
-      <button class="podcast-search-result${added ? " is-added" : ""}" type="button" data-show-result="${i}" ${added ? 'aria-disabled="true"' : ""}>
-        ${art
-          ? `<img class="podcast-result-art" src="${escapeHtml(art)}" alt="" loading="lazy">`
-          : `<div class="podcast-result-art podcast-result-art-placeholder"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg></div>`}
-        <div class="podcast-result-info">
-          <div class="podcast-result-name">${escapeHtml(r.collectionName || "")}</div>
-          <div class="podcast-result-meta">${escapeHtml(r.artistName || "")}${r.primaryGenreName ? ` · ${escapeHtml(r.primaryGenreName)}` : ""}</div>
-        </div>
-        <span class="podcast-result-action">${added ? "Subscribed" : "Subscribe"}</span>
-      </button>`;
-    }).join("");
-  } else {
-    html += episodes.map(e => podcastEpisodeRowHtml(e, { showShowTitle: true, hasPlaylists })).join("");
-  }
-
-  resultsEl.innerHTML = html;
-
-  if (showingPodcasts) {
-    resultsEl.querySelectorAll("[data-show-result]:not(.is-added)").forEach(btn => {
-      const idx = parseInt(btn.dataset.showResult, 10);
-      btn.addEventListener("click", () => subscribeFromTabSearch(shows[idx], btn));
-    });
-  } else {
-    wirePodcastEpisodeRows(resultsEl);
-  }
-}
-
-async function subscribeFromTabSearch(result, btn) {
-  const feedUrl = result.feedUrl;
-  if (!feedUrl || (state.podcasts || []).find(p => p.url === feedUrl)) return;
-  if (!Array.isArray(state.podcasts)) state.podcasts = [];
-
-  btn.classList.add("is-loading");
-  const actionEl = btn.querySelector(".podcast-result-action");
-  if (actionEl) actionEl.textContent = "Loading…";
-
-  try {
-    const fetched = await callNetlifyFunction("fetch-podcast", { url: feedUrl });
-    if (fetched.error) { if (actionEl) actionEl.textContent = podcastFetchFailLabel(fetched.error); btn.classList.remove("is-loading"); return; }
-    const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `pod_${Date.now()}`;
-    state.podcasts.push({
-      id, url: feedUrl,
-      title: fetched.title || result.collectionName,
-      description: fetched.description || "",
-      art: fetched.art || result.artworkUrl100 || "",
-      episodes: fetched.episodes,
-      lastFetched: new Date().toISOString()
-    });
-    persist();
-    btn.classList.remove("is-loading");
-    btn.classList.add("is-added");
-    btn.setAttribute("aria-disabled", "true");
-    if (actionEl) actionEl.textContent = "Subscribed ✓";
-  } catch {
-    if (actionEl) actionEl.textContent = "Failed";
-    btn.classList.remove("is-loading");
-  }
-}
-
-// ── Add podcast dialog search ─────────────────────────────────────────────────
-
-function debouncePodcastSearch(query) {
-  clearTimeout(podcastSearchDebounceTimer);
-  const resultsEl = document.getElementById("podcastSearchResults");
-  if (query.length < 2) {
-    if (resultsEl) resultsEl.hidden = true;
-    return;
-  }
-  podcastSearchDebounceTimer = setTimeout(() => runPodcastSearch(query), 320);
-}
-
-async function runPodcastSearch(query) {
-  const resultsEl = document.getElementById("podcastSearchResults");
-  if (!resultsEl) return;
-  resultsEl.hidden = false;
-  resultsEl.innerHTML = `<div class="podcast-search-empty">Searching…</div>`;
-  try {
-    const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=podcast&limit=15`);
-    if (!res.ok) throw new Error("Search failed");
-    const data = await res.json();
-    renderPodcastSearchResults(data.results || []);
-  } catch {
-    resultsEl.innerHTML = `<div class="podcast-search-empty">Search failed — check your connection.</div>`;
-  }
-}
-
-function renderPodcastSearchResults(results) {
-  const resultsEl = document.getElementById("podcastSearchResults");
-  if (!resultsEl) return;
-  const addedUrls = new Set((state.podcasts || []).map(p => p.url));
-  if (!results.length) {
-    resultsEl.innerHTML = `<div class="podcast-search-empty">No podcasts found.</div>`;
-    return;
-  }
-  resultsEl.innerHTML = results.map((r, i) => {
-    const art = (r.artworkUrl100 || "").replace("100x100", "300x300");
-    const added = addedUrls.has(r.feedUrl);
-    return `
-    <button class="podcast-search-result${added ? " is-added" : ""}" type="button" data-result-index="${i}" ${added ? 'aria-disabled="true"' : ""}>
-      ${art
-        ? `<img class="podcast-result-art" src="${escapeHtml(art)}" alt="" loading="lazy">`
-        : `<div class="podcast-result-art podcast-result-art-placeholder"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg></div>`}
-      <div class="podcast-result-info">
-        <div class="podcast-result-name">${escapeHtml(r.collectionName || "")}</div>
-        <div class="podcast-result-meta">${escapeHtml(r.artistName || "")}${r.primaryGenreName ? ` · ${escapeHtml(r.primaryGenreName)}` : ""}</div>
-      </div>
-      <span class="podcast-result-action">${added ? "Added" : "Add"}</span>
-    </button>`;
-  }).join("");
-
-  resultsEl.querySelectorAll(".podcast-search-result:not(.is-added)").forEach(btn => {
-    const idx = parseInt(btn.dataset.resultIndex, 10);
-    btn.addEventListener("click", () => addPodcastFromSearchResult(results[idx], btn));
-  });
-}
-
-async function addPodcastFromSearchResult(result, btn) {
-  const feedUrl = result.feedUrl;
-  if (!feedUrl) return;
-  if (!Array.isArray(state.podcasts)) state.podcasts = [];
-  if (state.podcasts.find(p => p.url === feedUrl)) return;
-
-  btn.classList.add("is-loading");
-  const actionEl = btn.querySelector(".podcast-result-action");
-  if (actionEl) actionEl.textContent = "Loading…";
-
-  try {
-    const fetched = await callNetlifyFunction("fetch-podcast", { url: feedUrl });
-    if (fetched.error) {
-      if (actionEl) actionEl.textContent = podcastFetchFailLabel(fetched.error);
-      btn.classList.remove("is-loading");
-      return;
-    }
-    const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `pod_${Date.now()}`;
-    state.podcasts.push({
-      id, url: feedUrl,
-      title: fetched.title || result.collectionName,
-      description: fetched.description || "",
-      art: fetched.art || result.artworkUrl100 || "",
-      episodes: fetched.episodes,
-      lastFetched: new Date().toISOString()
-    });
-    persist();
-    closePodcastAddDialog();
-    switchPodcastTab("shows");
-    openPodcastShow(id);
-  } catch {
-    if (actionEl) actionEl.textContent = "Failed";
-    btn.classList.remove("is-loading");
-  }
-}
-
-async function confirmAddPodcast() {
-  const input = document.getElementById("podcastFeedUrlInput");
-  const status = document.getElementById("podcastAddStatus");
-  const btn = document.getElementById("confirmPodcastAddBtn");
-  const url = input?.value.trim();
-  if (!url) return;
-
-  if (!Array.isArray(state.podcasts)) state.podcasts = [];
-  if (state.podcasts.find(p => p.url === url)) {
-    if (status) { status.textContent = "This feed is already added."; status.classList.add("is-error"); }
-    return;
-  }
-
-  if (btn) { btn.disabled = true; btn.textContent = "Loading…"; }
-  if (status) { status.textContent = "Fetching feed…"; status.classList.remove("is-error"); }
-
-  try {
-    const result = await callNetlifyFunction("fetch-podcast", { url });
-    if (result.error) {
-      if (status) { status.textContent = result.error; status.classList.add("is-error"); }
-      return;
-    }
-    const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `pod_${Date.now()}`;
-    state.podcasts.push({ id, url, title: result.title, description: result.description, art: result.art, episodes: result.episodes, lastFetched: new Date().toISOString() });
-    persist();
-    closePodcastAddDialog();
-    switchPodcastTab("shows");
-    openPodcastShow(id);
-  } catch {
-    if (status) { status.textContent = "Failed to load feed. Check the URL and try again."; status.classList.add("is-error"); }
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "Add Podcast"; }
-  }
-}
+// Episodes found by Listen's search (LISTEN_SEARCH_DESIGN.md §5) that aren't in
+// any show you follow: kept here so they open and play like your own.
+const podcastTabEpisodeMap = new Map(); // id → episode obj from the iTunes catalog
 
 // Short, button-sized version of a fetch-podcast error for the subscribe buttons.
 function podcastFetchFailLabel(error) {
@@ -44192,7 +44138,7 @@ function renderBookTabs() {
 function renderBooksView() {
   renderBookTabs();
   const fmt = BOOK_FORMAT_TABS.find((t) => t.key === activeBookTab);
-  // Adding a book (search button) drops it into the active custom wishlist.
+  // A book added from Listen's search while this tab is open lands in this custom wishlist.
   activeReadingCategory = fmt ? "all" : activeBookTab;
   if (!elements.readingPlannerGrid) return;
   if (fmt) renderBookFormatPanel(elements.readingPlannerGrid, { format: fmt.format, label: fmt.label });
@@ -44232,8 +44178,8 @@ function renderBookFormatPanel(gridEl, { format, categoryId, label }) {
     </div>`;
 
   const emptyHint = categoryId
-    ? `<p>No books in this wishlist yet.</p><p>Open this tab and use the <strong>search</strong> button to add one.</p>`
-    : `<p>No ${escapeHtml(label || "books")} tracked yet.</p><p>Use the <strong>search</strong> button to add a book.</p>`;
+    ? `<p>No books in this wishlist yet.</p><p>Open this tab, then find a book with <strong>Search Listen</strong> at the top and add it.</p>`
+    : `<p>No ${escapeHtml(label || "books")} tracked yet.</p><p>Find a book with <strong>Search Listen</strong> at the top and add it.</p>`;
   gridEl.innerHTML = `
     <section class="day-column planner-day-panel do-backlog-panel watch-list-panel" aria-label="${escapeHtml(label || "Books")}">
       <div class="do-board">
