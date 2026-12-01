@@ -35,8 +35,16 @@ function openChannel(topic, h) {
     close: () => { bc.postMessage({ k: "leave", who: me }); bc.close(); },
   };
 }
+const q = new URLSearchParams(location.search);
+// Stand-in for push-device.js (?push=1): records what the panel asks for.
+window.pushCalls = [];
+const push = q.get("push") ? {
+  sync: async (o = {}) => { window.pushCalls.push(["sync", o]); return { uploaded: 0, alertStatus: o.ask ? "authorized" : "notDetermined", hasVoip: true }; },
+  test: async () => { window.pushCalls.push(["test"]); return { sent: 1, results: [{ device: "d", status: 200, reason: "" }] }; },
+  ring: async (o) => { window.pushCalls.push(["ring", o]); return { sent: 0, results: [{ device: "d", status: 403, reason: "InvalidProviderToken" }] }; },
+} : null;
 window.ct = mountCallTest(document.getElementById("root"), {
-  openChannel, scope: "qa", native: null, deviceLabel: new URLSearchParams(location.search).get("n"),
+  openChannel, scope: "qa", native: null, push, deviceLabel: q.get("n"),
   escapeHtml: (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])),
 });
 </script>`;
@@ -99,6 +107,22 @@ try {
   const saved = await pages[0].evaluate(() => JSON.parse(localStorage.getItem("live-call-test-v1")).results.basic);
   check(saved === "yes", "a result is kept on the device");
 
+  // Push buttons (iPhone only in the app; a stand-in here).
+  const pp = await ctx.newPage();
+  pp.on("pageerror", (e) => errors.push(`push: ${e.message}`));
+  await pp.goto(`${base}?n=P&push=1`);
+  await pp.waitForFunction(() => window.ct);
+  await pp.waitForSelector('[data-ct-push="allow"]');
+  check((await pp.textContent(".settings-panel-note:nth-of-type(2)"))?.includes("calls ready") || (await pp.content()).includes("calls ready"), "push status shows calls ready");
+  await pp.click('[data-ct-push="allow"]');
+  await pp.waitForFunction(() => document.body.textContent.includes("notifications allowed"));
+  await pp.click('[data-ct-push="test"]');
+  await pp.waitForFunction(() => document.body.textContent.includes("test: sent to 1 device"));
+  await pp.click('[data-ct-push="ring-later"]');
+  await pp.waitForFunction(() => document.body.textContent.includes("InvalidProviderToken"));
+  const pc = await pp.evaluate(() => window.pushCalls);
+  check(JSON.stringify(pc.find((c) => c[0] === "ring")?.[1]) === JSON.stringify({ delaySecs: 10, video: true }), `ring asks for a 10 s push ring (${JSON.stringify(pc)})`);
+  check(pc.some((c) => c[0] === "sync" && c[1]?.ask === true), "Allow asks iOS for permission");
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
 } finally {
   await browser.close();

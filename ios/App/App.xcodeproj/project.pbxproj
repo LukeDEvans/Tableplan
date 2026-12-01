@@ -26,6 +26,7 @@
 		7A1C0E702E90000100C0FFEE /* ShareTokenPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0E712E90000100C0FFEE /* ShareTokenPlugin.swift */; };
 		4D5E6A112F10000100C0FFEE /* QrScanPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5E6A122F10000100C0FFEE /* QrScanPlugin.swift */; };
 		4D5E6A0F2F10000100C0FFEE /* MessagingKeysPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5E6A102F10000100C0FFEE /* MessagingKeysPlugin.swift */; };
+		5A11CA110000000100C0FFEE /* CallCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A11CA120000000100C0FFEE /* CallCenter.swift */; };
 		4D5E6A132F10000100C0FFEE /* DocumentsLockPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5E6A142F10000100C0FFEE /* DocumentsLockPlugin.swift */; };
 		4D5E6A152F10000100C0FFEE /* PdfExportPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5E6A162F10000100C0FFEE /* PdfExportPlugin.swift */; };
 		4D5E6A172F10000100C0FFEE /* PhotoLibraryPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5E6A182F10000100C0FFEE /* PhotoLibraryPlugin.swift */; };
@@ -94,6 +95,7 @@
 		7A1C0E712E90000100C0FFEE /* ShareTokenPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareTokenPlugin.swift; sourceTree = "<group>"; };
 		4D5E6A122F10000100C0FFEE /* QrScanPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QrScanPlugin.swift; sourceTree = "<group>"; };
 		4D5E6A102F10000100C0FFEE /* MessagingKeysPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagingKeysPlugin.swift; sourceTree = "<group>"; };
+		5A11CA120000000100C0FFEE /* CallCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallCenter.swift; sourceTree = "<group>"; };
 		4D5E6A142F10000100C0FFEE /* DocumentsLockPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentsLockPlugin.swift; sourceTree = "<group>"; };
 		4D5E6A162F10000100C0FFEE /* PdfExportPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PdfExportPlugin.swift; sourceTree = "<group>"; };
 		4D5E6A182F10000100C0FFEE /* PhotoLibraryPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLibraryPlugin.swift; sourceTree = "<group>"; };
@@ -180,6 +182,7 @@
 				7A1C0E712E90000100C0FFEE /* ShareTokenPlugin.swift */,
 				4D5E6A122F10000100C0FFEE /* QrScanPlugin.swift */,
 				4D5E6A102F10000100C0FFEE /* MessagingKeysPlugin.swift */,
+				5A11CA120000000100C0FFEE /* CallCenter.swift */,
 				4D5E6A142F10000100C0FFEE /* DocumentsLockPlugin.swift */,
 				4D5E6A162F10000100C0FFEE /* PdfExportPlugin.swift */,
 				4D5E6A182F10000100C0FFEE /* PhotoLibraryPlugin.swift */,
@@ -390,6 +393,7 @@
 				7A1C0E702E90000100C0FFEE /* ShareTokenPlugin.swift in Sources */,
 				4D5E6A112F10000100C0FFEE /* QrScanPlugin.swift in Sources */,
 				4D5E6A0F2F10000100C0FFEE /* MessagingKeysPlugin.swift in Sources */,
+				5A11CA110000000100C0FFEE /* CallCenter.swift in Sources */,
 				4D5E6A132F10000100C0FFEE /* DocumentsLockPlugin.swift in Sources */,
 				4D5E6A152F10000100C0FFEE /* PdfExportPlugin.swift in Sources */,
 				4D5E6A172F10000100C0FFEE /* PhotoLibraryPlugin.swift in Sources */,
