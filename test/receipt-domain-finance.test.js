@@ -16,6 +16,18 @@ const scanned = () => D.normalizeReceipt({
   ]
 });
 
+describe("receipt record — the paying account (Luke, 2026-12-01)", () => {
+  it("keeps the account picked in the editor and hands it to Finance's matcher", () => {
+    const r = D.normalizeReceipt({ storeName: "Aldi", purchaseDate: "2026-11-03", total: 20, accountId: "acct-sofi", paymentLast4: "4417" });
+    expect(r.accountId).toBe("acct-sofi");
+    expect(r.paymentLast4).toBe("4417"); // the printed digits are kept
+    expect(D.receiptForFinance(r)).toMatchObject({ accountId: "acct-sofi", last4: "4417" });
+  });
+  it("is empty when none was picked", () => {
+    expect(D.normalizeReceipt({ storeName: "Aldi", purchaseDate: "2026-11-03" }).accountId).toBe("");
+  });
+});
+
 describe("receipt record — finance fields", () => {
   it("defaults to a scanned receipt with no link, and keeps budget categories", () => {
     const r = scanned();

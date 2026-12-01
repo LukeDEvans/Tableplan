@@ -67,6 +67,21 @@ almost all your work is there. Make focused changes to the Groceries domain only
   persistentManualGroceryStamps, instacartOrders`.
   New keys follow "New synced state" below.
 
+- **The receipt editor (Luke, 2026-12-01).** One field per line, the label to its left, every
+  box starting at the same point (`.rcpt-edit-row`, a fixed label column). **Store is one text
+  box** with a chain link at its right: linked to a Shop store (`receipt.storeId`) or red and
+  broken when not; tapping it opens the store picker (`#receiptStoreLinkDialog`). The link
+  follows the name (`matchReceiptStoreId`) until picked by hand. **Total** has an (i) beside
+  its label that opens Subtotal / Discounts / Tax / Fees / Tip (`#receiptTotalDialog`) with
+  the add-up verdict; those boxes aren't on the page. **Account** (Finance's accounts,
+  `receipt.accountId`) replaces typing the card's last 4; a receipt matched to its charge
+  shows that charge's account, fixed. Items are **one line each** (name · price); tapping one
+  opens `#receiptItemDialog` with all its fields; Add item opens it empty. The items are held
+  in `editReceiptLines` while the editor is open. The "adds up" box is gone: the banner shows
+  **only when something doesn't add up**. The windows live inside `#receiptEditForm`, so their
+  boxes count as the form's; Enter in one closes the window instead of saving.
+  `npm run qa:receipts` checks it at 390 and 360 px.
+
 - **Possible duplicate receipts (Luke, 2026-11-22): the app always asks.** `receipt-duplicates.js`
   (finance-owned, pure) finds the same purchase saved twice: same order number, or same total
   (±2¢) within 2 days at a store whose name starts with the same word. A new arrival (scan

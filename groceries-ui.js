@@ -459,6 +459,10 @@ export function createGroceriesModule(deps) {
   const canMarkPersonal = deps.canMarkPersonal || (() => false);
   const showPersonalReceipts = deps.showPersonalReceipts || (() => true);
   const onReceiptsMerged = deps.onReceiptsMerged || (() => {});
+  // Finance's accounts and what it knows of a receipt (its matched charge), for
+  // the receipt editor's Account line. Both empty until Finance has loaded.
+  const financeAccountChoices = deps.financeAccountChoices || (() => []);
+  const financeReceiptInfo = deps.financeReceiptInfo || (() => null);
   const {
     state, elements, persist, meals, prepDays, getActiveAppArea, getAuthSession, getPendingMealIngredientSelection, getPendingAutoRuleIngredientSelection, clearPendingMealIngredientSelection, clearPendingAutoRuleIngredientSelection, activeRecipes, applyScanImageAction, canUseLocalBackend, isLocalDevHost, chooseIngredientForPendingAutoRule, chooseIngredientForPendingMeal, closeFloatingMenus, closeFloatingMenusOnPageScroll, closeFolderMenu, closeSettingsMenu, combinedMealSectionsForWeek, dailyDozenCategories, dailyDozenItemKey, dateFromWeekKey, dateKeyFromDate, escapeHtml, fileToDataUrl, formatShortDate, formatWeekRange, getScanContent, groceryRecipeForSlot, maybeWriteCloudSnapshot, mealKeysForDay, mealSlotsForWeek, normalizeIngredients, openRecipeDialog, parseIngredientLine, prepareScanImage, priceObservationAgeDays, recipeForSlot, recordDeletion, renderDailyDozen, renderIngredientSuggestions, renderScanImagePreviews, retainScanImageEdits, scaleIngredientAmount, scaledIngredientToText, sectionScope, setWeekToolsMode, showInventoryApp, showMailToast, showShopApp, slotEntries, storeDirectionsUrl, trackUsage, updateTabIndicator, weekKey, weekState, inventoryItemList, renderInventoryPage, isNativeApp, getHomeLocation, getFreshAccessToken, recognizeReceiptText, isStateReady, handOff, loadReceiptDocumentBytes,
   } = deps;
@@ -1309,16 +1313,102 @@ function closeShopReceiptsDialog() {
   elements.shopReceiptsDialog.close();
 }
 
+// ── The receipt editor (Luke, 2026-12-01) ─────────────────────────────────
+// One field per line with its label beside it. The store is one text box with a
+// chain link at its right: whether the receipt is tied to a store on the Shop
+// list (red and broken when it isn't); tapping the link picks the store. Subtotal,
+// discounts, tax, fees and tip sit behind the (i) beside Total. Items are one line
+// each; tapping one opens a small window to edit just that item. The "does it add
+// up" line shows only when something doesn't.
+let editReceiptLines = []; // the open receipt's items, edited one at a time
+let editReceiptStoreAuto = false; // the store link follows the name until picked by hand
+let editingReceiptLineId = null;
+let editingReceiptLineIsNew = false;
+
+const RECEIPT_LINK_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg>`;
+const RECEIPT_UNLINK_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/><path d="M3 3l18 18"/></svg>`;
+
+function receiptStoreById(id) {
+  return id ? groceryStores().find((s) => s.id === id) || null : null;
+}
+
+function renderEditReceiptStoreLink() {
+  const btn = document.getElementById("editReceiptStoreLinkBtn");
+  if (!btn) return;
+  const store = receiptStoreById(elements.editReceiptStoreId.value);
+  btn.classList.toggle("is-unlinked", !store);
+  btn.innerHTML = store ? RECEIPT_LINK_SVG : RECEIPT_UNLINK_SVG;
+  const label = store ? `Linked to ${store.name} on your Shop list — change` : "Not linked to a store on your Shop list — link it";
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+}
+
+function openReceiptStoreLinkPicker() {
+  const dialog = document.getElementById("receiptStoreLinkDialog");
+  const list = document.getElementById("receiptStoreLinkList");
+  if (!dialog || !list) return;
+  const current = elements.editReceiptStoreId.value;
+  const stores = groceryStores();
+  const row = (id, name, cls = "") => `<button class="rcpt-edit-store-opt${cls}${id === current ? " is-current" : ""}" type="button" data-receipt-store-pick="${escapeHtml(id)}" aria-pressed="${id === current}"><span>${escapeHtml(name)}</span>${id === current ? `<span class="rcpt-edit-check" aria-hidden="true">✓</span>` : ""}</button>`;
+  list.innerHTML = [
+    ...stores.map((s) => row(s.id, s.name)),
+    row("", "Not one of my stores", " is-none"),
+    stores.length ? "" : `<p class="rcpt-edit-empty">No stores on your Shop list yet.</p>`
+  ].join("");
+  list.querySelectorAll("[data-receipt-store-pick]").forEach((b) => b.addEventListener("click", () => {
+    elements.editReceiptStoreId.value = b.dataset.receiptStorePick;
+    editReceiptStoreAuto = false;
+    renderEditReceiptStoreLink();
+    dialog.close();
+  }));
+  dialog.showModal();
+}
+
+// Accounts to pick from (Finance's accounts); [] before Finance has loaded.
+function receiptAccountChoices() {
+  try { return financeAccountChoices() || []; } catch { return []; }
+}
+
+function renderEditReceiptAccount(receipt) {
+  const select = document.getElementById("editReceiptAccount");
+  const fixed = document.getElementById("editReceiptAccountFixed");
+  if (!select || !fixed) return;
+  // A receipt matched to its bank charge is paid from that charge's account.
+  let info = null;
+  try { info = financeReceiptInfo(receipt.id); } catch { info = null; }
+  const chargeAccount = info?.txn?.account || "";
+  if (chargeAccount) {
+    select.hidden = true;
+    select.dataset.fixedAccountId = info.txn.accountId || "";
+    fixed.hidden = false;
+    fixed.textContent = chargeAccount;
+    fixed.title = "From the bank charge this receipt is matched to";
+    return;
+  }
+  delete select.dataset.fixedAccountId;
+  fixed.hidden = true;
+  select.hidden = false;
+  const choices = receiptAccountChoices();
+  let chosen = receipt.accountId || "";
+  // An older receipt with only the card's last 4: the account whose name has them.
+  if (!chosen && receipt.paymentLast4) chosen = choices.find((a) => String(a.name).includes(receipt.paymentLast4))?.id || "";
+  const known = choices.some((a) => a.id === chosen);
+  select.innerHTML = [
+    `<option value="">${choices.length ? "Not set" : "No accounts in Finance"}</option>`,
+    ...choices.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`),
+    chosen && !known ? `<option value="${escapeHtml(chosen)}">${escapeHtml(receipt.paymentLast4 ? `Card ··${receipt.paymentLast4}` : "An account not loaded")}</option>` : ""
+  ].join("");
+  select.value = chosen;
+}
+
 function openReceiptEditView(receiptId) {
   const receipt = (state.receipts || []).find((r) => r.id === receiptId);
   if (!receipt) return;
   editingReceiptId = receiptId;
   elements.editReceiptStoreName.value = receipt.storeName || "";
-  elements.editReceiptStoreId.innerHTML = [
-    `<option value="">Unlinked store</option>`,
-    ...groceryStores().map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`)
-  ].join("");
-  elements.editReceiptStoreId.value = receipt.storeId || "";
+  editReceiptStoreAuto = !receipt.storeId;
+  elements.editReceiptStoreId.value = receipt.storeId || matchReceiptStoreId(receipt.storeName);
+  renderEditReceiptStoreLink();
   elements.editReceiptPurchaseDate.value = receipt.purchaseDate || "";
   elements.editReceiptSubtotal.value = receipt.subtotal || "";
   elements.editReceiptDiscounts.value = receipt.discounts || "";
@@ -1326,11 +1416,10 @@ function openReceiptEditView(receiptId) {
   elements.editReceiptFees.value = receipt.fees || "";
   elements.editReceiptTotal.value = receipt.total || "";
   const tipEl = document.getElementById("editReceiptTip");
-  const last4El = document.getElementById("editReceiptLast4");
+  if (tipEl) tipEl.value = receipt.tip || "";
+  renderEditReceiptAccount(receipt);
   const personalRow = document.getElementById("editReceiptPersonalRow");
   const personalEl = document.getElementById("editReceiptPersonal");
-  if (tipEl) tipEl.value = receipt.tip || "";
-  if (last4El) last4El.value = receipt.paymentLast4 || "";
   if (personalRow) personalRow.hidden = !canMarkPersonal() && receipt.view !== "personal";
   if (personalEl) personalEl.checked = receipt.view === "personal";
   const pantryBtn = document.getElementById("editReceiptPantryBtn");
@@ -1351,19 +1440,169 @@ function openReceiptEditView(receiptId) {
     suggestEl.title = days ? `${receipt.storeName}'s usual return window — check the receipt for this item` : "";
     suggestEl.onclick = () => { if (returnEl) returnEl.value = addDays(receipt.purchaseDate, days); suggestEl.hidden = true; };
   }
-  elements.editReceiptLineList.innerHTML = "";
-  (receipt.lineItems || []).forEach((line) => addEditReceiptLine(line));
+  editReceiptLines = (receipt.lineItems || []).map((line) => ({ ...line }));
+  renderEditReceiptLines();
   renderReceiptDuplicateBanner(receipt);
   elements.shopReceiptsListView.hidden = true;
   elements.shopReceiptsEditView.hidden = false;
-  if (elements.receiptEditForm && !elements.receiptEditForm.dataset.reconcileWired) {
-    elements.receiptEditForm.dataset.reconcileWired = "1";
-    let timer = null;
-    const refresh = () => { clearTimeout(timer); timer = setTimeout(refreshEditReceiptValidation, 250); };
-    elements.receiptEditForm.addEventListener("input", refresh);
-    elements.receiptEditForm.addEventListener("click", (e) => { if (e.target.closest("[data-remove-receipt-line]")) refresh(); });
-  }
+  wireReceiptEditForm();
   refreshEditReceiptValidation();
+}
+
+// Once per page: the form's own listeners (its windows live inside it).
+function wireReceiptEditForm() {
+  const form = elements.receiptEditForm;
+  if (!form || form.dataset.reconcileWired) return;
+  form.dataset.reconcileWired = "1";
+  let timer = null;
+  const refresh = () => { clearTimeout(timer); timer = setTimeout(refreshEditReceiptValidation, 250); };
+  form.addEventListener("input", (e) => {
+    if (e.target === elements.editReceiptStoreName && editReceiptStoreAuto) {
+      elements.editReceiptStoreId.value = matchReceiptStoreId(elements.editReceiptStoreName.value);
+      renderEditReceiptStoreLink();
+    }
+    if (e.target.closest("#receiptItemDialog")) return; // an item applies when its window closes
+    refresh();
+  });
+  document.getElementById("editReceiptStoreLinkBtn")?.addEventListener("click", openReceiptStoreLinkPicker);
+  document.getElementById("editReceiptTotalInfoBtn")?.addEventListener("click", () => {
+    renderReceiptTotalSum();
+    document.getElementById("receiptTotalDialog")?.showModal();
+  });
+  elements.editReceiptLineList.addEventListener("click", (e) => {
+    const row = e.target.closest("[data-receipt-line-open]");
+    if (row) openReceiptLineEditor(row.dataset.receiptLineOpen);
+  });
+  form.querySelectorAll(".rcpt-edit-pop").forEach((dialog) => {
+    dialog.addEventListener("click", (e) => {
+      if (e.target.closest("[data-rcpt-pop-close]") || e.target === dialog) dialog.close();
+    });
+    // Enter in a window's box closes the window rather than saving the receipt.
+    dialog.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); dialog.close(); }
+    });
+  });
+  const totalDialog = document.getElementById("receiptTotalDialog");
+  totalDialog?.addEventListener("input", renderReceiptTotalSum);
+  totalDialog?.addEventListener("close", refreshEditReceiptValidation);
+  const itemDialog = document.getElementById("receiptItemDialog");
+  itemDialog?.addEventListener("close", commitReceiptLineEditor);
+  document.getElementById("receiptItemDoneBtn")?.addEventListener("click", () => itemDialog.close());
+  document.getElementById("receiptItemDeleteBtn")?.addEventListener("click", () => {
+    editReceiptLines = editReceiptLines.filter((l) => l.id !== editingReceiptLineId);
+    editingReceiptLineId = null; // nothing to apply on close
+    itemDialog.close();
+    renderEditReceiptLines();
+    refreshEditReceiptValidation();
+  });
+}
+
+// The total window's own check: the same verdict as the banner, shown in place.
+function renderReceiptTotalSum() {
+  const el = document.getElementById("receiptTotalSum");
+  if (!el || !editingReceiptId) return;
+  const v = LiveReceiptDomain.validateReceipt(editedReceiptFromForm());
+  const tip = Number(document.getElementById("editReceiptTip")?.value) || 0;
+  const tipNote = tip > 0 ? ` The ${formatCurrency(tip)} tip is paid on top.` : "";
+  el.className = `rcpt-edit-sum${v.checked ? (v.ok ? " is-ok" : " is-warn") : ""}`;
+  el.textContent = !v.checked ? `Total ${formatCurrency(elements.editReceiptTotal.value)}.${tipNote}`
+    : v.ok ? `✓ The items and these come to the ${formatCurrency(elements.editReceiptTotal.value)} total.${tipNote}`
+    : `⚠ ${v.message}`;
+}
+
+function receiptLineName(line) {
+  return String(line.normalizedName || line.rawText || "").trim() || "Item";
+}
+
+function renderEditReceiptLines() {
+  const list = elements.editReceiptLineList;
+  if (!list) return;
+  const title = document.getElementById("editReceiptItemsTitle");
+  if (title) title.textContent = editReceiptLines.length ? `Items · ${editReceiptLines.length}` : "Items";
+  list.innerHTML = editReceiptLines.length
+    ? editReceiptLines.map((line) => {
+      const price = Number(line.totalPrice) || 0;
+      const qty = Number(line.quantity) || 1;
+      return `<button class="rcpt-edit-item" type="button" data-receipt-line-open="${escapeHtml(line.id)}" data-receipt-line-id="${escapeHtml(line.id)}">
+          <span class="rcpt-edit-item-name">${escapeHtml(receiptLineName(line))}${qty !== 1 ? `<span class="rcpt-edit-item-qty"> × ${escapeHtml(String(+qty.toFixed(3)))}</span>` : ""}${line.owedBy ? `<span class="rcpt-edit-item-tag">Mine</span>` : ""}</span>
+          <span class="rcpt-edit-item-price${price < 0 ? " is-credit" : ""}">${price < 0 ? "−" : ""}${formatCurrency(Math.abs(price))}</span>
+        </button>`;
+    }).join("")
+    : `<p class="rcpt-edit-empty">No items yet.</p>`;
+}
+
+// The item window: every field the item has, one per line.
+function openReceiptLineEditor(lineId) {
+  const line = editReceiptLines.find((l) => l.id === lineId);
+  const dialog = document.getElementById("receiptItemDialog");
+  const fields = document.getElementById("receiptItemFields");
+  if (!line || !dialog || !fields) return;
+  editingReceiptLineId = lineId;
+  const row = (label, id, control) => `<div class="rcpt-edit-row"><label class="rcpt-edit-key" for="${id}">${label}</label><div class="rcpt-edit-val">${control}</div></div>`;
+  const budget = receiptBudgetSelectHtml(line.budgetCategory || "").replace('class="receipt-line-budget"', 'class="receipt-line-budget" id="receiptItemBudget"');
+  const showMine = canMarkPersonal() || line.owedBy;
+  fields.innerHTML = [
+    row("Name", "receiptItemName", `<input id="receiptItemName" data-receipt-name value="${escapeHtml(line.normalizedName || "")}" placeholder="Item name" autocomplete="off" />`),
+    row("Printed as", "receiptItemRaw", `<input id="receiptItemRaw" data-receipt-raw value="${escapeHtml(line.rawText || "")}" placeholder="Text on the receipt" autocomplete="off" />`),
+    row("Price", "receiptItemPrice", `<input id="receiptItemPrice" data-receipt-price type="number" step="0.01" inputmode="decimal" value="${escapeHtml(String(line.totalPrice ?? ""))}" />`),
+    row("Quantity", "receiptItemQty", `<span class="rcpt-edit-pair"><input id="receiptItemQty" data-receipt-quantity type="number" min="0.001" step="0.001" inputmode="decimal" value="${escapeHtml(String(line.quantity ?? 1))}" /><select data-receipt-unit aria-label="Unit">${receiptUnitOptionsHtml(line.unit)}</select></span>`),
+    row("Discount", "receiptItemDiscount", `<input id="receiptItemDiscount" data-receipt-discount type="number" min="0" step="0.01" inputmode="decimal" value="${escapeHtml(String(line.discountAmount ?? 0))}" />`),
+    row("Category", "receiptItemCategory", `<input id="receiptItemCategory" data-receipt-category value="${escapeHtml(line.category || "")}" placeholder="Grocery category" autocomplete="off" />`),
+    budget ? row("Budget", "receiptItemBudget", budget) : "",
+    showMine ? `<label class="rcpt-edit-switch"><span class="rcpt-edit-key">Mine · pay back</span><input type="checkbox" class="live-toggle" data-receipt-mine ${line.owedBy ? "checked" : ""} data-owed-by="${escapeHtml(line.owedBy || "")}" aria-label="A personal item the household paid for: you pay the household back" /></label>` : "",
+  ].join("");
+  document.getElementById("receiptItemTitle").textContent = editingReceiptLineIsNew ? "New item" : receiptLineName(line);
+  dialog.showModal();
+  if (editingReceiptLineIsNew) document.getElementById("receiptItemName")?.focus();
+}
+
+function commitReceiptLineEditor() {
+  const id = editingReceiptLineId;
+  const isNew = editingReceiptLineIsNew;
+  editingReceiptLineId = null;
+  editingReceiptLineIsNew = false;
+  if (!id) return;
+  const fields = document.getElementById("receiptItemFields");
+  const line = editReceiptLines.find((l) => l.id === id);
+  if (!fields || !line) return;
+  const val = (sel) => fields.querySelector(sel)?.value ?? "";
+  const quantity = Math.max(0.001, Number(val("[data-receipt-quantity]")) || 1);
+  // Refund / coupon lines keep their negative sign (receipt-domain sums them into
+  // the line total and flags them for review; price history ignores <= 0 lines).
+  const totalPrice = Number(val("[data-receipt-price]")) || 0;
+  const mine = fields.querySelector("[data-receipt-mine]");
+  const next = {
+    ...line,
+    rawText: val("[data-receipt-raw]").trim(),
+    normalizedName: val("[data-receipt-name]").trim(),
+    category: val("[data-receipt-category]").trim(),
+    quantity,
+    unit: val("[data-receipt-unit]") || line.unit || "each",
+    totalPrice,
+    unitPrice: quantity ? totalPrice / quantity : 0,
+    discountAmount: Math.max(0, Number(val("[data-receipt-discount]")) || 0),
+    budgetCategory: fields.querySelector("[data-receipt-budget]") ? val("[data-receipt-budget]") : (line.budgetCategory || ""),
+    owedBy: mine ? (mine.checked ? (mine.dataset.owedBy || getAuthSession()?.user?.id || "") : "") : (line.owedBy || ""),
+  };
+  const changed = ["rawText", "normalizedName", "category", "quantity", "unit", "totalPrice", "discountAmount", "budgetCategory", "owedBy"]
+    .some((k) => String(next[k] ?? "") !== String(line[k] ?? ""));
+  if (isNew && !next.normalizedName && !next.rawText && !totalPrice) {
+    editReceiptLines = editReceiptLines.filter((l) => l.id !== id); // an empty new item isn't kept
+  } else if (changed || isNew) {
+    editReceiptLines = editReceiptLines.map((l) => (l.id === id ? { ...next, userCorrected: true } : l));
+  }
+  renderEditReceiptLines();
+  refreshEditReceiptValidation();
+}
+
+// "Add item": a new line, opened in the item window.
+function addEditReceiptLine(line = {}) {
+  const added = { quantity: 1, unit: "each", totalPrice: 0, discountAmount: 0, confidenceScore: 0.9, ...line, id: line.id || createId("rl") };
+  editReceiptLines = [...editReceiptLines, added];
+  renderEditReceiptLines();
+  if (line.id) return;
+  editingReceiptLineIsNew = true;
+  openReceiptLineEditor(added.id);
 }
 
 // ── Possible duplicates (receipt-duplicates.js; Luke, 2026-11-22) ──────────
@@ -1450,6 +1689,7 @@ function noticeReceiptDuplicates(addedIds) {
 }
 
 function closeReceiptEditView() {
+  elements.receiptEditForm?.querySelectorAll("dialog[open]").forEach((d) => d.close());
   editingReceiptId = null;
   if (elements.shopReceiptsListView) elements.shopReceiptsListView.hidden = false;
   if (elements.shopReceiptsEditView) elements.shopReceiptsEditView.hidden = true;
@@ -1485,63 +1725,10 @@ function receiptBudgetSelectHtml(selected) {
     </select>`;
 }
 
-function addEditReceiptLine(line = {}) {
-  const id = line.id || createId("rl");
-  const row = document.createElement("div");
-  row.className = "receipt-line-row";
-  row.dataset.receiptLineId = id;
-  row.dataset.originalName = line.normalizedName || "";
-  row.dataset.originalCategory = line.category || "";
-  row.innerHTML = `
-    <input data-receipt-raw value="${escapeHtml(line.rawText || "")}" aria-label="Raw receipt text" />
-    <input data-receipt-name value="${escapeHtml(line.normalizedName || "")}" placeholder="Item name" aria-label="Item name" />
-    <input data-receipt-category value="${escapeHtml(line.category || "")}" placeholder="Category" aria-label="Category" />
-    <input data-receipt-quantity type="number" min="0.001" step="0.001" value="${escapeHtml(String(line.quantity ?? 1))}" aria-label="Quantity" />
-    <select data-receipt-unit aria-label="Unit">
-      ${receiptUnitOptionsHtml(line.unit)}
-    </select>
-    <input data-receipt-price type="number" step="0.01" value="${escapeHtml(String(line.totalPrice ?? 0))}" aria-label="Total price" />
-    <input data-receipt-discount type="number" min="0" step="0.01" value="${escapeHtml(String(line.discountAmount ?? 0))}" aria-label="Discount" />
-    <button class="icon-btn" type="button" data-remove-receipt-line title="Remove" aria-label="Remove line">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13" /></svg>
-    </button>
-    <input type="hidden" data-receipt-confidence value="${escapeHtml(String(line.confidenceScore ?? 0.9))}" />
-    ${receiptBudgetSelectHtml(line.budgetCategory || "")}
-    ${canMarkPersonal() || line.owedBy ? `<label class="receipt-line-mine" title="A personal item the household paid for: you pay the household back"><input type="checkbox" data-receipt-mine ${line.owedBy ? "checked" : ""} data-owed-by="${escapeHtml(line.owedBy || "")}" /> Mine · pay back</label>` : ""}
-  `;
-  row.querySelector("[data-remove-receipt-line]").addEventListener("click", () => row.remove());
-  elements.editReceiptLineList.append(row);
-}
-
 function editedReceiptFromForm() {
   const original = (state.receipts || []).find((r) => r.id === editingReceiptId) || {};
-  const lineItems = [...elements.editReceiptLineList.querySelectorAll("[data-receipt-line-id]")].map((row) => {
-    const normalizedName = row.querySelector("[data-receipt-name]").value.trim();
-    const category = row.querySelector("[data-receipt-category]").value.trim();
-    const quantity = Math.max(0.001, Number(row.querySelector("[data-receipt-quantity]").value) || 1);
-    // Refund / coupon lines keep their negative sign (receipt-domain sums them into
-    // the line total and flags them for review; price history ignores <= 0 lines).
-    const totalPrice = Number(row.querySelector("[data-receipt-price]").value) || 0;
-    return {
-      id: row.dataset.receiptLineId,
-      rawText: row.querySelector("[data-receipt-raw]").value.trim(),
-      normalizedName,
-      category,
-      quantity,
-      unit: row.querySelector("[data-receipt-unit]").value,
-      totalPrice,
-      unitPrice: quantity ? totalPrice / quantity : 0,
-      discountAmount: Math.max(0, Number(row.querySelector("[data-receipt-discount]").value) || 0),
-      confidenceScore: Number(row.querySelector("[data-receipt-confidence]").value) || 0.9,
-      userCorrected: true,
-      budgetCategory: row.querySelector("[data-receipt-budget]")?.value || "",
-      owedBy: (() => {
-        const box = row.querySelector("[data-receipt-mine]");
-        if (!box) return "";
-        return box.checked ? (box.dataset.owedBy || getAuthSession()?.user?.id || "") : "";
-      })()
-    };
-  });
+  const accountSelect = document.getElementById("editReceiptAccount");
+  const accountId = accountSelect && !accountSelect.hidden ? accountSelect.value : (original.accountId || "");
   return LiveReceiptDomain.normalizeReceipt({
     ...original,
     storeName: elements.editReceiptStoreName.value.trim(),
@@ -1553,13 +1740,13 @@ function editedReceiptFromForm() {
     fees: elements.editReceiptFees.value,
     total: elements.editReceiptTotal.value,
     tip: document.getElementById("editReceiptTip")?.value ?? original.tip,
-    paymentLast4: (document.getElementById("editReceiptLast4")?.value ?? original.paymentLast4 ?? "").replace(/\D/g, ""),
+    accountId,
     returnBy: document.getElementById("editReceiptReturnBy")?.value ?? original.returnBy,
     warrantyUntil: document.getElementById("editReceiptWarranty")?.value ?? original.warrantyUntil,
     view: document.getElementById("editReceiptPersonalRow")?.hidden === false
       ? (document.getElementById("editReceiptPersonal")?.checked ? "personal" : "")
       : original.view,
-    lineItems
+    lineItems: editReceiptLines.map((line) => ({ ...line }))
   }, createId);
 }
 
@@ -1572,7 +1759,10 @@ function markReceiptReviewed(receipt) {
 function saveReceiptEdit(event) {
   event.preventDefault();
   const receipt = markReceiptReviewed(editedReceiptFromForm());
-  if (!receipt.storeName || !receipt.purchaseDate) return;
+  if (!elements.editReceiptStoreName.value.trim() || !elements.editReceiptPurchaseDate.value) {
+    showMailToast(!elements.editReceiptStoreName.value.trim() ? "Add the store's name first." : "Add the date first.");
+    return;
+  }
   const oldLineItemIds = new Set(
     ((state.receipts || []).find((r) => r.id === editingReceiptId)?.lineItems || []).map((li) => li.id)
   );
@@ -2143,18 +2333,14 @@ function receiptQueueCardsHtml() {
   }).join("");
 }
 
-// The edit view's "does it add up" line, refreshed as numbers are changed.
+// The edit view's "doesn't add up" line, refreshed as numbers are changed.
 function refreshEditReceiptValidation() {
   const banner = elements.editReceiptReconcileBanner;
   if (!banner || !editingReceiptId) return;
   const v = LiveReceiptDomain.validateReceipt(editedReceiptFromForm());
-  if (!v.checked) { banner.hidden = true; return; }
+  // Adding up is the normal case and goes unsaid; only a problem shows (Luke, 2026-12-01).
+  if (!v.checked || v.ok) { banner.hidden = true; banner.className = "receipt-reconcile"; banner.textContent = ""; return; }
   banner.hidden = false;
-  if (v.ok) {
-    banner.className = "receipt-reconcile is-ok";
-    banner.textContent = "✓ Adds up — the items, savings, fees and tax come to the total.";
-    return;
-  }
   banner.className = "receipt-reconcile is-warn";
   banner.textContent = `⚠ ${v.message}`;
 }

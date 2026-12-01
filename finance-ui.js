@@ -1126,8 +1126,36 @@ function financeReceiptInfo(receiptId) {
     source: r.source || "scan", status, statusLabel: RECEIPT_STATUS_LABEL[status] || "",
     known: haveTxns || Boolean(r.financeTxnId) || status === "duplicate",
     items: (r.items || []).map((i) => ({ name: i.name || "", price: Number(i.price) || 0, category: i.category ? financeTxnLabelName(i.category) || "" : "" })),
-    txn: fit?.txn ? { id: fit.txn.id, posted: fit.txn.posted || "", name: fit.txn.displayName || fit.txn.description || "", account: fit.txn.account || "", amount: Number(fit.txn.amount) || 0 } : null,
+    txn: fit?.txn ? { id: fit.txn.id, posted: fit.txn.posted || "", name: fit.txn.displayName || fit.txn.description || "", account: financeAccountName(fit.txn.accountId, fit.txn.account), accountId: fit.txn.accountId || "", amount: Number(fit.txn.amount) || 0 } : null,
   };
+}
+
+// An account's name as you see it: your own name for a linked account, else the
+// bank's "Org · Name".
+function financeAccountName(accountId, fallback = "") {
+  const mine = (state.financeAccounts || []).find((a) => a?.linkedId && String(a.linkedId) === String(accountId) && a.name);
+  if (mine) return mine.name;
+  const live = (financeLive?.accounts || []).find((a) => String(a.id) === String(accountId));
+  return live ? [live.org, live.name].filter(Boolean).join(" · ") || fallback || "Account" : fallback;
+}
+
+// Accounts a receipt can be paid from (the receipt editor's Account line).
+function financeAccountChoices() {
+  const seen = new Set();
+  const out = [];
+  for (const a of financeTxnSourceAccounts()) {
+    const id = String(a?.id || "");
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name: financeAccountName(id, [a.org, a.name].filter(Boolean).join(" · ")) || "Account" });
+  }
+  for (const a of state.financeAccounts || []) {
+    const id = String(a?.linkedId || "");
+    if (!id || seen.has(id) || !a.name) continue;
+    seen.add(id);
+    out.push({ id, name: a.name });
+  }
+  return out.sort((x, y) => x.name.localeCompare(y.name));
 }
 
 // A certain match (same amount, right dates, same store, no twin charge) links
@@ -4619,8 +4647,7 @@ function renderFinancePage() {
     <div class="fin-txn-row fin-txn-row--clickable${t.pending ? " is-pending" : ""}${needsReview ? " is-review" : ""}${t.isReceiptOnly ? " is-receipt-only" : ""}${open ? " is-open" : ""}" data-fin-action="open-txn-detail" data-id="${escapeHtml(t.id)}" ${t.isReceiptOnly ? "" : `data-fin-txn-id="${escapeHtml(t.id)}"`} role="button" tabindex="0" aria-expanded="${open}">
       ${grouped ? "" : `<span class="fin-txn-date">${t.posted ? escapeHtml(new Date(t.posted).toLocaleDateString(undefined, { month: "short", day: "numeric" })) : "—"}</span>`}
       <span class="fin-txn-desc" title="${needsReview ? `${reviewTitle} · ` : ""}${t.isReceiptOnly ? receiptTitle : descTitle}"><span class="fin-txn-name">${escapeHtml(t.isReceiptOnly ? t.displayName : financeTxnRowName(t, receiptFits))}</span></span>
-      ${t.isReceiptOnly ? `<span class="fin-txn-receipt" title="${receiptTitle}" aria-label="From a receipt">${FIN_RECEIPT_ICON}</span><span class="fin-txn-flag fin-txn-flag--pending">${t.unread ? "needs a read" : t.stale ? "no charge" : "waiting"}</span>`
-        : receiptFits.get(t.id) && (receiptFits.get(t.id).fit.confidence !== "likely") ? `<span class="fin-txn-receipt" title="Has a receipt" aria-label="Has a receipt">${FIN_RECEIPT_ICON}</span>` : ""}
+      ${t.isReceiptOnly && (t.unread || t.stale) ? `<span class="fin-txn-flag fin-txn-flag--pending">${t.unread ? "needs a read" : "no charge"}</span>` : ""}
       ${t.pending ? `<span class="fin-txn-flag fin-txn-flag--pending" title="Pending — the amount may still change">pending</span>` : ""}
       <span class="fin-txn-amt${(t.amount || 0) < 0 ? " is-neg" : ""}">${t.unread ? "—" : formatFinMoney(t.amount || 0)}</span>
     </div>`;
@@ -4693,17 +4720,34 @@ function renderFinancePage() {
   //   • An uncategorized charge shows the category dropdown right in the card;
   //     once categorized, a change goes through Edit (or the notifications deck).
   const moreSvg = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>`;
+  // The purchase's evidence, top right of the card (Luke, 2026-12-01): a receipt
+  // mark that opens the receipt editor, and a bank mark once it's tied to an
+  // account (the bank's charge, or the account picked on the receipt). The bank
+  // mark filters the list to that account, like the merchant and category do.
+  const bankSvg = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 4l9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20h18"/></svg>`;
+  const receiptMarkSvg = FIN_RECEIPT_ICON.replace('width="13" height="13"', 'width="18" height="18"');
+  const evidenceMarks = ({ receiptBtn = "", accountId = "", accountName = "" }) => {
+    const bank = accountId ? `<button class="icon-btn fin-txn-mark" type="button" data-fin-action="filter-account" data-account="${escapeHtml(accountId)}" title="${escapeHtml(accountName ? `Paid from ${accountName} — show only this account` : "Show only this account")}" aria-label="${escapeHtml(accountName ? `Paid from ${accountName}` : "Bank account")}">${bankSvg}</button>` : "";
+    return receiptBtn || bank ? `<span class="fin-txn-marks">${receiptBtn}${bank}</span>` : "";
+  };
+  const receiptMarkBtn = (attrs, title) => `<button class="icon-btn fin-txn-mark" type="button" ${attrs} title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${receiptMarkSvg}</button>`;
+  // Every item, in a box that scrolls once it's long (no "+ N more").
+  const cardItemsHtml = (items) => items.length
+    ? `<div class="fin-txn-card-items${items.length > 10 ? " is-scroll" : ""}">${items.map((i) => `<div class="fin-txn-card-item"><span>${escapeHtml(i.name || "Item")}</span><span>${formatFinMoney(Number(i.price) || 0)}</span></div>`).join("")}</div>`
+    : "";
   const receiptOnlyDetailHtml = (t) => {
     const items = (t.items || []).filter((i) => i && (i.name || i.price));
     const day = t.posted ? new Date(t.posted).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : "";
     const src = t.source === "email" ? "From an emailed receipt" : (t.source === "extension" || t.source === "share") ? "From an online order" : "From a receipt";
     const id = escapeHtml(t.receiptId);
-    // What this purchase is waiting on, in one line (finance-evidence.js).
+    // Only a problem gets a note (Luke, 2026-12-01): waiting for the bank's charge
+    // is the normal case and goes unsaid.
     const note = t.unread
       ? "The photo couldn't be read yet. It's being tried again; or open the receipt and type the store and total."
       : t.stale
         ? `No bank charge has matched this receipt in ${t.ageDays} days, so it isn't counted. Paid in cash? Or not a purchase after all?`
-        : `Counted in your budget now. When the bank's charge comes in, the two are matched and the charge takes this receipt's place, keeping its category${items.length > 1 ? " and items" : ""}.`;
+        : "";
+    const rcAccount = (state.receipts || []).find((r) => r.id === t.receiptId)?.accountId || "";
     const category = t.stale || t.unread ? ""
       : t.label === "split" ? `<div class="fin-txn-card-facts">Split into ${(t.split || []).length} categories</div>`
       : t.label && t.labelSource === "manual" ? `<div class="fin-txn-card-facts">${escapeHtml(financeTxnLabelName(t.label))}</div>`
@@ -4712,16 +4756,14 @@ function renderFinancePage() {
     <div class="fin-txn-detail fin-txn-card" data-fin-receipt-only="${id}">
       <div class="fin-txn-card-head">
         <div class="fin-txn-card-title"><span class="fin-txn-card-merchant">${escapeHtml(t.displayName)}</span></div>
+        ${evidenceMarks({ receiptBtn: receiptMarkBtn(`data-fin-action="open-receipt" data-id="${id}"`, t.unread ? "Open the receipt" : "Edit the receipt"), accountId: rcAccount, accountName: rcAccount ? financeAccountName(rcAccount) : "" })}
       </div>
       <div class="fin-txn-card-amount is-neg"><span>${t.unread ? "Total not read yet" : formatFinMoney(t.amount)}</span></div>
       <div class="fin-txn-card-facts">${escapeHtml([day, src].filter(Boolean).join(" · "))}</div>
       ${category}
-      <p class="fin-hint fin-txn-card-note">${escapeHtml(note)}</p>
-      ${items.length ? `<div class="fin-txn-card-items">${items.slice(0, 12).map((i) => `<div class="fin-txn-card-item"><span>${escapeHtml(i.name || "Item")}</span><span>${formatFinMoney(Number(i.price) || 0)}</span></div>`).join("")}${items.length > 12 ? `<div class="fin-hint">+ ${items.length - 12} more</div>` : ""}</div>` : ""}
-      <div class="fin-txn-card-foot">
-        ${t.stale ? `<button class="fin-link-btn" type="button" data-fin-action="receipt-paid-cash" data-id="${id}">Paid cash</button><button class="fin-link-btn" type="button" data-fin-action="receipt-not-purchase" data-id="${id}">Not a purchase</button>` : ""}
-        <button class="fin-link-btn" type="button" data-fin-action="open-receipt" data-id="${id}">${t.unread ? "Open receipt" : "View Receipt"}</button>
-      </div>
+      ${note ? `<p class="fin-hint fin-txn-card-note">${escapeHtml(note)}</p>` : ""}
+      ${cardItemsHtml(items)}
+      ${t.stale ? `<div class="fin-txn-card-foot"><button class="fin-link-btn" type="button" data-fin-action="receipt-paid-cash" data-id="${id}">Paid cash</button><button class="fin-link-btn" type="button" data-fin-action="receipt-not-purchase" data-id="${id}">Not a purchase</button></div>` : ""}
     </div>`;
   };
   const txnDetailHtml = (t) => {
@@ -4745,6 +4787,11 @@ function renderFinancePage() {
     const tripId = (state.financeTxnTrip || {})[t.id] || "";
     const trip = tripId ? trips.find((tr) => tr.id === tripId) : null;
     const tax = spend ? financeTaxTag(t) : { kind: "" };
+    // The receipt mark: the receipt editor for a receipt record; the image for a
+    // photo kept on the charge only.
+    const receiptMark = rc?.id ? receiptMarkBtn(`data-fin-action="open-receipt" data-id="${escapeHtml(rc.id)}"`, "Edit the receipt")
+      : keptReceipt ? receiptMarkBtn(`data-fin-action="view-receipt-image" data-id="${escapeHtml(t.id)}"`, "View the receipt")
+      : "";
     const catLink = (label, text) => label && label.startsWith("cat:")
       ? `<button class="fin-link-text" type="button" data-fin-action="filter-category" data-label="${escapeHtml(label)}" title="Show only ${escapeHtml(text)}">${escapeHtml(text)}</button>`
       : `<span>${escapeHtml(text)}</span>`;
@@ -4754,6 +4801,7 @@ function renderFinancePage() {
           <button class="fin-txn-card-merchant fin-link-text" type="button" data-fin-action="filter-merchant" data-key="${escapeHtml(merchantKey)}" title="Show only ${escapeHtml(merchantName)}">${escapeHtml(merchantName)}</button>
           ${currentNote ? `<span class="fin-txn-card-note-sub">${escapeHtml(currentNote)}</span>` : ""}
         </div>
+        ${evidenceMarks({ receiptBtn: receiptMark, accountId: t.isManual ? "" : t.accountId, accountName: t.isManual ? "" : financeAccountName(t.accountId, t.account) })}
         <button class="icon-btn fin-txn-more" type="button" data-fin-action="txn-more" data-id="${escapeHtml(t.id)}" aria-label="More for this transaction" aria-haspopup="menu">${moreSvg}</button>
       </div>`;
     if (editing) {
@@ -4827,14 +4875,9 @@ function renderFinancePage() {
       trip ? `<div class="fin-txn-card-line"><span class="fin-txn-card-key">Trip</span><span class="fin-txn-card-val">${escapeHtml(trip.name || "Trip")}</span></div>` : "",
       tax.kind ? `<div class="fin-txn-card-line"><span class="fin-txn-card-key">Tax</span><span class="fin-txn-card-val">${escapeHtml(taxLabel(tax.kind))}</span></div>` : "",
     ].join("");
-    // Receipt: one "View Receipt" link at the bottom right when there is one; a
-    // square scan button beside "No receipt image yet" when there isn't.
-    const receiptLink = rc?.id
-      ? (rc.source === "email" && rc.externalId
-        ? `<a class="fin-link-btn" href="https://mail.google.com/mail/u/0/#all/${encodeURIComponent(rc.externalId)}" target="_blank" rel="noopener noreferrer">View Receipt</a>`
-        : `<button class="fin-link-btn" type="button" data-fin-action="open-receipt" data-id="${escapeHtml(rc.id)}">View Receipt</button>`)
-      : keptReceipt ? `<button class="fin-link-btn" type="button" data-fin-action="view-receipt-image" data-id="${escapeHtml(t.id)}">View Receipt</button>` : "";
-    const noReceiptRow = !receiptLink && spend ? `
+    // Receipt: the mark at the top right when there is one; a square scan button
+    // beside "No receipt image yet" when there isn't.
+    const noReceiptRow = !receiptMark && spend ? `
       <div class="fin-txn-card-line fin-txn-noreceipt">
         <span class="fin-hint">No receipt image yet</span>
         <button class="icon-btn fin-square-btn" type="button" data-fin-action="attach-receipt-image" data-id="${escapeHtml(t.id)}" title="Add a receipt image" aria-label="Add a receipt image">${scanReceiptSvg}</button>
@@ -4846,7 +4889,7 @@ function renderFinancePage() {
       <div class="fin-txn-card-facts">${escapeHtml(facts)}</div>
       <div class="fin-txn-card-lines">${categoryRow}${tagRows}${noReceiptRow}</div>
       ${returnLinkHtml(t)}
-      ${receiptLink ? `<div class="fin-txn-card-foot">${receiptLink}</div>` : ""}
+      ${cardItemsHtml((rc?.items || []).filter((i) => i && (i.name || i.price)))}
     </div>`;
   };
   // A brand-new user (nothing connected, no manual accounts) gets the connect
@@ -4959,6 +5002,7 @@ function renderFinancePage() {
   // What a tap on a category or a merchant name narrowed the list to.
   const scopeChips = [
     f.merchant ? { key: "merchant", text: (() => { const t = [...allTxns, ...receiptRows].find((x) => financeMerchantKey(x.description || "") === f.merchant); const n = t ? financeTxnRowName(t, receiptFits) : ""; return (n.includes(" - ") ? n.slice(0, n.indexOf(" - ")) : n) || "This merchant"; })() } : null,
+    f.account ? { key: "account", text: financeAccountName(f.account) || "This account" } : null,
     f.kind.startsWith("cat:") ? { key: "kind", text: financeTxnLabelShortName(f.kind) } : null,
     f.kind.startsWith("group:") ? { key: "kind", text: (state.financeBudgetGroups || []).find((g) => g.id === f.kind.slice(6))?.label || "Group" } : null,
   ].filter(Boolean);
@@ -5998,8 +6042,9 @@ function onFinanceGridClick(e) {
   }
   if (action === "txn-more") { showFinTxnMoreMenu(btn, btn.dataset.id); return; }
   // Tapping a category or merchant in a card shows only that one (Luke, 2026-11-23).
-  if (action === "filter-category" || action === "filter-merchant") {
+  if (action === "filter-category" || action === "filter-merchant" || action === "filter-account") {
     if (action === "filter-category") financeTxnFilter.kind = btn.dataset.label || "";
+    else if (action === "filter-account") financeTxnFilter.account = btn.dataset.account || "";
     else financeTxnFilter.merchant = btn.dataset.key || "";
     financeDetailTxnId = null;
     financeTxnListExpanded = false;
@@ -6010,6 +6055,7 @@ function onFinanceGridClick(e) {
   }
   if (action === "clear-txn-scope") {
     if (btn.dataset.key === "merchant") financeTxnFilter.merchant = "";
+    else if (btn.dataset.key === "account") financeTxnFilter.account = "";
     else financeTxnFilter.kind = "";
     renderFinancePage();
     return;
@@ -6616,5 +6662,5 @@ function refreshFinanceSettingsIfOpen() {
   function getFinanceViewMonth() { return financeViewMonth; }
   function getFinanceLinkStatus() { return financeLinkStatus; }
 
-  return { openFinanceSettingsPanel, financePersonalAccountsAvailable, financeGroceryPace, financeMonthGlance, financePaydays, financeReturnReminders: () => returnReminderInstances(financeReceiptList()), financeReceiptInfo, financeToCategorizeCount, financeTripSpend, financeTagTrip, onFinanceScopeChanged, financeAssistantTxns, purgeLocalFinanceTxnStore, financeExportTransactions, checkFinanceLinkStatus, financeAlertPref, financeCurrentMonthKey, financePaydaysInRange, formatFinMoney, invalidateFinanceLabeled, jumpToFinanceMonth, navigateFinanceMonth, onFinanceGridChange, onFinanceGridClick, refreshFinanceLive, refreshFinanceSettingsIfOpen, renderFinanceAccountsPanel, renderFinanceMonthMenu, renderFinancePage, showFinAcctMenu, onEnterFinancePage, refreshFinanceInboxReceipts, resetFinanceViewMonth, getFinanceViewMonth, getFinanceLinkStatus };
+  return { financeAccountChoices, openFinanceSettingsPanel, financePersonalAccountsAvailable, financeGroceryPace, financeMonthGlance, financePaydays, financeReturnReminders: () => returnReminderInstances(financeReceiptList()), financeReceiptInfo, financeToCategorizeCount, financeTripSpend, financeTagTrip, onFinanceScopeChanged, financeAssistantTxns, purgeLocalFinanceTxnStore, financeExportTransactions, checkFinanceLinkStatus, financeAlertPref, financeCurrentMonthKey, financePaydaysInRange, formatFinMoney, invalidateFinanceLabeled, jumpToFinanceMonth, navigateFinanceMonth, onFinanceGridChange, onFinanceGridClick, refreshFinanceLive, refreshFinanceSettingsIfOpen, renderFinanceAccountsPanel, renderFinanceMonthMenu, renderFinancePage, showFinAcctMenu, onEnterFinancePage, refreshFinanceInboxReceipts, resetFinanceViewMonth, getFinanceViewMonth, getFinanceLinkStatus };
 }
