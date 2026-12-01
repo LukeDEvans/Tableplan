@@ -28052,3 +28052,10 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 #shopReceiptsEditView:not([hidden]) { display: flex; flex-direction: column; flex: 1 0 auto; }
 #receiptEditForm { display: flex; flex-direction: column; flex: 1 0 auto; }
 #receiptEditForm > .rcpt-edit-foot { margin-top: auto; }
+
+/* "View receipt": a receipt's photos or PDF (Luke, 2026-12-01). */
+.rcpt-view-dialog { width: min(560px, calc(100vw - 20px)); }
+.rcpt-view-dialog .dialog-head h2 { margin: 0; font-size: 1.05rem; }
+.rcpt-view-body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; max-height: calc(100dvh - 140px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.rcpt-view-img { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-strong); }
+.rcpt-view-pdf { width: 100%; height: calc(100dvh - 160px); border: 1px solid var(--line); border-radius: 8px; background: var(--surface-strong); }

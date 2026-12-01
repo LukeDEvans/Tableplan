@@ -231,7 +231,7 @@ async function run(browser, { width, height, dark }) {
   const rcCard = await page.evaluate(() => {
     const card = document.querySelector(".fin-txn-card");
     return {
-      mark: Boolean(card?.querySelector('.fin-txn-card-head [data-fin-action="open-receipt"].fin-txn-mark')),
+      mark: Boolean(card?.querySelector('.fin-txn-card-head [data-fin-action="receipt-menu"].fin-txn-mark')),
       link: Boolean(card?.querySelector('.fin-txn-card-foot [data-fin-action="open-receipt"]')),
       note: /Counted in your budget/.test(card?.textContent || ""),
       rowMark: Boolean(document.querySelector(".fin-txn-row .fin-txn-receipt")),
@@ -249,18 +249,38 @@ async function run(browser, { width, height, dark }) {
   });
   check(!sortedBefore.select, "a receipt's card has no category dropdown");
   check(sortedBefore.cats.length === 2 && sortedBefore.cats.every((t) => t === "Not sorted" || t.endsWith("?")), `each item says it isn't sorted yet (${sortedBefore.cats.join(", ")})`);
-  // An item on the card opens that item in the receipt editor (Luke, 2026-12-01).
+  // An item on the card opens on its own — just its window, no editor behind it
+  // (Luke, 2026-12-01) — and one Category dropdown (the budget's).
   await page.click('.fin-txn-card [data-fin-action="open-receipt-item"]');
-  const itemOpen = await page.waitForSelector("#receiptItemDialog[open]", { timeout: 5000 }).then(() => page.$eval("#receiptItemName", (e) => e.value)).catch(() => "");
-  check(itemOpen === "Bread", `tapping an item opens it in the receipt editor (${itemOpen})`);
+  const itemOpen = await page.waitForSelector("#receiptItemDialog[open]", { timeout: 5000 }).then(() => page.evaluate(() => ({
+    name: document.getElementById("receiptItemName").value,
+    behind: document.getElementById("shopReceiptsDialog").open,
+    labels: [...document.querySelectorAll("#receiptItemFields .rcpt-edit-key")].map((e) => e.textContent.trim()),
+  }))).catch(() => null);
+  check(itemOpen?.name === "Bread" && !itemOpen.behind, `tapping an item opens just that item (${JSON.stringify(itemOpen)})`);
+  check(itemOpen && itemOpen.labels.filter((l) => /^Category/.test(l)).length === 1 && !itemOpen.labels.some((l) => /^Budget/.test(l)), `one Category, from the budget (${itemOpen?.labels.join(", ")})`);
   await shot(page, "finance-item-open", tag);
-  // Sort both items into Groceries in the editor and save: the purchase follows its items.
+  // Sort both items, each from the card: closing the window saves the receipt.
   await page.selectOption("#receiptItemBudget", "cat:fin-group-needs:groc");
   await page.click("#receiptItemDoneBtn");
-  await page.click("#editReceiptLineList .rcpt-edit-item:nth-child(2)");
+  await page.waitForTimeout(400);
+  await page.click('.fin-txn-card [data-fin-action="open-receipt-item"] >> nth=1');
   await page.waitForSelector("#receiptItemDialog[open]");
   await page.selectOption("#receiptItemBudget", "cat:fin-group-needs:groc");
   await page.click("#receiptItemDoneBtn");
+  await page.waitForTimeout(400);
+  // The receipt mark: a menu with Edit receipt and View receipt.
+  await page.click('.fin-txn-card [data-fin-action="receipt-menu"]');
+  const rcMenu = await page.$$eval("#finMoreMenu [role=menuitem]", (els) => els.map((e) => e.textContent.trim())).catch(() => []);
+  check(rcMenu.join() === "Edit receipt,View receipt", `the receipt mark opens Edit receipt / View receipt (${rcMenu.join(", ")})`);
+  await shot(page, "finance-receipt-menu", tag);
+  await page.click("#finMoreMenu >> text=View receipt");
+  const viewer = await page.waitForSelector("#receiptViewerDialog[open]", { timeout: 5000 }).then(() => page.waitForTimeout(400)).then(() => page.textContent("#receiptViewerBody")).catch(() => null);
+  check(viewer !== null, `View receipt opens the receipt's picture (${(viewer || "").trim().slice(0, 50)})`);
+  await page.click("#receiptViewerCloseBtn").catch(() => {});
+  await page.click('.fin-txn-card [data-fin-action="receipt-menu"]');
+  await page.click("#finMoreMenu >> text=Edit receipt");
+  await page.waitForSelector("#shopReceiptsEditView:not([hidden])");
   const pinned = await page.evaluate(() => {
     const view = document.getElementById("shopReceiptsEditView");
     const head = view.querySelector(".rcpt-edit-head").getBoundingClientRect();
