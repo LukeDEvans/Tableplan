@@ -364,7 +364,7 @@
               </button>
               <div class="mail-search-wrap">
                 <svg class="mail-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                <input class="mail-search-input" id="mediaSearchInput" type="search" placeholder="Search Listen" aria-label="Search music, podcasts and books" />
+                <input class="mail-search-input" id="mediaSearchInput" type="search" placeholder="Search Listen" aria-label="Search music, podcasts, radio and books" />
               </div>
               <div class="mail-topbar-right">
                 <button class="icon-btn mail-notifications-btn" type="button" id="mediaNotificationsBtn" title="Notifications" aria-label="Notifications">
@@ -401,9 +401,6 @@
                   <div class="podcast-playlist-bar article-pub-bar">
                     <div class="watch-category-tabs" id="bookTabs" role="tablist" aria-label="Books"></div>
                     <div class="podcast-tabs-actions">
-                      <button class="podcast-tabs-action-btn" type="button" id="bookSearchBtn" title="Add a book" aria-label="Search for a book to add">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                      </button>
                       <button class="podcast-tabs-action-btn" type="button" id="bookArchiveBtn" title="Archived books" aria-label="Archived books">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
                       </button>
@@ -1037,34 +1034,6 @@
             <button class="text-btn recently-deleted-link" type="button" id="recentlyDeletedRecipesBtn" hidden>Recently deleted</button>
           </div>
         </aside>
-      </dialog>
-
-      <dialog class="recipe-dialog watch-search-dialog" id="podcastAddDialog" aria-label="Add podcast">
-        <div class="recipe-form watch-search-form">
-          <div class="dialog-head">
-            <h2>Add Podcast</h2>
-            <button class="icon-btn" id="closePodcastAddBtn" type="button" aria-label="Close">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-            </button>
-          </div>
-          <div class="watch-search-body">
-            <div id="podcastSearchMode">
-              <input class="watch-search-dialog-input" id="podcastSearchInput" placeholder="Search podcasts…" autocomplete="off" />
-              <div class="watch-tmdb-results podcast-search-results" id="podcastSearchResults" hidden></div>
-            </div>
-            <div id="podcastUrlMode" hidden>
-              <input class="watch-search-dialog-input" id="podcastFeedUrlInput" type="url" placeholder="https://feeds.simplecast.com/…" autocomplete="off" />
-              <p class="article-save-hint podcast-add-status" id="podcastAddStatus"></p>
-            </div>
-            <div class="podcast-mode-toggle">
-              <button class="link-btn" type="button" id="podcastModeToggleBtn">Paste RSS URL instead</button>
-            </div>
-          </div>
-          <div class="dialog-actions" id="podcastUrlActions" hidden>
-            <button class="secondary-btn" type="button" id="cancelPodcastAddBtn">Cancel</button>
-            <button class="primary-btn" type="button" id="confirmPodcastAddBtn">Add Podcast</button>
-          </div>
-        </div>
       </dialog>
 
       <dialog class="recipe-dialog std-form-dialog article-scan-dialog" id="articleScanDialog">

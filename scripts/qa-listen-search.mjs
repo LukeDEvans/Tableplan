@@ -1,6 +1,7 @@
-// Listen's one search bar, Best result and full artist pages
-// (LISTEN_SEARCH_DESIGN.md), with Apple Music faked in the page. Run against the
-// dev server (npm run dev:local):  node scripts/qa-listen-search.mjs [outDir]
+// Listen's one search bar, Best result across music / podcasts / radio / books,
+// and full artist pages (LISTEN_SEARCH_DESIGN.md), with Apple Music faked in the
+// page and iTunes, Open Library, Radio Browser and fetch-podcast faked by routes.
+// Run against the dev server (npm run dev:local):  node scripts/qa-listen-search.mjs [outDir]
 import { chromium } from "playwright";
 import { existsSync, mkdirSync } from "node:fs";
 
@@ -90,18 +91,49 @@ function installFakeApple() {
   return window.__liveQA.musicAppleFakeForQa(instance);
 }
 
+// The other catalogs, answered by routes (no network).
+const ART = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/%3E";
+async function fakeCatalogs(page) {
+  await page.route("https://itunes.apple.com/search**", (route) => {
+    const u = new globalThis.URL(route.request().url());
+    const term = (u.searchParams.get("term") || "").toLowerCase();
+    let results = [];
+    if (u.searchParams.get("entity") === "podcast" && term.includes("american")) {
+      results = [
+        { collectionId: 201671138, collectionName: "This American Life", artistName: "This American Life", primaryGenreName: "Society & Culture", artworkUrl100: ART, feedUrl: "https://feed.example/tal" },
+        { collectionId: 2, collectionName: "American History Tellers", artistName: "Wondery", artworkUrl100: ART, feedUrl: "https://feed.example/aht" },
+      ];
+    } else if (u.searchParams.get("entity") === "podcastEpisode" && term.includes("american")) {
+      results = [{ trackId: 77, trackName: "The Show of Shows", collectionName: "This American Life", releaseDate: "2026-11-20T00:00:00Z", trackTimeMillis: 3600000, episodeUrl: "https://example.invalid/tal.mp3", artworkUrl600: ART }];
+    }
+    route.fulfill({ contentType: "application/json", body: JSON.stringify({ results }) });
+  });
+  await page.route("https://openlibrary.org/search.json**", (route) => {
+    const term = (new globalThis.URL(route.request().url()).searchParams.get("q") || "").toLowerCase();
+    const docs = term.includes("hail") ? [{ key: "/works/OL1W", title: "Project Hail Mary", author_name: ["Andy Weir"], first_publish_year: 2021 }]
+      : term.includes("american") ? [{ key: "/works/OL2W", title: "Stories from This American Life", author_name: ["Ira Glass"] }] : [];
+    route.fulfill({ contentType: "application/json", body: JSON.stringify({ docs }) });
+  });
+  await page.route("https://*.api.radio-browser.info/**", (route) => route.fulfill({ contentType: "application/json", body: "[]" }));
+  await page.route("**/.netlify/functions/fetch-podcast", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({
+    title: "This American Life", description: "", art: ART,
+    episodes: [{ id: "tal-1", title: "Newest", pubDate: "2026-11-29T00:00:00Z", duration: 3600, audioUrl: "https://example.invalid/n.mp3" }],
+  }) }));
+}
+
 const browser = await launch();
 for (const [name, width, height] of [["phone", 390, 844], ["small", 360, 740], ["laptop", 1280, 800]]) {
   console.log(`▸ ${name} (${width}px)`);
   const page = await browser.newPage({ viewport: { width, height }, hasTouch: name !== "laptop" });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await fakeCatalogs(page);
   await page.goto(URL, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => { const b = document.getElementById("lockDevSignInBtn"); return document.body.classList.contains("app-authed") || (b && !b.hidden && b.offsetParent); }, { timeout: 30000 });
   if (!(await page.evaluate(() => document.body.classList.contains("app-authed")))) await page.click("#lockDevSignInBtn");
   await page.waitForFunction(() => document.body.classList.contains("app-authed"));
   await page.waitForTimeout(1200);
-  await page.evaluate((podcasts) => window.__liveQA.listenSeedForQa({ podcasts }), podcasts);
+  await page.evaluate((podcasts) => window.__liveQA.listenSeedForQa({ podcasts, books: [] }), podcasts);
   check(await page.evaluate(installFakeApple) === true, "fake Apple Music installed");
   await page.evaluate(() => document.getElementById("homeListenBtn").click());
   await page.waitForTimeout(500);
@@ -114,11 +146,14 @@ for (const [name, width, height] of [["phone", 390, 844], ["small", 360, 740], [
 
   // ── One bar: Olivia Rodrigo → her artist card on top ──
   await type("olivia rodrigo");
-  await page.waitForSelector("#mediaMusicPanel .music-best", { timeout: 8000 });
+  await page.waitForSelector("#listenSearchBest .music-best", { timeout: 8000 });
   check(await visible("#mediaMusicPanel"), "music results show while on Podcasts");
   check(!(await visible("#mediaPodcastsPanel")), "Podcasts panel steps aside");
   check(!(await visible("#musicBar")) && !(await visible("#musicSearchInput")), "Music's tab strip and second search bar are hidden");
-  const order = await page.evaluate(() => [...document.querySelectorAll("#musicModeBody .music-section-h")].map((h) => h.textContent.trim()));
+  // Headings in the order they appear on screen (sections are placed with CSS order).
+  const headings = () => page.evaluate(() => [...document.querySelectorAll("#mediaMusicPanel .music-section-h")]
+    .filter((h) => h.offsetParent).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((h) => h.textContent.trim()));
+  const order = await headings();
   check(order[0] === "Best result", "Best result comes first", JSON.stringify(order));
   check(order.indexOf("Songs") > 0 && order.indexOf("Artists") > order.indexOf("Songs") && order.indexOf("Albums") > order.indexOf("Artists"), "then Songs, Artists, Albums", JSON.stringify(order));
   const best = await page.evaluate(() => ({ title: document.querySelector(".music-best-title")?.textContent, sub: document.querySelector(".music-best-sub")?.textContent }));
@@ -130,15 +165,15 @@ for (const [name, width, height] of [["phone", 390, 844], ["small", 360, 740], [
   // ── Your podcasts & books + Find podcasts and radio ──
   await type("mumford");
   await page.waitForFunction(() => document.querySelector(".music-best-title")?.textContent === "Mumford & Sons", null, { timeout: 8000 });
-  check(await visible("#listenSearchExtra"), "your podcasts & books section shows under the music");
+  check(await visible('[data-ls-group="library"]'), "your podcasts & books section shows under the music");
   check(await page.evaluate(() => !!document.querySelector('#listenSearchExtra [data-media-search-id="pod0-ep0"]')), "the matching episode is listed");
-  check(await page.evaluate(() => /podcasts and radio/.test(document.querySelector("#listenSearchExtra .media-search-discover-row")?.textContent || "")), "Find podcasts and radio row (no music)");
+  check(!(await page.evaluate(() => !!document.querySelector("#listenSearchExtra .media-search-discover-row"))), "no separate “Find podcasts and radio” step");
   await shot("2-library-matches");
 
   // ── Artist page: top songs, albums with More, singles, all songs ──
-  await page.click("#musicModeBody .music-best");
+  await page.click("#listenSearchBest .music-best");
   await page.waitForSelector(".music-artist-page", { timeout: 8000 });
-  check(!(await visible("#listenSearchExtra")), "library section hides on the artist page");
+  check(!(await visible('[data-ls-group="library"]')) && !(await visible("#listenSearchBest")), "library section and Best result hide on the artist page");
   const topRows = () => page.evaluate(() => document.querySelectorAll('.music-artist-page [data-stream-list="top"]').length);
   check(await topRows() === 5, "Top songs shows 5", String(await topRows()));
   await page.click("[data-artist-top-all]");
@@ -183,7 +218,54 @@ for (const [name, width, height] of [["phone", 390, 844], ["small", 360, 740], [
   await page.click("[data-music-back]");
   check(await page.evaluate(() => !!document.querySelector(".music-artist-page")), "Back from an album returns to the artist page");
   await page.click("[data-music-back]");
-  check(await page.evaluate(() => !!document.querySelector(".music-best")) && (await visible("#listenSearchExtra")), "Back again returns to the results");
+  check(await visible("#listenSearchBest .music-best") && (await visible('[data-ls-group="library"]')), "Back again returns to the results");
+
+  // ── A podcast by name: the Best result across every kind ──
+  await type("This American Life");
+  await page.waitForFunction(() => document.querySelector("#listenSearchBest .music-best-title")?.textContent === "This American Life", null, { timeout: 8000 }).catch(() => {});
+  const talBest = await page.evaluate(() => ({ title: document.querySelector("#listenSearchBest .music-best-title")?.textContent, sub: document.querySelector("#listenSearchBest .music-best-sub")?.textContent }));
+  check(talBest.title === "This American Life" && /^Podcast/.test(talBest.sub || ""), "“This American Life” → the podcast is the Best result", JSON.stringify(talBest));
+  const talOrder = await headings();
+  check(talOrder[1] === "Podcasts", "Podcasts come right after it", JSON.stringify(talOrder));
+  check(talOrder.includes("Episodes") && talOrder.includes("Books"), "episodes and books are listed too", JSON.stringify(talOrder));
+  check(!(await page.evaluate(() => [...document.querySelectorAll('[data-ls-group="podcasts"] .podcast-result-name')].some((n) => n.textContent === "This American Life"))), "the best show isn't repeated in Podcasts");
+  check(await noSideScroll(), "no sideways scroll (podcast results)");
+  await shot("6-podcast-best");
+  await page.click("#listenSearchBest .listen-best-pill");
+  await page.waitForFunction(() => document.querySelector("#listenSearchBest .music-best-play"), null, { timeout: 8000 }).catch(() => {});
+  check(await page.evaluate(() => !!document.querySelector("#listenSearchBest .music-best-play")), "Subscribe from the Best result, which then offers Play");
+
+  // ── A station by name ──
+  await type("The Current");
+  await page.waitForFunction(() => /Radio station/.test(document.querySelector("#listenSearchBest .music-best-sub")?.textContent || ""), null, { timeout: 8000 }).catch(() => {});
+  check(await page.evaluate(() => /Radio station/.test(document.querySelector("#listenSearchBest .music-best-sub")?.textContent || "")), "“The Current” → the radio station");
+
+  // ── A book by title, added to Books ──
+  await type("Project Hail Mary");
+  await page.waitForFunction(() => /^Book/.test(document.querySelector("#listenSearchBest .music-best-sub")?.textContent || ""), null, { timeout: 8000 }).catch(() => {});
+  check(await page.evaluate(() => /^Book/.test(document.querySelector("#listenSearchBest .music-best-sub")?.textContent || "")), "“Project Hail Mary” → the book");
+  await page.click("#listenSearchBest .listen-best-pill");
+  await page.waitForTimeout(200);
+  check(await page.evaluate(() => /In your books/.test(document.querySelector("#listenSearchBest .listen-best-pill")?.textContent || "")), "Add puts it in your books");
+
+  // ── A pasted feed link ──
+  await type("https://feed.example/other");
+  await page.waitForSelector("[data-ls-feed]", { timeout: 5000 }).catch(() => {});
+  check(await visible("[data-ls-feed]"), "a pasted feed link offers to subscribe");
+
+  // ── No search buttons or bars left on Podcasts, Radio and Books ──
+  await type("");
+  await page.waitForTimeout(200);
+  check(!(await page.evaluate(() => !!document.querySelector('[data-podcast-tab="search"]'))), "Podcasts has no search button");
+  check(await page.evaluate(() => [...document.querySelectorAll(".podcast-shows-grid .watch-card-title")].some((t) => t.textContent === "This American Life")), "the subscribed show is in your Shows");
+  await page.evaluate(() => document.querySelector('[data-media-tab="radio"]').click());
+  await page.waitForTimeout(300);
+  check(!(await page.evaluate(() => !!document.querySelector("#mediaRadioPanel input"))), "Radio has no search bar");
+  await page.evaluate(() => document.querySelector('[data-media-tab="books"]').click());
+  await page.waitForTimeout(300);
+  check(!(await page.evaluate(() => !!document.getElementById("bookSearchBtn"))), "Books has no search button");
+  await page.evaluate(() => document.querySelector('[data-media-tab="podcasts"]').click());
+  await page.waitForTimeout(300);
 
   // ── Clearing returns to the tab you were on ──
   await type("");
@@ -205,7 +287,7 @@ for (const [name, width, height] of [["phone", 390, 844], ["small", 360, 740], [
   await page.fill("#musicSearchInput", "olivia");
   await page.waitForTimeout(150);
   await page.evaluate(() => document.querySelector("[data-music-search-all]")?.click());
-  await page.waitForSelector("#mediaMusicPanel .music-best", { timeout: 8000 });
+  await page.waitForSelector("#listenSearchBest .music-best", { timeout: 8000 });
   check(await page.inputValue("#mediaSearchInput") === "olivia", "“Search all music” fills the one bar");
   check(errors.length === 0, "no page errors", errors.join(" | "));
   await page.close();
