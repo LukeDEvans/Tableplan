@@ -2076,12 +2076,7 @@ const _finance = createFinanceModule({
   queueReceiptFile: (files, opts) => queueReceiptForDocuments(files, opts),
   memberName: (userId) => (userId === authSession?.user?.id ? "You" : groupMembers.find((gm) => gm.user_id === userId)?.display_name || "A household member"),
   // Household members, you included: [{ id, name }] (personal items, Luke 2026-11-23).
-  householdMemberList: () => {
-    const list = (groupMembers || []).map((gm) => ({ id: gm.user_id, name: gm.display_name || "" })).filter((m) => m.id);
-    const me = authSession?.user?.id;
-    if (me && !list.some((m) => m.id === me)) list.unshift({ id: me, name: getCurrentProfileMember?.()?.name || authSession?.user?.user_metadata?.full_name || "Me" });
-    return list;
-  },
+  householdMemberList: () => householdMemberList(),
   currentViewKey: () => currentViewKey(),
   onFinanceCountChanged: () => { scheduleReminderSync(); },
 });
@@ -2093,6 +2088,15 @@ const {
   renderFinancePage, showFinAcctMenu, onEnterFinancePage, refreshFinanceInboxReceipts, resetFinanceViewMonth, getFinanceViewMonth,
   getFinanceLinkStatus, onFinanceScopeChanged,
 } = _finance;
+
+// Household members, you included: [{ id, name }] — whose a receipt item is
+// (Finance's personal items, Luke 2026-11-23; the receipt editor, 2026-12-01).
+function householdMemberList() {
+  const list = (groupMembers || []).map((gm) => ({ id: gm.user_id, name: gm.display_name || "" })).filter((m) => m.id);
+  const me = authSession?.user?.id;
+  if (me && !list.some((m) => m.id === me)) list.unshift({ id: me, name: getCurrentProfileMember?.()?.name || authSession?.user?.user_metadata?.full_name || "Me" });
+  return list;
+}
 
 // ── Groceries domain (extracted to groceries-ui.js) ─────────────────────────
 // Pure normalizers are imported top-level (used by defaultState/normalizeState/
@@ -2111,6 +2115,7 @@ const _groceries = createGroceriesModule({
   onReceiptsMerged: (...a) => relinkMergedReceiptFiles(...a),
   financeAccountChoices: () => _finance.financeAccountChoices(),
   financeReceiptInfo: (id) => _finance.financeReceiptInfo(id),
+  householdMemberList: () => householdMemberList(),
   loadReceiptDocumentBytes: (...a) => loadReceiptDocumentBytes(...a),
   handOff: (...a) => handOff(...a),
   getHomeLocation: () => homeLocation(),

@@ -4731,9 +4731,15 @@ function renderFinancePage() {
     return receiptBtn || bank ? `<span class="fin-txn-marks">${receiptBtn}${bank}</span>` : "";
   };
   const receiptMarkBtn = (attrs, title) => `<button class="icon-btn fin-txn-mark" type="button" ${attrs} title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${receiptMarkSvg}</button>`;
-  // Every item, in a box that scrolls once it's long (no "+ N more").
-  const cardItemsHtml = (items) => items.length
-    ? `<div class="fin-txn-card-items${items.length > 10 ? " is-scroll" : ""}">${items.map((i) => `<div class="fin-txn-card-item"><span>${escapeHtml(i.name || "Item")}</span><span>${formatFinMoney(Number(i.price) || 0)}</span></div>`).join("")}</div>`
+  // Every item, in a box that scrolls once it's long (no "+ N more"). Each one
+  // opens that item in the receipt editor (Luke, 2026-12-01).
+  const cardItemsHtml = (items, receiptId) => items.length
+    ? `<div class="fin-txn-card-items${items.length > 10 ? " is-scroll" : ""}">${items.map((i) => {
+      const inner = `<span>${escapeHtml(i.name || "Item")}${i.owedBy ? `<span class="fin-txn-card-item-tag">${escapeHtml(i.owedBy === getAuthSession()?.user?.id ? "Mine" : `${financeMemberFirstName(i.owedBy)}'s`)}</span>` : ""}</span><span>${formatFinMoney(Number(i.price) || 0)}</span>`;
+      return receiptId && i.id
+        ? `<button class="fin-txn-card-item" type="button" data-fin-action="open-receipt-item" data-id="${escapeHtml(receiptId)}" data-line="${escapeHtml(i.id)}" title="Edit this item">${inner}</button>`
+        : `<div class="fin-txn-card-item">${inner}</div>`;
+    }).join("")}</div>`
     : "";
   const receiptOnlyDetailHtml = (t) => {
     const items = (t.items || []).filter((i) => i && (i.name || i.price));
@@ -4762,7 +4768,7 @@ function renderFinancePage() {
       <div class="fin-txn-card-facts">${escapeHtml([day, src].filter(Boolean).join(" · "))}</div>
       ${category}
       ${note ? `<p class="fin-hint fin-txn-card-note">${escapeHtml(note)}</p>` : ""}
-      ${cardItemsHtml(items)}
+      ${cardItemsHtml(items, t.receiptId)}
       ${t.stale ? `<div class="fin-txn-card-foot"><button class="fin-link-btn" type="button" data-fin-action="receipt-paid-cash" data-id="${id}">Paid cash</button><button class="fin-link-btn" type="button" data-fin-action="receipt-not-purchase" data-id="${id}">Not a purchase</button></div>` : ""}
     </div>`;
   };
@@ -4889,7 +4895,7 @@ function renderFinancePage() {
       <div class="fin-txn-card-facts">${escapeHtml(facts)}</div>
       <div class="fin-txn-card-lines">${categoryRow}${tagRows}${noReceiptRow}</div>
       ${returnLinkHtml(t)}
-      ${cardItemsHtml((rc?.items || []).filter((i) => i && (i.name || i.price)))}
+      ${cardItemsHtml((rc?.items || []).filter((i) => i && (i.name || i.price)), rc?.id)}
     </div>`;
   };
   // A brand-new user (nothing connected, no manual accounts) gets the connect
@@ -5840,6 +5846,7 @@ function onFinanceGridClick(e) {
   }
   if (action === "start-split") { startSplitTxn(btn.dataset.id); return; }
   if (action === "open-receipt") { openReceiptDetail(btn.dataset.id); return; }
+  if (action === "open-receipt-item") { openReceiptDetail(btn.dataset.id, { lineId: btn.dataset.line || "" }); return; }
   if (action === "receipt-paid-cash") { financeReceiptPaidCash(btn.dataset.id); return; }
   if (action === "receipt-not-purchase") { financeReceiptNotPurchase(btn.dataset.id); return; }
   if (action === "itemize-email") {

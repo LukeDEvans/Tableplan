@@ -73,7 +73,11 @@ almost all your work is there. Make focused changes to the Groceries domain only
   broken when not; tapping it opens the store picker (`#receiptStoreLinkDialog`). The link
   follows the name (`matchReceiptStoreId`) until picked by hand. **Total** has an (i) beside
   its label that opens Subtotal / Discounts / Tax / Fees / Tip (`#receiptTotalDialog`) with
-  the add-up verdict; those boxes aren't on the page. **Account** (Finance's accounts,
+  the add-up verdict; those boxes aren't on the page. **No Return by, Warranty or receipt-wide
+  Personal rows** (Luke, 2026-12-01; saved values are kept, just not shown). **Whose is per
+  item**: the item window's Whose select is Household or anyone in the household
+  (`householdMemberList`), saved as the line's `owedBy`; the list tags it ("Mine", "Marijane's").
+  Opening the editor with `{ lineId }` (an item tapped on a Finance card) goes straight to that item. **Account** (Finance's accounts,
   `receipt.accountId`) replaces typing the card's last 4; a receipt matched to its charge
   shows that charge's account, fixed. Items are **one line each** (name · price); tapping one
   opens `#receiptItemDialog` with all its fields; Add item opens it empty. The items are held

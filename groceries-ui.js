@@ -8,7 +8,6 @@
 // and the legacy week.manualGroceries fold-in normalizer (normalizePersistentManual-
 // Groceries). manualGroceries storage is unchanged (Decision #2b) — the live list is
 // state.persistentManualGroceries (grocery section), which this module reads via `state`.
-import { storeReturnDays, addDays } from "./receipt-returns.js";
 import { isGroceryReceipt, receiptIntoPantry, undoPantry, PANTRY_ROOMS } from "./receipt-pantry.js";
 import * as LiveGroceryCatalog from './grocery-catalog.js';
 import * as LiveGrocerySources from './grocery-sources.js';
@@ -463,6 +462,7 @@ export function createGroceriesModule(deps) {
   // the receipt editor's Account line. Both empty until Finance has loaded.
   const financeAccountChoices = deps.financeAccountChoices || (() => []);
   const financeReceiptInfo = deps.financeReceiptInfo || (() => null);
+  const householdMemberList = deps.householdMemberList || (() => []);
   const {
     state, elements, persist, meals, prepDays, getActiveAppArea, getAuthSession, getPendingMealIngredientSelection, getPendingAutoRuleIngredientSelection, clearPendingMealIngredientSelection, clearPendingAutoRuleIngredientSelection, activeRecipes, applyScanImageAction, canUseLocalBackend, isLocalDevHost, chooseIngredientForPendingAutoRule, chooseIngredientForPendingMeal, closeFloatingMenus, closeFloatingMenusOnPageScroll, closeFolderMenu, closeSettingsMenu, combinedMealSectionsForWeek, dailyDozenCategories, dailyDozenItemKey, dateFromWeekKey, dateKeyFromDate, escapeHtml, fileToDataUrl, formatShortDate, formatWeekRange, getScanContent, groceryRecipeForSlot, maybeWriteCloudSnapshot, mealKeysForDay, mealSlotsForWeek, normalizeIngredients, openRecipeDialog, parseIngredientLine, prepareScanImage, priceObservationAgeDays, recipeForSlot, recordDeletion, renderDailyDozen, renderIngredientSuggestions, renderScanImagePreviews, retainScanImageEdits, scaleIngredientAmount, scaledIngredientToText, sectionScope, setWeekToolsMode, showInventoryApp, showMailToast, showShopApp, slotEntries, storeDirectionsUrl, trackUsage, updateTabIndicator, weekKey, weekState, inventoryItemList, renderInventoryPage, isNativeApp, getHomeLocation, getFreshAccessToken, recognizeReceiptText, isStateReady, handOff, loadReceiptDocumentBytes,
   } = deps;
@@ -1401,7 +1401,7 @@ function renderEditReceiptAccount(receipt) {
   select.value = chosen;
 }
 
-function openReceiptEditView(receiptId) {
+function openReceiptEditView(receiptId, { lineId = "" } = {}) {
   const receipt = (state.receipts || []).find((r) => r.id === receiptId);
   if (!receipt) return;
   editingReceiptId = receiptId;
@@ -1418,27 +1418,10 @@ function openReceiptEditView(receiptId) {
   const tipEl = document.getElementById("editReceiptTip");
   if (tipEl) tipEl.value = receipt.tip || "";
   renderEditReceiptAccount(receipt);
-  const personalRow = document.getElementById("editReceiptPersonalRow");
-  const personalEl = document.getElementById("editReceiptPersonal");
-  if (personalRow) personalRow.hidden = !canMarkPersonal() && receipt.view !== "personal";
-  if (personalEl) personalEl.checked = receipt.view === "personal";
   const pantryBtn = document.getElementById("editReceiptPantryBtn");
   if (pantryBtn) {
     pantryBtn.hidden = Boolean(receipt.pantryAddedAt) || receipt.view === "personal" || !(receipt.lineItems || []).length;
     pantryBtn.onclick = () => { if (addReceiptsToPantry([receipt.id], { force: true })) pantryBtn.hidden = true; };
-  }
-  const returnEl = document.getElementById("editReceiptReturnBy");
-  const warrantyEl = document.getElementById("editReceiptWarranty");
-  const suggestEl = document.getElementById("editReceiptReturnSuggest");
-  if (returnEl) returnEl.value = receipt.returnBy || "";
-  if (warrantyEl) warrantyEl.value = receipt.warrantyUntil || "";
-  if (suggestEl) {
-    // The store's usual return window, as a one-tap fill (receipt-returns.js).
-    const days = storeReturnDays(receipt.storeName);
-    suggestEl.hidden = !days || !receipt.purchaseDate || Boolean(receipt.returnBy);
-    suggestEl.textContent = days ? `${days} days` : "";
-    suggestEl.title = days ? `${receipt.storeName}'s usual return window — check the receipt for this item` : "";
-    suggestEl.onclick = () => { if (returnEl) returnEl.value = addDays(receipt.purchaseDate, days); suggestEl.hidden = true; };
   }
   editReceiptLines = (receipt.lineItems || []).map((line) => ({ ...line }));
   renderEditReceiptLines();
@@ -1447,6 +1430,8 @@ function openReceiptEditView(receiptId) {
   elements.shopReceiptsEditView.hidden = false;
   wireReceiptEditForm();
   refreshEditReceiptValidation();
+  // Opened from an item on a Finance card: straight to that item.
+  if (lineId && editReceiptLines.some((l) => l.id === lineId)) openReceiptLineEditor(lineId);
 }
 
 // Once per page: the form's own listeners (its windows live inside it).
@@ -1510,8 +1495,31 @@ function renderReceiptTotalSum() {
     : `⚠ ${v.message}`;
 }
 
+// People an item can belong to: everyone in the household, you first.
+function receiptMemberChoices() {
+  try {
+    const me = getAuthSession()?.user?.id;
+    const list = (householdMemberList() || []).filter((m) => m?.id).map((m) => ({ id: m.id, name: (String(m.name || "").trim() || "Someone") + (m.id === me ? " (you)" : "") }));
+    return list.sort((a, b) => (a.id === me ? -1 : b.id === me ? 1 : 0));
+  } catch { return []; }
+}
+// The app's (i) button and its note (bindInfoButtons in app.js opens them).
+function settingsInfoBtn(id, label) {
+  return `<button type="button" class="settings-info-btn" data-settings-info="${escapeHtml(id)}" aria-expanded="false" aria-controls="settings-info-${escapeHtml(id)}" aria-label="About ${escapeHtml(label)}">i</button>`;
+}
+function settingsInfoPop(id, text) {
+  return `<div class="settings-info-pop" id="settings-info-${escapeHtml(id)}" role="note" hidden>${escapeHtml(text)}</div>`;
+}
+
 function receiptLineName(line) {
   return String(line.normalizedName || line.rawText || "").trim() || "Item";
+}
+
+function receiptOwnerShort(uid) {
+  if (uid && uid === getAuthSession()?.user?.id) return "Mine";
+  const m = (householdMemberList() || []).find((x) => x.id === uid);
+  const first = String(m?.name || "").trim().split(/\s+/)[0];
+  return first ? `${first}'s` : "Someone's";
 }
 
 function renderEditReceiptLines() {
@@ -1524,7 +1532,7 @@ function renderEditReceiptLines() {
       const price = Number(line.totalPrice) || 0;
       const qty = Number(line.quantity) || 1;
       return `<button class="rcpt-edit-item" type="button" data-receipt-line-open="${escapeHtml(line.id)}" data-receipt-line-id="${escapeHtml(line.id)}">
-          <span class="rcpt-edit-item-name">${escapeHtml(receiptLineName(line))}${qty !== 1 ? `<span class="rcpt-edit-item-qty"> × ${escapeHtml(String(+qty.toFixed(3)))}</span>` : ""}${line.owedBy ? `<span class="rcpt-edit-item-tag">Mine</span>` : ""}</span>
+          <span class="rcpt-edit-item-name">${escapeHtml(receiptLineName(line))}${qty !== 1 ? `<span class="rcpt-edit-item-qty"> × ${escapeHtml(String(+qty.toFixed(3)))}</span>` : ""}${line.owedBy ? `<span class="rcpt-edit-item-tag">${escapeHtml(receiptOwnerShort(line.owedBy))}</span>` : ""}</span>
           <span class="rcpt-edit-item-price${price < 0 ? " is-credit" : ""}">${price < 0 ? "−" : ""}${formatCurrency(Math.abs(price))}</span>
         </button>`;
     }).join("")
@@ -1540,7 +1548,19 @@ function openReceiptLineEditor(lineId) {
   editingReceiptLineId = lineId;
   const row = (label, id, control) => `<div class="rcpt-edit-row"><label class="rcpt-edit-key" for="${id}">${label}</label><div class="rcpt-edit-val">${control}</div></div>`;
   const budget = receiptBudgetSelectHtml(line.budgetCategory || "").replace('class="receipt-line-budget"', 'class="receipt-line-budget" id="receiptItemBudget"');
-  const showMine = canMarkPersonal() || line.owedBy;
+  // Whose it is (Luke, 2026-12-01): the household's, or one person's — anyone in the
+  // household, not only you. One person's item paid with household money leaves the
+  // household budget and counts toward what they owe (finance-settle.js).
+  const members = receiptMemberChoices();
+  const showWhose = members.length > 0 || line.owedBy;
+  const whose = (() => {
+    const known = members.some((m) => m.id === line.owedBy);
+    return `<select id="receiptItemWhose" data-receipt-whose aria-label="Whose item">
+      <option value="">Household</option>
+      ${members.map((m) => `<option value="${escapeHtml(m.id)}" ${m.id === line.owedBy ? "selected" : ""}>${escapeHtml(m.name)}</option>`).join("")}
+      ${line.owedBy && !known ? `<option value="${escapeHtml(line.owedBy)}" selected>Someone in the household</option>` : ""}
+    </select>`;
+  })();
   fields.innerHTML = [
     row("Name", "receiptItemName", `<input id="receiptItemName" data-receipt-name value="${escapeHtml(line.normalizedName || "")}" placeholder="Item name" autocomplete="off" />`),
     row("Printed as", "receiptItemRaw", `<input id="receiptItemRaw" data-receipt-raw value="${escapeHtml(line.rawText || "")}" placeholder="Text on the receipt" autocomplete="off" />`),
@@ -1549,7 +1569,7 @@ function openReceiptLineEditor(lineId) {
     row("Discount", "receiptItemDiscount", `<input id="receiptItemDiscount" data-receipt-discount type="number" min="0" step="0.01" inputmode="decimal" value="${escapeHtml(String(line.discountAmount ?? 0))}" />`),
     row("Category", "receiptItemCategory", `<input id="receiptItemCategory" data-receipt-category value="${escapeHtml(line.category || "")}" placeholder="Grocery category" autocomplete="off" />`),
     budget ? row("Budget", "receiptItemBudget", budget) : "",
-    showMine ? `<label class="rcpt-edit-switch"><span class="rcpt-edit-key">Mine · pay back</span><input type="checkbox" class="live-toggle" data-receipt-mine ${line.owedBy ? "checked" : ""} data-owed-by="${escapeHtml(line.owedBy || "")}" aria-label="A personal item the household paid for: you pay the household back" /></label>` : "",
+    showWhose ? `<div class="rcpt-edit-row"><span class="rcpt-edit-key rcpt-edit-key-info"><label for="receiptItemWhose">Whose</label>${settingsInfoBtn("receipt-item-whose", "whose item")}</span><div class="rcpt-edit-val">${whose}</div></div>${settingsInfoPop("receipt-item-whose", "An item that belongs to one person and was paid with household money leaves the household budget, and that person pays the household back. Finance › Budget keeps the running total.")}` : "",
   ].join("");
   document.getElementById("receiptItemTitle").textContent = editingReceiptLineIsNew ? "New item" : receiptLineName(line);
   dialog.showModal();
@@ -1570,7 +1590,7 @@ function commitReceiptLineEditor() {
   // Refund / coupon lines keep their negative sign (receipt-domain sums them into
   // the line total and flags them for review; price history ignores <= 0 lines).
   const totalPrice = Number(val("[data-receipt-price]")) || 0;
-  const mine = fields.querySelector("[data-receipt-mine]");
+  const whose = fields.querySelector("[data-receipt-whose]");
   const next = {
     ...line,
     rawText: val("[data-receipt-raw]").trim(),
@@ -1582,7 +1602,7 @@ function commitReceiptLineEditor() {
     unitPrice: quantity ? totalPrice / quantity : 0,
     discountAmount: Math.max(0, Number(val("[data-receipt-discount]")) || 0),
     budgetCategory: fields.querySelector("[data-receipt-budget]") ? val("[data-receipt-budget]") : (line.budgetCategory || ""),
-    owedBy: mine ? (mine.checked ? (mine.dataset.owedBy || getAuthSession()?.user?.id || "") : "") : (line.owedBy || ""),
+    owedBy: whose ? whose.value : (line.owedBy || ""),
   };
   const changed = ["rawText", "normalizedName", "category", "quantity", "unit", "totalPrice", "discountAmount", "budgetCategory", "owedBy"]
     .some((k) => String(next[k] ?? "") !== String(line[k] ?? ""));
@@ -1741,11 +1761,6 @@ function editedReceiptFromForm() {
     total: elements.editReceiptTotal.value,
     tip: document.getElementById("editReceiptTip")?.value ?? original.tip,
     accountId,
-    returnBy: document.getElementById("editReceiptReturnBy")?.value ?? original.returnBy,
-    warrantyUntil: document.getElementById("editReceiptWarranty")?.value ?? original.warrantyUntil,
-    view: document.getElementById("editReceiptPersonalRow")?.hidden === false
-      ? (document.getElementById("editReceiptPersonal")?.checked ? "personal" : "")
-      : original.view,
     lineItems: editReceiptLines.map((line) => ({ ...line }))
   }, createId);
 }
@@ -6208,9 +6223,9 @@ function renderShopReceipts() {
     persist();
     return true;
   }
-  function openReceiptDetail(receiptId) {
+  function openReceiptDetail(receiptId, opts = {}) {
     openShopReceiptsDialog();
-    openReceiptEditView(receiptId);
+    openReceiptEditView(receiptId, opts);
   }
 
   // ── seam accessors (state shared with app.js nav / settings / bindEvents) ──

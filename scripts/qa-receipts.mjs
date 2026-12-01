@@ -115,12 +115,14 @@ async function run(width) {
       items: items.length, itemHeights: [...new Set(items.map((e) => Math.round(e.getBoundingClientRect().height)))],
       link: document.getElementById("editReceiptStoreLinkBtn")?.className || "",
       hasAccount: visible("editReceiptAccount") || visible("editReceiptAccountFixed"),
+      gone: !document.getElementById("editReceiptReturnBy") && !document.getElementById("editReceiptWarranty") && !document.getElementById("editReceiptPersonalRow"),
     };
   });
   check("every box starts at the same point", layout.lefts.length === 1, JSON.stringify(layout.lefts));
   check("each label sits on its box's line", layout.oneLine);
   check("subtotal, tax, tip and card digits are off the page", layout.hiddenMoney);
   check("an Account line in place of the card's last 4", layout.hasAccount);
+  check("no Return by, Warranty or receipt-wide Personal rows", layout.gone);
   check("8 items, one line each", layout.items === 8 && Math.max(...layout.itemHeights) < 48 && Math.max(...layout.itemHeights) - Math.min(...layout.itemHeights) <= 1, JSON.stringify(layout));
   check("ALDI isn't a Shop store here: the link is red (unlinked)", /is-unlinked/.test(layout.link), layout.link);
   await shot("edit", width);
@@ -136,13 +138,16 @@ async function run(width) {
   // Tapping an item opens a window for just that item.
   await page.click("#editReceiptLineList .rcpt-edit-item");
   await page.waitForSelector("#receiptItemDialog[open]");
-  const item = await page.evaluate(() => ({ name: document.getElementById("receiptItemName").value, fields: document.querySelectorAll("#receiptItemFields .rcpt-edit-row").length }));
+  const item = await page.evaluate(() => ({ name: document.getElementById("receiptItemName").value, fields: document.querySelectorAll("#receiptItemFields .rcpt-edit-row").length, whose: [...(document.getElementById("receiptItemWhose")?.options || [])].map((o) => o.textContent) }));
+  check("each item has Whose: Household or a person in the household", item.whose[0] === "Household" && item.whose.length >= 2, JSON.stringify(item.whose));
   check("an item opens in its own window with its fields", item.name === "aldi item 0" && item.fields >= 6, JSON.stringify(item));
   await page.fill("#receiptItemName", "Bananas");
+  await page.selectOption("#receiptItemWhose", { index: 1 });
   await shot("item", width);
   await page.click("#receiptItemDoneBtn");
   await page.waitForTimeout(150);
-  check("the renamed item shows in the list", (await page.textContent("#editReceiptLineList .rcpt-edit-item")).includes("Bananas"));
+  const first = await page.textContent("#editReceiptLineList .rcpt-edit-item");
+  check("the renamed item shows in the list, marked as one person's", first.includes("Bananas") && /'s|Mine/.test(first), first);
 
   // Add the missing $1.17 item: the warning goes away (nothing shows when it adds up).
   await page.click("#addEditReceiptLineBtn");
