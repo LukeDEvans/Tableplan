@@ -2618,6 +2618,53 @@ initializeApp().catch((error) => {
   } catch (e) { console.error("Could not show the boot-failure message:", e); }
 });
 
+// Bottom-up layout, Finance (Luke, 2026-11-30): swipe the month over the
+// window to change it — left for the next month, right for the one before —
+// the month following the finger. Its ‹ › become small gray hint arrows (CSS).
+function bindWeekToolsSwipe() {
+  const bar = elements.weekLabel?.closest(".week-tools");
+  if (!bar) return;
+  const active = () => activeAppArea === "finance" && document.body.dataset.controls === "bottom" && bar.classList.contains("finance-mode");
+  let touch = null;
+  const reset = () => { elements.weekLabel.style.transform = ""; };
+  bar.addEventListener("touchstart", (e) => {
+    touch = active() && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, dy: 0 } : null;
+  }, { passive: true });
+  bar.addEventListener("touchmove", (e) => {
+    if (!touch) return;
+    touch.dx = e.touches[0].clientX - touch.x;
+    touch.dy = e.touches[0].clientY - touch.y;
+    if (Math.abs(touch.dx) > Math.abs(touch.dy)) elements.weekLabel.style.transform = `translateX(${Math.max(-60, Math.min(60, touch.dx * 0.4))}px)`;
+  }, { passive: true });
+  bar.addEventListener("touchend", () => {
+    if (!touch) return;
+    const { dx, dy } = touch;
+    touch = null;
+    reset();
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    // The lifted finger mustn't also open the month list.
+    suppressNextWeekLabelClick = true;
+    setTimeout(() => { suppressNextWeekLabelClick = false; }, 450);
+    navigateFinanceMonth(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  bar.addEventListener("touchcancel", () => { touch = null; reset(); }, { passive: true });
+  // Trackpad: one step per sideways two-finger swipe.
+  let wheelX = 0, wheelAt = 0, wheelLockUntil = 0;
+  bar.addEventListener("wheel", (e) => {
+    if (!active() || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    const t = Date.now();
+    if (t < wheelLockUntil) return;
+    if (t - wheelAt > 300) wheelX = 0;
+    wheelAt = t;
+    wheelX += e.deltaX;
+    if (Math.abs(wheelX) < 80) return;
+    const dir = wheelX > 0 ? 1 : -1;
+    wheelX = 0;
+    wheelLockUntil = t + 600;
+    navigateFinanceMonth(dir);
+  }, { passive: true });
+}
+
 function bindEvents() {
   bindInfoButtons();
   elements.previousWeek.addEventListener("click", () => {
@@ -2632,6 +2679,7 @@ function bindEvents() {
     if (activeAppArea === "shop") { navigateGroceryWeek(1); return; }
     moveWeek(7);
   });
+  bindWeekToolsSwipe();
   elements.weekLabel.addEventListener("click", (event) => {
     if (suppressNextWeekLabelClick) {
       suppressNextWeekLabelClick = false;
@@ -4249,6 +4297,25 @@ function setupDiagnostics() {
     planScope: () => (localDevMode ? sectionScope("plan") : null),
     scopes: () => (localDevMode ? Object.fromEntries(VIEW_TOGGLE_SECTIONS.map((s) => [s, sectionScope(s)])) : null),
     businessSpaceForQa: (space) => { if (!localDevMode) return null; saveBusinessSpace(space); renderViewBands(0); return true; },
+    // Mail rows for layout QA, as if Gmail were connected. Local dev only.
+    mailRowsForQa: (messages) => {
+      if (!localDevMode || !Array.isArray(messages)) return null;
+      mailGmailConnected = true;
+      renderMailConnectState();
+      elements.mailList.innerHTML = "";
+      mailLastPageCount = messages.length;
+      appendMailRows(messages);
+      renderMailListToolbar();
+      scrollMailListToNewest();
+      return true;
+    },
+    // Calendar events for layout QA (the day list's rows). Local dev only.
+    planEventsSeedForQa: (events) => {
+      if (!localDevMode || !Array.isArray(events)) return null;
+      state.planEvents = [...(state.planEvents || []), ...events];
+      renderPlanPage();
+      return true;
+    },
     // Seed Listen's podcasts / books for the grid + panel QA. Local dev only.
     listenSeedForQa: ({ podcasts, books } = {}) => {
       if (!localDevMode) return null;
@@ -9442,8 +9509,9 @@ function setWeekToolsMode(mode) {
     elements.weekLabel.removeAttribute("aria-label");
     elements.weekLabel.textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   } else if (mode === "plan") {
-    const shortLabel = planViewLabel("short");
-    const fullLabel = planViewLabel("full");
+    const dayLabel = planMonthHeaderDayLabel();
+    const shortLabel = dayLabel || planViewLabel("short");
+    const fullLabel = dayLabel || planViewLabel("full");
     elements.weekLabel.setAttribute("aria-label", fullLabel);
     elements.weekLabel.innerHTML =
       `<span class="plan-label-full" aria-hidden="true">${escapeHtml(fullLabel)}</span>` +
@@ -9456,6 +9524,17 @@ function setWeekToolsMode(mode) {
     const endOffset = activeAppArea === "do" ? 6 : 7;
     elements.weekLabel.textContent = formatWeekRange(currentWeek, endOffset);
   }
+}
+
+// Bottom-up layout, phone month view (Luke, 2026-11-30): the header over the
+// window names the selected day ("Monday, November 30") rather than just the
+// month, so the day list under it needn't repeat the date. "" otherwise.
+function planMonthHeaderDayLabel() {
+  if (document.body.dataset.controls !== "bottom" || planViewMode !== "month" || !planIsPhoneWidth()) return "";
+  const d = new Date(planMonthSelectedKey() + "T00:00:00");
+  if (Number.isNaN(d.getTime())) return "";
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
 function planViewLabel(format = "short") {
@@ -11050,9 +11129,17 @@ async function fetchAndRenderMailPage({ fresh = false } = {}) {
   }
   appendMailRows(messages);
   renderMailListToolbar();
-  const panel = elements.mailList.closest(".mail-list-panel");
-  if (panel) panel.scrollTop = 0;
+  scrollMailListToNewest();
   prefetchMailThreads(messages);
+}
+
+// A fresh page opens on its newest message: at the top in the Top-down layout;
+// in Bottom-up the list runs oldest → newest down the screen, so the newest is
+// at the bottom, beside the bar (Luke, 2026-11-30).
+function scrollMailListToNewest() {
+  const panel = elements.mailList.closest(".mail-list-panel");
+  if (!panel) return;
+  panel.scrollTop = document.body.dataset.controls === "bottom" ? panel.scrollHeight : 0;
 }
 
 // Move by delta pages (−1 newer, +1 older). Bounded by page 0 and the last
@@ -29296,6 +29383,8 @@ function renderPlanPage() {
   bindPlanSwipe(elements.planCalendar.querySelector("[data-plan-swipe]"));
   bindPlanEventDrag();
   if (planViewMode === "day" || planViewMode === "week") requestAnimationFrame(scrollPlanGridToNow);
+  // Bottom-up: the header names the selected day, which a re-render can move.
+  if (activeAppArea === "plan" && planMonthHeaderDayLabel()) setWeekToolsMode("plan");
 }
 
 // Coalesce bursts of render requests (e.g. several iCal calendars resolving at
@@ -30440,6 +30529,7 @@ function selectPlanMonthDay(key) {
     const events = getPlanEventsForRange(key, key).filter((e) => e.date === key);
     list.innerHTML = renderPlanMonthDayList(key, events, paydaysByDate(key, key)[key] || []);
   }
+  if (planMonthHeaderDayLabel()) setWeekToolsMode("plan"); // the header names the selected day
 }
 
 function planIsPhoneWidth() {
@@ -30549,10 +30639,14 @@ function renderPlanDayView() {
 // Agenda view and the month view's day list.
 function planAgendaRowTemplate(e, key) {
   const timeStr = e.allDay ? "All day" : (e.startTime ? planFormatTime(e.startTime) + (e.endTime ? ` – ${planFormatTime(e.endTime)}` : "") : "");
+  // Start time alone, for the one-line rows of the Bottom-up phone day list
+  // (hidden everywhere else by CSS).
+  const startStr = e.allDay ? "All day" : (e.startTime ? planFormatTime(e.startTime) : "");
   const calLabel = e.calendarName ? `<span class="plan-agenda-cal">${escapeHtml(e.calendarName)}</span>` : "";
   return `<div class="plan-agenda-event" data-plan-event-id="${escapeHtml(e.id)}" data-plan-event-date="${escapeHtml(e.date || key)}" data-plan-event-source="${escapeHtml(e.source || "")}" data-plan-event-layer="${escapeHtml(e.layerView || "")}" data-plan-day="${escapeHtml(key)}" tabindex="0" role="button">
     <span class="plan-agenda-dot" style="background:${escapeHtml(e.color || PLAN_COLORS[0])}"></span>
     <div class="plan-agenda-info">
+      ${startStr ? `<span class="plan-agenda-start">${escapeHtml(startStr)}</span>` : ""}
       <span class="plan-agenda-title${planIsTaskEvent(e) ? " is-task" : ""}">${planIsTaskEvent(e) ? planTaskGlyph(e) + " " : ""}${escapeHtml(e.title)}${e.recurrence || e.occurrenceOf ? ' <span class="plan-event-recur" aria-hidden="true">↻</span>' : ""}</span>
       <span class="plan-agenda-time">${escapeHtml(timeStr)}${calLabel}</span>
     </div>
@@ -31885,6 +31979,11 @@ function initPlanCalListDelegation() {
     renderPlanPage();
   });
   document.getElementById("planAddEventBtn")?.addEventListener("click", () => openPlanEventDialog(dateKeyFromDate(new Date())));
+  // The bar's "+" (shown in the Bottom-up layout, beside the bell): a new event
+  // on the day in view — the selected day in month view.
+  document.getElementById("planBarAddBtn")?.addEventListener("click", () => {
+    openPlanEventDialog(planViewMode === "month" ? planMonthSelectedKey() : dateKeyFromDate(planViewDate));
+  });
   // Scroll-wheel / pinch zoom between month → week → day (bound once; the grid is
   // re-rendered inside #planCalendar but the host element persists).
   bindPlanZoomNavigation(elements.planCalendar);

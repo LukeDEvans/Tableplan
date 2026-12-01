@@ -2185,21 +2185,15 @@ body:has(#homeMainPage:not([hidden])) .topbar :is(button, input, .app-menu) {
 
 .planner-column {
   width: 100%;
-  /* A slight buffer between the blue window-border and page content — the app-wide
-     default for every page (Meal Plan, Mail, Calendar, and the rest all use
-     .planner-column). box-sizing:border-box keeps full-height pages from
-     overflowing; the full-screen .app-page-panel dialogs are separate and keep
+  /* No buffer between the window's border and the page (Luke, 2026-11-30 — the
+     default for every page now; it used to be 10px, removed page by page). Bars
+     and tab rows run edge to edge; each page gives its own content the gutter
+     it needs. The full-screen .app-page-panel dialogs are separate and keep
      their own 16px. */
-  padding: 10px;
+  padding: 0;
   min-width: 0;
   box-shadow: 0 22px 54px rgba(116, 85, 18, 0.18);
 }
-/* Mail, Media, and Calendar manage their own full-height, edge-to-edge layout —
-   keep them flush to the window-border (no buffer). */
-#mailMainPage.planner-column,
-#mediaMainPage.planner-column,
-#watchMainPage.planner-column,
-#planMainPage.planner-column { padding: 0; }
 
 .side-stack {
   width: 100%;
@@ -12734,6 +12728,9 @@ body[data-theme="dark"] .watch-provider-link:hover {
 /* Calendar-page Tasks bell — opens the Tasks overlay; a red dot when tasks are
    due, overdue, or chores are pending (fed by updateDoNotifCount). */
 .plan-tasks-btn { position: relative; flex: 0 0 auto; }
+/* Shown only by the Bottom-up layout's rules: the bar's "+" and the day list's
+   start-time-only label. */
+.plan-bar-add, .plan-agenda-start { display: none; }
 .plan-tasks-btn.has-notif-dot::after {
   content: ""; position: absolute; top: 3px; right: 3px;
   width: 8px; height: 8px; border-radius: 50%;
@@ -23807,6 +23804,12 @@ body:has(#overflowMainPage:not([hidden])) .travel-page { flex: 1; min-height: 0;
 
 /* Meal Plan page: recipe notifications (same shape as .do-notif-*) */
 .eat-top-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+/* No buffer inside the window (2026-11-30): the day tabs' line runs edge to
+   edge and the meal columns scroll right to the border; the content keeps a
+   10px gutter of its own. */
+[data-section="mealPrep"] .eat-top-row { padding: 6px 8px 0; }
+[data-section="mealPrep"] .day-slots-carousel > .meal-plan-column { padding-inline: 10px; box-sizing: border-box; }
+[data-section="mealPrep"] .planner-day-panel > :not(.day-slots-carousel) { padding-inline: 10px; }
 /* overflow-y:hidden stops the browser from computing overflow-y as `auto`
    (which it does whenever overflow-x is `auto`) and adding a pointless vertical
    scrollbar to the day-of-week tab strip. */
@@ -26629,6 +26632,11 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   position: relative;
   min-width: 0;
 }
+/* No buffer inside the window (2026-11-30): the photo grid runs edge to edge,
+   like the Photos app; the head, notes and month names keep a 10px gutter. */
+#photosMainPage .photos-head { padding: 10px 10px 0; }
+#photosMainPage :is(.photos-note, .photos-empty) { padding-inline: 10px; }
+#photosMainPage .photos-month { padding-left: 10px; padding-right: 10px; }
 .photos-canvas {
   position: relative;
   width: 100%;
@@ -27316,12 +27324,15 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
    (the Meal Plan day tabs' look); Transactions without a title or a box, one
    tools row that tucks away while scrolling down, pinned day dates, a red
    underline for charges still to review; a clean transaction card. */
+/* The window has no inner buffer (2026-11-30): the bar runs edge to edge from
+   the window's top, and the tab body keeps a 10px gutter of its own. */
 .fin-tabbar {
-  position: sticky; top: -10px; z-index: 6;
-  margin: 0 -10px; padding: 10px 10px 0;
+  position: sticky; top: 0; z-index: 6;
+  margin: 0; padding: 0;
   background: var(--window-bg);
 }
-.fin-panel > .fin-tabbar:first-child { margin-top: -10px; }
+.fin-tab-body { padding: 0 10px 10px; }
+.fin-panel > .fin-stale-banner { margin: 10px 10px 0; }
 .fin-tabbar .fin-tabs {
   position: relative; top: auto; z-index: auto;
   display: flex; gap: 0; padding: 0; border-radius: 0; overflow: hidden;
@@ -27358,14 +27369,14 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .fin-txns { display: flex; flex-direction: column; }
 .fin-txn-tools {
   position: sticky; z-index: 5;
-  top: calc(var(--fin-bar-h, 54px) - 10px);
+  top: calc(var(--fin-bar-h, 54px));
   display: flex; align-items: center; gap: 8px;
   margin: 0 -10px; padding: 8px 10px;
   background: var(--window-bg);
   transition: top 0.22s ease;
 }
 .fin-tools-tucked .fin-txn-tools,
-.fin-txn-tools.is-tucked { top: calc(var(--fin-bar-h, 54px) - 10px - var(--fin-tools-h, 56px)); }
+.fin-txn-tools.is-tucked { top: calc(var(--fin-bar-h, 54px) - var(--fin-tools-h, 56px)); }
 .fin-txn-tools .fin-txn-search {
   flex: 1 1 auto; min-width: 0; height: 40px; min-height: 40px; box-sizing: border-box;
   padding: 0 12px; border: 2px solid var(--window-border); border-radius: 12px;
@@ -27384,12 +27395,12 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .fin-txn-list { display: flex; flex-direction: column; }
 .fin-txns .fin-txn-day-head {
   position: sticky; z-index: 3;
-  top: calc(var(--fin-bar-h, 54px) - 10px + var(--fin-tools-h, 56px));
+  top: calc(var(--fin-bar-h, 54px) + var(--fin-tools-h, 56px));
   margin: 0 -10px; padding: 8px 12px 4px;
   background: var(--window-bg);
   transition: top 0.22s ease;
 }
-.fin-tools-tucked .fin-txns .fin-txn-day-head { top: calc(var(--fin-bar-h, 54px) - 10px); }
+.fin-tools-tucked .fin-txns .fin-txn-day-head { top: calc(var(--fin-bar-h, 54px)); }
 .fin-txns .fin-txn-row { padding: 9px 2px; font-size: 0.88rem; align-items: center; }
 .fin-txns .fin-txn-row.is-review .fin-txn-name {
   text-decoration: underline; text-decoration-color: #b3261e;
@@ -27574,6 +27585,9 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     --dock-lift: min(10px, var(--safe-top));
     --dock-top: calc(var(--safe-top) - var(--dock-lift) + var(--mini-player-h) + var(--dock-ticker-h));
     --bar-h: 64px;
+    /* The corner buttons' row: how far up from the screen's bottom edge, and how tall. */
+    --bu-corner-bottom: max(10px, calc(var(--safe-bottom) - 12px));
+    --bu-corner-h: 50px;
   }
   body.app-authed[data-controls="bottom"].has-bottom-dock { --dock-h: 0px; }
 
@@ -27626,13 +27640,38 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   body.app-authed[data-controls="bottom"] .topbar .brand-directory,
   body.app-authed[data-controls="bottom"] .topbar .account-tools {
     position: fixed;
-    bottom: max(10px, calc(var(--safe-bottom) - 12px));
+    bottom: var(--bu-corner-bottom);
     z-index: 60;
     pointer-events: auto;
   }
   body.app-authed[data-controls="bottom"] .topbar .brand-directory { left: 22px; right: auto; }
   body.app-authed[data-controls="bottom"] .topbar .account-tools { right: 22px; left: auto; }
   body.app-authed[data-controls="bottom"] .workspace { order: 1; }
+  /* The page name sits in the corner buttons' own row, centred on them
+     (Luke, 2026-11-30): pinned to the same line, its letters trimmed to cap
+     height and baseline so the script face's tall ascent doesn't lift it.
+     The view band takes the same box while the page menu is open, and the
+     header's place in the column is a fixed height either way, so opening the
+     menu doesn't nudge the page window. */
+  body.app-authed[data-controls="bottom"] .topbar .header-main { height: 44px; min-height: 44px; }
+  body.app-authed[data-controls="bottom"] .topbar .page-title-wrap {
+    position: fixed;
+    left: 84px;
+    right: 84px;
+    bottom: var(--bu-corner-bottom);
+    height: var(--bu-corner-h);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform: none;
+    pointer-events: none;
+  }
+  body.app-authed[data-controls="bottom"] .topbar .page-title-wrap[hidden] { display: none; }
+  body.app-authed[data-controls="bottom"] .topbar .page-title-wrap > * { pointer-events: auto; }
+  body.app-authed[data-controls="bottom"] .topbar #pageTitle { display: flex; align-items: center; max-width: 100%; }
+  body.app-authed[data-controls="bottom"] .topbar .page-title-wrap.is-view-band > #pageTitle { display: none; }
+  body.app-authed[data-controls="bottom"] .topbar .page-title-button { padding: 10px 12px; max-width: 100%; }
+  body.app-authed[data-controls="bottom"] .topbar :is(#pageTitleText, .view-band-name) { text-box: trim-both cap alphabetic; }
 
   /* Menus off the header open upward and stop under the dock. */
   body.app-authed[data-controls="bottom"] .topbar .app-menu {
@@ -27663,33 +27702,227 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   /* The landing list runs down between the corner buttons, so it needs no scroll. */
   body.app-authed[data-controls="bottom"]:has(#homeMainPage:not([hidden])) .app-shell { padding-bottom: 0; }
 
-  /* Calendar: the month name stays at the top of the page, under the dock, over
-     the calendar window (Luke, 2026-11-29); the header below keeps only the
-     page name and its corner buttons. */
-  body.app-authed[data-controls="bottom"]:has(#planMainPage:not([hidden])) {
-    --plan-month-label-h: 44px;
+  /* Date headers (Calendar's month, Finance's month, Meal Plan's week, Shop's
+     range, Exercise and Leisure's day) sit at the top of the page, under the
+     dock and over the page window (Luke, 2026-11-29 for the Calendar; every
+     page 2026-11-30). The row spans the whole gap between the dock and the
+     window, so its label sits centred in that space. The header below keeps
+     only the page name and its corner buttons. */
+  body.app-authed[data-controls="bottom"]:has(.topbar > .week-tools:not([hidden])) {
+    --bu-date-h: 40px;
   }
-  body.app-authed[data-controls="bottom"]:has(#planMainPage:not([hidden])) .week-tools.plan-mode {
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools:not([hidden]) {
     position: fixed;
     top: var(--dock-top);
     left: 14px;
     right: 14px;
     width: auto;
-    height: var(--plan-month-label-h);
+    height: calc(var(--bu-date-h) + var(--mini-player-gap));
+    box-sizing: border-box;
+    align-items: center;
     z-index: 30;
   }
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools:not([hidden]) .prep-window-copy { align-self: center; }
   /* The calendar's bar sits at the window's foot, so the window ends above the
      corner buttons rather than running behind them. */
-  body.app-authed[data-controls="bottom"] #planMainPage:not([hidden]) { margin-bottom: 26px; }
-  body.app-authed[data-controls="bottom"].has-mini-player:has(#planMainPage:not([hidden])) .app-shell {
-    padding-top: calc(var(--mini-player-h) + var(--dock-ticker-h) + var(--mini-player-gap) - var(--dock-lift) + var(--plan-month-label-h));
+  body.app-authed[data-controls="bottom"] #planMainPage:not([hidden]) { margin-bottom: 26px; box-shadow: none; }
+  body.app-authed[data-controls="bottom"].has-mini-player:has(.topbar > .week-tools:not([hidden])) .app-shell {
+    padding-top: calc(var(--mini-player-h) + var(--dock-ticker-h) + var(--mini-player-gap) - var(--dock-lift) + var(--bu-date-h));
   }
+
+  /* Calendar bar (Luke, 2026-11-30): ☰ and search on the left, + and the bell
+     on the right, the view picker and Today centred between them, wearing the
+     same ring and height as the square buttons. The "+" moved here from the
+     day list. */
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-cal-toolbar:not(.is-searching) .plan-view-actions { display: contents; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-cal-toolbar { gap: 6px; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-bar-add { display: grid; }
+  body.app-authed[data-controls="bottom"] #planMainPage :is(.plan-view-select, #planTodayBtn) {
+    height: 38px;
+    box-sizing: border-box;
+    border: 2px solid var(--window-border);
+    border-radius: var(--radius);
+    background-color: var(--window-bg);
+    color: var(--ink);
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-view-select { margin-left: auto; padding: 0 24px 0 10px; background-position: right 7px center; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-view-select:is(:focus, :focus-visible) { border-color: var(--window-border); }
+  body.app-authed[data-controls="bottom"] #planMainPage #planTodayBtn { margin-right: auto; padding: 0 12px; }
+  body.app-authed[data-controls="bottom"] #planMainPage :is(.plan-view-select, #planTodayBtn):hover { background-color: color-mix(in srgb, var(--accent-soft) 82%, #ffffff); }
+  /* Month view's day list: the header above the window names the selected
+     day, so the list has no date line or "+" of its own; each event is one
+     line — start time, then the title, cut with "…" — without calendar names
+     or the repeat mark (tap a row for the rest). */
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist-head { display: none; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist-rows { padding-top: 6px; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .plan-agenda-event { align-items: center; padding: 7px 14px; gap: 10px; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .plan-agenda-dot { margin-top: 0; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .plan-agenda-info { flex-direction: row; align-items: baseline; gap: 8px; flex: 1 1 auto; overflow: hidden; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .plan-agenda-start {
+    display: inline; flex: 0 0 auto;
+    font-size: 0.82rem; font-weight: 600; color: var(--muted);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+    min-width: 4.4em; /* titles line up in a column */
+  }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .plan-agenda-title { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist :is(.plan-agenda-event:not(.is-payday) .plan-agenda-time, .plan-event-recur) { display: none; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .is-payday .plan-agenda-time { flex: 0 0 auto; order: -1; font-weight: 600; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist-empty { padding: 6px 14px 14px; }
+
+  /* Finance (Luke, 2026-11-30): the month swipes — no ‹ › buttons, just the
+     small gray arrows hugging the month (News's cue), which still step it when
+     tapped (app.js bindWeekToolsSwipe) — and the Transactions · Budget ·
+     Accounts tabs along the window's foot, the underline on their top edge.
+     --fin-bar-at-foot tells finance-ui.js the bar no longer covers the top. */
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools.finance-mode { justify-content: center; gap: 2px; touch-action: pan-y; }
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools.finance-mode .prep-window-copy { flex: 0 1 auto; }
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools.finance-mode :is(#previousWeek, #nextWeek) {
+    width: 24px;
+    height: 32px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--muted);
+    opacity: 0.6;
+  }
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools.finance-mode :is(#previousWeek, #nextWeek) svg { width: 16px; height: 16px; stroke-width: 2.2; }
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools.finance-mode #weekLabel { transition: transform 0.12s ease; }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid { flex: 1 0 auto; display: flex; flex-direction: column; }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid > .fin-panel { flex: 1 0 auto; }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid .fin-panel > .fin-tabbar {
+    --fin-bar-at-foot: 1;
+    order: 99;
+    top: auto;
+    bottom: 0;
+    margin-top: auto;
+  }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid .fin-tabbar .fin-tabs {
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid .fin-tabbar .fin-tabs::after { bottom: auto; top: 0; }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid .fin-tab-body { padding-top: 10px; }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid .fin-tab-body[data-fin-tab-body="transactions"] { padding-top: 0; }
+
+  /* Search boxes in a page's bar wear the same ring as the square buttons
+     beside them (Luke, 2026-11-30): Message, Listen and Watch. */
+  body.app-authed[data-controls="bottom"] :is(#mailMainPage, #mediaMainPage) .mail-topbar .mail-search-wrap,
+  body.app-authed[data-controls="bottom"] #watchMainPage .discover-head .discover-search-input {
+    height: 38px;
+    box-sizing: border-box;
+    border: 2px solid var(--window-border);
+    border-radius: var(--radius);
+    background: var(--window-bg);
+    box-shadow: none;
+  }
+  body.app-authed[data-controls="bottom"] :is(#mailMainPage, #mediaMainPage) .mail-topbar .mail-search-wrap { padding: 0 12px; margin: 0 6px; }
+  body.app-authed[data-controls="bottom"] #watchMainPage .discover-head .discover-search-input { padding: 0 12px; }
+  body.app-authed[data-controls="bottom"] :is(#mailMainPage, #mediaMainPage) .mail-topbar .mail-search-wrap:focus-within,
+  body.app-authed[data-controls="bottom"] #watchMainPage .discover-head .discover-search-input:focus { border-color: var(--accent); box-shadow: none; }
+
+  /* Message (Luke, 2026-11-30): the Messages | Mail tabs along the window's
+     foot, Mail's bar (☰, search, bell) just above them, and the newest mail at
+     the bottom, beside the bar — the list reads oldest → newest down the
+     screen (app.js scrollMailListToNewest opens it scrolled to the newest). */
+  body.app-authed[data-controls="bottom"] #mailMainPage .message-tabs {
+    order: 2;
+    border-bottom: 0;
+    border-top: 1px solid var(--line);
+    padding: 0 12px;
+  }
+  body.app-authed[data-controls="bottom"] #mailMainPage .message-tab { border-bottom: 0; border-top: 2px solid transparent; }
+  body.app-authed[data-controls="bottom"] #mailMainPage .message-tab.is-active { border-top-color: var(--accent); }
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-topbar {
+    order: 2;
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-list-panel { display: flex; flex-direction: column; }
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-list { display: flex; flex-direction: column-reverse; margin-top: auto; flex: 0 0 auto; }
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-list-toolbar {
+    order: 2;
+    top: auto;
+    bottom: 0;
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-bulk-bar { order: 2; }
+  /* The folder menu opens over the list, ending at the bar. */
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-layout { position: relative; }
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-sidebar.is-expanded { top: 0; bottom: 0; height: auto; }
+  /* Messages: conversations read oldest → newest down the screen too, sitting
+     at the bottom when there are few; a conversation's messages already run
+     that way, and settle at the bottom by the box. */
+  body.app-authed[data-controls="bottom"] #mailMainPage .msg-conv-list { flex-direction: column-reverse; margin-top: auto; }
+  body.app-authed[data-controls="bottom"] #mailMainPage .msg-thread-list > :first-child { margin-top: auto; }
+
+  /* Listen (Luke, 2026-11-30): the same order — the panel's tab row (Shows /
+     Recent / Saved, Discover / Saved / Library, the books' stores, Radio's
+     row) at the window's foot, the bar (☰, search, bell) just above it. The
+     bar floats over a gap left above the tab row, so each panel keeps its own
+     tab row in its own markup. */
+  body.app-authed[data-controls="bottom"] #mediaMainPage {
+    --bu-pbar-h: 51px;
+    --bu-tabs-h: 0px;
+  }
+  body.app-authed[data-controls="bottom"] #mediaMainPage:has(#mediaContent > :not([hidden]) > .podcast-playlist-bar) { --bu-tabs-h: 44px; }
+  body.app-authed[data-controls="bottom"] #mediaMainPage .article-page-inner { position: relative; }
+  body.app-authed[data-controls="bottom"] #mediaMainPage .media-topbar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: var(--bu-tabs-h);
+    height: var(--bu-pbar-h);
+    box-sizing: border-box;
+    z-index: 25;
+    background: var(--window-bg);
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  body.app-authed[data-controls="bottom"] #mediaMainPage:not(:has(#mediaContent > :not([hidden]) > .podcast-playlist-bar)) .article-layout { padding-bottom: var(--bu-pbar-h); }
+  body.app-authed[data-controls="bottom"] #mediaMainPage #mediaContent > :not([hidden]) > .podcast-playlist-bar {
+    order: 99;
+    height: var(--bu-tabs-h);
+    box-sizing: border-box;
+    margin-top: var(--bu-pbar-h);
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+    flex: 0 0 auto;
+  }
+  /* The folder menu stops at the bar. */
+  body.app-authed[data-controls="bottom"] #mediaMainPage .article-sidebar { height: auto; bottom: calc(var(--bu-tabs-h) + var(--bu-pbar-h)); }
+
+  /* Watch (Luke, 2026-11-30): its bar (☰, search, filter) along the window's
+     foot, staying there as the list scrolls. Watch keeps its lists in the ☰
+     menu, so there's no tab row under it. */
+  body.app-authed[data-controls="bottom"] #watchMainPage .watch-page-panel { padding-bottom: 0; }
+  body.app-authed[data-controls="bottom"] #watchMainPage .discover-head {
+    order: 99;
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: auto -14px 0;
+    padding: 6px 8px;
+    background: var(--window-bg);
+    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  /* The ☰ menu stops at the bar, so the bar's ☰ can close it. */
+  body.app-authed[data-controls="bottom"] #watchMainPage .article-sidebar { height: auto; bottom: 51px; }
+  body.app-authed[data-controls="bottom"] #watchMainPage .discover-filter-menu { top: auto; bottom: calc(100% + 6px); }
 
   /* Windows over a page start under the dock (their bottoms follow --dock-h). */
   body.app-authed[data-controls="bottom"] :is(.meal-trash-overlay, .shop-move-sheet, .plan-detail, .ai-chat-panel, .priority-overlay, .fin-review-overlay, .wx-map-overlay) { top: var(--dock-top); }
 
   /* Floating bits that rode above the dock ride above the header instead. */
-  body.app-authed[data-controls="bottom"].has-bottom-dock :is(.voice-mic-btn, .voice-toast, .mail-toast, .sync-status) { bottom: calc(var(--safe-bottom) + var(--bar-h) + 16px); }
+  body.app-authed[data-controls="bottom"].has-bottom-dock :is(.voice-mic-btn, .voice-toast, .mail-toast) { bottom: calc(var(--safe-bottom) + var(--bar-h) + 16px); }
+  /* The save status sits in the header row,
+     centred over the page name, under the window: the window's foot is
+     where the pages' own bars now live (2026-11-30). */
+  body.app-authed[data-controls="bottom"].has-bottom-dock .sync-status { bottom: calc(var(--bu-corner-bottom) + var(--bu-corner-h) - 12px); right: auto; left: 50%; transform: translateX(-50%); }
   body.app-authed[data-controls="bottom"] .recipe-timer-widget { bottom: calc(var(--safe-bottom) + var(--bar-h) + 16px); }
 }
 /* ══ end Bottom-up layout ══ */
