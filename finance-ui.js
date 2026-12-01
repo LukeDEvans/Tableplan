@@ -12,7 +12,7 @@ import { matchReceipts, receiptStatus, RECEIPT_STATUS_LABEL, receiptAutoSplit } 
 import { duplicateMap } from './receipt-duplicates.js';
 import { receiptOnlyPurchases, carryReceiptRowAnnotations, isReceiptRowId, receiptIdFromRow } from './finance-evidence.js';
 import { financeOwedLedger, suggestSettlement, oweLabel, owedByLabel } from './finance-settle.js';
-import { merchantDecision, guessForMerchant, guessForLine, splitFromLines, addCount, itemKey, cleanMerchantName, lineFilesItself, categoryForKind, ITEM_PREFIX, AI_PREFIX } from './finance-guess.js';
+import { merchantDecision, guessForMerchant, guessForLine, splitFromLines, addCount, itemKey, cleanMerchantName, financeMerchantFilterKey, lineFilesItself, categoryForKind, ITEM_PREFIX, AI_PREFIX } from './finance-guess.js';
 import { subscriptionReview, cashForecast, everydaySpendPerDay, goalProgress } from './finance-plan.js';
 import { TAX_KINDS, taxLabel, taxTagFor, taxYearSummary, taxYearCsv, tripCandidates, tripCharges } from './finance-tags.js';
 import { upcomingReturns, returnReminderInstances } from './receipt-returns.js';
@@ -2242,7 +2242,7 @@ function openFinanceTxnFilter() {
   const oldest = dates[0] || "";
   const today = new Date().toISOString().slice(0, 10);
   const merchantLabel = () => {
-    const t = allTxns.find((x) => financeMerchantKey(x.description || "") === f.merchant);
+    const t = allTxns.find((x) => financeMerchantFilterKey(x.description || "") === f.merchant);
     const n = t?.displayName || "";
     return (n.includes(" - ") ? n.slice(0, n.indexOf(" - ")) : n) || "This merchant";
   };
@@ -4647,7 +4647,7 @@ function renderFinancePage() {
   const receiptMonthRows = receiptRows.filter((t) => (t.posted || "").slice(0, 7) === monthKey);
   let shownTxns = (query || hasRange || f.merchant ? [...allTxns, ...receiptRows] : [...monthTxns, ...receiptMonthRows])
     .sort((x, y) => (y.posted || "").localeCompare(x.posted || "")); // receipt rows slot in by date
-  if (f.merchant) shownTxns = shownTxns.filter((t) => financeMerchantKey(t.description || "") === f.merchant);
+  if (f.merchant) shownTxns = shownTxns.filter((t) => financeMerchantFilterKey(t.description || "") === f.merchant);
   if (f.from) shownTxns = shownTxns.filter((t) => (t.posted || "").slice(0, 10) >= f.from);
   if (f.to) shownTxns = shownTxns.filter((t) => (t.posted || "").slice(0, 10) && (t.posted || "").slice(0, 10) <= f.to);
   if (query) shownTxns = shownTxns.filter((t) => `${t.description || ""} ${t.displayName || ""}`.toLowerCase().includes(query));
@@ -4960,7 +4960,7 @@ function renderFinancePage() {
     const head = `
       <div class="fin-txn-card-head">
         <div class="fin-txn-card-title">
-          <button class="fin-txn-card-merchant fin-link-text" type="button" data-fin-action="filter-merchant" data-key="${escapeHtml(merchantKey)}" title="Show only ${escapeHtml(merchantName)}">${escapeHtml(merchantName)}</button>
+          <button class="fin-txn-card-merchant fin-link-text" type="button" data-fin-action="filter-merchant" data-key="${escapeHtml(financeMerchantFilterKey(raw))}" title="Show only ${escapeHtml(merchantName)}">${escapeHtml(merchantName)}</button>
           ${currentNote ? `<span class="fin-txn-card-note-sub">${escapeHtml(currentNote)}</span>` : ""}
         </div>
         ${evidenceMarks({ receiptBtn: receiptMark, accountId: t.isManual ? "" : t.accountId, accountName: t.isManual ? "" : financeAccountName(t.accountId, t.account) })}
@@ -5175,7 +5175,7 @@ function renderFinancePage() {
       </div>` : "";
   // What a tap on a category or a merchant name narrowed the list to.
   const scopeChips = [
-    f.merchant ? { key: "merchant", text: (() => { const t = [...allTxns, ...receiptRows].find((x) => financeMerchantKey(x.description || "") === f.merchant); const n = t ? financeTxnRowName(t, receiptFits) : ""; return (n.includes(" - ") ? n.slice(0, n.indexOf(" - ")) : n) || "This merchant"; })() } : null,
+    f.merchant ? { key: "merchant", text: (() => { const t = [...allTxns, ...receiptRows].find((x) => financeMerchantFilterKey(x.description || "") === f.merchant); const n = t ? financeTxnRowName(t, receiptFits) : ""; return (n.includes(" - ") ? n.slice(0, n.indexOf(" - ")) : n) || "This merchant"; })() } : null,
     f.account ? { key: "account", text: financeAccountName(f.account) || "This account" } : null,
     f.kind.startsWith("cat:") ? { key: "kind", text: financeTxnLabelShortName(f.kind) } : null,
     f.kind.startsWith("group:") ? { key: "kind", text: (state.financeBudgetGroups || []).find((g) => g.id === f.kind.slice(6))?.label || "Group" } : null,
