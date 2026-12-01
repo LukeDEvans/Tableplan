@@ -346,6 +346,7 @@ return {
       externalId: receipt.externalId || "",
       financeTxnId: receipt.financeTxnId || "",
       tip: number(receipt.tip),
+      tax: number(receipt.tax),
       last4: receipt.paymentLast4 || "",
       accountId: receipt.accountId || "",
       orderNumber: receipt.orderNumber || "",

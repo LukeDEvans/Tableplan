@@ -463,6 +463,9 @@ export function createGroceriesModule(deps) {
   const financeAccountChoices = deps.financeAccountChoices || (() => []);
   const financeReceiptInfo = deps.financeReceiptInfo || (() => null);
   const householdMemberList = deps.householdMemberList || (() => []);
+  // Where items were put by hand, remembered by Finance so they sort themselves next time.
+  const rememberItemCategories = deps.rememberItemCategories || (() => 0);
+  const afterReceiptSaved = deps.afterReceiptSaved || (() => {});
   const {
     state, elements, persist, meals, prepDays, getActiveAppArea, getAuthSession, getPendingMealIngredientSelection, getPendingAutoRuleIngredientSelection, clearPendingMealIngredientSelection, clearPendingAutoRuleIngredientSelection, activeRecipes, applyScanImageAction, canUseLocalBackend, isLocalDevHost, chooseIngredientForPendingAutoRule, chooseIngredientForPendingMeal, closeFloatingMenus, closeFloatingMenusOnPageScroll, closeFolderMenu, closeSettingsMenu, combinedMealSectionsForWeek, dailyDozenCategories, dailyDozenItemKey, dateFromWeekKey, dateKeyFromDate, escapeHtml, fileToDataUrl, formatShortDate, formatWeekRange, getScanContent, groceryRecipeForSlot, maybeWriteCloudSnapshot, mealKeysForDay, mealSlotsForWeek, normalizeIngredients, openRecipeDialog, parseIngredientLine, prepareScanImage, priceObservationAgeDays, recipeForSlot, recordDeletion, renderDailyDozen, renderIngredientSuggestions, renderScanImagePreviews, retainScanImageEdits, scaleIngredientAmount, scaledIngredientToText, sectionScope, setWeekToolsMode, showInventoryApp, showMailToast, showShopApp, slotEntries, storeDirectionsUrl, trackUsage, updateTabIndicator, weekKey, weekState, inventoryItemList, renderInventoryPage, isNativeApp, getHomeLocation, getFreshAccessToken, recognizeReceiptText, isStateReady, handOff, loadReceiptDocumentBytes,
   } = deps;
@@ -1781,6 +1784,11 @@ function saveReceiptEdit(event) {
   const oldLineItemIds = new Set(
     ((state.receipts || []).find((r) => r.id === editingReceiptId)?.lineItems || []).map((li) => li.id)
   );
+  // Items given a budget category here are remembered (Luke, 2026-12-01).
+  const before = new Map(((state.receipts || []).find((r) => r.id === editingReceiptId)?.lineItems || []).map((li) => [li.id, li.budgetCategory || ""]));
+  const placed = receipt.lineItems
+    .filter((li) => li.budgetCategory && li.budgetCategory !== before.get(li.id))
+    .map((li) => ({ name: li.normalizedName || li.rawText, label: li.budgetCategory }));
   state.receipts = normalizeReceipts((state.receipts || []).map((r) => r.id === editingReceiptId ? receipt : r));
   // Email / browser-extension receipts (Amazon orders etc.) live in the same list
   // for Finance but don't teach the grocery catalog or price history.
@@ -1805,10 +1813,12 @@ function saveReceiptEdit(event) {
       ...receipt.lineItems.map((li) => li.normalizedName)
     ]);
   }
+  try { if (placed.length) rememberItemCategories(placed); } catch { /* Finance not loaded */ }
   persist();
   maybeWriteCloudSnapshot({ force: true }).catch(() => {});
   renderShopReceipts();
   closeReceiptEditView();
+  try { afterReceiptSaved(); } catch { /* the page behind redraws on its own later */ }
   // A receipt that needed a look goes into Inventory once it's been saved.
   addReceiptsToPantry([receipt.id]);
 }

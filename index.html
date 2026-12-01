@@ -2714,7 +2714,7 @@
           <div id="shopReceiptsList"></div>
         </div>
         <div id="shopReceiptsEditView" hidden>
-          <div class="panel-head">
+          <div class="panel-head rcpt-edit-head">
             <button class="icon-btn" type="button" id="shopReceiptEditBackBtn" title="Back to receipts" aria-label="Back to receipts">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
             </button>
@@ -2754,10 +2754,10 @@
             </div>
             <div class="receipt-line-heading rcpt-edit-items-head">
               <strong id="editReceiptItemsTitle">Items</strong>
-              <button class="secondary-btn compact-btn" id="addEditReceiptLineBtn" type="button">Add item</button>
+              <button class="icon-btn rcpt-edit-add" id="addEditReceiptLineBtn" type="button" title="Add item" aria-label="Add item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
             </div>
             <div class="rcpt-edit-items" id="editReceiptLineList"></div>
-            <div class="dialog-actions">
+            <div class="dialog-actions rcpt-edit-foot">
               <button class="danger-btn" id="deleteReceiptBtn" type="button">Delete receipt</button>
               <button class="primary-btn" type="submit">Save changes</button>
             </div>

@@ -110,6 +110,21 @@ describe("splitFromLines", () => {
   it("discount lines are spread, not categorized", () => {
     expect(splitFromLines([{ price: 10, label: FOOD }, { price: -2, label: "" }, { price: 10, label: BOOZE }], 18)).toEqual([{ label: FOOD, amount: 9 }, { label: BOOZE, amount: 9 }]);
   });
+  it("puts the sales tax on the taxed items only when groceries aren't taxed (Luke, 2026-12-01)", () => {
+    // $40 of groceries (untaxed) + $20 of household goods; $1.61 tax = 8.05% of the $20.
+    const p = splitFromLines([{ price: 40, label: FOOD }, { price: 20, label: OUT }], 61.61, { tax: 1.61, untaxed: (l) => l === FOOD });
+    expect(p).toEqual([{ label: FOOD, amount: 40 }, { label: OUT, amount: 21.61 }]);
+  });
+  it("falls back to spreading the tax when the rate doesn't fit (some food was taxed)", () => {
+    // $3 tax on $10 of taxed items would be 30%: spread over everything instead.
+    const p = splitFromLines([{ price: 40, label: FOOD }, { price: 10, label: OUT }], 53, { tax: 3, untaxed: (l) => l === FOOD });
+    expect(p).toEqual([{ label: FOOD, amount: 42.4 }, { label: OUT, amount: 10.6 }]);
+  });
+  it("tax on taxed items, then a discount spread over everything, still adds up to the charge", () => {
+    const p = splitFromLines([{ price: 40, label: FOOD }, { price: 20, label: OUT }, { price: -5, label: "" }], 56.61, { tax: 1.61, untaxed: (l) => l === FOOD });
+    expect(p.reduce((s, x) => s + x.amount, 0)).toBeCloseTo(56.61, 5);
+    expect(p.find((x) => x.label === OUT).amount).toBeGreaterThan(20 * 56.61 / 61.61); // carries the tax
+  });
   it("null when a priced line has no category", () => {
     expect(splitFromLines([{ price: 3, label: FOOD }, { price: 4, label: "" }], 7)).toBeNull();
     expect(splitFromLines([{ price: 3, label: FOOD }], 0)).toBeNull();

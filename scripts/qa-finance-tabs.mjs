@@ -96,6 +96,7 @@ async function run(browser, { width, height, dark }) {
         { id: "a2", owner: "Joint", name: "U.S. Bank — Visa", kind: "debt", linkedId: "B-CARD" },
       ],
       financeBudgetGroups: groups,
+      financeTxnRules: {}, // each width starts with no item memory
       financeTxnLabels: { T1: "cat:fin-group-needs:groc", T6: "cat:fin-group-needs:groc", T8: "cat:fin-group-needs:util", T3: "cat:fin-group-wants:dine" },
       financeRecurring: [{ id: "b1", merchantKey: "verizon wireless", name: "Verizon Wireless", lineItemKey: "", expectedDay: 28, lastAmount: 80, lastSeen: "2026-01-28", active: true }],
       receipts: [{ id: "r-new", storeName: "Kowalski's Market", purchaseDate: todayKey, total: 41.25, source: "scan", lineItems: [{ id: "l1", rawText: "Bread", normalizedName: "Bread", totalPrice: 6.5 }, { id: "l2", rawText: "Coffee", normalizedName: "Coffee", totalPrice: 34.75 }] }],
@@ -240,14 +241,51 @@ async function run(browser, { width, height, dark }) {
   check(rcCard.mark && !rcCard.link, `a receipt row's card opens the receipt from the mark at its top right, no View Receipt link (${JSON.stringify(rcCard)})`);
   check(!rcCard.note, "no 'Counted in your budget' note");
   check(!rcCard.rowMark && !rcCard.waiting, "list rows have no receipt mark and no 'waiting' bubble");
+  // Sorted by items, not as a whole (Luke, 2026-12-01): no category dropdown on a
+  // receipt's card; each item says where it's sorted.
+  const sortedBefore = await page.evaluate(() => {
+    const c = document.querySelector(".fin-txn-card");
+    return { select: Boolean(c.querySelector("select.fin-txn-label")), cats: [...c.querySelectorAll(".fin-txn-card-item-cat")].map((e) => e.textContent.trim()) };
+  });
+  check(!sortedBefore.select, "a receipt's card has no category dropdown");
+  check(sortedBefore.cats.length === 2 && sortedBefore.cats.every((t) => t === "Not sorted" || t.endsWith("?")), `each item says it isn't sorted yet (${sortedBefore.cats.join(", ")})`);
   // An item on the card opens that item in the receipt editor (Luke, 2026-12-01).
   await page.click('.fin-txn-card [data-fin-action="open-receipt-item"]');
   const itemOpen = await page.waitForSelector("#receiptItemDialog[open]", { timeout: 5000 }).then(() => page.$eval("#receiptItemName", (e) => e.value)).catch(() => "");
   check(itemOpen === "Bread", `tapping an item opens it in the receipt editor (${itemOpen})`);
   await shot(page, "finance-item-open", tag);
-  await page.keyboard.press("Escape");
-  await page.click("#shopReceiptEditCloseBtn").catch(() => {});
-  await page.waitForTimeout(300);
+  // Sort both items into Groceries in the editor and save: the purchase follows its items.
+  await page.selectOption("#receiptItemBudget", "cat:fin-group-needs:groc");
+  await page.click("#receiptItemDoneBtn");
+  await page.click("#editReceiptLineList .rcpt-edit-item:nth-child(2)");
+  await page.waitForSelector("#receiptItemDialog[open]");
+  await page.selectOption("#receiptItemBudget", "cat:fin-group-needs:groc");
+  await page.click("#receiptItemDoneBtn");
+  const pinned = await page.evaluate(() => {
+    const view = document.getElementById("shopReceiptsEditView");
+    const head = view.querySelector(".rcpt-edit-head").getBoundingClientRect();
+    const foot = document.querySelector("#receiptEditForm > .rcpt-edit-foot").getBoundingClientRect();
+    const del = document.getElementById("deleteReceiptBtn").getBoundingClientRect();
+    const save = document.querySelector("#receiptEditForm button[type=submit]").getBoundingClientRect();
+    return { headTop: Math.round(head.top), footBottom: Math.round(foot.bottom), vh: window.innerHeight, sameRow: Math.abs(del.top - save.top) < 4, saveRight: save.right > del.right && window.innerWidth - save.right < 40, plus: document.getElementById("addEditReceiptLineBtn").textContent.trim() === "" };
+  });
+  check(pinned.sameRow && pinned.saveRight, `Delete on the left and Save on the right, one row (${JSON.stringify(pinned)})`);
+  check(pinned.footBottom >= pinned.vh - 40 && pinned.headTop < 60, `the editor's top and bottom bars are pinned (${JSON.stringify(pinned)})`);
+  check(pinned.plus, "Add item is a + button");
+  await shot(page, "finance-editor-sorted", tag);
+  await page.click("#receiptEditForm button[type=submit]");
+  await page.waitForTimeout(400);
+  await page.click("#closeShopReceiptsBtn").catch(() => {}); // saving returns to the receipts list
+  await page.waitForTimeout(400);
+  if (!(await page.$(".fin-txn-card"))) { await page.click('.fin-txn-row.is-receipt-only'); await page.waitForTimeout(400); }
+  const sortedAfter = await page.evaluate(() => {
+    const c = document.querySelector(".fin-txn-card");
+    return { facts: c?.textContent.includes("Groceries"), cats: [...(c?.querySelectorAll(".fin-txn-card-item-cat") || [])].map((e) => e.textContent.trim()) };
+  });
+  check(sortedAfter.facts && sortedAfter.cats.every((t) => /Groceries/.test(t) && !t.endsWith("?")), `sorting the items files the purchase (${JSON.stringify(sortedAfter)})`);
+  const memory = await page.evaluate(() => window.__liveQA.financeStateForQa?.("financeTxnRules") || null);
+  if (memory) check(Object.keys(memory).some((k) => k.startsWith("item:") && /bread/.test(k)), "where Bread went is remembered");
+  await shot(page, "finance-items-sorted", tag);
   check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways scroll (Transactions)");
 
   // Budget
