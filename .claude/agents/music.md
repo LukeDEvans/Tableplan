@@ -68,11 +68,14 @@ There are **two unrelated "music" things** in this repo:
   LISTEN_SEARCH_DESIGN.md): Listen's top bar (`#mediaSearchInput`) is the only
   catalog search. While it holds text (`listenSearchActive`), the Music panel shows
   the results whatever tab is open (`runListenSearch` / `endListenSearch`;
-  `#listenSearchExtra` holds your podcasts & books and "Find podcasts and radio").
+  `#listenSearchExtra` holds podcasts, episodes, radio, books and your matches —
+  see the listen agent; since 2026-11-30 the Best result card is picked across
+  every kind by `listen-search-rank.js` and drawn in `#listenSearchBest`, and
+  `musicAppleResultsHtml` leaves it out of the music list).
   Music › Discover has **no** search bar of its own; Saved / Library / playlists
   keep theirs as a filter, and "Search all music" (`searchAllMusic`) fills the top
-  bar. Music results always come before podcasts and books. A **Best result** card
-  leads the results: Apple's first `topResults` hit (`bestMatch`, set in
+  bar. Outside Listen's search (or with only music) a **Best result** card
+  leads the music results: Apple's first `topResults` hit (`bestMatch`, set in
   `music-provider-applemusic.js` `search`), else `pickBestMusicResult`
   (`music-search-best.js`: an artist named like the query, an album, the first
   song) — never a fixed type order. Artist pages show Top songs (5, See all),

@@ -17994,8 +17994,6 @@ button.listen-card { appearance: none; -webkit-appearance: none; min-height: 0; 
   color: var(--text-muted, #888);
   line-height: 1.65;
 }
-.podcast-add-status { color: var(--text-muted, #888); font-size: 0.82rem; margin-top: 6px; }
-.podcast-add-status.is-error { color: #c0392b; }
 .podcast-search-results { margin-top: 6px; }
 .podcast-search-result {
   display: flex;
@@ -18035,75 +18033,7 @@ button.listen-card { appearance: none; -webkit-appearance: none; min-height: 0; 
 .podcast-result-meta { font-size: 0.75rem; color: var(--text-muted, #888); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .podcast-result-action { flex-shrink: 0; font-size: 0.75rem; font-weight: 600; color: var(--accent, #92400E); padding: 3px 8px; border: 1.5px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 6px; }
 .podcast-search-empty { padding: 20px; text-align: center; color: var(--text-muted, #888); font-size: 0.85rem; }
-.podcast-mode-toggle { padding: 8px 2px 0; }
 
-/* ─── Podcast Search tab ─────────────────────────────────────────────────── */
-.podcast-tab-search { display: flex; flex-direction: column; gap: 0; }
-.podcast-tab-search-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
-  position: sticky;
-  top: 0;
-  background: var(--paper, #fffdf8);
-  z-index: 1;
-}
-.podcast-tab-search-bar svg { stroke: var(--text-muted, #888); fill: none; stroke-width: 2; stroke-linecap: round; flex-shrink: 0; }
-.podcast-tab-search-input {
-  flex: 1;
-  border: none;
-  background: none;
-  font-size: 0.95rem;
-  color: var(--ink);
-  outline: none;
-  font-family: inherit;
-  padding: 0;
-}
-.podcast-tab-search-input::placeholder { color: var(--text-muted, #888); }
-.podcast-search-section-label {
-  padding: 10px 16px 4px;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted, #888);
-}
-#podcastTabSearchResults .podcast-search-result {
-  margin: 4px 12px;
-  width: calc(100% - 24px);
-}
-.podcast-search-mode-toggle {
-  display: flex;
-  gap: 0;
-  padding: 10px 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
-  background: var(--paper, #fffdf8);
-}
-.podcast-search-mode-btn {
-  flex: 1;
-  padding: 6px 0;
-  font-size: 0.82rem;
-  font-weight: 600;
-  font-family: inherit;
-  border: 1.5px solid color-mix(in srgb, var(--accent) 35%, transparent);
-  background: none;
-  color: var(--text-muted, #888);
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-.podcast-search-mode-btn:first-child { border-radius: 8px 0 0 8px; border-right-width: 0.75px; }
-.podcast-search-mode-btn:last-child  { border-radius: 0 8px 8px 0; border-left-width: 0.75px; }
-.podcast-search-mode-btn.is-active {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
-  color: var(--accent, #92400E);
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-}
-.podcast-search-mode-btn:hover:not(.is-active) {
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
-  color: var(--ink);
-}
 .link-btn { background: none; border: none; padding: 0; color: var(--accent, #92400E); font-size: 0.8rem; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .link-btn:hover { opacity: 0.75; }
 
@@ -27318,6 +27248,21 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 #mediaMusicPanel.is-listen-search { overflow-y: auto; -webkit-overflow-scrolling: touch; }
 #mediaMusicPanel.is-listen-search .music-mode-body { flex: none; overflow: visible; }
 #mediaMusicPanel.is-listen-search .listen-search-extra { flex: none; }
+/* One search across music, podcasts, radio and books (LISTEN_SEARCH_DESIGN.md §5):
+   the Best result card, then each kind of result ordered by how well it matched
+   (style.order from app.js) — the extra container's sections join the panel's column. */
+#mediaMusicPanel.is-listen-search > .listen-search-extra:not([hidden]) { display: contents; }
+#mediaMusicPanel.is-listen-search > .listen-search-best { flex: none; order: -1; }
+.listen-search-best .music-status { padding: 14px; }
+.listen-search-sec { flex: none; padding: 4px 12px 8px; min-width: 0; }
+.listen-search-sec .music-section-h { margin-left: 2px; margin-right: 2px; }
+.listen-search-sec .article-list, .listen-search-sec .music-list { margin-bottom: 4px; }
+.listen-search-list { display: flex; flex-direction: column; gap: 2px; }
+.listen-search-result.is-subscribed .podcast-result-action { color: var(--muted); border-color: var(--line); }
+.podcast-result-art.listen-book-art { width: 40px; height: 56px; margin: 0 6px; border-radius: 4px; }
+.listen-best-pill { flex: 0 0 auto; align-self: flex-start; margin-top: 4px; border: none; border-radius: 999px; padding: 8px 12px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; font-size: 0.8rem; cursor: pointer; white-space: nowrap; }
+.listen-best-pill:hover { filter: brightness(1.06); }
+@media (max-width: 420px) { .listen-best .music-best-art { width: 72px; height: 72px; } .listen-best { gap: 12px; } }
 
 /* ── Finance page cleanup (Luke, 2026-11-23) ─────────────────────────────────
    Tabs as their own opaque bar across the window top with a sliding underline
@@ -27723,9 +27668,9 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     z-index: 30;
   }
   body.app-authed[data-controls="bottom"] .topbar > .week-tools:not([hidden]) .prep-window-copy { align-self: center; }
-  /* The calendar's bar sits at the window's foot, so the window ends above the
-     corner buttons rather than running behind them. */
-  body.app-authed[data-controls="bottom"] #planMainPage:not([hidden]) { margin-bottom: 26px; box-shadow: none; }
+  /* The calendar's window ends where every other page's does (Luke,
+     2026-12-01 — it used to stop 26px short, above the corner buttons). */
+  body.app-authed[data-controls="bottom"] #planMainPage:not([hidden]) { box-shadow: none; }
   body.app-authed[data-controls="bottom"].has-mini-player:has(.topbar > .week-tools:not([hidden])) .app-shell {
     padding-top: calc(var(--mini-player-h) + var(--dock-ticker-h) + var(--mini-player-gap) - var(--dock-lift) + var(--bu-date-h));
   }
