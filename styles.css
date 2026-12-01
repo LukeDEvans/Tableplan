@@ -27668,9 +27668,9 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     z-index: 30;
   }
   body.app-authed[data-controls="bottom"] .topbar > .week-tools:not([hidden]) .prep-window-copy { align-self: center; }
-  /* The calendar's bar sits at the window's foot, so the window ends above the
-     corner buttons rather than running behind them. */
-  body.app-authed[data-controls="bottom"] #planMainPage:not([hidden]) { margin-bottom: 26px; box-shadow: none; }
+  /* The calendar's window ends where every other page's does (Luke,
+     2026-12-01 — it used to stop 26px short, above the corner buttons). */
+  body.app-authed[data-controls="bottom"] #planMainPage:not([hidden]) { box-shadow: none; }
   body.app-authed[data-controls="bottom"].has-mini-player:has(.topbar > .week-tools:not([hidden])) .app-shell {
     padding-top: calc(var(--mini-player-h) + var(--dock-ticker-h) + var(--mini-player-gap) - var(--dock-lift) + var(--bu-date-h));
   }
