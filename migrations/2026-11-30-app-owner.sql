@@ -48,3 +48,10 @@ exception when duplicate_object then null; end $$;
 insert into supabase_migrations.schema_migrations (version, name, statements, created_by)
 values ('20261130120000', 'app_owner', array['live_app_owners + live_is_app_owner(); restrictive owner policy on live_app_config; live_group_invites.role'], 'claude')
 on conflict do nothing;
+
+-- Applied 2026-12-01 (Claude, at Luke's request). Also tightened afterwards:
+-- only the service role writes owner rows (RLS already blocked app writes).
+revoke insert, update, delete, truncate, references, trigger on public.live_app_owners from authenticated, anon;
+revoke select on public.live_app_owners from anon;
+revoke execute on function public.live_is_app_owner() from anon, public;
+grant execute on function public.live_is_app_owner() to authenticated;
