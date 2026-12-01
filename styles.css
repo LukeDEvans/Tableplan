@@ -27871,3 +27871,29 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   body.app-authed[data-controls="bottom"] .recipe-timer-widget { bottom: calc(var(--safe-bottom) + var(--bar-h) + 16px); }
 }
 /* ══ end Bottom-up layout ══ */
+
+/* Settings › Admin › Households (2026-11-30): the owner's household manager. */
+.admin-hh-list { display: grid; }
+.admin-hh-list .admin-hh-row:first-child { border-top: 0; }
+.admin-hh-section { display: grid; gap: 8px; margin-top: 18px; }
+.admin-hh-section .settings-subheading { margin: 0; }
+.admin-hh-meta { margin: 0; }
+.admin-hh-status { margin: 0 0 8px; word-break: break-word; }
+.admin-hh-people { display: grid; }
+.admin-person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.admin-hh-people > .admin-person:first-child { border-top: 0; }
+.admin-person-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 160px; }
+.admin-person-name { font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
+.admin-person .settings-nav-row-meta { overflow-wrap: anywhere; }
+.admin-person.is-blocked .admin-person-name { color: var(--muted); text-decoration: line-through; }
+.admin-person-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.admin-person-role { width: auto; min-width: 0; padding: 6px 8px; }
+.admin-hh-delete { justify-self: start; }
