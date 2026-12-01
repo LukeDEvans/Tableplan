@@ -88,6 +88,21 @@ so flag changes to them (CLAUDE.md "Shared infrastructure — flag, don't silent
   `controls === "bottom"` — never by changing the base (Top-down) styles.
   `test/theme-layouts.test.js` enforces the CSS half; run `npm run qa:layouts` after
   any layout change (it checks Top-down on every page, then Bottom-up).
+- **(2026-11-30) Bottom-up, round 2 (all inside the Bottom-up block / `controls === "bottom"`):**
+  the page name sits in the corner buttons' own row, pinned to it and trimmed to cap
+  height (`text-box`), and the header's in-flow height is fixed, so the page menu
+  opening doesn't resize the window; **every date header** (the shared `.week-tools`:
+  Calendar, Finance, Meal Plan, Shop, Exercise, Leisure) sits above the window, centred
+  in the gap under the dock; Calendar's bar is ☰ 🔍 · view ▾ Today · + 🔔 (ringed like the
+  buttons), its month-view day list is one line per event (start time, title, "…", no
+  calendar names or ↻) and the header names the selected day; Message, Listen and Watch
+  have their bar at the window's foot with tabs (Messages|Mail, Listen's panel tabs)
+  under it, outlined search boxes, and Mail/Messages read oldest → newest down the
+  screen; Finance's tabs are at the foot and its month swipes (small gray hint arrows,
+  `bindWeekToolsSwipe`); the save status sits centred over the page name.
+- **(2026-11-30) No buffer inside page windows — the default for every page, both
+  layouts:** `.planner-column` has no padding; a page gives its own content a gutter
+  (bars and tab rows run edge to edge).
 - **(2026-11-29) Pages lists** (Pages, Household › Members can access, Global Pages) all
   come from `PAGE_ACCESS_GROUPS`, in page-menu order; a menu page with no row fails
   `test/architecture-page-groups.test.js`. Household: **Add/Edit** button; **Invite someone**

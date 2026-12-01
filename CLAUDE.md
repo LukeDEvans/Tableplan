@@ -132,6 +132,8 @@ found this way unless it's genuinely trivial.
 
 **Two layouts — Top-down and Bottom-up — both permanent (Luke, 2026-11-30).** Settings › Display › Layout picks Top-down (page header at the top, dock at the bottom — the original) or Bottom-up (header along the bottom of a phone screen, dock and its colour at the top). Luke is improving Bottom-up but must always be able to switch back, so **every Bottom-up change is scoped**: CSS only inside styles.css's "Bottom-up layout" block with every selector on `[data-controls="bottom"]` (`test/theme-layouts.test.js` fails otherwise), JS behind `controls === "bottom"`. Never restyle the base to get a Bottom-up result. A new page or header row must work in both — run `npm run qa:layouts` (Top-down on every page, then Bottom-up).
 
+**No buffer inside a page's window (Luke, 2026-11-30):** `.planner-column` has no padding — the default for every page, new ones included. Bars, tab rows and lists run to the window's border; give the page's own content the gutter it needs (usually 10px), as Shop, Finance (`.fin-tab-body`), Meal Plan and Photos do.
+
 **Settings windows:** the title, back arrow and ✕ stay pinned at the top (`.settings-window` on the dialog); no "Done" button at the bottom — ✕ closes.
 
 **Toggle switches:** the house toggle is `<input type="checkbox" class="live-toggle">` — a 36×20 pill with sliding knob, defined in styles.css (search "House toggle switch"). Use it for every new on/off control instead of inventing a style. Beware the `.recipe-form label` grid rule: labels containing a toggle must be added to its `:not(...)` exclusion list or laid out with their own flex row.

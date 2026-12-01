@@ -52,6 +52,7 @@ changes to Mail only.
 - **Data:** tables `mail_accounts` and `mail_sweep_state` (service role only — per-user
   state stays **out of `tableplan_states`** for egress). Client config in the `config`
   section: `mailAiSettings`, `mailMoveMemory`.
+- **(2026-11-30) Bottom-up layout:** Messages | Mail tabs along the window's foot, Mail's bar (☰, search, bell) just above, search box ringed like the buttons; the list reads oldest → newest down the screen and opens at the newest (`scrollMailListToNewest`); the list toolbar sits under the rows.
 
 ## Rules (from CLAUDE.md — do not drift)
 - **Every AI email feature has a toggle** in Mail → gear → Automation: add it to
