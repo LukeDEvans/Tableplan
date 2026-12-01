@@ -1,0 +1,107 @@
+# Merge Claude's PRs once every check is green, then start a TestFlight build
+# (Luke, 2026-11-30: "I don't want merges to keep being blocked"). Claude only
+# pushes a claude/... branch and opens the PR; GitHub does the merge, so it
+# works from any chat or device without a permission prompt.
+#
+# A PR is merged only when ALL of these hold:
+#   - its branch starts with claude/ and it targets main
+#   - it's open, not a draft, and has no "hold" label
+#   - "[deploy]" appears nowhere in its title or commit messages (deploys stay
+#     Luke's call — a [deploy] commit on main spends Netlify credits)
+#   - every check on its head commit (Netlify's previews aside) has finished as
+#     success, neutral or skipped
+#   - GitHub reports no merge conflict
+# Claude adds the "hold" label to any PR that needs Luke's OK first (database
+# authority flips, STATE_SCHEMA_VERSION bumps, auth, secrets — CLAUDE.md).
+#
+# After merging, a TestFlight build starts unless the PR only touched files that
+# never reach the phone (docs, tests, scripts, server functions, Claude/GitHub
+# config) or has a "no-testflight" label.
+name: Claude auto-merge
+
+on:
+  workflow_run:
+    workflows: ["CI", "iOS compile check"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  checks: read
+  statuses: read
+
+concurrency:
+  group: claude-auto-merge-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      startsWith(github.event.workflow_run.head_branch, 'claude/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge when everything is green
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const branch = context.payload.workflow_run.head_branch;
+            const sha = context.payload.workflow_run.head_sha;
+
+            const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", head: `${owner}:${branch}`, base: "main" });
+            const pr = prs[0];
+            if (!pr) { core.info(`No open PR from ${branch} into main.`); return; }
+            if (pr.head.sha !== sha) { core.info(`PR #${pr.number} has moved on to ${pr.head.sha}; its own checks will decide.`); return; }
+            if (pr.draft) { core.info(`PR #${pr.number} is a draft.`); return; }
+            const labels = pr.labels.map((l) => l.name);
+            if (labels.includes("hold")) { core.info(`PR #${pr.number} is on hold for Luke.`); return; }
+
+            // Never merge anything that would deploy.
+            const commits = await github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number: pr.number });
+            if ([pr.title, ...commits.map((c) => c.commit.message)].some((m) => (m || "").includes("[deploy]"))) {
+              core.info(`PR #${pr.number} carries [deploy]; deploys stay Luke's call.`);
+              return;
+            }
+
+            // Every check on the head commit must be finished and passing.
+            const runs = await github.paginate(github.rest.checks.listForRef, { owner, repo, ref: sha, per_page: 100 });
+            // Netlify's deploy-preview checks are left out: they finish on their own
+            // schedule (which wouldn't wake this workflow), and CI's production
+            // build already proves the site builds.
+            const isNetlify = (r) => (r.app?.slug || "").startsWith("netlify");
+            const others = runs.filter((r) => r.name !== "merge" && !isNetlify(r));
+            const pending = others.filter((r) => r.status !== "completed");
+            const bad = others.filter((r) => r.status === "completed" && !["success", "neutral", "skipped"].includes(r.conclusion));
+            const { data: combined } = await github.rest.repos.getCombinedStatusForRef({ owner, repo, ref: sha });
+            const statuses = combined.statuses.filter((s) => !s.context.toLowerCase().includes("netlify"));
+            const badStatus = statuses.filter((s) => s.state === "failure" || s.state === "error");
+            const pendingStatus = statuses.filter((s) => s.state === "pending");
+            if (pending.length || pendingStatus.length) { core.info(`Still running: ${[...pending.map((r) => r.name), ...pendingStatus.map((s) => s.context)].join(", ")}. The next completed run will try again.`); return; }
+            if (bad.length || badStatus.length) { core.info(`Not merging: ${[...bad.map((r) => `${r.name}=${r.conclusion}`), ...badStatus.map((s) => `${s.context}=${s.state}`)].join(", ")}`); return; }
+
+            // GitHub works out mergeability in the background; ask until it knows.
+            let full;
+            for (let i = 0; i < 6; i++) {
+              ({ data: full } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number }));
+              if (full.mergeable !== null) break;
+              await new Promise((r) => setTimeout(r, 5000));
+            }
+            if (!full.mergeable) { core.info(`PR #${pr.number} isn't mergeable (${full.mergeable_state}).`); return; }
+
+            await github.rest.pulls.merge({
+              owner, repo, pull_number: pr.number, sha, merge_method: "merge",
+              commit_title: `Merge #${pr.number}: ${pr.title}`.replaceAll("[deploy]", ""),
+              commit_message: "Merged by the Claude auto-merge workflow once every check passed.",
+            });
+            core.info(`Merged PR #${pr.number}.`);
+
+            // TestFlight, unless nothing that reaches the phone changed.
+            if (labels.includes("no-testflight")) { core.info("no-testflight label — skipping the build."); return; }
+            const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 });
+            const offPhone = /^(.*\.md$|\.claude\/|\.github\/|test\/|scripts\/|netlify\/functions\/|supabase\/|migrations\/|docs\/)/;
+            const reachesPhone = files.some((f) => !offPhone.test(f.filename));
+            if (!reachesPhone) { core.info("Only docs/tests/server/config changed — no TestFlight build."); return; }
+            await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: "ios-testflight.yml", ref: "main" });
+            core.info("Started the TestFlight build.");
