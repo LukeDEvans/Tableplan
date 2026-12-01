@@ -4344,6 +4344,9 @@ function setupDiagnostics() {
     listenPlayedForQa: (id) => { if (!localDevMode) return null; setPodcastEpisodePlayed(id, true); return true; },
     listenAddForQa: (id) => (localDevMode ? addEpisodeToMediaQueue(id) : null),
     listenProgressForQa: () => (localDevMode ? JSON.parse(JSON.stringify(state.podcastProgress || {})) : null),
+    // The queue tab, drawn now, and a paused-mid-play position (scripts/qa-listen-queue-bottom.mjs). Local dev only.
+    listenOpenQueueForQa: ({ resetOrder = false } = {}) => { if (!localDevMode) return null; if (resetOrder) { state.mediaAllPinnedOrder = []; try { localStorage.removeItem(QUEUE_HELD_KEY); } catch { /* private mode */ } persist(); } switchMediaTab("queue"); renderMediaAllList(); return true; },
+    listenSetPositionForQa: ({ id, position, duration } = {}) => { if (!localDevMode || !id) return null; state.podcastProgress = { ...(state.podcastProgress || {}), [id]: { ...(state.podcastProgress?.[id] || {}), position, duration, updatedAt: new Date().toISOString() } }; persist(); return true; },
     listenScopeForQa: () => (localDevMode ? { media: sectionScope("media"), listen: sectionScope("listen"), home: listenHomeScope(currentViewList()) } : null),
     watchSeedForQa: (items) => { if (!localDevMode) return null; state.watchItems = normalizeWatchItems(items); (items || []).forEach((i) => i?.id && unrecordDeletion("watchItems", i.id)); persist(); if (activeAppArea === "watch") { activeWatchCategory = "all"; expandedWatchItemId = null; renderWatchPlanner(); } return true; },
     // The Watch list and its removals as saved (scripts/qa-watch-panel.mjs). Local dev only.
@@ -36043,6 +36046,9 @@ function renderMediaAllList() {
   const nowId = queueNowId(items);         // …or, with nothing loaded, the one paused mid-play
   let html = "";
   let upNextEmitted = false;
+  // Bottom-up layout (Luke, 2026-12-01): the queue starts at the bottom, by the
+  // bar, and goes up — Now Playing lowest, then what plays next above it.
+  const bottomUp = document.body.dataset.controls === "bottom";
   items.forEach((e) => {
     const isPod = e.type === "podcast";
     const isArt = e.type === "article";
@@ -36050,9 +36056,11 @@ function renderMediaAllList() {
     const isMusic = e.type === "music";      // an album / song added with "Add to queue"
     const isResume = e.id === nowId;        // the "Now Playing" row (hoisted to top)
     // Section headers: "Now Playing" over the loaded item — or the one paused
-    // mid-play before the app was closed — and "Up Next" over the rest.
-    if (isResume) html += `<div class="playlist-section-head">Now Playing</div>`;
-    else if (!upNextEmitted) { html += `<div class="playlist-section-head">Up Next</div>`; upNextEmitted = true; }
+    // mid-play before the app was closed — and "Up Next" over the rest. In
+    // Bottom-up the list is drawn upward from the bar (column-reverse, like
+    // Mail), so each header comes after its rows in the markup to stay on top.
+    if (isResume && !bottomUp) html += `<div class="playlist-section-head">Now Playing</div>`;
+    else if (!isResume && !upNextEmitted) { upNextEmitted = true; if (!bottomUp) html += `<div class="playlist-section-head">Up Next</div>`; }
     const dur = (!isArt && !isBook && !isMusic) ? (e.duration || progress[e.id]?.duration || 0) : 0;
     const remain = (isResume && dur && progress[e.id]?.position) ? Math.max(0, dur - progress[e.id].position) : 0;
     const art = e.showArt
@@ -36092,7 +36100,9 @@ function renderMediaAllList() {
           </button>`}
       </div>
     </div>`;
+    if (isResume && bottomUp) html += `<div class="playlist-section-head">Now Playing</div>`;
   });
+  if (bottomUp && upNextEmitted) html += `<div class="playlist-section-head">Up Next</div>`;
   listEl.innerHTML = html;
 
   const rowType = (el) => el.closest("[data-all-type]")?.dataset.allType;

@@ -27864,6 +27864,12 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
     flex: 0 0 auto;
   }
+  /* The queue starts at the bottom, by the bar, and goes up, like Mail
+     (Luke, 2026-12-01): Now Playing lowest, Up Next stacked above it. A
+     column-reverse scroller opens at its bottom and stays anchored there as
+     the list re-renders; app.js puts each section head after its rows. */
+  body.app-authed[data-controls="bottom"] #mediaMainPage #mediaAllList { display: flex; flex-direction: column-reverse; }
+  body.app-authed[data-controls="bottom"] #mediaMainPage #mediaAllList > * { flex: 0 0 auto; }
   /* The folder menu stops at the bar. */
   body.app-authed[data-controls="bottom"] #mediaMainPage .article-sidebar { height: auto; bottom: calc(var(--bu-tabs-h) + var(--bu-pbar-h)); }
 
