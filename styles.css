@@ -27958,8 +27958,6 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .rcpt-edit-key-info { display: inline-flex; align-items: center; gap: 6px; overflow: visible; }
 .rcpt-edit-key-info > label { cursor: pointer; }
 .rcpt-edit-account-fixed { flex: 1 1 auto; min-width: 0; padding: 8px 0; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rcpt-edit-switch { display: grid; grid-template-columns: 7.2rem auto; align-items: center; gap: 10px; justify-content: start; cursor: pointer; }
-.rcpt-edit-switch .live-toggle { justify-self: start; }
 .rcpt-edit-pantry { justify-self: start; align-self: flex-start; }
 .rcpt-edit-pair { display: flex; gap: 8px; width: 100%; }
 .rcpt-edit-pair > input { flex: 1 1 0; min-width: 0; }
@@ -28011,3 +28009,11 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .fin-txn-mark:hover, .fin-txn-mark:focus-visible { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); outline: none; }
 /* A long receipt scrolls in place instead of "+ N more". */
 .fin-txn-card-items.is-scroll { max-height: 15.5rem; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-right: 4px; }
+/* Items on a transaction card open that item in the receipt editor (Luke, 2026-12-01). */
+button.fin-txn-card-item {
+  width: 100%; min-height: 0; margin: 0; padding: 6px 2px; border: none; border-radius: 0;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 6%, transparent);
+  background: none; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { background: color-mix(in srgb, var(--ink) 4%, transparent); outline: none; }
+.fin-txn-card-item-tag { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); font-size: 0.7rem; font-weight: 800; }

@@ -240,6 +240,14 @@ async function run(browser, { width, height, dark }) {
   check(rcCard.mark && !rcCard.link, `a receipt row's card opens the receipt from the mark at its top right, no View Receipt link (${JSON.stringify(rcCard)})`);
   check(!rcCard.note, "no 'Counted in your budget' note");
   check(!rcCard.rowMark && !rcCard.waiting, "list rows have no receipt mark and no 'waiting' bubble");
+  // An item on the card opens that item in the receipt editor (Luke, 2026-12-01).
+  await page.click('.fin-txn-card [data-fin-action="open-receipt-item"]');
+  const itemOpen = await page.waitForSelector("#receiptItemDialog[open]", { timeout: 5000 }).then(() => page.$eval("#receiptItemName", (e) => e.value)).catch(() => "");
+  check(itemOpen === "Bread", `tapping an item opens it in the receipt editor (${itemOpen})`);
+  await shot(page, "finance-item-open", tag);
+  await page.keyboard.press("Escape");
+  await page.click("#shopReceiptEditCloseBtn").catch(() => {});
+  await page.waitForTimeout(300);
   check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways scroll (Transactions)");
 
   // Budget
