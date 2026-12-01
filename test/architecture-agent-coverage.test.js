@@ -84,7 +84,9 @@ const SHARED_FILES = {
   "netlify/functions/accept-invite.js": "household invites (auth)",
   "netlify/functions/send-invite.js": "household invites (auth)",
   "netlify/functions/household-role.js": "household roles (auth): admin-checked role change",
-  "netlify/functions/admin-data.js": "admin",
+  "netlify/functions/admin-data.js": "admin: app owner's Users / Households tools",
+  "netlify/functions/_app-owner.js": "app owner check (auth): who may use the Admin tools",
+  "netlify/functions/_invite.js": "household invites (auth): shared by send-invite and admin-data",
 };
 
 // Cross-domain or agent-less state keys.

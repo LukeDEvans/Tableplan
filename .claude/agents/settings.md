@@ -22,7 +22,7 @@ so flag changes to them (CLAUDE.md "Shared infrastructure — flag, don't silent
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `theme.js`, `theme-dynamic.js`, `view-logo.js`, `assistant-connectors-ui.js`
+- files: `theme.js`, `theme-dynamic.js`, `view-logo.js`, `assistant-connectors-ui.js`, `cloud-snapshot-retention.js` (which cloud backups Restore Backup keeps)
 - state: `displayPrefs`, `themeMode`, `viewDisplayPrefs`
 
 ## Your scope (edit these)
@@ -88,6 +88,16 @@ so flag changes to them (CLAUDE.md "Shared infrastructure — flag, don't silent
   `controls === "bottom"` — never by changing the base (Top-down) styles.
   `test/theme-layouts.test.js` enforces the CSS half; run `npm run qa:layouts` after
   any layout change (it checks Top-down on every page, then Bottom-up).
+- **(2026-11-30) App owner ≠ household admin.** Only the app owner (a row in
+  `live_app_owners`, `isAppOwner()` in app.js, `_app-owner.js` on the server) gets Settings ›
+  Admin (Global Pages, Users, Households, Restore Backup, Beta), the Personal / Business
+  views and Apple Health; a household admin runs only their own household (Settings ›
+  Household) and is held to Global Pages. **Households** (owner): list → one household
+  (members' roles, Remove, Block / Allow sign-in, invites, Members can access, delete
+  when empty) and "Start a household" (invite as that household's admin). All changes go
+  through `admin-data.js` (owner-checked).
+- **(2026-11-30) Cloud backups** keep 24 newest + 48 hourly + 30 daily + 13 weekly
+  (`cloud-snapshot-retention.js`, ~100 rows ≈ 70 MB).
 - **(2026-11-30) Bottom-up, round 2 (all inside the Bottom-up block / `controls === "bottom"`):**
   the page name sits in the corner buttons' own row, pinned to it and trimmed to cap
   height (`text-box`), and the header's in-flow height is fixed, so the page menu
