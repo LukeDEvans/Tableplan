@@ -4,6 +4,9 @@
 <dict>
 	<!-- Shared with the Share Extension for the receipt share token (ShareTokenStore.swift). -->
 	<!-- Apple Health, read only, with background delivery (HEALTH_DESIGN.md §3). -->
+	<!-- Push (IOS_NOTIFICATIONS_DESIGN.md §6, CALLS_DESIGN.md §2). TestFlight and the App Store use production. -->
+	<key>aps-environment</key>
+	<string>production</string>
 	<key>com.apple.developer.healthkit</key>
 	<true/>
 	<key>com.apple.developer.healthkit.access</key>

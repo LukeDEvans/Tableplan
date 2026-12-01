@@ -19,3 +19,12 @@ for bundle in "$APP" "$EXT"; do
   fi
   echo "ok: $(basename "$bundle") has $GROUP"
 done
+
+# Push (IOS_NOTIFICATIONS_DESIGN.md §6, CALLS_DESIGN.md §2): the app must carry
+# aps-environment, or iOS gives it no push token and calls can't ring.
+app_ents=$(codesign -d --entitlements :- "$APP" 2>/dev/null || true)
+if ! printf '%s' "$app_ents" | grep -q "aps-environment"; then
+  echo "::error::App is missing the aps-environment (push) entitlement"
+  exit 1
+fi
+echo "ok: App has aps-environment"

@@ -37,6 +37,6 @@ describe("call test rules", () => {
   });
 
   it("has a result row for each thing step 0 has to settle", () => {
-    expect(CASES.map((c) => c.id)).toEqual(["basic", "lock", "background", "ring", "resume", "cellular", "group"]);
+    expect(CASES.map((c) => c.id)).toEqual(["basic", "lock", "background", "ring", "push-test", "push-ring", "resume", "cellular", "group"]);
   });
 });
