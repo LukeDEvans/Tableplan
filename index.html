@@ -2723,44 +2723,106 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
             </button>
           </div>
-          <form class="receipt-review" id="receiptEditForm">
+          <form class="receipt-review rcpt-edit" id="receiptEditForm" novalidate>
             <div class="receipt-dup-banner" id="editReceiptDuplicateBanner" hidden></div>
             <div class="receipt-reconcile" id="editReceiptReconcileBanner" hidden></div>
-            <div class="receipt-review-meta">
-              <label>Store <input id="editReceiptStoreName" required /></label>
-              <label>Linked store <select id="editReceiptStoreId"></select></label>
-              <label>Date <input id="editReceiptPurchaseDate" type="date" required /></label>
-              <label>Subtotal <input id="editReceiptSubtotal" type="number" min="0" step="0.01" /></label>
-              <label>Discounts <input id="editReceiptDiscounts" type="number" min="0" step="0.01" /></label>
-              <label>Tax <input id="editReceiptTax" type="number" min="0" step="0.01" /></label>
-              <label>Fees <input id="editReceiptFees" type="number" min="0" step="0.01" /></label>
-              <label>Total <input id="editReceiptTotal" type="number" min="0" step="0.01" /></label>
-              <label>Tip <input id="editReceiptTip" type="number" min="0" step="0.01" /></label>
-              <label>Card (last 4) <input id="editReceiptLast4" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" /></label>
-              <label>Return by <input id="editReceiptReturnBy" type="date" /> <button class="secondary-btn compact-btn" id="editReceiptReturnSuggest" type="button" hidden></button></label>
-              <label>Warranty until <input id="editReceiptWarranty" type="date" /></label>
-              <button class="secondary-btn compact-btn" id="editReceiptPantryBtn" type="button" hidden>Add items to Inventory</button>
-              <label class="receipt-personal-toggle" id="editReceiptPersonalRow" hidden><input id="editReceiptPersonal" type="checkbox" /> Personal purchase <span class="hint">only in your Personal view</span></label>
+            <div class="rcpt-edit-fields">
+              <div class="rcpt-edit-row">
+                <label class="rcpt-edit-key" for="editReceiptStoreName">Store</label>
+                <div class="rcpt-edit-val rcpt-edit-store">
+                  <input id="editReceiptStoreName" required autocomplete="off" />
+                  <button class="rcpt-edit-link" id="editReceiptStoreLinkBtn" type="button" aria-haspopup="dialog"></button>
+                </div>
+                <input type="hidden" id="editReceiptStoreId" />
+              </div>
+              <div class="rcpt-edit-row">
+                <label class="rcpt-edit-key" for="editReceiptPurchaseDate">Date</label>
+                <div class="rcpt-edit-val"><input id="editReceiptPurchaseDate" type="date" required /></div>
+              </div>
+              <div class="rcpt-edit-row">
+                <span class="rcpt-edit-key rcpt-edit-key-info"><label for="editReceiptTotal">Total</label><button class="settings-info-btn" id="editReceiptTotalInfoBtn" type="button" aria-haspopup="dialog" aria-label="What makes up the total" title="What makes up the total">i</button></span>
+                <div class="rcpt-edit-val"><input id="editReceiptTotal" type="number" min="0" step="0.01" inputmode="decimal" /></div>
+              </div>
+              <div class="rcpt-edit-row">
+                <label class="rcpt-edit-key" for="editReceiptAccount">Account</label>
+                <div class="rcpt-edit-val rcpt-edit-account" id="editReceiptAccountCell">
+                  <select id="editReceiptAccount"></select>
+                  <span class="rcpt-edit-account-fixed" id="editReceiptAccountFixed" hidden></span>
+                </div>
+              </div>
+              <div class="rcpt-edit-row">
+                <label class="rcpt-edit-key" for="editReceiptReturnBy">Return by</label>
+                <div class="rcpt-edit-val rcpt-edit-return">
+                  <input id="editReceiptReturnBy" type="date" />
+                  <button class="secondary-btn compact-btn" id="editReceiptReturnSuggest" type="button" hidden></button>
+                </div>
+              </div>
+              <div class="rcpt-edit-row">
+                <label class="rcpt-edit-key" for="editReceiptWarranty">Warranty ends</label>
+                <div class="rcpt-edit-val"><input id="editReceiptWarranty" type="date" /></div>
+              </div>
+              <label class="rcpt-edit-switch" id="editReceiptPersonalRow" hidden><span class="rcpt-edit-key">Personal</span><input id="editReceiptPersonal" type="checkbox" class="live-toggle" aria-label="Personal purchase, only in your Personal view" /></label>
+              <button class="secondary-btn compact-btn rcpt-edit-pantry" id="editReceiptPantryBtn" type="button" hidden>Add items to Inventory</button>
             </div>
-            <div class="receipt-line-heading">
-              <strong>Items</strong>
-              <button class="secondary-btn compact-btn" id="addEditReceiptLineBtn" type="button">Add line</button>
+            <div class="receipt-line-heading rcpt-edit-items-head">
+              <strong id="editReceiptItemsTitle">Items</strong>
+              <button class="secondary-btn compact-btn" id="addEditReceiptLineBtn" type="button">Add item</button>
             </div>
-            <div class="receipt-line-row receipt-line-row-head" aria-hidden="true">
-              <span>Original text</span>
-              <span>Item name</span>
-              <span>Category</span>
-              <span>Qty</span>
-              <span>Unit</span>
-              <span>Price</span>
-              <span>Discount</span>
-              <span></span>
-            </div>
-            <div class="receipt-line-list" id="editReceiptLineList"></div>
+            <div class="rcpt-edit-items" id="editReceiptLineList"></div>
             <div class="dialog-actions">
               <button class="danger-btn" id="deleteReceiptBtn" type="button">Delete receipt</button>
               <button class="primary-btn" type="submit">Save changes</button>
             </div>
+
+            <dialog class="recipe-dialog auth-dialog rcpt-edit-pop" id="receiptStoreLinkDialog">
+              <div class="recipe-form">
+                <div class="dialog-head">
+                  <h2>Link to a store</h2>
+                  <button class="icon-btn" type="button" data-rcpt-pop-close title="Close" aria-label="Close">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                  </button>
+                </div>
+                <div class="info-head rcpt-edit-pop-sub"><span>One of your Shop stores</span><button class="settings-info-btn" type="button" data-settings-info="receipt-store-link" aria-expanded="false" aria-controls="settings-info-receipt-store-link" aria-label="About linking a store">i</button></div>
+                <div class="settings-info-pop" id="settings-info-receipt-store-link" role="note" hidden>Linking the receipt to a store on your Shop list saves its prices under that store, for the cheapest-store pick on the shopping list, and lets its items go into Inventory. The name above stays as printed.</div>
+                <div class="rcpt-edit-store-list" id="receiptStoreLinkList"></div>
+              </div>
+            </dialog>
+
+            <dialog class="recipe-dialog auth-dialog rcpt-edit-pop" id="receiptTotalDialog">
+              <div class="recipe-form">
+                <div class="dialog-head">
+                  <h2>What makes up the total</h2>
+                  <button class="icon-btn" type="button" data-rcpt-pop-close title="Close" aria-label="Close">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                  </button>
+                </div>
+                <div class="rcpt-edit-fields">
+                  <div class="rcpt-edit-row"><label class="rcpt-edit-key" for="editReceiptSubtotal">Subtotal</label><div class="rcpt-edit-val"><input id="editReceiptSubtotal" type="number" min="0" step="0.01" inputmode="decimal" /></div></div>
+                  <div class="rcpt-edit-row"><label class="rcpt-edit-key" for="editReceiptDiscounts">Discounts</label><div class="rcpt-edit-val"><input id="editReceiptDiscounts" type="number" min="0" step="0.01" inputmode="decimal" /></div></div>
+                  <div class="rcpt-edit-row"><label class="rcpt-edit-key" for="editReceiptTax">Tax</label><div class="rcpt-edit-val"><input id="editReceiptTax" type="number" min="0" step="0.01" inputmode="decimal" /></div></div>
+                  <div class="rcpt-edit-row"><label class="rcpt-edit-key" for="editReceiptFees">Fees</label><div class="rcpt-edit-val"><input id="editReceiptFees" type="number" min="0" step="0.01" inputmode="decimal" /></div></div>
+                  <div class="rcpt-edit-row"><label class="rcpt-edit-key" for="editReceiptTip">Tip</label><div class="rcpt-edit-val"><input id="editReceiptTip" type="number" min="0" step="0.01" inputmode="decimal" /></div></div>
+                </div>
+                <div class="rcpt-edit-sum" id="receiptTotalSum"></div>
+                <div class="rcpt-edit-pop-foot"><button class="primary-btn" type="button" data-rcpt-pop-close>Done</button></div>
+              </div>
+            </dialog>
+
+            <dialog class="recipe-dialog auth-dialog rcpt-edit-pop" id="receiptItemDialog">
+              <div class="recipe-form">
+                <div class="dialog-head">
+                  <h2 id="receiptItemTitle">Item</h2>
+                  <button class="icon-btn" type="button" data-rcpt-pop-close title="Close" aria-label="Close">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                  </button>
+                </div>
+                <div class="rcpt-edit-fields" id="receiptItemFields"></div>
+                <div class="rcpt-edit-pop-foot">
+                  <button class="danger-btn" type="button" id="receiptItemDeleteBtn">Remove item</button>
+                  <button class="primary-btn" type="button" id="receiptItemDoneBtn">Done</button>
+                </div>
+              </div>
+            </dialog>
           </form>
         </div>
       </section>

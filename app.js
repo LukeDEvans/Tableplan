@@ -2109,6 +2109,8 @@ const _groceries = createGroceriesModule({
   canMarkPersonal: () => currentViewList().includes("personal"),
   showPersonalReceipts: () => currentViewKey() === "personal",
   onReceiptsMerged: (...a) => relinkMergedReceiptFiles(...a),
+  financeAccountChoices: () => _finance.financeAccountChoices(),
+  financeReceiptInfo: (id) => _finance.financeReceiptInfo(id),
   loadReceiptDocumentBytes: (...a) => loadReceiptDocumentBytes(...a),
   handOff: (...a) => handOff(...a),
   getHomeLocation: () => homeLocation(),
@@ -4263,6 +4265,8 @@ function setupDiagnostics() {
     // Scan and go (RECEIPTS.md): feed receipt-scans results through the real import.
     importResults: (data) => (localDevMode ? handleReceiptScanResults(data) : null),
     openReceipts: () => { if (localDevMode) openShopReceiptsDialog(); },
+    // Shop stores for the receipt editor's store link (scripts/qa-receipts.mjs).
+    seedStores: (stores) => { if (!localDevMode) return null; state.groceryStores = [...(state.groceryStores || []), ...stores]; persist(); return true; },
     flaggedRows: () => (localDevMode ? (elements.receiptLineList?.querySelectorAll(".receipt-line--flagged").length || 0) : 0),
     thumbs: () => (localDevMode ? (elements.receiptSourceImages?.querySelectorAll("img").length || 0) : 0),
   };

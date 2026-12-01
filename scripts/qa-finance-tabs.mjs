@@ -9,7 +9,7 @@
 //   - a receipt with no bank charge yet shows as a row; upcoming bills sit above
 //     the newest charge
 //   - opening a charge brings it to the top; its card has ⋯ (no ✎, no ×), the
-//     category as text (dropdown only when uncategorized), a View Receipt link,
+//     category as text (dropdown only when uncategorized), a receipt mark top right,
 //     the square scan button beside "No receipt image yet"; Edit lays out cleanly
 //   - tapping a category or the merchant filters the list
 //   - Accounts: only the list; account names open their bank; ⋯ › Edit accounts
@@ -227,7 +227,19 @@ async function run(browser, { width, height, dark }) {
   // Receipt-only card
   await page.click('.fin-txn-row.is-receipt-only');
   await page.waitForTimeout(400);
-  check(Boolean(await page.$('.fin-txn-card [data-fin-action="open-receipt"].fin-link-btn')), "a receipt row's card has a View Receipt link");
+  const rcCard = await page.evaluate(() => {
+    const card = document.querySelector(".fin-txn-card");
+    return {
+      mark: Boolean(card?.querySelector('.fin-txn-card-head [data-fin-action="open-receipt"].fin-txn-mark')),
+      link: Boolean(card?.querySelector('.fin-txn-card-foot [data-fin-action="open-receipt"]')),
+      note: /Counted in your budget/.test(card?.textContent || ""),
+      rowMark: Boolean(document.querySelector(".fin-txn-row .fin-txn-receipt")),
+      waiting: [...document.querySelectorAll(".fin-txn-row .fin-txn-flag")].some((e) => /waiting/.test(e.textContent)),
+    };
+  });
+  check(rcCard.mark && !rcCard.link, `a receipt row's card opens the receipt from the mark at its top right, no View Receipt link (${JSON.stringify(rcCard)})`);
+  check(!rcCard.note, "no 'Counted in your budget' note");
+  check(!rcCard.rowMark && !rcCard.waiting, "list rows have no receipt mark and no 'waiting' bubble");
   check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways scroll (Transactions)");
 
   // Budget

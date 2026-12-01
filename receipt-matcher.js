@@ -3,7 +3,7 @@
 // receipt on its transaction, to link the two when the match is certain, and by
 // Document to say whether a receipt file is matched.
 //
-// receipt: { id, merchant, date ("YYYY-MM-DD"), total, tip?, last4?, financeTxnId? }
+// receipt: { id, merchant, date ("YYYY-MM-DD"), total, tip?, last4?, accountId?, financeTxnId? }
 // txn:     { id, amount (spend negative), posted (ISO), description, account? }
 //
 // What counts:
@@ -73,7 +73,9 @@ export function scoreReceiptTxn(receipt, txn) {
   }
   const late = dayGap != null && dayGap > RECEIPT_MATCH_DAYS_AFTER;
   const last4 = String(receipt?.last4 || "").replace(/\D/g, "");
-  const card = last4.length === 4 && String(txn?.account || "").includes(last4);
+  const accountId = String(receipt?.accountId || "");
+  const card = (accountId && accountId === String(txn?.accountId || ""))
+    || (last4.length === 4 && String(txn?.account || "").includes(last4));
 
   let score = amount === "tip-guess" ? 1 : 3;
   if (store) score += 2;
