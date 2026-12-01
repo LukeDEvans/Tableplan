@@ -43,6 +43,7 @@ const SHARED_FILES = {
   "stamped-lists.js": "state + sync: add/remove stamps for small union-merged lists (radio, Next Stop)",
   "settings-sync.js": "synced-settings stamps",
   "native-bridge.js": "Capacitor bridge",
+  "push-device.js": "notifications/push (shared infra): this iPhone's alert + VoIP push tokens, used by reminders and calls",
   "link-out.js": "the one hand-off to streaming apps, used by Watch and Scores (STREAMING_HANDOFF_DESIGN.md)",
   "out-catalog.js": "banks, stores, billers, papers, travel and maps opened through link-out.js, used by Finance, Shop, News, Calendar, Contacts and Explore (APP_LINKS_DESIGN.md)",
   "platform-capabilities.js": "platform detection",
@@ -83,7 +84,9 @@ const SHARED_FILES = {
   "netlify/functions/accept-invite.js": "household invites (auth)",
   "netlify/functions/send-invite.js": "household invites (auth)",
   "netlify/functions/household-role.js": "household roles (auth): admin-checked role change",
-  "netlify/functions/admin-data.js": "admin",
+  "netlify/functions/admin-data.js": "admin: app owner's Users / Households tools",
+  "netlify/functions/_app-owner.js": "app owner check (auth): who may use the Admin tools",
+  "netlify/functions/_invite.js": "household invites (auth): shared by send-invite and admin-data",
 };
 
 // Cross-domain or agent-less state keys.

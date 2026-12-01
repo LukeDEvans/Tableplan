@@ -1473,6 +1473,13 @@ h3 {
 .week-tools.plan-mode .prep-window-copy {
   flex: 1; /* absorb the middle so the actions sit hard-right */
 }
+/* Phones: no ‹ › beside the Calendar's month — a swipe on the calendar changes
+   it (Luke, 2026-11-29). Tapping the month still opens the jump list. */
+@media (max-width: 640px) {
+  .week-tools.plan-mode #previousWeek,
+  .week-tools.plan-mode #nextWeek { display: none; }
+  .week-tools.plan-mode .prep-window-copy { display: flex; justify-content: center; }
+}
 .week-today-btn {
   padding: 6px 12px;
   border-radius: 999px;
@@ -1512,6 +1519,9 @@ h3 {
   line-height: 1;
   white-space: nowrap;
   transition: opacity 0.3s;
+  /* Only a status, never a control: touches go through to what's under it
+     (News's header row sits at the foot of its window since 2026-12-01). */
+  pointer-events: none;
 }
 .sync-status[data-status="saving"] { color: var(--muted); }
 .sync-status[data-status="saved"] { color: var(--accent-dark); }
@@ -2178,21 +2188,15 @@ body:has(#homeMainPage:not([hidden])) .topbar :is(button, input, .app-menu) {
 
 .planner-column {
   width: 100%;
-  /* A slight buffer between the blue window-border and page content — the app-wide
-     default for every page (Meal Plan, Mail, Calendar, and the rest all use
-     .planner-column). box-sizing:border-box keeps full-height pages from
-     overflowing; the full-screen .app-page-panel dialogs are separate and keep
+  /* No buffer between the window's border and the page (Luke, 2026-11-30 — the
+     default for every page now; it used to be 10px, removed page by page). Bars
+     and tab rows run edge to edge; each page gives its own content the gutter
+     it needs. The full-screen .app-page-panel dialogs are separate and keep
      their own 16px. */
-  padding: 10px;
+  padding: 0;
   min-width: 0;
   box-shadow: 0 22px 54px rgba(116, 85, 18, 0.18);
 }
-/* Mail, Media, and Calendar manage their own full-height, edge-to-edge layout —
-   keep them flush to the window-border (no buffer). */
-#mailMainPage.planner-column,
-#mediaMainPage.planner-column,
-#watchMainPage.planner-column,
-#planMainPage.planner-column { padding: 0; }
 
 .side-stack {
   width: 100%;
@@ -2874,7 +2878,10 @@ select:focus {
 /* Settings › Household (Luke, 2026-10-14): read-only list + Edit; names always
    fit (ellipsis), roles are small pills, nothing scrolls sideways. */
 .household-panel { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-x: hidden; contain: inline-size; }
-.household-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.household-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.household-head > .settings-info-pop { order: 3; flex: 1 0 100%; }
+.household-invite-block { display: grid; gap: 6px; margin-top: 14px; }
+.household-invite-block .settings-subheading { margin: 0; }
 .household-head .settings-subheading { margin: 0; }
 .household-edit-btn { border: 0; background: none; padding: 4px 2px; font: inherit; font-size: 0.86rem; font-weight: 600; color: var(--accent); cursor: pointer; }
 .household-list { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-strong); overflow: hidden; }
@@ -2900,6 +2907,10 @@ select:focus {
 /* Page switches (Pages, Household › Members can access, Global Pages). */
 .page-access-list { contain: inline-size; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-strong); overflow: hidden; margin-top: 6px; }
 .page-access-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 8px 14px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 0.95rem; font-weight: 400; color: var(--ink); }
+.page-access-item { border-bottom: 1px solid var(--line); }
+.page-access-item:last-child { border-bottom: 0; }
+.page-access-item > .page-access-row { border-bottom: 0; }
+.page-access-item > .settings-info-pop { margin: 0 14px 10px; }
 .page-access-row:last-child { border-bottom: 0; }
 .page-access-row.is-locked { opacity: 0.6; cursor: default; }
 .page-access-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -2915,6 +2926,27 @@ select:focus {
 .settings-info-btn[aria-expanded="true"] { color: var(--accent); }
 .settings-info-pop { margin: 8px 0 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-strong); color: var(--ink); font-size: 0.84rem; line-height: 1.45; box-shadow: 0 6px 18px color-mix(in srgb, var(--ink) 12%, transparent); }
 .settings-info-pop[hidden] { display: none; }
+/* A heading (section title, row label, window title) with its (i) beside it —
+   the app-wide way to offer a description without cluttering the page. */
+.info-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.info-head > :is(h2, h3, h4, p, span) { margin: 0; }
+.info-head + .settings-info-pop { margin-top: 6px; }
+.dialog-head-info { display: inline-flex; align-items: center; margin-left: 4px; }
+.dialog-head-info:empty { display: none; }
+
+/* Settings windows (Luke, 2026-11-29): the title, back arrow and close button
+   stay pinned at the top while the window scrolls; the bottom Done is gone. */
+.settings-window > .recipe-form > .dialog-head {
+  position: sticky;
+  top: -18px;
+  z-index: 3;
+  margin: -18px -18px 0;
+  padding: 18px 18px 10px;
+  background: var(--surface);
+  flex-wrap: wrap;
+  border-radius: 12px 12px 0 0;
+}
+.settings-window > .recipe-form > .dialog-head > .settings-info-pop { flex: 1 0 100%; margin: 4px 0 0; }
 .family-group-section { margin-top: 18px; padding-top: 14px; border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
 
 .group-invite-form {
@@ -3014,58 +3046,6 @@ input.live-toggle:checked::before,
   color: var(--accent-dark);
   outline: none;
 }
-
-/* API Usage panel */
-.usage-service-card {
-  padding: 12px 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
-}
-.usage-service-card:last-of-type { border-bottom: 0; }
-.usage-service-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-.usage-service-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.usage-service-name { font-size: 0.88rem; font-weight: 750; flex: 1; }
-.usage-billing-link {
-  font-size: 0.75rem;
-  font-weight: 650;
-  color: var(--accent);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.usage-billing-link:hover { text-decoration: underline; }
-.usage-rows { display: grid; gap: 2px; padding-left: 17px; }
-.usage-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-  padding: 3px 0;
-}
-.usage-row-label { font-size: 0.8rem; color: var(--muted); }
-.usage-row-count { font-size: 0.85rem; font-weight: 750; font-variant-numeric: tabular-nums; }
-.usage-service-note { margin: 6px 0 0 17px; font-size: 0.75rem; color: var(--muted); }
-.usage-reset-btn {
-  margin-top: 12px;
-  padding: 6px 14px;
-  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-weight: 650;
-  font-family: inherit;
-  cursor: pointer;
-}
-.usage-reset-btn:hover { border-color: var(--accent); color: var(--accent); }
 
 .recipe-list {
   display: grid;
@@ -8494,7 +8474,7 @@ textarea {
   text-align: center;
 }
 
-.recipe-form label:not(.travel-leg-mode-radio):not(.toggle-switch):not(.act-endloc-toggle):not(.group-page-toggle-row):not(.add-task-time-row):not(.plan-todo-toggle):not(.mealplan-notifview-row):not(.grocery-store-instacart-row):not(.page-access-row):not(.mail-receipt-personal) {
+.recipe-form label:not(.travel-leg-mode-radio):not(.second-step-switch):not(.toggle-switch):not(.act-endloc-toggle):not(.group-page-toggle-row):not(.add-task-time-row):not(.plan-todo-toggle):not(.mealplan-notifview-row):not(.grocery-store-instacart-row):not(.page-access-row):not(.mail-receipt-personal) {
   display: grid;
   gap: 6px;
   color: #4f493f;
@@ -9039,15 +9019,14 @@ textarea {
   padding: 6px 2px;
 }
 
-#restoreFileLabel[data-secondary] {
-  font-size: 0.82rem;
-  color: var(--muted);
-  margin-top: 4px;
-}
-
-#restoreFileLabel[data-secondary] input[type="file"] {
-  margin-top: 4px;
-}
+/* Restore Backup (Luke, 2026-11-29): one scrolling list grouped by day; the
+   preview and the restore buttons open under the backup you tap. */
+.restore-day { display: grid; gap: 0; margin-bottom: 10px; }
+.restore-dialog .restore-backup-list { max-height: none; overflow: visible; }
+.restore-detail { display: grid; gap: 10px; margin: 4px 0 8px; }
+.restore-detail[hidden] { display: none; }
+.restore-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.restore-actions > button { min-width: 0; padding-inline: 10px; }
 
 .restore-preview {
   min-height: 92px;
@@ -12621,7 +12600,7 @@ body[data-theme="dark"] .watch-provider-link:hover {
 .plan-search-result-title { font-weight: 600; font-size: 0.88rem; }
 .plan-search-result-date { font-size: 0.75rem; color: var(--muted); }
 .plan-search-empty { font-size: 0.85rem; color: var(--muted); padding: 6px 8px; }
-.plan-sidebar-toggle { flex-shrink: 0; border: none; background: transparent; box-shadow: none; }
+.plan-sidebar-toggle { flex-shrink: 0; }
 .plan-sidebar-toggle svg { stroke: currentColor; stroke-width: 2; fill: none; width: 20px; height: 20px; }
 
 @media (max-width: 860px) {
@@ -12752,6 +12731,9 @@ body[data-theme="dark"] .watch-provider-link:hover {
 /* Calendar-page Tasks bell — opens the Tasks overlay; a red dot when tasks are
    due, overdue, or chores are pending (fed by updateDoNotifCount). */
 .plan-tasks-btn { position: relative; flex: 0 0 auto; }
+/* Shown only by the Bottom-up layout's rules: the bar's "+" and the day list's
+   start-time-only label. */
+.plan-bar-add, .plan-agenda-start { display: none; }
 .plan-tasks-btn.has-notif-dot::after {
   content: ""; position: absolute; top: 3px; right: 3px;
   width: 8px; height: 8px; border-radius: 50%;
@@ -12802,8 +12784,28 @@ body[data-theme="dark"] .watch-provider-link:hover {
   }
 }
 
+/* The calendars (☰) button wears the same ring as the bell — the plain
+   .icon-btn look (Luke, 2026-11-29). */
+.plan-search-btn svg { stroke: currentColor; stroke-width: 2; fill: none; width: 20px; height: 20px; }
+.plan-search-btn, .plan-search-cancel { display: none; }
+
 /* Compact toolbar on mobile so all items fit on one line */
 @media (max-width: 560px) {
+  /* Phones (Luke, 2026-11-29): the bar moves to the foot of the window, and
+     search becomes a magnifier button that turns the bar into the search box. */
+  .plan-topbar { order: 2; }
+  .plan-cal-toolbar {
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  }
+  .plan-search-btn { display: inline-flex; flex: 0 0 auto; }
+  .plan-search-wrap { display: none; }
+  .plan-view-actions { margin-left: auto; }
+  .plan-cal-toolbar.is-searching > :not(.plan-search-wrap):not(.plan-search-cancel) { display: none; }
+  .plan-cal-toolbar.is-searching .plan-search-wrap { display: block; }
+  .plan-cal-toolbar.is-searching .plan-search-cancel { display: inline-flex; flex: 0 0 auto; }
+  /* Results open upward from the bar. */
+  .plan-search-results { top: auto; bottom: calc(100% + 12px); right: 0; max-width: none; max-height: min(320px, 50dvh); }
   .plan-cal-toolbar { gap: 6px; padding: 8px; }
   .plan-view-actions { gap: 4px; }
   .plan-view-select { padding: 5px 22px 5px 9px; font-size: 0.78rem; background-position: right 6px center; }
@@ -12951,12 +12953,51 @@ body[data-theme="dark"] .watch-provider-link:hover {
   .plan-month-chip > * { display: none; }
   .plan-month-more { align-self: center; padding-left: 0; }
 }
-/* Phones (Luke, 2026-10-26, option C): a calm grid of dots — at most three per
-   day, tasks as one hollow dot — with the selected day listed underneath. */
+/* Desktop shows five titled chips and "+N"; the rest are phone-only dots. */
+.plan-month-more-dot { display: none; }
+@media (min-width: 561px) {
+  .plan-month-chip.is-desk-extra { display: none; }
+}
+/* Phones (Luke, 2026-10-26, option C): a calm grid of dots with the selected day
+   listed above the month (moved above 2026-11-29).
+   Cells (Luke, 2026-11-29): no circle behind the date — the selected box does
+   that job — and the date sits in the top-left corner. The cell is a 4-wide
+   grid of 8px slots: the date takes the first two of the top row, then up to
+   2 + 4 + 4 = ten dots (payday, events, the hollow task dot; a "+" in the last
+   slot when more won't fit — the JS decides which dots get a slot). */
 .plan-month-daylist { display: none; }
 @media (max-width: 560px) {
   .plan-month-grid { flex: 0 0 auto; grid-auto-rows: 50px; }
-  .plan-month-chip:nth-child(n+4), .plan-month-more { display: none; }
+  .plan-month-day {
+    display: grid;
+    grid-template-columns: repeat(4, 8px);
+    grid-template-rows: 16px;
+    grid-auto-rows: 8px;
+    justify-content: space-between;
+    align-content: start;
+    align-items: center;
+    row-gap: 5px;
+    column-gap: 0;
+    padding: 4px 5px;
+  }
+  .plan-month-day-head { grid-column: 1 / span 2; grid-row: 1; min-width: 0; }
+  .plan-month-events { display: contents; }
+  .plan-month-day .plan-day-number {
+    width: auto; height: 16px; border-radius: 0;
+    justify-content: flex-start; background: none; color: inherit;
+  }
+  /* Today without the circle: the date in the accent colour. */
+  .plan-month-day.is-today .plan-day-number { color: var(--accent); font-weight: 800; background: none; }
+  .plan-month-day .plan-payday-dot {
+    position: static; width: 8px; height: 8px; min-width: 0; padding: 0;
+    font-size: 0; color: transparent; overflow: hidden;
+  }
+  .plan-month-chip.is-phone-extra, .plan-month-more { display: none; }
+  .plan-month-more-dot {
+    display: flex; align-items: center; justify-content: center;
+    width: 8px; height: 8px;
+    font-size: 0.7rem; font-weight: 800; line-height: 1; color: var(--muted);
+  }
   .plan-month-chip:hover { background: var(--evt-color); } /* a tap leaves hover stuck on phones */
   .plan-month-events .plan-month-task-count {
     width: 8px; height: 8px; padding: 0; border-radius: 50%;
@@ -12964,13 +13005,13 @@ body[data-theme="dark"] .watch-provider-link:hover {
   }
   .plan-month-events .plan-month-task-count > * { display: none; }
   .plan-month-day.is-selected { box-shadow: inset 0 0 0 2px var(--accent); }
-  .plan-month-day.is-selected:not(.is-today) .plan-day-number {
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-  }
+  /* The selected day's list sits above the weekday header and grid, so the
+     month is nearest the bar at the window's foot. */
   .plan-month-daylist {
     display: flex; flex-direction: column;
     flex: 1 1 auto; min-height: 0; overflow-y: auto;
-    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+    order: -1;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
   }
   .plan-month-daylist-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 2px 16px; }
   .plan-month-daylist-date {
@@ -17956,8 +17997,6 @@ button.listen-card { appearance: none; -webkit-appearance: none; min-height: 0; 
   color: var(--text-muted, #888);
   line-height: 1.65;
 }
-.podcast-add-status { color: var(--text-muted, #888); font-size: 0.82rem; margin-top: 6px; }
-.podcast-add-status.is-error { color: #c0392b; }
 .podcast-search-results { margin-top: 6px; }
 .podcast-search-result {
   display: flex;
@@ -17997,75 +18036,7 @@ button.listen-card { appearance: none; -webkit-appearance: none; min-height: 0; 
 .podcast-result-meta { font-size: 0.75rem; color: var(--text-muted, #888); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .podcast-result-action { flex-shrink: 0; font-size: 0.75rem; font-weight: 600; color: var(--accent, #92400E); padding: 3px 8px; border: 1.5px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 6px; }
 .podcast-search-empty { padding: 20px; text-align: center; color: var(--text-muted, #888); font-size: 0.85rem; }
-.podcast-mode-toggle { padding: 8px 2px 0; }
 
-/* ─── Podcast Search tab ─────────────────────────────────────────────────── */
-.podcast-tab-search { display: flex; flex-direction: column; gap: 0; }
-.podcast-tab-search-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
-  position: sticky;
-  top: 0;
-  background: var(--paper, #fffdf8);
-  z-index: 1;
-}
-.podcast-tab-search-bar svg { stroke: var(--text-muted, #888); fill: none; stroke-width: 2; stroke-linecap: round; flex-shrink: 0; }
-.podcast-tab-search-input {
-  flex: 1;
-  border: none;
-  background: none;
-  font-size: 0.95rem;
-  color: var(--ink);
-  outline: none;
-  font-family: inherit;
-  padding: 0;
-}
-.podcast-tab-search-input::placeholder { color: var(--text-muted, #888); }
-.podcast-search-section-label {
-  padding: 10px 16px 4px;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted, #888);
-}
-#podcastTabSearchResults .podcast-search-result {
-  margin: 4px 12px;
-  width: calc(100% - 24px);
-}
-.podcast-search-mode-toggle {
-  display: flex;
-  gap: 0;
-  padding: 10px 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
-  background: var(--paper, #fffdf8);
-}
-.podcast-search-mode-btn {
-  flex: 1;
-  padding: 6px 0;
-  font-size: 0.82rem;
-  font-weight: 600;
-  font-family: inherit;
-  border: 1.5px solid color-mix(in srgb, var(--accent) 35%, transparent);
-  background: none;
-  color: var(--text-muted, #888);
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-.podcast-search-mode-btn:first-child { border-radius: 8px 0 0 8px; border-right-width: 0.75px; }
-.podcast-search-mode-btn:last-child  { border-radius: 0 8px 8px 0; border-left-width: 0.75px; }
-.podcast-search-mode-btn.is-active {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
-  color: var(--accent, #92400E);
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-}
-.podcast-search-mode-btn:hover:not(.is-active) {
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
-  color: var(--ink);
-}
 .link-btn { background: none; border: none; padding: 0; color: var(--accent, #92400E); font-size: 0.8rem; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .link-btn:hover { opacity: 0.75; }
 
@@ -23766,6 +23737,12 @@ body:has(#overflowMainPage:not([hidden])) .travel-page { flex: 1; min-height: 0;
 
 /* Meal Plan page: recipe notifications (same shape as .do-notif-*) */
 .eat-top-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+/* No buffer inside the window (2026-11-30): the day tabs' line runs edge to
+   edge and the meal columns scroll right to the border; the content keeps a
+   10px gutter of its own. */
+[data-section="mealPrep"] .eat-top-row { padding: 6px 8px 0; }
+[data-section="mealPrep"] .day-slots-carousel > .meal-plan-column { padding-inline: 10px; box-sizing: border-box; }
+[data-section="mealPrep"] .planner-day-panel > :not(.day-slots-carousel) { padding-inline: 10px; }
 /* overflow-y:hidden stops the browser from computing overflow-y as `auto`
    (which it does whenever overflow-x is `auto`) and adding a pointless vertical
    scrollbar to the day-of-week tab strip. */
@@ -24978,16 +24955,17 @@ body[data-theme="dark"] .news-page {
 @keyframes news-section-in-prev { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
 @keyframes news-section-bump { 30% { transform: translateX(-6px); } 60% { transform: translateX(5px); } }
 @media (prefers-reduced-motion: reduce) { .news-section-btn { animation: none !important; transition: none; } }
+/* The neighbours are just small gray arrows hugging the title (Luke, 2026-11-29),
+   the cue that the header swipes; their names live in the buttons' labels. */
 .news-section-peek {
-  min-width: 0; border: 0; background: none; padding: 6px 4px; color: var(--muted); opacity: 0.6;
-  font: inherit; font-size: 0.8rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  min-width: 0; border: 0; background: none; padding: 6px 2px; color: var(--muted); opacity: 0.6;
+  display: flex; align-items: center; cursor: pointer;
 }
-.news-section-peek > span { display: block; overflow: hidden; text-overflow: ellipsis; }
-.news-section-peek.is-prev { text-align: left; }
-.news-section-peek.is-next { text-align: right; }
-.news-section-peek.is-prev > span::before { content: "‹ "; }
-.news-section-peek.is-next > span::after { content: " ›"; }
+.news-section-peek svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.news-section-peek.is-prev { justify-content: flex-end; }
+.news-section-peek.is-next { justify-content: flex-start; }
 .news-section-peek:hover { opacity: 1; color: var(--ink); }
+.news-section-bar.is-static .news-section-btn { cursor: default; color: var(--ink); }
 /* The list of sections — the page menu's look: centered under the title, the
    current one in the accent colour. */
 .news-section-menu {
@@ -25010,7 +24988,7 @@ body[data-theme="dark"] .news-page {
   margin: 8px 0 2px; padding-top: 8px; border-top: 1px solid var(--line);
   text-align: center; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
 }
-@media (max-width: 420px) { .news-section-btn { font-size: 1.25rem; max-width: 56vw; } .news-section-peek { font-size: 0.74rem; } }
+@media (max-width: 420px) { .news-section-btn { font-size: 1.25rem; max-width: calc(100vw - 170px); } }
 
 /* The sidebar is the Saved list (Luke, 2026-11-20): closed by default on every
    screen, the menu button slides it in over the page, a tap beside it closes it. */
@@ -25104,7 +25082,49 @@ body[data-theme="dark"] .news-card { box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
 /* News fills its window edge to edge (Luke, 2026-11-20): no margin inside the
    border; the top bar and the stories keep their own padding. */
 #newsMainPage { padding: 0; }
-#newsMainPage .news-topbar { padding: 10px 12px 8px; }
+/* One header row (Luke, 2026-11-29): the ☰/‹ button on the left, the search
+   button mirroring it on the right, and the section title between them on the
+   same line. The button row lies over the section header (which is rendered with
+   the stories), letting swipes through everywhere but the buttons; the header
+   keeps the buttons' width clear on both sides. */
+#newsMainPage { --news-bar-h: 54px; --news-bar-side: 58px; }
+#newsMainPage .article-page-inner { position: relative; }
+#newsMainPage .news-topbar {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 27;
+  height: var(--news-bar-h); box-sizing: border-box; padding: 0 12px; gap: 8px;
+  border-bottom: 0; pointer-events: none;
+}
+#newsMainPage .news-topbar > * { pointer-events: auto; }
+#newsMainPage .news-search-toggle { margin-left: auto; }
+#newsMainPage .news-search-toggle svg { width: 20px; height: 20px; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; }
+#newsMainPage .news-search-toggle[aria-expanded="true"] { border-color: var(--accent); }
+#newsMainPage .news-search-toggle[aria-expanded="true"] svg { stroke: var(--accent); }
+/* While searching, the box opens across the row between the two buttons, over
+   the title; the header underneath stays put. */
+#newsMainPage .news-search-wrap { margin: 0; padding: 7px 14px; background: var(--paper, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); }
+#newsMainPage .news-search-wrap[hidden] { display: none; }
+#newsMainPage .news-search-wrap:focus-within { box-shadow: 0 1px 4px rgba(0,0,0,0.18); }
+#newsMainPage .news-section-bar {
+  min-height: var(--news-bar-h); box-sizing: border-box;
+  padding: 0 var(--news-bar-side); gap: 2px;
+}
+#newsMainPage .news-topbar.is-searching ~ .article-layout .news-section-bar > * { visibility: hidden; }
+/* The Saved list opens below the header row, so ☰ and the title stay in view. */
+#newsMainPage .news-sidebar { top: var(--news-bar-h); height: auto; }
+#newsMainPage .article-layout:has(> .news-sidebar.is-expanded)::after { top: var(--news-bar-h); }
+/* The header row sits at the BOTTOM of the window (Luke, 2026-12-01), in both
+   layouts: the section header follows the stories (order), the ☰ / search row
+   lies over it along the foot, and the Saved list and the section list open
+   upward from it. */
+#newsMainPage .news-section-bar {
+  order: 2;
+  border-bottom: 0; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+}
+#newsMainPage .news-topbar { top: auto; bottom: 0; }
+#newsMainPage .news-sidebar { top: 0; bottom: var(--news-bar-h); }
+#newsMainPage .article-layout:has(> .news-sidebar.is-expanded)::after { top: 0; bottom: var(--news-bar-h); }
+#newsMainPage .news-section-menu { top: auto; bottom: calc(100% + 6px); box-sizing: border-box; animation-name: news-section-menu-up; }
+@keyframes news-section-menu-up { from { opacity: 0; transform: translate(-50%, 6px) scale(0.98); } to { opacity: 1; transform: translateX(-50%); } }
 /* The top-left button turns into a square ‹ while there's a page to go back to. */
 #newsSidebarToggle.is-back svg { stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -25435,7 +25455,8 @@ body[data-theme="dark"] .scores-mine-dialog { --scores-live: #ff7a66; }
 .display-icon-status .display-hint:empty { display: none; }
 .display-seg {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr; /* as many equal columns as options (Mode 3, Layout 2) */
   border: 2px solid var(--window-border);
   border-radius: 12px;
   overflow: hidden;
@@ -25542,6 +25563,51 @@ body[data-theme="dark"] .scores-mine-dialog { --scores-live: #ff7a66; }
 .display-logo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .display-logo-actions [data-display-logo-remove] { color: var(--muted); }
 #displayLogoStatus:empty { display: none; }
+/* The logo is the button (Luke, 2026-11-29): a bold outline like the app's
+   other buttons, a pencil badge, and the usual press feedback. */
+.display-logo-btn {
+  position: relative;
+  border: 2.5px solid var(--window-border);
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+.display-logo-btn:hover, .display-logo-btn:focus-visible { border-color: var(--accent); outline: none; }
+.display-logo-btn:active { transform: translateY(1px); }
+.display-logo-edit {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent, #fffaf0);
+}
+.display-logo-edit svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+/* A row that opens another Settings window (Display › Your teams). */
+.settings-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.settings-nav-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.settings-nav-row-meta { font-size: 0.78rem; color: var(--muted); }
+.settings-nav-row-chev { flex: 0 0 auto; width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .display-name-field { display: grid; gap: 4px; margin-top: 4px; }
 .display-name-label { color: var(--ink); font-size: 0.9rem; font-weight: 800; }
 .display-name-field input { width: 100%; min-width: 0; box-sizing: border-box; }
@@ -25893,6 +25959,7 @@ body[data-theme="dark"] .explore-picture-preview { background: #f3ede2; }
 .ct-case { grid-template-columns: minmax(0, 1fr); }
 .ct-case .link-test-name { white-space: normal; font-weight: 600; }
 .ct-pick { display: flex; gap: 6px; }
+.ct-error { color: var(--ink); font-weight: 700; border-left: 3px solid var(--accent); padding-left: 8px; }
 .ct-pick button { flex: 1; font-size: 0.78rem; padding: 6px 4px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); }
 .ct-pick button.is-on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 
@@ -26511,6 +26578,11 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   position: relative;
   min-width: 0;
 }
+/* No buffer inside the window (2026-11-30): the photo grid runs edge to edge,
+   like the Photos app; the head, notes and month names keep a 10px gutter. */
+#photosMainPage .photos-head { padding: 10px 10px 0; }
+#photosMainPage :is(.photos-note, .photos-empty) { padding-inline: 10px; }
+#photosMainPage .photos-month { padding-left: 10px; padding-right: 10px; }
 .photos-canvas {
   position: relative;
   width: 100%;
@@ -27192,18 +27264,36 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 #mediaMusicPanel.is-listen-search { overflow-y: auto; -webkit-overflow-scrolling: touch; }
 #mediaMusicPanel.is-listen-search .music-mode-body { flex: none; overflow: visible; }
 #mediaMusicPanel.is-listen-search .listen-search-extra { flex: none; }
+/* One search across music, podcasts, radio and books (LISTEN_SEARCH_DESIGN.md §5):
+   the Best result card, then each kind of result ordered by how well it matched
+   (style.order from app.js) — the extra container's sections join the panel's column. */
+#mediaMusicPanel.is-listen-search > .listen-search-extra:not([hidden]) { display: contents; }
+#mediaMusicPanel.is-listen-search > .listen-search-best { flex: none; order: -1; }
+.listen-search-best .music-status { padding: 14px; }
+.listen-search-sec { flex: none; padding: 4px 12px 8px; min-width: 0; }
+.listen-search-sec .music-section-h { margin-left: 2px; margin-right: 2px; }
+.listen-search-sec .article-list, .listen-search-sec .music-list { margin-bottom: 4px; }
+.listen-search-list { display: flex; flex-direction: column; gap: 2px; }
+.listen-search-result.is-subscribed .podcast-result-action { color: var(--muted); border-color: var(--line); }
+.podcast-result-art.listen-book-art { width: 40px; height: 56px; margin: 0 6px; border-radius: 4px; }
+.listen-best-pill { flex: 0 0 auto; align-self: flex-start; margin-top: 4px; border: none; border-radius: 999px; padding: 8px 12px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; font-size: 0.8rem; cursor: pointer; white-space: nowrap; }
+.listen-best-pill:hover { filter: brightness(1.06); }
+@media (max-width: 420px) { .listen-best .music-best-art { width: 72px; height: 72px; } .listen-best { gap: 12px; } }
 
 /* ── Finance page cleanup (Luke, 2026-11-23) ─────────────────────────────────
    Tabs as their own opaque bar across the window top with a sliding underline
    (the Meal Plan day tabs' look); Transactions without a title or a box, one
    tools row that tucks away while scrolling down, pinned day dates, a red
    underline for charges still to review; a clean transaction card. */
+/* The window has no inner buffer (2026-11-30): the bar runs edge to edge from
+   the window's top, and the tab body keeps a 10px gutter of its own. */
 .fin-tabbar {
-  position: sticky; top: -10px; z-index: 6;
-  margin: 0 -10px; padding: 10px 10px 0;
+  position: sticky; top: 0; z-index: 6;
+  margin: 0; padding: 0;
   background: var(--window-bg);
 }
-.fin-panel > .fin-tabbar:first-child { margin-top: -10px; }
+.fin-tab-body { padding: 0 10px 10px; }
+.fin-panel > .fin-stale-banner { margin: 10px 10px 0; }
 .fin-tabbar .fin-tabs {
   position: relative; top: auto; z-index: auto;
   display: flex; gap: 0; padding: 0; border-radius: 0; overflow: hidden;
@@ -27240,14 +27330,14 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .fin-txns { display: flex; flex-direction: column; }
 .fin-txn-tools {
   position: sticky; z-index: 5;
-  top: calc(var(--fin-bar-h, 54px) - 10px);
+  top: calc(var(--fin-bar-h, 54px));
   display: flex; align-items: center; gap: 8px;
   margin: 0 -10px; padding: 8px 10px;
   background: var(--window-bg);
   transition: top 0.22s ease;
 }
 .fin-tools-tucked .fin-txn-tools,
-.fin-txn-tools.is-tucked { top: calc(var(--fin-bar-h, 54px) - 10px - var(--fin-tools-h, 56px)); }
+.fin-txn-tools.is-tucked { top: calc(var(--fin-bar-h, 54px) - var(--fin-tools-h, 56px)); }
 .fin-txn-tools .fin-txn-search {
   flex: 1 1 auto; min-width: 0; height: 40px; min-height: 40px; box-sizing: border-box;
   padding: 0 12px; border: 2px solid var(--window-border); border-radius: 12px;
@@ -27266,12 +27356,12 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .fin-txn-list { display: flex; flex-direction: column; }
 .fin-txns .fin-txn-day-head {
   position: sticky; z-index: 3;
-  top: calc(var(--fin-bar-h, 54px) - 10px + var(--fin-tools-h, 56px));
+  top: calc(var(--fin-bar-h, 54px) + var(--fin-tools-h, 56px));
   margin: 0 -10px; padding: 8px 12px 4px;
   background: var(--window-bg);
   transition: top 0.22s ease;
 }
-.fin-tools-tucked .fin-txns .fin-txn-day-head { top: calc(var(--fin-bar-h, 54px) - 10px); }
+.fin-tools-tucked .fin-txns .fin-txn-day-head { top: calc(var(--fin-bar-h, 54px)); }
 .fin-txns .fin-txn-row { padding: 9px 2px; font-size: 0.88rem; align-items: center; }
 .fin-txns .fin-txn-row.is-review .fin-txn-name {
   text-decoration: underline; text-decoration-color: #b3261e;
@@ -27429,13 +27519,16 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .workout-log-health { color: var(--muted); font-size: 0.78rem; }
 
 
-/* ══ Controls at bottom (Luke, 2026-11-29, a trial) ═════════════════════════
-   Settings › Display › Layout. On a phone, the page header (settings, page name,
-   tools, and any row a page adds under it, like Meal Plan's week arrows) moves
-   to the bottom of the screen and the dock (mini-player, ticker) to the top.
-   Everything here hangs off body[data-controls="bottom"] (theme.js
-   applyControlsPlace) and phone widths, so switching it off is the whole undo:
-   nothing above this block is changed by it.
+/* ══ Bottom-up layout (Luke, 2026-11-29; a permanent choice 2026-11-30) ══════
+   Settings › Display › Layout › Bottom-up. On a phone, the page header
+   (settings, page name, tools, and any row a page adds under it, like Meal
+   Plan's week arrows) moves to the bottom of the screen and the dock
+   (mini-player, ticker) to the top. Top-down — the original — is everything
+   outside this block, and it stays a supported choice for good.
+   RULE (checked by test/theme-layouts.test.js): every selector in this
+   block hangs off [data-controls="bottom"] (theme.js applyControlsPlace), and no
+   rule outside it mentions data-controls. Improve Bottom-up here; never by
+   changing the base styles, so Top-down can't drift.
    - The dock's colour runs up behind the status bar (2026-11-29); on the iPhone
      the clock and battery text turns white over it (app.js syncStatusBarStyle).
      Every theme's dock is dark with light text, so white reads in all of them.
@@ -27453,6 +27546,9 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     --dock-lift: min(10px, var(--safe-top));
     --dock-top: calc(var(--safe-top) - var(--dock-lift) + var(--mini-player-h) + var(--dock-ticker-h));
     --bar-h: 64px;
+    /* The corner buttons' row: how far up from the screen's bottom edge, and how tall. */
+    --bu-corner-bottom: max(10px, calc(var(--safe-bottom) - 12px));
+    --bu-corner-h: 50px;
   }
   body.app-authed[data-controls="bottom"].has-bottom-dock { --dock-h: 0px; }
 
@@ -27505,13 +27601,44 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   body.app-authed[data-controls="bottom"] .topbar .brand-directory,
   body.app-authed[data-controls="bottom"] .topbar .account-tools {
     position: fixed;
-    bottom: max(10px, calc(var(--safe-bottom) - 12px));
+    bottom: var(--bu-corner-bottom);
     z-index: 60;
     pointer-events: auto;
   }
   body.app-authed[data-controls="bottom"] .topbar .brand-directory { left: 22px; right: auto; }
   body.app-authed[data-controls="bottom"] .topbar .account-tools { right: 22px; left: auto; }
   body.app-authed[data-controls="bottom"] .workspace { order: 1; }
+  /* The page name sits in the corner buttons' own row, centred on them
+     (Luke, 2026-11-30): pinned to the same line, its letters trimmed to cap
+     height and baseline so the script face's tall ascent doesn't lift it.
+     The view band takes the same box while the page menu is open, and the
+     header's place in the column is a fixed height either way, so opening the
+     menu doesn't nudge the page window. */
+  body.app-authed[data-controls="bottom"] .topbar .header-main { height: 44px; min-height: 44px; }
+  body.app-authed[data-controls="bottom"] .topbar .page-title-wrap {
+    position: fixed;
+    left: 84px;
+    right: 84px;
+    bottom: var(--bu-corner-bottom);
+    height: var(--bu-corner-h);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform: none;
+    pointer-events: none;
+  }
+  body.app-authed[data-controls="bottom"] .topbar .page-title-wrap[hidden] { display: none; }
+  body.app-authed[data-controls="bottom"] .topbar .page-title-wrap > * { pointer-events: auto; }
+  body.app-authed[data-controls="bottom"] .topbar #pageTitle { display: flex; align-items: center; max-width: 100%; }
+  body.app-authed[data-controls="bottom"] .topbar .page-title-wrap.is-view-band > #pageTitle { display: none; }
+  body.app-authed[data-controls="bottom"] .topbar .page-title-button { padding: 10px 12px; max-width: 100%; }
+  body.app-authed[data-controls="bottom"] .topbar :is(#pageTitleText, .view-band-name) { text-box: trim-both cap alphabetic; }
+  /* The trim shrinks the box to cap height, and #pageTitleText clips (it cuts
+     long names with "…"), which sliced off the script face's tall loops and
+     descenders (TestFlight, 2026-12-01). Padding widens the clip area back out
+     to the glyphs; the matching negative margin keeps the trimmed box — and so
+     the centring — exactly as it was. */
+  body.app-authed[data-controls="bottom"] .topbar :is(#pageTitleText, .view-band-name) { padding-block: 0.6em; margin-block: -0.6em; }
 
   /* Menus off the header open upward and stop under the dock. */
   body.app-authed[data-controls="bottom"] .topbar .app-menu {
@@ -27542,10 +27669,345 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   /* The landing list runs down between the corner buttons, so it needs no scroll. */
   body.app-authed[data-controls="bottom"]:has(#homeMainPage:not([hidden])) .app-shell { padding-bottom: 0; }
 
+  /* Date headers (Calendar's month, Finance's month, Meal Plan's week, Shop's
+     range, Exercise and Leisure's day) sit at the top of the page, under the
+     dock and over the page window (Luke, 2026-11-29 for the Calendar; every
+     page 2026-11-30). The row spans the whole gap between the dock and the
+     window, so its label sits centred in that space. The header below keeps
+     only the page name and its corner buttons. */
+  body.app-authed[data-controls="bottom"]:has(.topbar > .week-tools:not([hidden])) {
+    --bu-date-h: 40px;
+  }
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools:not([hidden]) {
+    position: fixed;
+    top: var(--dock-top);
+    left: 14px;
+    right: 14px;
+    width: auto;
+    height: calc(var(--bu-date-h) + var(--mini-player-gap));
+    box-sizing: border-box;
+    align-items: center;
+    z-index: 30;
+  }
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools:not([hidden]) .prep-window-copy { align-self: center; }
+  /* The calendar's window ends where every other page's does (Luke,
+     2026-12-01 — it used to stop 26px short, above the corner buttons). */
+  body.app-authed[data-controls="bottom"] #planMainPage:not([hidden]) { box-shadow: none; }
+  body.app-authed[data-controls="bottom"].has-mini-player:has(.topbar > .week-tools:not([hidden])) .app-shell {
+    padding-top: calc(var(--mini-player-h) + var(--dock-ticker-h) + var(--mini-player-gap) - var(--dock-lift) + var(--bu-date-h));
+  }
+
+  /* Calendar bar (Luke, 2026-11-30): ☰ and search on the left, + and the bell
+     on the right, the view picker and Today centred between them, wearing the
+     same ring and height as the square buttons. The "+" moved here from the
+     day list. */
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-cal-toolbar:not(.is-searching) .plan-view-actions { display: contents; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-cal-toolbar { gap: 6px; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-bar-add { display: grid; }
+  body.app-authed[data-controls="bottom"] #planMainPage :is(.plan-view-select, #planTodayBtn) {
+    height: 38px;
+    box-sizing: border-box;
+    border: 2px solid var(--window-border);
+    border-radius: var(--radius);
+    background-color: var(--window-bg);
+    color: var(--ink);
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-view-select { margin-left: auto; padding: 0 24px 0 10px; background-position: right 7px center; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-view-select:is(:focus, :focus-visible) { border-color: var(--window-border); }
+  body.app-authed[data-controls="bottom"] #planMainPage #planTodayBtn { margin-right: auto; padding: 0 12px; }
+  body.app-authed[data-controls="bottom"] #planMainPage :is(.plan-view-select, #planTodayBtn):hover { background-color: color-mix(in srgb, var(--accent-soft) 82%, #ffffff); }
+  /* Month view's day list: the header above the window names the selected
+     day, so the list has no date line or "+" of its own; each event is one
+     line — start time, then the title, cut with "…" — without calendar names
+     or the repeat mark (tap a row for the rest). */
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist-head { display: none; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist-rows { padding-top: 6px; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .plan-agenda-event { align-items: center; padding: 7px 14px; gap: 10px; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .plan-agenda-dot { margin-top: 0; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .plan-agenda-info { flex-direction: row; align-items: baseline; gap: 8px; flex: 1 1 auto; overflow: hidden; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .plan-agenda-start {
+    display: inline; flex: 0 0 auto;
+    font-size: 0.82rem; font-weight: 600; color: var(--muted);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+    min-width: 4.4em; /* titles line up in a column */
+  }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .plan-agenda-title { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist :is(.plan-agenda-event:not(.is-payday) .plan-agenda-time, .plan-event-recur) { display: none; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .is-payday .plan-agenda-time { flex: 0 0 auto; order: -1; font-weight: 600; }
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist-empty { padding: 6px 14px 14px; }
+
+  /* Finance (Luke, 2026-11-30): the month swipes — no ‹ › buttons, just the
+     small gray arrows hugging the month (News's cue), which still step it when
+     tapped (app.js bindWeekToolsSwipe) — and the Transactions · Budget ·
+     Accounts tabs along the window's foot, the underline on their top edge.
+     --fin-bar-at-foot tells finance-ui.js the bar no longer covers the top. */
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools.finance-mode { justify-content: center; gap: 2px; touch-action: pan-y; }
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools.finance-mode .prep-window-copy { flex: 0 1 auto; }
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools.finance-mode :is(#previousWeek, #nextWeek) {
+    width: 24px;
+    height: 32px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--muted);
+    opacity: 0.6;
+  }
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools.finance-mode :is(#previousWeek, #nextWeek) svg { width: 16px; height: 16px; stroke-width: 2.2; }
+  body.app-authed[data-controls="bottom"] .topbar > .week-tools.finance-mode #weekLabel { transition: transform 0.12s ease; }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid { flex: 1 0 auto; display: flex; flex-direction: column; }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid > .fin-panel { flex: 1 0 auto; }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid .fin-panel > .fin-tabbar {
+    --fin-bar-at-foot: 1;
+    order: 99;
+    top: auto;
+    bottom: 0;
+    margin-top: auto;
+  }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid .fin-tabbar .fin-tabs {
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid .fin-tabbar .fin-tabs::after { bottom: auto; top: 0; }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid .fin-tab-body { padding-top: 10px; }
+  body.app-authed[data-controls="bottom"] #financePlannerGrid .fin-tab-body[data-fin-tab-body="transactions"] { padding-top: 0; }
+
+  /* Search boxes in a page's bar wear the same ring as the square buttons
+     beside them (Luke, 2026-11-30): Message, Listen and Watch. */
+  body.app-authed[data-controls="bottom"] :is(#mailMainPage, #mediaMainPage) .mail-topbar .mail-search-wrap,
+  body.app-authed[data-controls="bottom"] #watchMainPage .discover-head .discover-search-input {
+    height: 38px;
+    box-sizing: border-box;
+    border: 2px solid var(--window-border);
+    border-radius: var(--radius);
+    background: var(--window-bg);
+    box-shadow: none;
+  }
+  body.app-authed[data-controls="bottom"] :is(#mailMainPage, #mediaMainPage) .mail-topbar .mail-search-wrap { padding: 0 12px; margin: 0 6px; }
+  body.app-authed[data-controls="bottom"] #watchMainPage .discover-head .discover-search-input { padding: 0 12px; }
+  body.app-authed[data-controls="bottom"] :is(#mailMainPage, #mediaMainPage) .mail-topbar .mail-search-wrap:focus-within,
+  body.app-authed[data-controls="bottom"] #watchMainPage .discover-head .discover-search-input:focus { border-color: var(--accent); box-shadow: none; }
+
+  /* Message (Luke, 2026-11-30): the Messages | Mail tabs along the window's
+     foot, Mail's bar (☰, search, bell) just above them, and the newest mail at
+     the bottom, beside the bar — the list reads oldest → newest down the
+     screen (app.js scrollMailListToNewest opens it scrolled to the newest). */
+  body.app-authed[data-controls="bottom"] #mailMainPage .message-tabs {
+    order: 2;
+    border-bottom: 0;
+    border-top: 1px solid var(--line);
+    padding: 0 12px;
+  }
+  body.app-authed[data-controls="bottom"] #mailMainPage .message-tab { border-bottom: 0; border-top: 2px solid transparent; }
+  body.app-authed[data-controls="bottom"] #mailMainPage .message-tab.is-active { border-top-color: var(--accent); }
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-topbar {
+    order: 2;
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-list-panel { display: flex; flex-direction: column; }
+  /* An open email replaces the list, as in Top-down. The ID above outranks the
+     base rule that hides the list, so without this the list stayed beside the
+     email and the email got only the right half (TestFlight, 2026-12-01). */
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-content:has(.mail-thread-panel:not([hidden])) .mail-list-panel { display: none; }
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-list { display: flex; flex-direction: column-reverse; margin-top: auto; flex: 0 0 auto; }
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-list-toolbar {
+    order: 2;
+    top: auto;
+    bottom: 0;
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-bulk-bar { order: 2; }
+  /* The folder menu opens over the list, ending at the bar. */
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-layout { position: relative; }
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-sidebar.is-expanded { top: 0; bottom: 0; height: auto; }
+  /* Messages: conversations read oldest → newest down the screen too, sitting
+     at the bottom when there are few; a conversation's messages already run
+     that way, and settle at the bottom by the box. */
+  body.app-authed[data-controls="bottom"] #mailMainPage .msg-conv-list { flex-direction: column-reverse; margin-top: auto; }
+  body.app-authed[data-controls="bottom"] #mailMainPage .msg-thread-list > :first-child { margin-top: auto; }
+
+  /* Listen (Luke, 2026-11-30): the same order — the panel's tab row (Shows /
+     Recent / Saved, Discover / Saved / Library, the books' stores, Radio's
+     row) at the window's foot, the bar (☰, search, bell) just above it. The
+     bar floats over a gap left above the tab row, so each panel keeps its own
+     tab row in its own markup. */
+  body.app-authed[data-controls="bottom"] #mediaMainPage {
+    --bu-pbar-h: 51px;
+    --bu-tabs-h: 0px;
+  }
+  body.app-authed[data-controls="bottom"] #mediaMainPage:has(#mediaContent > :not([hidden]) > .podcast-playlist-bar) { --bu-tabs-h: 44px; }
+  body.app-authed[data-controls="bottom"] #mediaMainPage .article-page-inner { position: relative; }
+  body.app-authed[data-controls="bottom"] #mediaMainPage .media-topbar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: var(--bu-tabs-h);
+    height: var(--bu-pbar-h);
+    box-sizing: border-box;
+    z-index: 25;
+    background: var(--window-bg);
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  body.app-authed[data-controls="bottom"] #mediaMainPage:not(:has(#mediaContent > :not([hidden]) > .podcast-playlist-bar)) .article-layout { padding-bottom: var(--bu-pbar-h); }
+  body.app-authed[data-controls="bottom"] #mediaMainPage #mediaContent > :not([hidden]) > .podcast-playlist-bar {
+    order: 99;
+    height: var(--bu-tabs-h);
+    box-sizing: border-box;
+    margin-top: var(--bu-pbar-h);
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+    flex: 0 0 auto;
+  }
+  /* The queue starts at the bottom, by the bar, and goes up, like Mail
+     (Luke, 2026-12-01): Now Playing lowest, Up Next stacked above it. A
+     column-reverse scroller opens at its bottom and stays anchored there as
+     the list re-renders; app.js puts each section head after its rows. */
+  body.app-authed[data-controls="bottom"] #mediaMainPage #mediaAllList { display: flex; flex-direction: column-reverse; }
+  body.app-authed[data-controls="bottom"] #mediaMainPage #mediaAllList > * { flex: 0 0 auto; }
+  /* The folder menu stops at the bar. */
+  body.app-authed[data-controls="bottom"] #mediaMainPage .article-sidebar { height: auto; bottom: calc(var(--bu-tabs-h) + var(--bu-pbar-h)); }
+
+  /* Watch (Luke, 2026-11-30): its bar (☰, search, filter) along the window's
+     foot, staying there as the list scrolls. Watch keeps its lists in the ☰
+     menu, so there's no tab row under it. */
+  body.app-authed[data-controls="bottom"] #watchMainPage .watch-page-panel { padding-bottom: 0; }
+  body.app-authed[data-controls="bottom"] #watchMainPage .discover-head {
+    order: 99;
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: auto -14px 0;
+    padding: 6px 8px;
+    background: var(--window-bg);
+    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  /* The ☰ menu stops at the bar, so the bar's ☰ can close it. */
+  body.app-authed[data-controls="bottom"] #watchMainPage .article-sidebar { height: auto; bottom: 51px; }
+  body.app-authed[data-controls="bottom"] #watchMainPage .discover-filter-menu { top: auto; bottom: calc(100% + 6px); }
+
   /* Windows over a page start under the dock (their bottoms follow --dock-h). */
   body.app-authed[data-controls="bottom"] :is(.meal-trash-overlay, .shop-move-sheet, .plan-detail, .ai-chat-panel, .priority-overlay, .fin-review-overlay, .wx-map-overlay) { top: var(--dock-top); }
 
   /* Floating bits that rode above the dock ride above the header instead. */
-  body.app-authed[data-controls="bottom"].has-bottom-dock :is(.voice-mic-btn, .voice-toast, .mail-toast, .sync-status) { bottom: calc(var(--safe-bottom) + var(--bar-h) + 16px); }
+  body.app-authed[data-controls="bottom"].has-bottom-dock :is(.voice-mic-btn, .voice-toast, .mail-toast) { bottom: calc(var(--safe-bottom) + var(--bar-h) + 16px); }
+  /* The save status sits in the header row,
+     centred over the page name, under the window: the window's foot is
+     where the pages' own bars now live (2026-11-30). */
+  body.app-authed[data-controls="bottom"].has-bottom-dock .sync-status { bottom: calc(var(--bu-corner-bottom) + var(--bu-corner-h) - 12px); right: auto; left: 50%; transform: translateX(-50%); }
   body.app-authed[data-controls="bottom"] .recipe-timer-widget { bottom: calc(var(--safe-bottom) + var(--bar-h) + 16px); }
 }
+/* ══ end Bottom-up layout ══ */
+
+/* Settings › Admin › Households (2026-11-30): the owner's household manager. */
+.admin-hh-list { display: grid; }
+.admin-hh-list .admin-hh-row:first-child { border-top: 0; }
+.admin-hh-section { display: grid; gap: 8px; margin-top: 18px; }
+.admin-hh-section .settings-subheading { margin: 0; }
+.admin-hh-meta { margin: 0; }
+.admin-hh-status { margin: 0 0 8px; word-break: break-word; }
+.admin-hh-people { display: grid; }
+.admin-person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.admin-hh-people > .admin-person:first-child { border-top: 0; }
+.admin-person-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 160px; }
+.admin-person-name { font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
+.admin-person .settings-nav-row-meta { overflow-wrap: anywhere; }
+.admin-person.is-blocked .admin-person-name { color: var(--muted); text-decoration: line-through; }
+.admin-person-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.admin-person-role { width: auto; min-width: 0; padding: 6px 8px; }
+.admin-hh-delete { justify-self: start; }
+
+/* ── The receipt editor (Luke, 2026-12-01) ─────────────────────────────────
+   One line per field, the label beside its box, every box starting at the same
+   point. The store box carries a chain link (red and broken = not tied to a
+   Shop store). Items are one line each; their windows sit inside the form. */
+.rcpt-edit { gap: 12px; }
+.rcpt-edit-fields { display: flex; flex-direction: column; gap: 8px; }
+.rcpt-edit-row { display: grid; grid-template-columns: 7.2rem minmax(0, 1fr); align-items: center; gap: 10px; }
+.rcpt-edit-key { color: var(--muted); font-size: 0.82rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rcpt-edit-val { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rcpt-edit-val > input, .rcpt-edit-val > select { flex: 1 1 auto; min-width: 0; width: 100%; }
+/* The box is drawn by the wrapper so the link sits inside it, after the text
+   (and after the app's clear x, which stays with the text box). */
+.rcpt-edit-store {
+  position: relative; gap: 0; padding-right: 3px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-strong);
+}
+.rcpt-edit-store:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.rcpt-edit-store > input, .rcpt-edit-store > input:focus { border: 0; background: transparent; box-shadow: none; }
+.rcpt-edit-link {
+  flex: 0 0 auto; width: 34px; height: 30px; min-height: 0; padding: 0; border: none; border-radius: 8px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: none; color: var(--accent-dark, var(--accent)); cursor: pointer;
+}
+.rcpt-edit-link.is-unlinked { color: var(--tomato); }
+.rcpt-edit-link:hover, .rcpt-edit-link:focus-visible { background: color-mix(in srgb, var(--ink) 7%, transparent); outline: none; }
+.rcpt-edit-key-info { display: inline-flex; align-items: center; gap: 6px; overflow: visible; }
+.rcpt-edit-key-info > label { cursor: pointer; }
+.rcpt-edit-account-fixed { flex: 1 1 auto; min-width: 0; padding: 8px 0; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rcpt-edit-switch { display: grid; grid-template-columns: 7.2rem auto; align-items: center; gap: 10px; justify-content: start; cursor: pointer; }
+.rcpt-edit-switch .live-toggle { justify-self: start; }
+.rcpt-edit-pantry { justify-self: start; align-self: flex-start; }
+.rcpt-edit-pair { display: flex; gap: 8px; width: 100%; }
+.rcpt-edit-pair > input { flex: 1 1 0; min-width: 0; }
+.rcpt-edit-pair > select { flex: 0 0 auto; width: auto; }
+.rcpt-edit-items-head { margin-top: 2px; }
+.rcpt-edit-items { display: flex; flex-direction: column; }
+.rcpt-edit-item {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%;
+  min-height: 0; padding: 9px 2px; border: none; border-radius: 0; background: none;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  font: inherit; font-size: 0.9rem; color: var(--ink); text-align: left; cursor: pointer;
+}
+.rcpt-edit-item:last-child { border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); }
+.rcpt-edit-item:hover, .rcpt-edit-item:focus-visible { background: color-mix(in srgb, var(--ink) 4%, transparent); outline: none; }
+.rcpt-edit-item-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rcpt-edit-item-qty { color: var(--muted); font-weight: 600; }
+.rcpt-edit-item-tag { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); font-size: 0.7rem; font-weight: 800; vertical-align: 1px; }
+.rcpt-edit-item-price { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-weight: 650; }
+.rcpt-edit-item-price.is-credit { color: var(--muted); }
+.rcpt-edit-empty { margin: 4px 0; color: var(--muted); font-size: 0.86rem; }
+.rcpt-edit-pop { width: min(420px, calc(100vw - 28px)); }
+.rcpt-edit-pop .dialog-head h2 { margin: 0; font-size: 1.05rem; }
+.rcpt-edit-pop .rcpt-edit-fields { margin-top: 10px; }
+.rcpt-edit-pop .rcpt-edit-row { grid-template-columns: 6.6rem minmax(0, 1fr); }
+.rcpt-edit-pop-sub { margin-top: 4px; color: var(--muted); font-size: 0.86rem; }
+.rcpt-edit-pop-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.rcpt-edit-pop-foot .danger-btn { margin-right: auto; }
+.rcpt-edit-sum { margin-top: 12px; font-size: 0.85rem; line-height: 1.4; color: var(--muted); }
+.rcpt-edit-sum.is-warn { color: var(--ink); }
+.rcpt-edit-store-list { display: flex; flex-direction: column; margin-top: 10px; }
+.rcpt-edit-store-opt {
+  display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 0;
+  padding: 11px 4px; border: none; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); border-radius: 0;
+  background: none; font: inherit; font-weight: 650; color: var(--ink); text-align: left; cursor: pointer;
+}
+.rcpt-edit-store-opt.is-none { color: var(--muted); font-weight: 600; }
+.rcpt-edit-store-opt.is-current { color: var(--accent-dark, var(--accent)); }
+.rcpt-edit-store-opt:hover, .rcpt-edit-store-opt:focus-visible { background: color-mix(in srgb, var(--ink) 4%, transparent); outline: none; }
+.rcpt-edit-check { font-weight: 900; }
+
+/* The open transaction's evidence marks, top right (Luke, 2026-12-01): the
+   receipt (opens the receipt editor) and the bank account. */
+.fin-txn-marks { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: 0 0 auto; }
+.fin-txn-card-head .fin-txn-marks + .fin-txn-more { margin-left: 0; }
+.fin-txn-mark {
+  width: 34px; height: 34px; min-height: 34px; padding: 0; border: none; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center; background: none; color: var(--muted);
+}
+.fin-txn-mark:hover, .fin-txn-mark:focus-visible { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); outline: none; }
+/* A long receipt scrolls in place instead of "+ N more". */
+.fin-txn-card-items.is-scroll { max-height: 15.5rem; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-right: 4px; }

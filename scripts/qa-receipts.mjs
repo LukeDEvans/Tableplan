@@ -31,11 +31,17 @@ const scan = (id, receipt, status) => ({
   receipt: { id, source: "scan", purchaseDate: "2026-10-23", ...receipt, extraction: { engine: "claude-vision", model: "m", kind: "receipt", rawOutput: "{}", extractedAt: new Date().toISOString(), status, confidence: 0.9 } },
 });
 
+const SHOTS = process.env.QA_SHOTS || "";
+let page;
+async function shot(name, width) {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/receipt-${name}-${width}.png` });
+}
+
 async function run(width) {
   console.log(`▸ ${width}px`);
   const k = `${width}-${Date.now().toString(36)}`;
   const browser = await launch();
-  const page = await browser.newPage({ viewport: { width, height: 800 } });
+  page = await browser.newPage({ viewport: { width, height: 800 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(URL, { waitUntil: "domcontentloaded" });
@@ -63,6 +69,7 @@ async function run(width) {
   const again = await page.evaluate((a) => window.__liveReceiptScan.importResults({ scans: [a] }), costco);
   check("a second import of the same read adds nothing", again?.added?.length === 0);
 
+  await page.evaluate((k) => window.__liveReceiptScan.seedStores([{ id: `qa-store-target-${k}`, name: "Target" }, { id: `qa-store-tj-${k}`, name: "Trader Joe's" }]), k);
   await page.evaluate(() => window.__liveReceiptScan.openReceipts());
   await page.waitForSelector("#shopReceiptsDialog[open]");
   await page.waitForTimeout(300);
@@ -90,31 +97,92 @@ async function run(width) {
   const banner = () => page.evaluate(() => { const b = document.getElementById("editReceiptReconcileBanner"); return { hidden: b.hidden, cls: b.className, text: b.textContent }; });
   let b = await banner();
   check("ALDI's edit view explains the $1.17 gap", !b.hidden && /is-warn/.test(b.cls) && /\$1\.17 less/.test(b.text), b.text);
-  await page.click("#addEditReceiptLineBtn");
-  await page.evaluate(() => {
-    const rows = document.querySelectorAll("#editReceiptLineList [data-receipt-line-id]");
-    const row = rows[rows.length - 1];
-    row.querySelector("[data-receipt-name]").value = "Missed item";
-    const price = row.querySelector("[data-receipt-price]");
-    price.value = "1.17";
-    price.dispatchEvent(new Event("input", { bubbles: true }));
+  // The editor's layout (Luke, 2026-12-01): one line per field, every box at the
+  // same left edge, no Subtotal/Tax/Card boxes on the page, items one line each.
+  const layout = await page.evaluate(() => {
+    const view = document.getElementById("shopReceiptsEditView");
+    const boxes = [...view.querySelectorAll(".rcpt-edit > .rcpt-edit-fields > .rcpt-edit-row .rcpt-edit-val")].filter((e) => e.offsetParent);
+    const lefts = [...new Set(boxes.map((e) => Math.round(e.getBoundingClientRect().left)))];
+    const oneLine = [...view.querySelectorAll(".rcpt-edit > .rcpt-edit-fields > .rcpt-edit-row")].filter((e) => e.offsetParent).every((row) => {
+      const k = row.querySelector(".rcpt-edit-key").getBoundingClientRect(), v = row.querySelector(".rcpt-edit-val").getBoundingClientRect();
+      return Math.abs((k.top + k.height / 2) - (v.top + v.height / 2)) < 6;
+    });
+    const visible = (id) => Boolean(document.getElementById(id)?.offsetParent);
+    const items = [...view.querySelectorAll("#editReceiptLineList .rcpt-edit-item")];
+    return {
+      lefts, oneLine,
+      hiddenMoney: !visible("editReceiptSubtotal") && !visible("editReceiptTax") && !visible("editReceiptTip") && !document.getElementById("editReceiptLast4"),
+      items: items.length, itemHeights: [...new Set(items.map((e) => Math.round(e.getBoundingClientRect().height)))],
+      link: document.getElementById("editReceiptStoreLinkBtn")?.className || "",
+      hasAccount: visible("editReceiptAccount") || visible("editReceiptAccountFixed"),
+    };
   });
+  check("every box starts at the same point", layout.lefts.length === 1, JSON.stringify(layout.lefts));
+  check("each label sits on its box's line", layout.oneLine);
+  check("subtotal, tax, tip and card digits are off the page", layout.hiddenMoney);
+  check("an Account line in place of the card's last 4", layout.hasAccount);
+  check("8 items, one line each", layout.items === 8 && Math.max(...layout.itemHeights) < 48 && Math.max(...layout.itemHeights) - Math.min(...layout.itemHeights) <= 1, JSON.stringify(layout));
+  check("ALDI isn't a Shop store here: the link is red (unlinked)", /is-unlinked/.test(layout.link), layout.link);
+  await shot("edit", width);
+
+  // The (i) beside Total opens the breakdown.
+  await page.click("#editReceiptTotalInfoBtn");
+  await page.waitForSelector("#receiptTotalDialog[open]");
+  const sum = await page.evaluate(() => ({ subtotal: document.getElementById("editReceiptSubtotal").value, text: document.getElementById("receiptTotalSum").textContent }));
+  check("the total window holds the subtotal and says what's off", sum.subtotal === "97.09" && /1\.17/.test(sum.text), JSON.stringify(sum));
+  await shot("total", width);
+  await page.click("#receiptTotalDialog .rcpt-edit-pop-foot [data-rcpt-pop-close]");
+
+  // Tapping an item opens a window for just that item.
+  await page.click("#editReceiptLineList .rcpt-edit-item");
+  await page.waitForSelector("#receiptItemDialog[open]");
+  const item = await page.evaluate(() => ({ name: document.getElementById("receiptItemName").value, fields: document.querySelectorAll("#receiptItemFields .rcpt-edit-row").length }));
+  check("an item opens in its own window with its fields", item.name === "aldi item 0" && item.fields >= 6, JSON.stringify(item));
+  await page.fill("#receiptItemName", "Bananas");
+  await shot("item", width);
+  await page.click("#receiptItemDoneBtn");
+  await page.waitForTimeout(150);
+  check("the renamed item shows in the list", (await page.textContent("#editReceiptLineList .rcpt-edit-item")).includes("Bananas"));
+
+  // Add the missing $1.17 item: the warning goes away (nothing shows when it adds up).
+  await page.click("#addEditReceiptLineBtn");
+  await page.waitForSelector("#receiptItemDialog[open]");
+  await page.fill("#receiptItemName", "Missed item");
+  await page.fill("#receiptItemPrice", "1.17");
+  await page.click("#receiptItemDoneBtn");
   await page.waitForTimeout(450);
   b = await banner();
-  check("adding the missing $1.17 line turns it to 'Adds up'", /is-ok/.test(b.cls) && /Adds up/.test(b.text), b.text);
+  check("adding the missing $1.17 item clears the warning (no 'Adds up' box)", b.hidden && !/Adds up/.test(b.text), JSON.stringify(b));
+  check("9 items now", (await page.locator("#editReceiptLineList .rcpt-edit-item").count()) === 9);
   await page.click("#receiptEditForm button[type=submit]");
   await page.waitForTimeout(300);
   const saved = await page.evaluate((k) => {
     const card = document.querySelector(`.shop-receipt-card[data-receipt-id='qa-aldi-${k}']`);
-    return card ? /Needs a look/.test(card.textContent) : null;
+    const r = (window.__liveState?.receipts || []).find?.((x) => x.id === `qa-aldi-${k}`);
+    return { needsLook: card ? /Needs a look/.test(card.textContent) : null, names: r ? r.lineItems.map((l) => l.normalizedName) : null };
   }, k);
-  check("saved from review, ALDI no longer needs a look", saved === false);
+  check("saved from review, ALDI no longer needs a look", saved.needsLook === false, JSON.stringify(saved));
 
   // Costco: adds up in the edit view.
   await page.click(`.shop-receipt-card[data-receipt-id='qa-costco-${k}']`);
   await page.waitForSelector("#shopReceiptsEditView:not([hidden])");
   b = await banner();
-  check("Costco's coupon before the subtotal reads as 'Adds up'", /is-ok/.test(b.cls), b.text);
+  check("Costco's coupon before the subtotal adds up: no banner", b.hidden, b.text);
+  // The link opens a store picker; picking a store turns it from red to linked.
+  await page.click("#editReceiptStoreLinkBtn");
+  await page.waitForSelector("#receiptStoreLinkDialog[open]");
+  const opts = await page.$$eval("#receiptStoreLinkList .rcpt-edit-store-opt > span:first-child", (els) => els.map((e) => e.textContent.trim()));
+  check("the picker lists the Shop stores and 'Not one of my stores'", opts.includes("Not one of my stores"), opts.join(", "));
+  await shot("store-picker", width);
+  if (opts.length > 1) {
+    await page.click("#receiptStoreLinkList .rcpt-edit-store-opt:not(.is-none) >> text=Trader Joe's");
+    await page.waitForTimeout(100);
+    const linked = await page.getAttribute("#editReceiptStoreLinkBtn", "class");
+    check("picking a store shows the link as linked", !/is-unlinked/.test(linked || ""), linked);
+    await shot("linked", width);
+  } else {
+    await page.click("#receiptStoreLinkDialog [data-rcpt-pop-close]");
+  }
   const fit = await page.evaluate(() => document.getElementById("shopReceiptsDialog").scrollWidth <= document.getElementById("shopReceiptsDialog").clientWidth + 1);
   check("the edit view fits the width", fit);
 

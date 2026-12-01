@@ -61,10 +61,13 @@ check(actions.length > 5, `Settings lists its rows (${actions.length})`);
 
 // The list Luke asked for (2026-10-14): exactly these rows, in this order.
 const labels = actions.map((a) => a.label);
-const expected = ["Display", "Pages", "Household", "Voice", "Export My Data", "Global Pages", "Users", "Households", "Restore Backup", "API Usage", "Beta"];
+// API Usage was removed 2026-11-29 (it never matched the bills).
+const expected = ["Display", "Pages", "Household", "Voice", "Sign-in", "Export My Data", "Global Pages", "Users", "Households", "Restore Backup", "Beta"];
 check(JSON.stringify(labels) === JSON.stringify(expected), "Settings shows exactly the agreed rows", JSON.stringify(labels));
 const adminLabels = await page.evaluate(() => [...document.querySelectorAll(".settings-admin-section [data-context-settings-action]")].map((b) => b.textContent.trim()));
-check(adminLabels.includes("API Usage") && adminLabels.includes("Beta"), "API Usage and Beta sit under Admin", JSON.stringify(adminLabels));
+check(!adminLabels.includes("API Usage") && adminLabels.includes("Beta"), "Beta sits under Admin; API Usage is gone", JSON.stringify(adminLabels));
+// Settings windows: no Done at the bottom; the title row is pinned (2026-11-29).
+check(await page.evaluate(() => !document.getElementById("doneContextSettingsBtn") && getComputedStyle(document.querySelector("#contextSettingsDialog .dialog-head")).position === "sticky"), "no Done button; the title row stays pinned");
 const menuUser = await page.evaluate(() => document.getElementById("menuUserBtn")?.textContent.trim());
 check(menuUser === "User Profile", "gear menu says 'User Profile'", menuUser);
 
@@ -150,11 +153,12 @@ const hh = await page.evaluate(() => {
     inputs: body.querySelectorAll(".household-list input").length,
     names: [...body.querySelectorAll(".household-member-name")].map((n) => n.textContent),
     appName: /App Name/.test(body.innerText) || !!body.querySelector("#contextAppNameInput"),
-    edit: !!body.querySelector('[data-context-settings-action="edit-family"]'),
+    edit: body.querySelector('[data-context-settings-action="edit-family"]')?.textContent.trim() === "Add/Edit",
+    inviteOutside: !!body.querySelector("#groupInviteEmail"),
     overflow: body.scrollWidth - body.clientWidth,
   };
 });
-check(hh.inputs === 0 && hh.names.length > 0 && hh.edit, "Household opens read-only with an Edit button", JSON.stringify(hh));
+check(hh.inputs === 0 && hh.names.length > 0 && hh.edit, "Household opens read-only with an Add/Edit button", JSON.stringify(hh));
 check(!hh.appName, "Household has no App Name", JSON.stringify(hh));
 check(hh.overflow <= 1, "Household doesn't scroll sideways", String(hh.overflow));
 await page.evaluate(() => document.querySelector('#contextSettingsBody [data-context-settings-action="edit-family"]')?.click());
@@ -163,6 +167,9 @@ const hhEdit = await page.evaluate(() => {
   const body = document.getElementById("contextSettingsBody");
   return { rows: body.querySelectorAll("[data-member-row]").length, save: !!body.querySelector('[data-context-settings-action="save-family-members"]'), overflow: body.scrollWidth - body.clientWidth };
 });
+// Invite someone moved into Add/Edit (local dev has no signed-in session, so the
+// invite box itself only shows when signed in; it must not show in the read-only list).
+check(!hh.inviteOutside, "Invite isn't in the read-only Household list", JSON.stringify(hh));
 check(hhEdit.rows > 0 && hhEdit.save && hhEdit.overflow <= 1, "Household › Edit shows editable rows with Save, no sideways scroll", JSON.stringify(hhEdit));
 await page.evaluate(() => document.querySelector('#contextSettingsBody [data-context-settings-action="cancel-family-edit"]')?.click());
 await page.waitForTimeout(150);
@@ -170,7 +177,8 @@ const hhBack = await page.evaluate(() => document.querySelectorAll("#contextSett
 check(hhBack, "Household › Cancel returns to the read-only list");
 
 // Pages and Global Pages list only real pages; one switch covers a page's features.
-const realPages = ["Calendar", "Finance", "Listen", "Mail", "Meal Plan", "News", "Recreate", "Shop", "Watch"];
+// In the page menu's order; Document added 2026-11-29 (it was missing).
+const realPages = ["Calendar", "Meal Plan", "News", "Finance", "Shop", "Document", "Watch", "Listen", "Photos", "Message", "Recreate"];
 for (const [action, label] of [["pages", "Pages"], ["admin-pages", "Global Pages"]]) {
   await openGeneral();
   await page.evaluate((a) => document.querySelector(`#contextSettingsBody [data-context-settings-action="${a}"]`)?.click(), action);

@@ -12,7 +12,21 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // Apple Health background delivery needs its observer running again on every
         // launch, including when iOS launches Liv for a new workout (HEALTH_DESIGN.md §3).
         HealthSyncEngine.shared.startObserving()
+        // Calls: VoIP pushes can launch Liv in the background, and iOS requires the ring
+        // to be reported to CallKit at once, so the push registry starts here, before the
+        // web view (CallCenter.swift, CALLS_DESIGN.md §2).
+        CallCenter.shared.start()
         return true
+    }
+
+    // APNs alert token (IOS_NOTIFICATIONS_DESIGN.md §6): handed to CallCenter, which the
+    // LivePush plugin reads; push-device.js uploads it to the `push` Edge Function.
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        CallCenter.shared.alertTokenArrived(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        CallCenter.shared.alertTokenFailed(error)
     }
 
     // Scene life cycle (required by the iOS 27 SDK): the window, URL opens and

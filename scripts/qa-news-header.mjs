@@ -9,6 +9,11 @@
 //     foot); picking a section opens it; Escape / a tap outside closes the menu
 //   - the header stays pinned while the stories scroll
 //   - the menu button opens the Saved list over the page; a tap beside it closes it
+//   - one row (Luke, 2026-11-29): ☰ left, the search button right, the title between
+//     them on the same line, the neighbours shown as arrows only; the search button
+//     opens the box over the row, searching works, the button closes and clears it
+//   - (2026-12-01) the order is a cycle — swiping past either end wraps round;
+//     the header row sits at the foot of the window, the menu opening upward
 //   - no sideways scroll, no console errors
 // Usage: node scripts/qa-news-header.mjs [url] [screenshotDir]
 import { chromium } from "playwright";
@@ -66,6 +71,15 @@ async function run(browser, { width, height }) {
   check((await title(page)) === "Front page", `opens on the Front page (${await title(page)})`);
   const c = await page.$eval("[data-news-section-btn]", (b) => { const r = b.getBoundingClientRect(); return { mid: r.left + r.width / 2, vw: innerWidth }; });
   check(Math.abs(c.mid - c.vw / 2) <= 3, `title centered on the window (${Math.round(c.mid)} of ${c.vw})`);
+  // The header row sits at the foot of the News window (Luke, 2026-12-01).
+  const foot = await page.evaluate(() => {
+    const win = document.getElementById("newsContent").getBoundingClientRect();
+    const bar = document.querySelector("[data-news-section-bar]").getBoundingClientRect();
+    const sc = document.querySelector("#newsContent .news-scroll")?.getBoundingClientRect();
+    const m = document.getElementById("newsSidebarToggle").getBoundingClientRect();
+    return { winB: win.bottom, barB: bar.bottom, barT: bar.top, scB: sc ? sc.bottom : 0, mB: m.bottom };
+  });
+  check(Math.abs(foot.barB - foot.winB) <= 1 && foot.scB <= foot.barT + 1 && foot.mB <= foot.winB + 1 && foot.mB > foot.barT, `header row at the bottom of the window, stories above it (${JSON.stringify(foot)})`);
   const subs = await page.$$eval("#newsContent .news-head-sub", (els) => els.map((e) => e.textContent));
   check(!subs.some((t) => /unread/.test(t)), "no stories · unread line");
   if (OUT) await page.screenshot({ path: `${OUT}/header-front-${width}.png` });
@@ -82,7 +96,10 @@ async function run(browser, { width, height }) {
     await swipe(page, cdp, 120);
     check((await title(page)) === "For you", `swipe right from Scores → For you (${await title(page)})`);
     await swipe(page, cdp, 120);
-    check((await title(page)) === "For you", "no step past the first section");
+    check((await title(page)) === "More", `the order is a cycle: right from the first section → the last (${await title(page)})`);
+    if (OUT) await page.screenshot({ path: `${OUT}/header-wrap-${width}.png` });
+    await swipe(page, cdp, -120);
+    check((await title(page)) === "For you", `…and left from the last → the first (${await title(page)})`);
     check(!(await page.$(".news-section-menu")), "a swipe doesn't open the menu");
     await swipe(page, cdp, -120);
     await swipe(page, cdp, -120);
@@ -113,8 +130,10 @@ async function run(browser, { width, height }) {
   const cur = await page.$eval(".news-section-item.is-current", (e) => e.textContent.trim());
   check(cur === "Front page", `current section marked (${cur})`);
   const mb = await page.$eval(".news-section-menu", (m) => { const r = m.getBoundingClientRect(); return { l: r.left, r: r.right, b: r.bottom, vw: innerWidth, vh: innerHeight }; });
-  const areaB = await page.$eval("#newsContent", (el) => el.getBoundingClientRect().bottom);
-  check(mb.l >= 0 && mb.r <= mb.vw && mb.b <= areaB, `menu fits on screen (${Math.round(mb.l)}–${Math.round(mb.r)}, bottom ${Math.round(mb.b)})`);
+  const area = await page.$eval("#newsContent", (el) => { const r = el.getBoundingClientRect(); return { t: r.top, b: r.bottom }; });
+  const barTop = await page.$eval("[data-news-section-bar]", (el) => el.getBoundingClientRect().top);
+  const mt = await page.$eval(".news-section-menu", (m) => m.getBoundingClientRect().top);
+  check(mb.l >= 0 && mb.r <= mb.vw && mt >= area.t && mb.b <= barTop, `menu opens upward from the header, on screen (${Math.round(mb.l)}–${Math.round(mb.r)}, ${Math.round(mt)}–${Math.round(mb.b)}, header at ${Math.round(barTop)})`);
   await page.waitForTimeout(250);
   if (OUT) await page.screenshot({ path: `${OUT}/header-menu-${width}.png` });
   await page.keyboard.press("Escape");
@@ -136,6 +155,35 @@ async function run(browser, { width, height }) {
   const top1 = await page.$eval("[data-news-section-bar]", (el) => el.getBoundingClientRect().top);
   check(scrolled > 300 && Math.abs(top1 - top0) < 1, `header stays put while stories scroll (scrolled ${scrolled}px, header ${Math.round(top0)}→${Math.round(top1)})`);
   if (OUT) await page.screenshot({ path: `${OUT}/header-scrolled-${width}.png` });
+
+  // One header row + search button (Luke, 2026-11-29)
+  const row = await page.evaluate(() => {
+    const mid = (el) => { const r = el.getBoundingClientRect(); return { y: r.top + r.height / 2, l: r.left, r: r.right }; };
+    const t = mid(document.querySelector("[data-news-section-btn]")), m = mid(document.getElementById("newsSidebarToggle")), s = mid(document.getElementById("newsSearchToggle"));
+    const peeks = [...document.querySelectorAll("#newsContent .news-section-peek")];
+    return { t, m, s, peekText: peeks.map((p) => p.textContent.trim()).join(""), peekSvgs: peeks.filter((p) => p.querySelector("svg")).length, boxShown: !document.getElementById("newsSearchWrap").hidden };
+  });
+  check(Math.abs(row.t.y - row.m.y) <= 3 && Math.abs(row.t.y - row.s.y) <= 3, `title in line with ☰ and search (${Math.round(row.m.y)}/${Math.round(row.t.y)}/${Math.round(row.s.y)})`);
+  check(row.m.r < row.t.l && row.t.r < row.s.l, "title sits between the two buttons");
+  check(row.peekText === "" && row.peekSvgs >= 1, `neighbours shown as arrows only (text "${row.peekText}", ${row.peekSvgs} arrows)`);
+  check(!row.boxShown, "no search box until the button is tapped");
+  await page.click("#newsSearchToggle");
+  await page.waitForTimeout(150);
+  const opened = await page.evaluate(() => ({ shown: !document.getElementById("newsSearchWrap").hidden, focused: document.activeElement?.id === "newsSearchInput", exp: document.getElementById("newsSearchToggle").getAttribute("aria-expanded") }));
+  check(opened.shown && opened.focused && opened.exp === "true", `search button opens the box, focused (${JSON.stringify(opened)})`);
+  if (OUT) await page.screenshot({ path: `${OUT}/header-search-${width}.png` });
+  await page.keyboard.type("story number 7");
+  await page.waitForTimeout(700);
+  const sub = await page.$eval("#newsContent", (el) => el.querySelector(".news-head-sub")?.textContent || "");
+  check(/matching/.test(sub), `typing searches (${sub.trim()})`);
+  await page.click("#newsSearchToggle");
+  await page.waitForTimeout(700);
+  const closed = await page.evaluate(() => ({ hidden: document.getElementById("newsSearchWrap").hidden, value: document.getElementById("newsSearchInput").value, sub: document.querySelector("#newsContent .news-head-sub")?.textContent || "" }));
+  check(closed.hidden && closed.value === "" && !/matching/.test(closed.sub), "the button closes the box and clears the search");
+  await page.click("#newsSearchToggle");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+  check(await page.$eval("#newsSearchWrap", (el) => el.hidden), "Escape closes the search box");
 
   // Saved sidebar
   check(!(await page.$eval("#newsSidebar", (el) => el.getBoundingClientRect().width > 4)), "Saved list closed by default");

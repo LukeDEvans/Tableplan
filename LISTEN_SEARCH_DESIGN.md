@@ -1,5 +1,7 @@
 # Listen: one search bar, best result first, full artist pages — design & as built
 
+> **2026-11-30:** the search now covers podcasts, episodes, radio and books as well as music, and the Best result is picked across all of them — see §5, which supersedes §2.2 ("music first") and the Best result part of §3.2.
+
 Status: **Built on branch `claude/listen-one-search` (2026-11-20). Asked for by Luke, 2026-11-20.** Ships with a TestFlight build; the laptop web app follows in the next batched Netlify deploy. No database change, no Swift change, no `STATE_SCHEMA_VERSION` bump.
 
 ## 1. The problem (confirmed in code)
@@ -44,3 +46,33 @@ Status: **Built on branch `claude/listen-one-search` (2026-11-20). Asked for by 
 - `npm run qa:listen-search` (headless Chrome at 390, 360 and 1280 px, Apple Music faked in the page): Best result first and not repeated; the order below; Music's bars hidden while searching; your podcasts & books and the Find row; artist page Top songs / See all / albums More / singles; All songs to the last song with a repeat shown once; a failed page stops and Try again resumes; Back from album → artist → results; clearing returns to Podcasts; Discover has no bar, Saved keeps its filter; "Search all music" fills the top bar; no sideways scroll; no page errors.
 - Full suite, `npm run check:boot`, `qa:listen-grid`, `qa:listen-queue`, `qa:music-shows`.
 - **Not verified:** the real Apple Music API (`results.top`, the artist views) and the iPhone build — see ISSUES.md.
+
+## 5. One search for everything (Luke, 2026-11-30)
+
+Status: **Built on branch `claude/listen-search-everything` (2026-11-30).** Client only: TestFlight, then the next batched Netlify deploy. No database change, no Swift change, no state key added.
+
+### 5.1 What Luke asked for
+1. Podcasts, Radio and Books lose their own search buttons; anything they did moves into the one **Search Listen** bar.
+2. Results come from music, podcasts, radio stations and books, and the **Best result** is the best match among all of them. Typing "This American Life" showed only music, because only Apple Music was asked and the podcasts were one more tap away.
+
+### 5.2 What moved into the bar
+| Was | Now |
+|---|---|
+| Podcasts › 🔍 tab: shows (iTunes) with Subscribe, an Episodes mode (iTunes episodes) | **Podcasts** and **Episodes** sections; Subscribe on the row (a show you follow says Subscribed and opens it); episodes play like your own (`podcastTabEpisodeMap`) |
+| Podcasts › "Add show" dialog: search + "Paste RSS URL" | The "Add show" card focuses the bar; a pasted feed link offers **Subscribe to this podcast feed**, then opens the show. The dialog is gone |
+| Radio's "Search stations…" bar (MPR, your stations, Radio Browser) | **Radio stations** section (`getRadio().search`): play / pause, ★, remove your own station |
+| Books › 🔍 (Open Library, adds as Want to Read, into the custom wishlist you were on) | **Books** section: Add (into the custom wishlist when you searched from one), or "In your books", which opens it |
+| "Find podcasts and radio for …" row (a second step) | Gone; everything is asked at once |
+
+### 5.3 How it works
+- `runListenSearch` (debounced 380 ms; Enter searches at once) → `doListenSearch` asks five sources together, each capped at 6 s (music 9 s, `withTimeout`): Apple Music (`doMusicSearch`), `searchPodcastShows`, `searchPodcastEpisodes`, `searchBooks` (`listen-search-sources.js`, device → iTunes / Open Library, keyless) and the radio registry. Nothing is drawn until all have answered or timed out (the card area says "Searching…"); while you keep typing, the last results stay up. A source that fails is named once at the bottom ("Books unavailable — showing the rest").
+- `rankListenSearch` (`listen-search-rank.js`) scores every result: **name match** (exact > starts with > contains > all words; case, accents, "&", a leading "The" and punctuation ignored; a title + its artist/show/author also counts) × **kind** (artist and podcast 1, station .95, book .88, album and song .85, episode .75, playlist .7) + **place in its own list** (.10 / .06 / .03) + **Apple's top hit** (.08) + **already yours** (followed show, favourite station, book you have: .10). The top score is the Best result (none below .3). Your own episodes and books are listed but never the Best result.
+- Sections are ordered by their best score, music first on a tie: Best result, then e.g. Podcasts, Books, Episodes for "This American Life", or Songs/Artists/Albums first for "Olivia Rodrigo". The panel is a flex column while searching, `#listenSearchExtra` is `display: contents`, and each section gets `style.order`. The Best result item is not repeated in its section.
+- Layout: `#listenSearchBest` (card) · `#musicModeBody` (music, drawn by the music code; `discoverResultsHtml` leaves out the Best item and its own provider note) · `#listenSearchExtra` sections. Artist and album pages hide the card and the sections, as before.
+- A podcast or book Best result has a Subscribe / Add pill under its name (room for the title on a phone); a followed show, an episode or a station gets the round Play (a show plays its newest episode).
+
+### 5.4 Checks
+- `test/listen-search-rank.test.js` (23): name scoring; "This American Life" → podcast (also against an exact-title Apple top hit); "Olivia Rodrigo" → artist over a fan podcast; song + artist query → song; "The Current" → station; "Project Hail Mary" → book; music wins ties; yours wins ties; library never best; no best for junk; feed-link detection; the three fetchers' mapping, empty queries and failures; timeouts.
+- `npm run qa:listen-search` (390 / 360 / 1280 px; Apple Music faked in the page; iTunes, Open Library, Radio Browser and fetch-podcast faked by routes): everything in §4, plus the podcast Best result and section order, subscribe from the card then Play, the show in Shows afterwards, station and book Best results, Add → "In your books", pasted feed link, and no search button / bar left on Podcasts, Radio or Books.
+- Full suite (358 files), `npm run check:boot`, `qa:layouts`, `qa-listen-grid`, `qa:listen-queue`, `qa:music-shows`, `qa-podcast-upcoming`.
+- **Not verified:** the real iTunes / Open Library / Radio Browser answers for real queries (the weights were tuned on the cases above), and the iPhone build.

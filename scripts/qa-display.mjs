@@ -108,11 +108,18 @@ await page.waitForTimeout(300);
 check(await page.evaluate(() => !document.querySelector(".home-logo").classList.contains("is-custom") && document.querySelector(".home-logo").getAttribute("src") === "./home-logo.png"), "“Use the sailboat” puts the sailboat back");
 
 // Game days: switch on, Vikings on (not Twins), a live Vikings game → Vikings colors.
+// The team list lives in its own window, Display › Your teams (2026-11-29).
+const openTeams = async () => {
+  await page.evaluate(() => document.querySelector('#contextSettingsBody [data-context-settings-action="display-teams"]')?.click());
+  await page.waitForTimeout(250);
+};
+await page.click("[data-display-gameday]");
+await page.waitForTimeout(150);
+await openTeams();
+check(await page.evaluate(() => document.getElementById("contextSettingsTitle").textContent.trim() === "Your teams" && !document.getElementById("contextSettingsBackBtn").hidden), "Your teams opens its own window with a back arrow");
 const teamRows = await page.evaluate(() => [...document.querySelectorAll("[data-display-team]")].map((r) => ({ key: r.dataset.displayTeam, name: r.querySelector(".display-team-name").textContent.trim(), disabled: r.querySelector("[data-display-team-on]").disabled })));
 check(teamRows.length === 4 && teamRows[0].name === "Minnesota Twins", "teams listed in favorites order", JSON.stringify(teamRows.map((t) => t.name)));
 check(teamRows.find((t) => t.name === "Green Bay Packers")?.disabled, "a team without colors can't be switched on");
-await page.click("[data-display-gameday]");
-await page.waitForTimeout(150);
 await page.click('[data-display-team="nfl:minnesota-vikings"] [data-display-team-on]');
 await page.click('[data-display-team="nhl:minnesota-wild"] [data-display-team-on]');
 await page.waitForTimeout(150);
@@ -139,6 +146,8 @@ const order = await page.evaluate(() => [...document.querySelectorAll("[data-dis
 check(order[0] === "Minnesota Wild", "moving a team up re-ranks the favorites", JSON.stringify(order));
 r = await page.evaluate(() => window.__liveQA.gamedayRecheck());
 check(r?.palette === "wild", "after re-ranking, Wild's colors show", JSON.stringify(r));
+await page.click("#contextSettingsBackBtn");
+await page.waitForTimeout(250);
 const nowLine = await page.evaluate(() => document.querySelector(".display-now")?.textContent.trim() || "");
 check(/Wild/.test(nowLine), "Display says what's showing and why", nowLine);
 // Games over → back to the view's own theme.

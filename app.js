@@ -1,3 +1,4 @@
+import { snapshotIdsToDelete } from "./cloud-snapshot-retention.js";
 import * as LiveGroceryCatalog from './grocery-catalog.js';
 import { binarySafeFetch } from "./binary-safe-fetch.js";
 import { historySortOptions, resolveHistorySort, nextHistorySort, sortHistoryLogs, formatLogSpeed } from './exercise-history.js';
@@ -16,6 +17,8 @@ import * as LiveMealPlanServings from './meal-plan-servings.js';
 import { isFridayBeforeLastMeal } from './meal-plan-time.js';
 import { categoriesFor, categoryById, resolveGenreId, filterSavedLibrary, filterTracks, textMatches, entityText, greetingFor } from './music-discover.js';
 import { pickBestMusicResult, mergeArtistSongs } from './music-search-best.js';
+import { rankListenSearch, nameScore, foldName, looksLikeFeedUrl } from './listen-search-rank.js';
+import { searchPodcastShows, searchPodcastEpisodes, searchBooks, withTimeout } from './listen-search-sources.js';
 import * as LiveReceiptDomain from './receipt-domain.js';
 import { ocrRowsFromObservations } from './receipt-reconcile.js';
 import * as NutritionDomain from './nutrition-domain.js';
@@ -71,7 +74,8 @@ import { proposeGoogleLinks, appCalendarIdForGoogle, buildSeveranceReport, googl
 import { gcalApi, loadGcalCache, saveGcalCache, buildEventsRequest, applyEventsResponse, cacheEntriesFor, reconcileGoogleLinks, readdAppCalendarId, panelRows as gcalPanelRows, feedEventsFor } from './calendar/google-client.js';
 import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './finance-review-gesture.js';
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { createPushDevice } from "./push-device.js";
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeLivePush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.js';
 import { reminderInstances, legacyReminderFolds, reminderSelectValue, reminderValueFromSelect, googleReminderKey, reminderDescription, normalizeReminderValue } from './calendar/reminders.js';
@@ -369,8 +373,6 @@ let activeSharedStorageProvider = null;
 let rowStorageReady = false;
 let lastCloudSnapshotAt = 0;
 const CLOUD_SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
-const CLOUD_SNAPSHOT_KEEP = 30;        // dense recent snapshots
-const CLOUD_SNAPSHOT_HOURLY_MAX = 72;  // then 1 per hour back ~3 days (plenty for a personal app; snapshots are stripped + bounded)
 
 // Each section is stored as its own Supabase row: id = "{stateId}:{section}"
 const STATE_SECTIONS = {
@@ -788,27 +790,28 @@ async function refreshChangedSectionsOnResume() {
   }
 }
 
-// The gateable app pages — the single source of truth for every page-access
-// list (household "Members can access", personal visibility, admin-wide).
-// Keep in sync with the home nav and the isPageEnabled() keys. Note: "read"
-// is the Media page's key (historical name). Inventory has no entry: it is a
-// space of the Shop page, so its access follows Shop's (accessPageKey).
-// The pages people can turn on or off (Settings › Pages, Household › Members can
-// access, Admin › Global Pages). One switch per page in the page menu; features
-// that live inside a page share its switch (Luke, 2026-10-14): Tasks is part of
-// Calendar, Contacts of Mail; Recreate's switch covers Explore, Exercise, Leisure
-// and Scores (Luke, 2026-10-17).
+// The pages people can turn on or off — the single source of truth for every
+// page-access list (Settings › Pages, Household › Members can access, Admin ›
+// Global Pages). One switch per page in the page menu, in the page menu's order;
+// features that live inside a page share its switch (Luke, 2026-10-14): Tasks is
+// part of Calendar, Contacts of Message; Recreate's switch covers Explore,
+// Exercise and Leisure (2026-10-17). "read" is Listen's key (historical name).
+// Inventory has no entry: it is a space of the Shop page (accessPageKey).
+// ⚠ Keep this in step with pageNavButtons(): a new page needs a row here or it
+// can't be turned on or off (Documents was missing until 2026-11-29). The test
+// in test/architecture-page-groups.test.js fails when a menu page has no row.
 const PAGE_ACCESS_GROUPS = [
-  { key: "plan",     label: "Calendar",  keys: ["plan", "do"],                  note: "Includes Tasks" },
-  { key: "finance",  label: "Finance",   keys: ["finance"] },
-  { key: "read",     label: "Listen",    keys: ["read"] },
-  { key: "mail",     label: "Message",   keys: ["mail", "contacts"],            note: "Messages, Mail and Contacts" },
-  { key: "eat",      label: "Meal Plan", keys: ["eat"] },
-  { key: "news",     label: "News",      keys: ["news"],                         note: "Includes Scores" },
-  { key: "recreate", label: "Recreate",  keys: ["recreate", "play", "explore"], note: "Explore, Exercise and Leisure" },
-  { key: "shop",     label: "Shop",      keys: ["shop"] },
-  { key: "watch",    label: "Watch",     keys: ["watch"] },
-  { key: "photos",   label: "Photos",    keys: ["photos"] },
+  { key: "plan",      label: "Calendar",  keys: ["plan", "do"],                  note: "Includes Tasks" },
+  { key: "eat",       label: "Meal Plan", keys: ["eat"] },
+  { key: "news",      label: "News",      keys: ["news"],                         note: "Includes Scores" },
+  { key: "finance",   label: "Finance",   keys: ["finance"] },
+  { key: "shop",      label: "Shop",      keys: ["shop"],                         note: "Includes Inventory" },
+  { key: "documents", label: "Document",  keys: ["documents"],                    note: "Includes the Safe and Passwords" },
+  { key: "watch",     label: "Watch",     keys: ["watch"] },
+  { key: "read",      label: "Listen",    keys: ["read"] },
+  { key: "photos",    label: "Photos",    keys: ["photos"] },
+  { key: "mail",      label: "Message",   keys: ["mail", "contacts"],            note: "Messages, Mail and Contacts" },
+  { key: "recreate",  label: "Recreate",  keys: ["recreate", "play", "explore"], note: "Explore, Exercise and Leisure" },
 ];
 const pageGroupKeys = (value) => String(value || "").split(",").filter(Boolean);
 
@@ -1241,10 +1244,10 @@ const elements = {
   menuScoresBtn: document.querySelector("#menuScoresBtn"),
   contextSettingsDialog: document.querySelector("#contextSettingsDialog"),
   contextSettingsTitle: document.querySelector("#contextSettingsTitle"),
+  contextSettingsTitleInfo: document.querySelector("#contextSettingsTitleInfo"),
   contextSettingsBody: document.querySelector("#contextSettingsBody"),
   closeContextSettingsBtn: document.querySelector("#closeContextSettingsBtn"),
   contextSettingsBackBtn: document.querySelector("#contextSettingsBackBtn"),
-  doneContextSettingsBtn: document.querySelector("#doneContextSettingsBtn"),
   homeMainPage: document.querySelector("#homeMainPage"),
   homeEatBtn: document.querySelector("#homeEatBtn"),
   homeWatchBtn: document.querySelector("#homeWatchBtn"),
@@ -1772,14 +1775,11 @@ const elements = {
   doneTagsBtn: document.querySelector("#doneTagsBtn"),
   restoreDialog: document.querySelector("#restoreDialog"),
   restoreCloudList: document.querySelector("#restoreCloudList"),
-  restoreBackupList: document.querySelector("#restoreBackupList"),
-  restoreFileLabel: document.querySelector("#restoreFileLabel"),
-  restoreFileInput: document.querySelector("#restoreFileInput"),
+  restoreDetail: document.querySelector("#restoreDetail"),
   restorePreview: document.querySelector("#restorePreview"),
   mergeRestoreBtn: document.querySelector("#mergeRestoreBtn"),
   fullRestoreBtn: document.querySelector("#fullRestoreBtn"),
   closeRestoreBtn: document.querySelector("#closeRestoreBtn"),
-  cancelRestoreBtn: document.querySelector("#cancelRestoreBtn"),
   trashDialog: document.querySelector("#trashDialog"),
   trashList: document.querySelector("#trashList"),
   closeTrashBtn: document.querySelector("#closeTrashBtn"),
@@ -2109,6 +2109,8 @@ const _groceries = createGroceriesModule({
   canMarkPersonal: () => currentViewList().includes("personal"),
   showPersonalReceipts: () => currentViewKey() === "personal",
   onReceiptsMerged: (...a) => relinkMergedReceiptFiles(...a),
+  financeAccountChoices: () => _finance.financeAccountChoices(),
+  financeReceiptInfo: (id) => _finance.financeReceiptInfo(id),
   loadReceiptDocumentBytes: (...a) => loadReceiptDocumentBytes(...a),
   handOff: (...a) => handOff(...a),
   getHomeLocation: () => homeLocation(),
@@ -2620,7 +2622,55 @@ initializeApp().catch((error) => {
   } catch (e) { console.error("Could not show the boot-failure message:", e); }
 });
 
+// Bottom-up layout, Finance (Luke, 2026-11-30): swipe the month over the
+// window to change it — left for the next month, right for the one before —
+// the month following the finger. Its ‹ › become small gray hint arrows (CSS).
+function bindWeekToolsSwipe() {
+  const bar = elements.weekLabel?.closest(".week-tools");
+  if (!bar) return;
+  const active = () => activeAppArea === "finance" && document.body.dataset.controls === "bottom" && bar.classList.contains("finance-mode");
+  let touch = null;
+  const reset = () => { elements.weekLabel.style.transform = ""; };
+  bar.addEventListener("touchstart", (e) => {
+    touch = active() && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, dy: 0 } : null;
+  }, { passive: true });
+  bar.addEventListener("touchmove", (e) => {
+    if (!touch) return;
+    touch.dx = e.touches[0].clientX - touch.x;
+    touch.dy = e.touches[0].clientY - touch.y;
+    if (Math.abs(touch.dx) > Math.abs(touch.dy)) elements.weekLabel.style.transform = `translateX(${Math.max(-60, Math.min(60, touch.dx * 0.4))}px)`;
+  }, { passive: true });
+  bar.addEventListener("touchend", () => {
+    if (!touch) return;
+    const { dx, dy } = touch;
+    touch = null;
+    reset();
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    // The lifted finger mustn't also open the month list.
+    suppressNextWeekLabelClick = true;
+    setTimeout(() => { suppressNextWeekLabelClick = false; }, 450);
+    navigateFinanceMonth(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  bar.addEventListener("touchcancel", () => { touch = null; reset(); }, { passive: true });
+  // Trackpad: one step per sideways two-finger swipe.
+  let wheelX = 0, wheelAt = 0, wheelLockUntil = 0;
+  bar.addEventListener("wheel", (e) => {
+    if (!active() || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    const t = Date.now();
+    if (t < wheelLockUntil) return;
+    if (t - wheelAt > 300) wheelX = 0;
+    wheelAt = t;
+    wheelX += e.deltaX;
+    if (Math.abs(wheelX) < 80) return;
+    const dir = wheelX > 0 ? 1 : -1;
+    wheelX = 0;
+    wheelLockUntil = t + 600;
+    navigateFinanceMonth(dir);
+  }, { passive: true });
+}
+
 function bindEvents() {
+  bindInfoButtons();
   elements.previousWeek.addEventListener("click", () => {
     if (activeAppArea === "finance") { navigateFinanceMonth(-1); return; }
     if (activeAppArea === "plan") { navigatePlanView(-1); return; }
@@ -2633,6 +2683,7 @@ function bindEvents() {
     if (activeAppArea === "shop") { navigateGroceryWeek(1); return; }
     moveWeek(7);
   });
+  bindWeekToolsSwipe();
   elements.weekLabel.addEventListener("click", (event) => {
     if (suppressNextWeekLabelClick) {
       suppressNextWeekLabelClick = false;
@@ -2680,6 +2731,7 @@ function bindEvents() {
   bindProfileDialog();
   document.querySelector("#closeAdminUsersBtn").addEventListener("click", () => elements.adminUsersDialog.close());
   document.querySelector("#closeAdminHouseholdsBtn").addEventListener("click", () => elements.adminHouseholdsDialog.close());
+  bindAdminHouseholds();
   elements.sendLoginBtn.addEventListener("click", handleAuthFormSubmit);
   elements.authBackBtn.addEventListener("click", resetAuthToEmailStep);
   elements.authEmail.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); handleAuthFormSubmit(e); } });
@@ -2976,7 +3028,6 @@ function bindEvents() {
     openContextSettingsDialog("general");
   }));
   elements.contextSettingsBackBtn.addEventListener("click", () => renderContextSettingsDialog(elements.contextSettingsBackBtn.dataset.parent || "general"));
-  elements.doneContextSettingsBtn.addEventListener("click", () => elements.contextSettingsDialog.close());
   elements.contextSettingsDialog.addEventListener("close", () => { stopVoicePreview(); closeCallTest(); });
   elements.contextSettingsBody.addEventListener("click", handleContextSettingsAction);
   elements.contextSettingsBody.addEventListener("change", handleContextSettingsChange);
@@ -3235,11 +3286,9 @@ function bindEvents() {
   elements.saveCookSessionNotesBtn.addEventListener("click", completeCookingWithLog);
   elements.cookSessionPhoto.addEventListener("change", handleCookSessionPhotoSelection);
   elements.cookSessionPhotoPreview.addEventListener("click", () => elements.cookSessionPhoto.click());
-  elements.restoreFileInput.addEventListener("change", previewRestoreFile);
   elements.mergeRestoreBtn.addEventListener("click", mergeMissingRecipesFromBackup);
   elements.fullRestoreBtn.addEventListener("click", fullRestoreFromBackup);
   elements.closeRestoreBtn.addEventListener("click", closeRestoreDialog);
-  elements.cancelRestoreBtn.addEventListener("click", closeRestoreDialog);
   elements.closeTrashBtn.addEventListener("click", () => elements.trashDialog.close());
   elements.doneTrashBtn.addEventListener("click", () => elements.trashDialog.close());
   elements.recentlyDeletedRecipesBtn?.addEventListener("click", openTrashDialog);
@@ -3458,6 +3507,7 @@ async function initializeApp() {
   refreshAllCalendarSources({ kinds: ["linked"] }); // boot: refresh the linked pipeline (ics refreshes on Plan-open)
   initGoogleCalendarSync(); // Google Calendar API: OAuth return, calendar discovery, 5-min refresh while visible
   initEventReminders(); // per-user reminders: prefs refresh, legacy fold, iPhone local notifications
+  initPushDevice(); // iPhone push tokens (alerts + call rings) → the push function, only when they change
   startReceiptScanQueue(); // scan and go: resend anything cut off, import receipts read meanwhile
   initAiChatPanel();
   initRecipeTimer();
@@ -4215,6 +4265,8 @@ function setupDiagnostics() {
     // Scan and go (RECEIPTS.md): feed receipt-scans results through the real import.
     importResults: (data) => (localDevMode ? handleReceiptScanResults(data) : null),
     openReceipts: () => { if (localDevMode) openShopReceiptsDialog(); },
+    // Shop stores for the receipt editor's store link (scripts/qa-receipts.mjs).
+    seedStores: (stores) => { if (!localDevMode) return null; state.groceryStores = [...(state.groceryStores || []), ...stores]; persist(); return true; },
     flaggedRows: () => (localDevMode ? (elements.receiptLineList?.querySelectorAll(".receipt-line--flagged").length || 0) : 0),
     thumbs: () => (localDevMode ? (elements.receiptSourceImages?.querySelectorAll("img").length || 0) : 0),
   };
@@ -4251,6 +4303,25 @@ function setupDiagnostics() {
     planScope: () => (localDevMode ? sectionScope("plan") : null),
     scopes: () => (localDevMode ? Object.fromEntries(VIEW_TOGGLE_SECTIONS.map((s) => [s, sectionScope(s)])) : null),
     businessSpaceForQa: (space) => { if (!localDevMode) return null; saveBusinessSpace(space); renderViewBands(0); return true; },
+    // Mail rows for layout QA, as if Gmail were connected. Local dev only.
+    mailRowsForQa: (messages) => {
+      if (!localDevMode || !Array.isArray(messages)) return null;
+      mailGmailConnected = true;
+      renderMailConnectState();
+      elements.mailList.innerHTML = "";
+      mailLastPageCount = messages.length;
+      appendMailRows(messages);
+      renderMailListToolbar();
+      scrollMailListToNewest();
+      return true;
+    },
+    // Calendar events for layout QA (the day list's rows). Local dev only.
+    planEventsSeedForQa: (events) => {
+      if (!localDevMode || !Array.isArray(events)) return null;
+      state.planEvents = [...(state.planEvents || []), ...events];
+      renderPlanPage();
+      return true;
+    },
     // Seed Listen's podcasts / books for the grid + panel QA. Local dev only.
     listenSeedForQa: ({ podcasts, books } = {}) => {
       if (!localDevMode) return null;
@@ -4277,6 +4348,9 @@ function setupDiagnostics() {
     listenPlayedForQa: (id) => { if (!localDevMode) return null; setPodcastEpisodePlayed(id, true); return true; },
     listenAddForQa: (id) => (localDevMode ? addEpisodeToMediaQueue(id) : null),
     listenProgressForQa: () => (localDevMode ? JSON.parse(JSON.stringify(state.podcastProgress || {})) : null),
+    // The queue tab, drawn now, and a paused-mid-play position (scripts/qa-listen-queue-bottom.mjs). Local dev only.
+    listenOpenQueueForQa: ({ resetOrder = false } = {}) => { if (!localDevMode) return null; if (resetOrder) { state.mediaAllPinnedOrder = []; try { localStorage.removeItem(QUEUE_HELD_KEY); } catch { /* private mode */ } persist(); } switchMediaTab("queue"); renderMediaAllList(); return true; },
+    listenSetPositionForQa: ({ id, position, duration } = {}) => { if (!localDevMode || !id) return null; state.podcastProgress = { ...(state.podcastProgress || {}), [id]: { ...(state.podcastProgress?.[id] || {}), position, duration, updatedAt: new Date().toISOString() } }; persist(); return true; },
     listenScopeForQa: () => (localDevMode ? { media: sectionScope("media"), listen: sectionScope("listen"), home: listenHomeScope(currentViewList()) } : null),
     watchSeedForQa: (items) => { if (!localDevMode) return null; state.watchItems = normalizeWatchItems(items); (items || []).forEach((i) => i?.id && unrecordDeletion("watchItems", i.id)); persist(); if (activeAppArea === "watch") { activeWatchCategory = "all"; expandedWatchItemId = null; renderWatchPlanner(); } return true; },
     // The Watch list and its removals as saved (scripts/qa-watch-panel.mjs). Local dev only.
@@ -4892,6 +4966,7 @@ async function toggleAuth() {
     purgeLocalFinanceTxnStore(); // same: drop the durable-transaction mirror (live-finance-txns IDB)
     purgeLocalPhotos();          // same: drop the device copy of Photos' records and thumbnails (live-photos IDB)
     await purgeLocalMessaging(messagingHeaders); // secure messages: remove this device from the account, delete its store and key
+    await forgetPushDevice(); // this iPhone stops getting this account's notifications and call rings
     await forgetPhotoSyncDevice(); // background photo sync stops on this iPhone
     await syncShareTokenForSession(false); // the iPhone Share Extension stops sending receipts for this account
     try {
@@ -5107,6 +5182,7 @@ async function runLoadOrCreateUserGroup() {
         const member = rows[0];
         const group = member.live_groups;
         userGroup = { id: member.group_id, disabled_pages: group?.disabled_pages || [], role: member.role, display_name: member.display_name };
+        userGroup.is_owner = await loadAppOwnerFlag(userId, member.role);
         personalDisabledPages = member.personal_disabled_pages || [];
         await loadGroupMembers();
         return;
@@ -5120,6 +5196,36 @@ async function runLoadOrCreateUserGroup() {
   groupLoadFailed = true;
   updateSyncStatus("failed");
   try { showVoiceToast("Can't reach the server — your data will sync when the connection returns."); } catch { /* toast is cosmetic */ }
+}
+
+// The app owner (Luke, 2026-11-30): only an owner gets the Admin tools, Global
+// Pages, other households, and the Personal / Business views — a household
+// admin runs just their own household. The server holds the list
+// (live_app_owners; admin-data and the Global Pages policy check it), so this
+// flag only decides what the app shows. A failed lookup keeps the last answer
+// this device saw; with none, it falls back to the old rule (household admin),
+// so nothing changes before the table exists. Only a clear "no" turns it off.
+const APP_OWNER_CACHE_KEY = "live-app-owner-v1";
+async function loadAppOwnerFlag(userId, role) {
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(APP_OWNER_CACHE_KEY) || "null"); } catch { /* ignore */ }
+  const fallback = cached?.userId === userId ? Boolean(cached.owner) : role === "admin";
+  try {
+    const res = await fetch(
+      `${supabaseBaseUrl()}/rest/v1/live_app_owners?user_id=eq.${encodeURIComponent(userId)}&select=user_id`,
+      { headers: supabaseHeaders(), cache: "no-store" }
+    );
+    if (!res.ok) return fallback;
+    const owner = (await res.json()).length > 0;
+    try { localStorage.setItem(APP_OWNER_CACHE_KEY, JSON.stringify({ userId, owner })); } catch { /* ignore */ }
+    return owner;
+  } catch {
+    return fallback;
+  }
+}
+function isAppOwner() {
+  if (localDevMode) return userGroup?.role === "admin"; // QA: settingsAsAdmin
+  return Boolean(authSession?.user?.id) && userGroup?.is_owner === true;
 }
 
 async function migratePersonalStateIfNeeded() {
@@ -5271,7 +5377,7 @@ async function acceptGroupInvite(token, displayName) {
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Could not join group.");
-  userGroup = { id: data.groupId, disabled_pages: data.disabledPages || [], role: "member", display_name: displayName };
+  userGroup = { id: data.groupId, disabled_pages: data.disabledPages || [], role: data.role === "admin" ? "admin" : "member", display_name: displayName };
   await loadGroupMembers();
   sharedStorageReady = false;
   activeSharedStorageProvider = null;
@@ -5340,7 +5446,7 @@ async function setGroupMemberRole(userId, newRole, selectEl = null) {
   if (!["admin", "member"].includes(newRole)) return;
   const member = groupMembers.find((gm) => gm.user_id === userId);
   const revert = () => { if (selectEl && member?.role) selectEl.value = member.role === "admin" ? "admin" : "member"; };
-  if (newRole === "admin" && !window.confirm(`Make ${member?.display_name || "this person"} an admin? Admins can change household settings and other members' roles (never yours, as the household's creator), switch between Personal, Household and Business, and use the admin tools, which list every user's email and birthday.`)) {
+  if (newRole === "admin" && !window.confirm(`Make ${member?.display_name || "this person"} an admin? Admins can change this household's settings, invite people and change other members' roles (never yours, as the household's creator).`)) {
     revert();
     return;
   }
@@ -5595,11 +5701,13 @@ function persist() {
   scheduleReminderSync(); // iPhone: keep scheduled event reminders in line (debounced, local only)
 }
 
-function trackUsage(key) {
-  if (!state.apiUsage || typeof state.apiUsage !== "object") state.apiUsage = {};
-  state.apiUsage[key] = (state.apiUsage[key] || 0) + 1;
-  persist();
-}
+// Settings › API Usage was removed (Luke, 2026-11-29): it counted only the
+// calls this device made (not the server's AI work — News tagging, Mail AI,
+// nightly jobs), so it never matched the bills, and Anthropic's usage/cost API
+// isn't available to individual accounts. The callers stay so a real usage view
+// can come back; until then this does nothing — and no longer saves the whole
+// config section on every chat message or read-aloud.
+function trackUsage(_key) {}
 
 // App Name was removed from Settings (Luke, 2026-10-14); the app is "Live".
 function getAppName() {
@@ -6995,14 +7103,17 @@ function accessPageKey(page) {
 
 function isPageEnabled(page) {
   page = accessPageKey(page);
-  if (userGroup?.role === "admin") return true;
+  // The owner sees everything; a household admin isn't held to their own
+  // household's switches but is to Global Pages (2026-11-30).
+  if (isAppOwner()) return true;
   if (adminDisabledPages.includes(page)) return false;
+  if (userGroup?.role === "admin") return true;
   if ((userGroup?.disabled_pages || []).includes(page)) return false;
   return true;
 }
 
 function isPagePersonallyEnabled(page) {
-  if (userGroup?.role === "admin") return true;
+  if (isAppOwner()) return true;
   page = accessPageKey(page);
   return isPageEnabled(page) && !personalDisabledPages.includes(page);
 }
@@ -8387,8 +8498,9 @@ function snapshotPayload(src) {
   return out;
 }
 
-// Tiered retention prune shared by BOTH snapshot writers. Keep the N most recent
-// (dense), then 1 per hour back CLOUD_SNAPSHOT_HOURLY_MAX hours; delete the rest.
+// Tiered retention prune shared by BOTH snapshot writers — which rows survive is
+// decided in cloud-snapshot-retention.js (24 newest, 48 hourly, 30 daily, 13
+// weekly: about 3 months back in ~100 rows; Luke, 2026-11-30).
 // Deletes are CHUNKED — an id=in.(...) URL with thousands of UUIDs exceeds the
 // URL length limit and silently fails, which is exactly how the backlog became
 // unprunable and grew without bound.
@@ -8399,17 +8511,7 @@ async function pruneCloudSnapshots() {
     { headers: supabaseHeaders() }
   );
   if (!listRes.ok) return;
-  const rows = await listRes.json();
-  const seenHours = new Set();
-  const toDelete = [];
-  rows.slice(CLOUD_SNAPSHOT_KEEP).forEach((row) => {
-    const hour = new Date(row.created_at).toISOString().slice(0, 13);
-    if (!seenHours.has(hour) && seenHours.size < CLOUD_SNAPSHOT_HOURLY_MAX) {
-      seenHours.add(hour);
-    } else {
-      toDelete.push(row.id);
-    }
-  });
+  const toDelete = snapshotIdsToDelete(await listRes.json());
   for (let i = 0; i < toDelete.length; i += 100) {
     const chunk = toDelete.slice(i, i + 100);
     await fetch(
@@ -9416,8 +9518,9 @@ function setWeekToolsMode(mode) {
     elements.weekLabel.removeAttribute("aria-label");
     elements.weekLabel.textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   } else if (mode === "plan") {
-    const shortLabel = planViewLabel("short");
-    const fullLabel = planViewLabel("full");
+    const dayLabel = planMonthHeaderDayLabel();
+    const shortLabel = dayLabel || planViewLabel("short");
+    const fullLabel = dayLabel || planViewLabel("full");
     elements.weekLabel.setAttribute("aria-label", fullLabel);
     elements.weekLabel.innerHTML =
       `<span class="plan-label-full" aria-hidden="true">${escapeHtml(fullLabel)}</span>` +
@@ -9430,6 +9533,17 @@ function setWeekToolsMode(mode) {
     const endOffset = activeAppArea === "do" ? 6 : 7;
     elements.weekLabel.textContent = formatWeekRange(currentWeek, endOffset);
   }
+}
+
+// Bottom-up layout, phone month view (Luke, 2026-11-30): the header over the
+// window names the selected day ("Monday, November 30") rather than just the
+// month, so the day list under it needn't repeat the date. "" otherwise.
+function planMonthHeaderDayLabel() {
+  if (document.body.dataset.controls !== "bottom" || planViewMode !== "month" || !planIsPhoneWidth()) return "";
+  const d = new Date(planMonthSelectedKey() + "T00:00:00");
+  if (Number.isNaN(d.getTime())) return "";
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
 function planViewLabel(format = "short") {
@@ -11024,9 +11138,17 @@ async function fetchAndRenderMailPage({ fresh = false } = {}) {
   }
   appendMailRows(messages);
   renderMailListToolbar();
-  const panel = elements.mailList.closest(".mail-list-panel");
-  if (panel) panel.scrollTop = 0;
+  scrollMailListToNewest();
   prefetchMailThreads(messages);
+}
+
+// A fresh page opens on its newest message: at the top in the Top-down layout;
+// in Bottom-up the list runs oldest → newest down the screen, so the newest is
+// at the bottom, beside the bar (Luke, 2026-11-30).
+function scrollMailListToNewest() {
+  const panel = elements.mailList.closest(".mail-list-panel");
+  if (!panel) return;
+  panel.scrollTop = document.body.dataset.controls === "bottom" ? panel.scrollHeight : 0;
 }
 
 // Move by delta pages (−1 newer, +1 older). Bounded by page 0 and the last
@@ -16556,7 +16678,7 @@ let healthQa = null;   // { rows, days } while a QA run drives the page
 
 function healthEnabledForUser() {
   if (localDevMode) return Boolean(healthQa);
-  return Boolean(authSession?.user?.id) && userGroup?.role === "admin";
+  return isAppOwner(); // Apple Health is Luke's only for now
 }
 
 function healthQaRest(path, { method = "GET", body } = {}) {
@@ -18634,7 +18756,8 @@ function viewIsSwitchable() {
 function refreshAvailableViews() {
   // Group not loaded (offline at boot): keep the device's last-known list.
   if (!localDevMode && !userGroup?.role) return;
-  const isAdmin = localDevMode || userGroup?.role === "admin";
+  // Personal and Business are the owner's (2026-11-30); a household admin has Household.
+  const isAdmin = localDevMode || isAppOwner();
   currentViewList.known = availableViews({ isAdmin });
   // A view picked this session wins; otherwise the last one used on this device.
   const last = currentViewKey.chosen ? currentViewKey.view : readViewCache()?.view;
@@ -19665,7 +19788,7 @@ function openSettingsMenuDialog(openDialog) {
 function openContextSettingsDialog(kind) {
   paperSignInCheckStarted = false;
   paperSignInCheckDone = false;
-  const normalizedKind = ["general", "watch", "watch-services", "family", "recreate", "pages", "admin-pages", "read-sync", "assistant", "podcasts", "radio", "display", "beta", "link-test", "photos-check", "mail-ai", "voice", "api-usage", "ai-log", "apple-health"].includes(kind) ? kind : "general";
+  const normalizedKind = ["general", "watch", "watch-services", "family", "recreate", "pages", "admin-pages", "read-sync", "assistant", "podcasts", "radio", "display", "beta", "link-test", "photos-check", "mail-ai", "voice", "ai-log", "apple-health"].includes(kind) ? kind : "general";
   closeAppMenu();
   closeFloatingMenus();
   renderContextSettingsDialog(normalizedKind);
@@ -19878,9 +20001,8 @@ function displaySettingsTemplate() {
   const prefs = currentViewDisplayPrefs();
   const viewName = viewLabel(view);
   const defaultName = VIEW_LABELS[view] || "";
-  const viewNote = viewIsSwitchable()
-    ? `<p class="display-hint">This is the look for your <strong>${escapeHtml(viewName)}</strong> view. Each view keeps its own; switch views to set another.</p>`
-    : "";
+  // The window's (i) carries what used to sit at the top and the foot.
+  displaySettingsTemplate.info = `${viewIsSwitchable() ? `This is the look for your ${viewName} view. Each view keeps its own; switch views to set another. ` : ""}Your logos, names, mode and theme are just yours. They don't change what anyone else in the household sees.`;
   const now = new Date();
   const seasonNow = seasonalTheme(now);
   const modes = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]];
@@ -19894,8 +20016,7 @@ function displaySettingsTemplate() {
   const iconRow = nativeAppIcon() ? `
       <div class="mail-ai-feature-row display-icon-row">
         <div class="mail-ai-feature-text">
-          <span class="mail-ai-feature-label">Change the app icon too</span>
-          <span class="mail-ai-feature-desc">The iPhone icon follows the theme (Halloween is orange on black, Christmas gold on green). iPhone shows a short notice each time it changes.</span>
+          ${infoRowText("display-icon", "Change the app icon too", "The iPhone icon follows the theme (Halloween is orange on black, Christmas gold on green). iPhone shows a short notice each time it changes.")}
         </div>
         <input type="checkbox" class="live-toggle" aria-label="Change the app icon with the theme" data-display-icon ${prefs.icon ? "checked" : ""}>
       </div>
@@ -19904,17 +20025,20 @@ function displaySettingsTemplate() {
         <button type="button" class="text-btn compact-btn" data-display-icon-now>Switch now</button>
       </div>` : "";
 
-  // The page header along the bottom (Luke, 2026-11-29, a trial). The person's,
-  // the same in every view; phone widths only.
+  // Layout (Luke, 2026-11-29; a permanent choice 2026-11-30): Top-down (the page
+  // header at the top, the dock at the bottom — the original) or Bottom-up (the
+  // header along the bottom, the dock at the top). Both stay supported for good;
+  // see CLAUDE.md "Two layouts". The person's, the same in every view; phone widths only.
+  const layout = currentDisplayPrefs().controls === "bottom" ? "bottom" : "top";
   const controlsRow = `
       <section class="display-group display-controls">
-        <h3 class="display-group-title">Layout</h3>
-        <div class="mail-ai-feature-row">
-          <div class="mail-ai-feature-text">
-            <span class="mail-ai-feature-label">Controls at bottom</span>
-            <span class="mail-ai-feature-desc">On a phone, the page name, settings and tools move to the bottom of the screen and the player and ticker move to the top. Switch off to go back.</span>
-          </div>
-          <input type="checkbox" class="live-toggle" aria-label="Controls at bottom" data-display-controls ${currentDisplayPrefs().controls === "bottom" ? "checked" : ""}>
+        ${infoHeading({ cls: "display-group-title", title: "Layout", id: "display-controls", text: "On a phone. Top-down keeps the page name, settings and tools at the top and the player and ticker at the bottom. Bottom-up swaps them: the player and ticker at the top, the page name, settings and tools at the bottom." })}
+        <div class="display-seg" role="radiogroup" aria-label="Layout">
+          ${[["top", "Top-down"], ["bottom", "Bottom-up"]].map(([v, label]) => `
+            <label class="display-seg-opt">
+              <input type="radio" name="displayLayout" value="${v}" data-display-controls ${layout === v ? "checked" : ""} />
+              <span>${label}</span>
+            </label>`).join("")}
         </div>
       </section>`;
 
@@ -19922,12 +20046,15 @@ function displaySettingsTemplate() {
   const logo = viewLogoUrl(view);
   const identity = `
       <section class="display-group display-identity">
-        <h3 class="display-group-title">Logo &amp; name</h3>
+        ${infoHeading({ cls: "display-group-title", title: "Logo & name", id: "display-identity", text: `Tap the logo to pick your own picture. The name shows under the logo and wherever the app names this view; leave it empty for “${defaultName}”.` })}
         <div class="display-logo-row">
-          <span class="display-logo-preview${logo ? " is-custom" : ""}"><img src="${logo ? escapeHtml(logo) : "./home-logo.png"}" alt="" /></span>
+          <!-- The logo is the button (Luke, 2026-11-29): tap it to pick a picture. -->
+          <button type="button" class="display-logo-preview display-logo-btn${logo ? " is-custom" : ""}" data-display-logo-pick aria-label="${logo ? "Change the logo" : "Upload a logo"}">
+            <img src="${logo ? escapeHtml(logo) : "./home-logo.png"}" alt="" />
+            <span class="display-logo-edit" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
+          </button>
           <div class="display-logo-actions">
-            <button type="button" class="secondary-btn compact-btn" data-display-logo-pick>${logo ? "Change logo" : "Upload a logo"}</button>
-            ${logo ? `<button type="button" class="secondary-btn compact-btn" data-display-logo-remove>Use the sailboat</button>` : ""}
+            ${logo ? `<button type="button" class="text-btn compact-btn" data-display-logo-remove>Use the sailboat</button>` : ""}
             <input type="file" accept="image/*" hidden data-display-logo-input />
           </div>
         </div>
@@ -19936,7 +20063,6 @@ function displaySettingsTemplate() {
           <span class="display-name-label">Name</span>
           <input type="text" maxlength="40" autocomplete="off" data-display-name value="${escapeHtml(prefs.name || "")}" placeholder="${escapeHtml(defaultName)}" />
         </label>
-        <p class="display-hint">Shown under the logo and wherever the app names this view. Leave it empty for “${escapeHtml(defaultName)}”.</p>
       </section>`;
 
   // Automatic changes: holidays, and game days for the teams switched on below.
@@ -19946,57 +20072,37 @@ function displaySettingsTemplate() {
   const shown = applyThemeMode.shown;
   const nowLine = shown?.reason === "game" ? `Showing ${escapeHtml(THEMES[shown.theme]?.label || "")} colors — ${escapeHtml(shown.team ? teamLabel(shown.team) : "")} are playing.`
     : shown?.reason === "holiday" ? `Showing ${escapeHtml(THEMES[shown.theme]?.label || "")} today.` : "";
-  const teamRows = sports.teams.map((t, i) => {
-    const theme = teamTheme(t);
-    const label = escapeHtml(teamLabel(t, { full: true }));
-    return `
-          <li class="display-team${theme ? "" : " is-unthemed"}" data-display-team="${escapeHtml(t.key)}">
-            <span class="display-team-rank">${i + 1}</span>
-            ${theme ? `<span class="display-team-swatch" aria-hidden="true">${THEMES[theme].swatch.slice(0, 3).map((c) => `<i style="background:${c}"></i>`).join("")}</span>` : `<span class="display-team-swatch is-empty" aria-hidden="true"></span>`}
-            <span class="display-team-text">
-              <span class="display-team-name">${label}</span>
-              ${theme ? "" : `<span class="display-team-note">No team colors yet</span>`}
-            </span>
-            <span class="display-team-move">
-              <button type="button" class="display-team-btn" data-display-team-move="-1" aria-label="Rank ${label} higher" ${i === 0 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button>
-              <button type="button" class="display-team-btn" data-display-team-move="1" aria-label="Rank ${label} lower" ${i === sports.teams.length - 1 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg></button>
-            </span>
-            <input type="checkbox" class="live-toggle" aria-label="Show ${label} colors while they play" data-display-team-on ${theme && onTeams.has(t.key) ? "checked" : ""} ${theme ? "" : "disabled"}>
-          </li>`;
-  }).join("");
   const dynamicGroup = `
       <section class="display-group display-dynamic">
         <h3 class="display-group-title">Automatic</h3>
         <div class="mail-ai-feature-row">
           <div class="mail-ai-feature-text">
-            <span class="mail-ai-feature-label">Holidays</span>
-            <span class="mail-ai-feature-desc">On a holiday, its theme shows all day.${next ? ` Next: ${escapeHtml(next.label)}, ${escapeHtml(next.date.toLocaleDateString(undefined, { month: "short", day: "numeric" }))}.` : ""}</span>
+            ${infoRowText("display-holidays", "Holidays", `On a holiday, its theme shows all day.${next ? ` Next: ${next.label}, ${next.date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}.` : ""}`)}
           </div>
           <input type="checkbox" class="live-toggle" aria-label="Holiday themes" data-display-holidays ${prefs.holidays ? "checked" : ""}>
         </div>
         <div class="mail-ai-feature-row">
           <div class="mail-ai-feature-text">
-            <span class="mail-ai-feature-label">Game days</span>
-            <span class="mail-ai-feature-desc">While a team switched on below is playing, its colors show. If two play at once, the higher one wins.</span>
+            ${infoRowText("display-gameday", "Game days", "While a team switched on in Your teams is playing, its colors show. If two play at once, the higher-ranked one wins.")}
           </div>
           <input type="checkbox" class="live-toggle" aria-label="Team colors on game days" data-display-gameday ${prefs.gameday ? "checked" : ""}>
         </div>
         ${nowLine ? `<p class="display-hint display-now">${nowLine}</p>` : ""}
-        <div class="display-teams-block${prefs.gameday ? "" : " is-off"}">
-          <h4 class="display-theme-group-title">Your teams</h4>
-          ${sports.teams.length ? `
-          <ol class="display-teams">${teamRows}</ol>
-          <p class="display-hint">Ranked top to bottom. The order is your favorites' order everywhere, and the teams you switch on are the same in every view.</p>`
-          : `<p class="display-hint">Star teams in News › Sports to choose them here.</p>`}
-        </div>
+        <!-- Your teams opens its own window (Luke, 2026-11-29) to keep Display short. -->
+        <button type="button" class="settings-nav-row" data-context-settings-action="display-teams">
+          <span class="settings-nav-row-text">
+            <span class="mail-ai-feature-label">Your teams</span>
+            <span class="settings-nav-row-meta">${sports.teams.length ? `${sports.teams.length} ranked · ${sports.teams.filter((t) => teamTheme(t) && onTeams.has(t.key)).length} with game-day colors` : "None yet"}</span>
+          </span>
+          <svg class="settings-nav-row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        </button>
       </section>`;
 
   return `
     <div class="display-settings">
-      ${viewNote}
       ${identity}
       <section class="display-group">
-        <h3 class="display-group-title">Mode</h3>
+        ${infoHeading({ cls: "display-group-title", title: "Mode", id: "display-mode", text: "Auto follows your device's light or dark setting." })}
         <div class="display-seg" role="radiogroup" aria-label="Mode">
           ${modes.map(([v, label]) => `
             <label class="display-seg-opt">
@@ -20004,7 +20110,6 @@ function displaySettingsTemplate() {
               <span>${label}</span>
             </label>`).join("")}
         </div>
-        <p class="display-hint">Auto follows your device's light or dark setting.</p>
       </section>
       <section class="display-group" role="radiogroup" aria-label="Theme">
         <h3 class="display-group-title">Theme</h3>
@@ -20027,7 +20132,38 @@ function displaySettingsTemplate() {
       ${controlsRow}
       ${dynamicGroup}
       ${view === primaryView(currentViewList()) ? iconRow : ""}
-      <p class="display-hint">Your logos, names, mode and theme are just yours. They don't change what anyone else in the household sees.</p>
+    </div>`;
+}
+
+// Settings › Display › Your teams (Luke, 2026-11-29): the ranking and game-day
+// switches, in their own window so Display stays short.
+function displayTeamsTemplate() {
+  const prefs = currentDisplayPrefs();
+  const sports = normalizeSportsPrefs(state.sportsPrefs);
+  const onTeams = new Set(prefs.gamedayTeams || []);
+  const teamRows = sports.teams.map((t, i) => {
+    const theme = teamTheme(t);
+    const label = escapeHtml(teamLabel(t, { full: true }));
+    return `
+          <li class="display-team${theme ? "" : " is-unthemed"}" data-display-team="${escapeHtml(t.key)}">
+            <span class="display-team-rank">${i + 1}</span>
+            ${theme ? `<span class="display-team-swatch" aria-hidden="true">${THEMES[theme].swatch.slice(0, 3).map((c) => `<i style="background:${c}"></i>`).join("")}</span>` : `<span class="display-team-swatch is-empty" aria-hidden="true"></span>`}
+            <span class="display-team-text">
+              <span class="display-team-name">${label}</span>
+              ${theme ? "" : `<span class="display-team-note">No team colors yet</span>`}
+            </span>
+            <span class="display-team-move">
+              <button type="button" class="display-team-btn" data-display-team-move="-1" aria-label="Rank ${label} higher" ${i === 0 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button>
+              <button type="button" class="display-team-btn" data-display-team-move="1" aria-label="Rank ${label} lower" ${i === sports.teams.length - 1 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg></button>
+            </span>
+            <input type="checkbox" class="live-toggle" aria-label="Show ${label} colors while they play" data-display-team-on ${theme && onTeams.has(t.key) ? "checked" : ""} ${theme ? "" : "disabled"}>
+          </li>`;
+  }).join("");
+  if (!sports.teams.length) return `<p class="settings-panel-note">Star teams in News › Scores to choose them here.</p>`;
+  return `
+    <div class="display-settings">
+      ${prefs.gameday ? "" : `<p class="display-hint">Game days are off in Display, so team colors won't show until you turn them on.</p>`}
+      <ol class="display-teams">${teamRows}</ol>
     </div>`;
 }
 
@@ -20069,7 +20205,7 @@ function moveFavoriteTeam(key, delta) {
   state.sportsPrefs = { ...prefs, teams };
   persist();
   applyThemeMode();
-  renderContextSettingsDialog("display");
+  renderContextSettingsDialog("display-teams");
   const moved = elements.contextSettingsBody?.querySelector(`[data-display-team="${CSS.escape(key)}"] [data-display-team-move="${delta}"]:not([disabled])`)
     || elements.contextSettingsBody?.querySelector(`[data-display-team="${CSS.escape(key)}"] [data-display-team-move]:not([disabled])`);
   moved?.focus();
@@ -20155,6 +20291,40 @@ function renderLinkTestPanel() {
 // the call; this only mounts it. Signaling uses a private Realtime channel for the
 // household (else just me), checked by doc_can_access (migrations/2026-11-29-call-test.sql).
 let callTestHandle = null;
+
+// iPhone push (IOS_NOTIFICATIONS_DESIGN.md §6, CALLS_DESIGN.md §2): push-device.js uploads
+// this iPhone's alert and VoIP tokens to the `push` Edge Function — only when one changes,
+// so an ordinary launch or return to the app sends nothing. No polling.
+let pushDeviceMem;
+function pushDevice() {
+  if (pushDeviceMem !== undefined) return pushDeviceMem;
+  const plugin = nativeLivePush();
+  pushDeviceMem = plugin ? createPushDevice({
+    plugin,
+    functionsUrl: () => `${supabaseBaseUrl()}/functions/v1`,
+    getToken: async () => authSession?.access_token || "",
+    userId: () => authSession?.user?.id || "",
+  }) : null;
+  return pushDeviceMem;
+}
+function initPushDevice() {
+  const dev = pushDevice();
+  if (!dev || !authSession?.access_token) return;
+  const run = () => dev.sync().catch((e) => console.warn("push sync:", e?.message || e));
+  run();
+  window.setTimeout(run, 8000); // the VoIP token can land a moment after launch
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") run(); });
+  // A ring answered while Liv was closed or on another page: open Call Test, which joins.
+  nativeCallTest()?.addListener?.("callEvent", (e) => {
+    if (e?.type === "answer" && !callTestHandle) openContextSettingsDialog("call-test");
+  });
+}
+async function forgetPushDevice() {
+  const dev = pushDevice();
+  if (!dev) return;
+  await Promise.race([dev.forget().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
+}
+
 function closeCallTest() {
   if (!callTestHandle) return;
   try { callTestHandle.destroy(); } catch { /* gone */ }
@@ -20177,6 +20347,7 @@ async function renderCallTestPanel() {
     openChannel: (topic, handlers) => openLiveDocChannel(topic, handlers),
     scope,
     native: nativeCallTest(),
+    push: pushDevice(),
     deviceLabel,
     escapeHtml,
     toast: (text) => showMailToast(text),
@@ -20550,7 +20721,7 @@ async function forgetPhotoSyncDevice() {
 }
 
 // Where a Settings panel's back arrow goes (anything not listed → the main list).
-const SETTINGS_PANEL_PARENT = { assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "call-test": "beta", "assistant-keys": "beta" };
+const SETTINGS_PANEL_PARENT = { "display-teams": "display", assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "call-test": "beta", "assistant-keys": "beta" };
 // Settings › Beta › Connected Assistants (assistant-connectors-ui.js).
 const assistantConnectorsPanel = createAssistantConnectorsPanel({
   baseUrl: () => supabaseBaseUrl(),
@@ -20560,23 +20731,58 @@ const assistantConnectorsPanel = createAssistantConnectorsPanel({
   stillShowing: () => contextSettingsKind === "assistant-keys" && elements.contextSettingsDialog?.open,
 });
 
-// A small (i) button beside a setting; tapping it opens that setting's write-up
-// in a little window under the row (Luke, 2026-10-14), so long explanations
-// stay out of the list. Pair with settingsInfoPanel(id, text).
+// The (i) info button — the app-wide way to show a description (Luke,
+// 2026-11-29: "make these i buttons the standard app wide"). A section title,
+// row label or window title gets a small (i); tapping it opens the write-up in
+// a little window under it, so descriptions don't clutter the page. Pair
+// settingsInfoButton(id, label) with settingsInfoPanel(id, text), or use
+// infoHeading()/infoLabel() which render both. One click handler on the
+// document (bindInfoButtons) opens and closes every one of them.
 function settingsInfoButton(id, label) {
   return `<button type="button" class="settings-info-btn" data-settings-info="${escapeHtml(id)}" aria-expanded="false" aria-controls="settings-info-${escapeHtml(id)}" aria-label="About ${escapeHtml(label)}">i</button>`;
 }
-function settingsInfoPanel(id, text) {
-  return `<div class="settings-info-pop" id="settings-info-${escapeHtml(id)}" role="note" hidden>${escapeHtml(text)}</div>`;
+function settingsInfoPanel(id, text, { html = false } = {}) {
+  return `<div class="settings-info-pop" id="settings-info-${escapeHtml(id)}" role="note" hidden>${html ? text : escapeHtml(text)}</div>`;
+}
+// A switch row's label with its (i); the write-up opens under the label.
+function infoRowText(id, label, text, { cls = "mail-ai-feature-label" } = {}) {
+  return `<span class="info-head"><span class="${cls}">${escapeHtml(label)}</span>${text ? settingsInfoButton(id, label) : ""}</span>${text ? settingsInfoPanel(id, text) : ""}`;
+}
+// A section heading with its (i) beside the title and the write-up below it.
+// `tag`/`cls` keep each window's own heading style; no text → a plain heading.
+function infoHeading({ tag = "h3", cls = "", title, id, text, html = false, after = "" }) {
+  const heading = `<${tag} class="${cls}">${escapeHtml(title)}</${tag}>`;
+  if (!text) return after ? `<div class="info-head">${heading}${after}</div>` : heading;
+  return `<div class="info-head">${heading}${settingsInfoButton(id, title)}${after}</div>${settingsInfoPanel(id, text, { html })}`;
 }
 function toggleSettingsInfo(btn) {
   const pop = document.getElementById(btn.getAttribute("aria-controls"));
   if (!pop) return;
   const open = pop.hidden;
-  elements.contextSettingsBody.querySelectorAll(".settings-info-pop").forEach((p) => { p.hidden = true; });
-  elements.contextSettingsBody.querySelectorAll("[data-settings-info]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+  // One open at a time within the same window (or page).
+  const scope = btn.closest("dialog") || btn.closest("[data-info-scope]") || document;
+  scope.querySelectorAll(".settings-info-pop").forEach((p) => { p.hidden = true; });
+  scope.querySelectorAll("[data-settings-info]").forEach((b) => b.setAttribute("aria-expanded", "false"));
   pop.hidden = !open;
   btn.setAttribute("aria-expanded", String(open));
+}
+function bindInfoButtons() {
+  document.addEventListener("click", (event) => {
+    const btn = event.target.closest?.("[data-settings-info]");
+    if (!btn) return;
+    event.preventDefault(); // inside a <label>, don't flip its switch
+    event.stopPropagation();
+    toggleSettingsInfo(btn);
+  });
+}
+// The window title's own (i) (Settings): a write-up for the whole window.
+function setContextSettingsTitleInfo(text) {
+  const slot = elements.contextSettingsTitleInfo;
+  if (!slot) return;
+  slot.innerHTML = text ? settingsInfoButton("window", elements.contextSettingsTitle.textContent || "this window") : "";
+  const head = elements.contextSettingsDialog?.querySelector(".dialog-head");
+  head?.querySelector(".settings-info-pop")?.remove();
+  if (text) head?.insertAdjacentHTML("beforeend", settingsInfoPanel("window", text));
 }
 
 // Settings rows that open their own window (Users, Households, Restore Backup)
@@ -20596,17 +20802,22 @@ let householdEditMode = false;
 // One row per page group (PAGE_ACCESS_GROUPS) with the house toggle. `attr` is
 // the data attribute the change handler listens for; its value is the group's
 // keys, comma-separated, so one switch turns the whole page on or off.
+// A page's note ("Includes Tasks") sits behind an (i) by its name (Luke,
+// 2026-11-29); "Turned off for your household" is a status, so it stays shown.
+// The note's window is outside the <label> so tapping it doesn't flip the switch.
 function pageAccessListTemplate({ attr, isOn, isLocked = () => false }) {
+  const prefix = attr.replace(/^data-/, "");
   return `<div class="page-access-list" role="group" aria-label="Pages">
     ${PAGE_ACCESS_GROUPS.map((g) => {
       const locked = isLocked(g.keys);
-      return `<label class="page-access-row${locked ? " is-locked" : ""}">
+      const infoId = `${prefix}-${g.key}`;
+      return `<div class="page-access-item"><label class="page-access-row${locked ? " is-locked" : ""}">
         <span class="page-access-text">
-          <span class="page-access-name">${escapeHtml(g.label)}</span>
-          ${locked ? `<span class="page-access-note">Turned off for your household</span>` : (g.note ? `<span class="page-access-note">${escapeHtml(g.note)}</span>` : "")}
+          <span class="info-head"><span class="page-access-name">${escapeHtml(g.label)}</span>${g.note ? settingsInfoButton(infoId, g.label) : ""}</span>
+          ${locked ? `<span class="page-access-note">Turned off for your household</span>` : ""}
         </span>
         <input type="checkbox" class="live-toggle" ${attr}="${escapeHtml(g.keys.join(","))}" aria-label="${escapeHtml(g.label)}" ${isOn(g.keys) ? "checked" : ""} ${locked ? "disabled" : ""} />
-      </label>`;
+      </label>${g.note ? settingsInfoPanel(infoId, g.note) : ""}</div>`;
     }).join("")}
   </div>`;
 }
@@ -20625,12 +20836,12 @@ function renderContextSettingsDialog(kind) {
     pages: "Pages",
     "admin-pages": "Global Pages",
     "read-sync": "Sync Settings",
-    "api-usage": "API Usage",
     "assistant": "Assistant",
     "mail-ai": "Automation",
     "voice": "Voice",
     "podcasts": "Podcasts",
     "display": "Display",
+    "display-teams": "Your teams",
     "sign-in": "Sign-in",
     "beta": "Beta",
     "link-test": "Link Test",
@@ -20644,10 +20855,11 @@ function renderContextSettingsDialog(kind) {
   elements.contextSettingsBackBtn.hidden = !isSubPanel;
   elements.contextSettingsBackBtn.dataset.parent = SETTINGS_PANEL_PARENT[kind] || "general";
   elements.contextSettingsTitle.textContent = titles[kind] || "Settings";
+  setContextSettingsTitleInfo("");
   if (kind === "general") {
     // Settings list (Luke, 2026-10-14). Admin holds account tools, API usage and
     // Beta — features still being developed.
-    const isAdmin = !authSession?.access_token || userGroup?.role === "admin";
+    const isAdmin = !authSession?.access_token || isAppOwner();
     elements.contextSettingsBody.innerHTML = `
       <div class="settings-action-grid">
         <button type="button" data-context-settings-action="display">Display</button>
@@ -20665,7 +20877,6 @@ function renderContextSettingsDialog(kind) {
             <button type="button" data-context-settings-action="admin-users">Users</button>
             <button type="button" data-context-settings-action="admin-households">Households</button>
             <button type="button" data-context-settings-action="restore-backup">Restore Backup</button>
-            <button type="button" data-context-settings-action="api-usage">API Usage</button>
             <button type="button" data-context-settings-action="beta">Beta</button>
           </div>
         </div>
@@ -20729,6 +20940,17 @@ function renderContextSettingsDialog(kind) {
     return;
   }
 
+  if (kind === "display-teams") {
+    const body = elements.contextSettingsBody;
+    const scroller = body.closest(".settings-scroll, .recipe-form") || body;
+    const top = scroller.scrollTop;
+    body.innerHTML = displayTeamsTemplate();
+    setContextSettingsTitleInfo("Ranked top to bottom: the order is your favorites' order everywhere, including which team's colors win if two play at once. Switch a team on to show its colors while it plays. Your teams are the same in every view.");
+    wireDisplaySettings(body);
+    scroller.scrollTop = top;
+    return;
+  }
+
   // Display mode + theme (THEMES_DESIGN.md). Per person; saves as you tap.
   if (kind === "display") {
     // Theme rows scroll sideways (like Leisure). Re-rendering after a pick keeps
@@ -20740,6 +20962,7 @@ function renderContextSettingsDialog(kind) {
     const scroller = body.closest(".settings-scroll, dialog") || body;
     const top = scroller.scrollTop;
     body.innerHTML = displaySettingsTemplate();
+    setContextSettingsTitleInfo(displaySettingsTemplate.info);
     wireDisplaySettings(body);
     scroller.scrollTop = top;
     body.querySelectorAll("[data-theme-group]").forEach((row) => {
@@ -20933,10 +21156,8 @@ function renderContextSettingsDialog(kind) {
 
   if (kind === "admin-pages") {
     if (userGroup?.role !== "admin") return;
-    elements.contextSettingsBody.innerHTML = `
-      <p class="settings-panel-note">Turn a page off here and it's hidden for everyone, in every household.</p>
-      ${pageAccessListTemplate({ attr: "data-admin-page-visibility", isOn: (keys) => !keys.some((k) => adminDisabledPages.includes(k)) })}
-    `;
+    elements.contextSettingsBody.innerHTML = pageAccessListTemplate({ attr: "data-admin-page-visibility", isOn: (keys) => !keys.some((k) => adminDisabledPages.includes(k)) });
+    setContextSettingsTitleInfo("Turn a page off here and it's hidden for everyone, in every household.");
     return;
   }
 
@@ -20946,6 +21167,7 @@ function renderContextSettingsDialog(kind) {
       isOn: (keys) => isPagePersonallyEnabled(keys[0]),
       isLocked: (keys) => !isPageEnabled(keys[0]),
     });
+    setContextSettingsTitleInfo("Turn off pages you don't use; they leave your page menu and home screen. Your choices are just yours.");
     return;
   }
 
@@ -21003,87 +21225,6 @@ function renderContextSettingsDialog(kind) {
       state.aiActionLog = [];
       persist();
       renderContextSettingsDialog("ai-log");
-    });
-    return;
-  }
-
-  if (kind === "api-usage") {
-    const u = state.apiUsage || {};
-    const services = [
-      {
-        name: "Anthropic (Claude)",
-        color: "#d97706",
-        billing: "https://console.anthropic.com/settings/billing",
-        rows: [
-          { label: "Chat messages", key: "claude_chat" },
-          { label: "Voice commands", key: "claude_voice" },
-          { label: "Recipe imports", key: "claude_recipe_import" },
-          { label: "Recipe scans", key: "claude_recipe_scan" },
-          { label: "Receipt scans", key: "claude_receipt_scan" },
-          { label: "Nutrition estimates", key: "claude_nutrition" },
-        ]
-      },
-      {
-        name: "Google",
-        color: "#1a73e8",
-        billing: "https://console.cloud.google.com/billing",
-        rows: [
-          { label: "Gmail threads opened", key: "gmail_thread" },
-          { label: "Text-to-speech", key: "google_tts" },
-        ]
-      },
-      {
-        name: "TMDB (Movies & TV)",
-        color: "#01b4e4",
-        billing: "https://www.themoviedb.org/settings/api",
-        note: "Free tier — 1M requests/month",
-        rows: [
-          { label: "Searches", key: "tmdb_search" },
-        ]
-      },
-      {
-        name: "Supabase",
-        color: "#3ecf8e",
-        billing: "https://supabase.com/dashboard/account/billing",
-        note: "Check dashboard for storage & bandwidth",
-        rows: []
-      },
-      {
-        name: "Netlify",
-        color: "#00ad9f",
-        billing: "https://app.netlify.com/teams/user/billing",
-        note: "Check dashboard for bandwidth & function invocations",
-        rows: []
-      },
-    ];
-    elements.contextSettingsBody.innerHTML = `
-      ${services.map((svc) => `
-        <div class="usage-service-card">
-          <div class="usage-service-header">
-            <span class="usage-service-dot" style="background:${escapeHtml(svc.color)}"></span>
-            <strong class="usage-service-name">${escapeHtml(svc.name)}</strong>
-            <a class="usage-billing-link" href="${escapeHtml(svc.billing)}" target="_blank" rel="noopener noreferrer">Billing ↗</a>
-          </div>
-          ${svc.rows.length ? `
-            <div class="usage-rows">
-              ${svc.rows.map((r) => `
-                <div class="usage-row">
-                  <span class="usage-row-label">${escapeHtml(r.label)}</span>
-                  <span class="usage-row-count">${(u[r.key] || 0).toLocaleString()}</span>
-                </div>
-              `).join("")}
-            </div>
-          ` : ""}
-          ${svc.note ? `<p class="usage-service-note">${escapeHtml(svc.note)}</p>` : ""}
-        </div>
-      `).join("")}
-      <button class="usage-reset-btn" type="button" id="resetUsageCountersBtn">Reset counters</button>
-    `;
-    document.getElementById("resetUsageCountersBtn")?.addEventListener("click", () => {
-      if (!confirm("Reset all usage counters to zero?")) return;
-      state.apiUsage = {};
-      persist();
-      renderContextSettingsDialog("api-usage");
     });
     return;
   }
@@ -21287,17 +21428,32 @@ function renderContextSettingsDialog(kind) {
         </div>`;
     };
 
+    // Inviting someone lives with adding members (Luke, 2026-11-29): "+ Add
+    // member" is for someone without an account (a child); an invite brings in
+    // someone who'll sign in.
+    const canInvite = viewerIsAdmin && !!authSession?.access_token && !!userGroup;
+    const inviteHtml = canInvite ? `
+      <div class="household-invite-block">
+        ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Invite someone", id: "household-invite", text: "They get an email with a link. Once they sign in, they join this household and show up in Members." })}
+        <div class="household-invite">
+          <input type="email" class="config-input" id="groupInviteEmail" placeholder="email@example.com" autocomplete="email" />
+          <button class="secondary-btn" type="button" data-context-settings-action="send-invite">Invite</button>
+        </div>
+        <p class="import-status" id="groupInviteStatus"></p>
+      </div>` : "";
+    const membersInfo = "Everyone in the household. Names and birthdays help the meal plan count servings. Admins can change roles and which pages members see.";
     const membersHtml = householdEditMode ? `
-      <div class="household-head"><p class="settings-subheading">Members</p></div>
+      <div class="household-head">${infoHeading({ tag: "p", cls: "settings-subheading", title: "Members", id: "household-members", text: membersInfo })}</div>
       <div class="household-edit-list" data-family-members-list>${allMembers.map(editRow).join("")}</div>
       <button class="text-btn household-add-btn" type="button" data-context-settings-action="add-family-member">+ Add member</button>
+      ${inviteHtml}
       <div class="household-edit-actions">
         <button class="secondary-btn" type="button" data-context-settings-action="cancel-family-edit">Cancel</button>
         <button class="primary-btn" type="button" data-context-settings-action="save-family-members">Save</button>
       </div>` : `
       <div class="household-head">
-        <p class="settings-subheading">Members</p>
-        <button class="text-btn household-edit-btn" type="button" data-context-settings-action="edit-family">Edit</button>
+        ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Members", id: "household-members", text: membersInfo })}
+        <button class="text-btn household-edit-btn" type="button" data-context-settings-action="edit-family">Add/Edit</button>
       </div>
       <ul class="household-list">${allMembers.map(viewRow).join("")}</ul>`;
 
@@ -21305,25 +21461,14 @@ function renderContextSettingsDialog(kind) {
       if (!authSession?.access_token || householdEditMode) return "";
       if (!userGroup) return `
         <div class="family-group-section">
-          <p class="settings-subheading">Shared account</p>
-          <p class="settings-panel-note">Set up a family group to share this app with others.</p>
+          ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Shared account", id: "household-group", text: "Set up a family group to share this app with others." })}
           <button class="secondary-btn" type="button" data-context-settings-action="setup-group">Set Up Group</button>
         </div>
       `;
       return `
-        ${viewerIsAdmin ? `
-          <div class="family-group-section">
-            <p class="settings-subheading">Invite someone</p>
-            <div class="household-invite">
-              <input type="email" class="config-input" id="groupInviteEmail" placeholder="email@example.com" autocomplete="email" />
-              <button class="secondary-btn" type="button" data-context-settings-action="send-invite">Invite</button>
-            </div>
-            <p class="import-status" id="groupInviteStatus"></p>
-          </div>
-        ` : ""}
         ${canManageHousehold ? `
           <div class="family-group-section">
-            <p class="settings-subheading">Members can access</p>
+            ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Members can access", id: "household-access", text: "Pages switched off here are hidden for everyone in this household except admins. Each person can also hide pages for themselves in Settings › Pages." })}
             ${pageAccessListTemplate({ attr: "data-group-page", isOn: (keys) => !keys.some((k) => (userGroup.disabled_pages || []).includes(k)) })}
           </div>
         ` : ""}
@@ -21562,7 +21707,7 @@ function handleContextSettingsChange(event) {
   const displayIconInput = event.target.closest?.("[data-display-icon]");
   if (displayIconInput) setDisplayPref("icon", displayIconInput.checked);
   const displayControlsInput = event.target.closest?.("[data-display-controls]");
-  if (displayControlsInput) setDisplayPref("controls", displayControlsInput.checked ? "bottom" : "top");
+  if (displayControlsInput) setDisplayPref("controls", displayControlsInput.value === "bottom" ? "bottom" : "top");
   const displayAuto = event.target.closest?.("[data-display-holidays], [data-display-gameday]");
   if (displayAuto) {
     setDisplayPref(displayAuto.hasAttribute("data-display-holidays") ? "holidays" : "gameday", displayAuto.checked);
@@ -21591,8 +21736,6 @@ function handleContextSettingsChange(event) {
 }
 
 function handleContextSettingsAction(event) {
-  const infoBtn = event.target.closest?.("[data-settings-info]");
-  if (infoBtn) { toggleSettingsInfo(infoBtn); return; }
   const button = event.target.closest?.("[data-context-settings-action]");
   if (!button) return;
   const action = button.dataset.contextSettingsAction;
@@ -21604,6 +21747,7 @@ function handleContextSettingsAction(event) {
     "calendars": () => closeAndRun(openPlanCalDialog),
     "mail-ai": () => renderContextSettingsDialog("mail-ai"),
     "display": () => renderContextSettingsDialog("display"),
+    "display-teams": () => renderContextSettingsDialog("display-teams"),
     "voice": () => renderContextSettingsDialog("voice"),
     "sign-in": () => renderContextSettingsDialog("sign-in"),
     "restore-backup": () => openFromSettingsWithBack(elements.restoreDialog, openRestoreDialog),
@@ -21629,7 +21773,6 @@ function handleContextSettingsAction(event) {
     "pages": () => renderContextSettingsDialog("pages"),
     "ai-log": () => renderContextSettingsDialog("ai-log"),
     "assistant": () => renderContextSettingsDialog("assistant"),
-    "api-usage": () => renderContextSettingsDialog("api-usage"),
     "beta": () => renderContextSettingsDialog("beta"),
     "link-test": () => renderContextSettingsDialog("link-test"),
     "photos-check": () => renderContextSettingsDialog("photos-check"),
@@ -22052,29 +22195,253 @@ async function openAdminUsersDialog() {
   `;
 }
 
+// Settings › Admin › Households (Luke, 2026-11-30): the app owner manages every
+// household here — who's in it and their role, which pages its members can use,
+// invites (including starting a new household for someone), removing people,
+// and blocking someone from signing in at all. Everything goes through
+// admin-data, which checks the caller is the app owner. One window with two
+// screens: the list, and one household (the header's back arrow returns to the list).
+const adminHouseholds = { data: null, openId: null, busy: false, status: "" };
+
+async function adminDataChange(body) {
+  if (!authSession?.access_token) throw new Error("Not signed in.");
+  const res = await fetch("/api/admin-data", {
+    method: "POST",
+    headers: { "content-type": "application/json", Authorization: `Bearer ${authSession.access_token}` },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  return data;
+}
+
+function adminHouseholdName(h) {
+  if (!h) return "Household";
+  if (h.id === userGroup?.id) return "Your household";
+  const admin = h.members.find((m) => m.role === "admin");
+  const who = admin?.display_name || admin?.email?.split("@")[0] || h.invites.find((i) => i.role === "admin")?.email?.split("@")[0];
+  return who ? `${who}'s household` : "New household";
+}
+
+function adminWhen(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+}
+
 async function openAdminHouseholdsDialog() {
-  const body = document.querySelector("#adminHouseholdsBody");
-  body.innerHTML = `<p class="admin-data-loading">Loading...</p>`;
+  adminHouseholds.openId = null;
+  adminHouseholds.status = "";
   elements.adminHouseholdsDialog.showModal();
-  let data;
-  try { data = await fetchAdminData(); } catch (e) { body.innerHTML = `<p class="admin-data-loading">${escapeHtml(e.message)}</p>`; return; }
-  if (!data.households.length) { body.innerHTML = `<p class="admin-data-loading">No households found.</p>`; return; }
+  await loadAdminHouseholds();
+}
+
+async function loadAdminHouseholds() {
+  const body = document.querySelector("#adminHouseholdsBody");
+  if (!adminHouseholds.data) body.innerHTML = `<p class="admin-data-loading">Loading…</p>`;
+  try {
+    adminHouseholds.data = await fetchAdminData();
+  } catch (e) {
+    body.innerHTML = `<p class="admin-data-loading">${escapeHtml(e.message)}</p>`;
+    return;
+  }
+  renderAdminHouseholds();
+}
+
+function renderAdminHouseholds() {
+  const body = document.querySelector("#adminHouseholdsBody");
+  const title = elements.adminHouseholdsDialog.querySelector("h2");
+  const data = adminHouseholds.data;
+  if (!data) return;
+  const open = adminHouseholds.openId && data.households.find((h) => h.id === adminHouseholds.openId);
+  const status = adminHouseholds.status ? `<p class="import-status admin-hh-status" role="status">${escapeHtml(adminHouseholds.status)}</p>` : "";
+  if (!open) {
+    adminHouseholds.openId = null;
+    title.textContent = "Households";
+    const loners = data.users.filter((u) => !u.household_id);
+    body.innerHTML = `
+      ${status}
+      <div class="admin-hh-list">
+        ${data.households.map((h) => `
+          <button type="button" class="settings-nav-row admin-hh-row" data-admin-hh-open="${escapeHtml(h.id)}">
+            <span class="settings-nav-row-text">
+              <span class="mail-ai-feature-label">${escapeHtml(adminHouseholdName(h))}</span>
+              <span class="settings-nav-row-meta">${h.member_count} ${h.member_count === 1 ? "member" : "members"}${h.invites.length ? ` · ${h.invites.length} invite${h.invites.length === 1 ? "" : "s"} waiting` : ""}${h.disabled_pages.length ? ` · ${h.disabled_pages.length} page${h.disabled_pages.length === 1 ? "" : "s"} off` : ""}</span>
+            </span>
+            <svg class="settings-nav-row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          </button>`).join("")}
+      </div>
+      <div class="admin-hh-section">
+        ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Start a household", id: "admin-hh-new", text: "For someone who'll run their own household (your brothers, your mom). They get an invite email; when they sign in they become its admin and can invite their own family. You can still manage it from here." })}
+        <div class="household-invite">
+          <input type="email" class="config-input" data-admin-hh-new-email placeholder="email@example.com" autocomplete="email" />
+          <button class="secondary-btn" type="button" data-admin-hh-new>Invite</button>
+        </div>
+      </div>
+      ${loners.length ? `
+      <div class="admin-hh-section">
+        ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Not in a household", id: "admin-hh-loners", text: "Accounts that exist (an invite made them) but aren't in any household yet." })}
+        <div class="admin-hh-people">${loners.map((u) => adminPersonRow({ user_id: u.id, email: u.email, display_name: u.display_name, last_sign_in_at: u.last_sign_in_at, blocked: u.blocked }, null)).join("")}</div>
+      </div>` : ""}`;
+    return;
+  }
+
+  title.textContent = adminHouseholdName(open);
+  const disabled = new Set(open.disabled_pages);
   body.innerHTML = `
-    <table class="admin-data-table">
-      <thead><tr>
-        <th>Household ID</th><th>Members</th><th>Admin</th>
-      </tr></thead>
-      <tbody>
-        ${data.households.map(h => `
-          <tr>
-            <td class="admin-id-cell">${escapeHtml(shortId(h.id))}</td>
-            <td>${h.member_count}</td>
-            <td>${escapeHtml(h.admin_name || "—")}</td>
-          </tr>
-        `).join("")}
-      </tbody>
-    </table>
-  `;
+    ${status}
+    <p class="settings-panel-note admin-hh-meta">Started ${escapeHtml(adminWhen(open.created_at) || "—")} · ${escapeHtml(shortId(open.id))}</p>
+    <div class="admin-hh-section">
+      ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Members", id: "admin-hh-members", text: "Admins run the household: its settings, invites and members' roles. Remove takes someone out of this household (their account stays). Block stops them signing in to the app at all, until you allow it again." })}
+      <div class="admin-hh-people">
+        ${open.members.length ? open.members.map((m) => adminPersonRow(m, open)).join("") : `<p class="settings-panel-note">No one yet.</p>`}
+      </div>
+    </div>
+    ${open.invites.length ? `
+    <div class="admin-hh-section">
+      <p class="settings-subheading">Invites waiting</p>
+      <div class="admin-hh-people">
+        ${open.invites.map((inv) => `
+          <div class="admin-person">
+            <div class="admin-person-text">
+              <span class="admin-person-name">${escapeHtml(inv.email)}</span>
+              <span class="settings-nav-row-meta">${inv.role === "admin" ? "As admin · " : ""}Sent ${escapeHtml(adminWhen(inv.created_at))}${inv.expires_at ? ` · ends ${escapeHtml(adminWhen(inv.expires_at))}` : ""}</span>
+            </div>
+            <button type="button" class="text-btn compact-btn" data-admin-hh-cancel-invite="${escapeHtml(inv.id)}">Cancel</button>
+          </div>`).join("")}
+      </div>
+    </div>` : ""}
+    <div class="admin-hh-section">
+      ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Invite someone", id: "admin-hh-invite", text: "They join this household as a member when they sign in." })}
+      <div class="household-invite">
+        <input type="email" class="config-input" data-admin-hh-invite-email placeholder="email@example.com" autocomplete="email" />
+        <button class="secondary-btn" type="button" data-admin-hh-invite>Invite</button>
+      </div>
+    </div>
+    <div class="admin-hh-section">
+      ${infoHeading({ tag: "p", cls: "settings-subheading", title: "Members can access", id: "admin-hh-pages", text: "Pages switched off here are hidden for this household's members (not its admins). Global Pages still applies on top." })}
+      ${pageAccessListTemplate({ attr: "data-admin-hh-page", isOn: (keys) => !keys.some((k) => disabled.has(k)) })}
+    </div>
+    ${open.members.length === 0 && open.id !== userGroup?.id ? `
+    <div class="admin-hh-section">
+      <button type="button" class="secondary-btn admin-hh-delete" data-admin-hh-delete>Delete this household</button>
+    </div>` : ""}`;
+}
+
+function adminPersonRow(m, household) {
+  const me = m.user_id === authSession?.user?.id;
+  const name = m.display_name || m.email || "—";
+  const seen = m.last_sign_in_at ? `Last in ${adminWhen(m.last_sign_in_at)}` : "Hasn't signed in";
+  return `
+    <div class="admin-person${m.blocked ? " is-blocked" : ""}" data-admin-person="${escapeHtml(m.user_id)}">
+      <div class="admin-person-text">
+        <span class="admin-person-name">${escapeHtml(name)}${me ? " (you)" : ""}</span>
+        <span class="settings-nav-row-meta">${m.email && m.email !== name ? `${escapeHtml(m.email)} · ` : ""}${escapeHtml(seen)}${m.blocked ? " · Blocked" : ""}</span>
+      </div>
+      ${me ? "" : `
+      <div class="admin-person-actions">
+        ${household ? `<select class="config-input admin-person-role" data-admin-hh-role="${escapeHtml(m.user_id)}" aria-label="Role for ${escapeHtml(name)}">
+          <option value="member" ${m.role !== "admin" ? "selected" : ""}>Member</option>
+          <option value="admin" ${m.role === "admin" ? "selected" : ""}>Admin</option>
+        </select>` : ""}
+        ${household ? `<button type="button" class="text-btn compact-btn" data-admin-hh-remove="${escapeHtml(m.user_id)}">Remove</button>` : ""}
+        <button type="button" class="text-btn compact-btn" data-admin-hh-block="${escapeHtml(m.user_id)}" data-blocked="${m.blocked ? "1" : ""}">${m.blocked ? "Allow" : "Block"}</button>
+      </div>`}
+    </div>`;
+}
+
+async function runAdminHouseholdChange(body, { okText = "", confirmText = "" } = {}) {
+  if (adminHouseholds.busy) return;
+  if (confirmText && !window.confirm(confirmText)) { renderAdminHouseholds(); return; }
+  adminHouseholds.busy = true;
+  adminHouseholds.status = "Saving…";
+  renderAdminHouseholds();
+  try {
+    const result = await adminDataChange(body);
+    adminHouseholds.status = typeof okText === "function" ? okText(result) : okText;
+    if (body.action === "invite" && !body.groupId && result.groupId) adminHouseholds.openId = result.groupId;
+    await loadAdminHouseholds();
+    if (body.groupId === userGroup?.id) loadOrCreateUserGroup(); // my own household's switches/members
+  } catch (e) {
+    adminHouseholds.status = e.message;
+    renderAdminHouseholds();
+  } finally {
+    adminHouseholds.busy = false;
+  }
+}
+
+function inviteResultText(result, email) {
+  if (result.emailSent) return `Invite sent to ${email}.`;
+  return `Invite ready for ${email}. The email may not arrive, so send them this link: ${result.inviteUrl}`;
+}
+
+function bindAdminHouseholds() {
+  const dialog = elements.adminHouseholdsDialog;
+  const body = document.querySelector("#adminHouseholdsBody");
+  // The header's back arrow: from a household, back to the list (else back to Settings).
+  dialog.querySelector("[data-settings-back]")?.addEventListener("click", (event) => {
+    if (!adminHouseholds.openId) return;
+    event.stopImmediatePropagation();
+    adminHouseholds.openId = null;
+    adminHouseholds.status = "";
+    renderAdminHouseholds();
+  }, { capture: true });
+  body.addEventListener("click", (event) => {
+    const t = event.target;
+    const openBtn = t.closest("[data-admin-hh-open]");
+    if (openBtn) { adminHouseholds.openId = openBtn.dataset.adminHhOpen; adminHouseholds.status = ""; renderAdminHouseholds(); dialog.querySelector(".recipe-form").scrollTop = 0; return; }
+    const h = adminHouseholds.data?.households.find((x) => x.id === adminHouseholds.openId);
+    const nameOf = (uid) => { const p = [...(h?.members || []), ...(adminHouseholds.data?.users || []).map((u) => ({ ...u, user_id: u.id }))].find((x) => x.user_id === uid); return p?.display_name || p?.email || "this person"; };
+    if (t.closest("[data-admin-hh-new]")) {
+      const email = body.querySelector("[data-admin-hh-new-email]")?.value.trim();
+      if (!email) return;
+      runAdminHouseholdChange({ action: "invite", email }, { okText: (r) => inviteResultText(r, email) });
+      return;
+    }
+    if (t.closest("[data-admin-hh-invite]")) {
+      const email = body.querySelector("[data-admin-hh-invite-email]")?.value.trim();
+      if (!email || !h) return;
+      runAdminHouseholdChange({ action: "invite", groupId: h.id, email }, { okText: (r) => inviteResultText(r, email) });
+      return;
+    }
+    const cancel = t.closest("[data-admin-hh-cancel-invite]");
+    if (cancel) { runAdminHouseholdChange({ action: "cancel-invite", inviteId: cancel.dataset.adminHhCancelInvite }, { okText: "Invite cancelled." }); return; }
+    const remove = t.closest("[data-admin-hh-remove]");
+    if (remove && h) {
+      const uid = remove.dataset.adminHhRemove;
+      runAdminHouseholdChange({ action: "remove-member", groupId: h.id, userId: uid }, { okText: "Removed.", confirmText: `Remove ${nameOf(uid)} from ${adminHouseholdName(h)}? They lose access to its calendar, meal plan and everything shared. Their account stays, and you can invite them back.` });
+      return;
+    }
+    const block = t.closest("[data-admin-hh-block]");
+    if (block) {
+      const uid = block.dataset.adminHhBlock;
+      const blocked = !block.dataset.blocked;
+      runAdminHouseholdChange({ action: "block", userId: uid, blocked, groupId: h?.id }, blocked
+        ? { okText: "Blocked.", confirmText: `Block ${nameOf(uid)} from signing in? They're signed out within the hour and can't sign back in until you allow it.` }
+        : { okText: "They can sign in again." });
+      return;
+    }
+    if (t.closest("[data-admin-hh-delete]") && h) {
+      runAdminHouseholdChange({ action: "delete-household", groupId: h.id }, { okText: "Household deleted.", confirmText: "Delete this empty household and its waiting invites?" });
+      adminHouseholds.openId = null;
+    }
+  });
+  body.addEventListener("change", (event) => {
+    const t = event.target;
+    const h = adminHouseholds.data?.households.find((x) => x.id === adminHouseholds.openId);
+    if (!h) return;
+    if (t.matches("[data-admin-hh-role]")) {
+      const role = t.value === "admin" ? "admin" : "member";
+      runAdminHouseholdChange({ action: "set-role", groupId: h.id, userId: t.dataset.adminHhRole, role }, { okText: role === "admin" ? "Now an admin." : "Now a member." });
+      return;
+    }
+    if (t.matches("[data-admin-hh-page]")) {
+      const keys = t.dataset.adminHhPage.split(",");
+      const next = new Set(h.disabled_pages);
+      keys.forEach((k) => (t.checked ? next.delete(k) : next.add(k)));
+      runAdminHouseholdChange({ action: "set-pages", groupId: h.id, disabledPages: [...next] }, { okText: "" });
+    }
+  });
 }
 
 function openTrashDialog(event) {
@@ -22196,12 +22563,14 @@ function openRestoreDialog(event) {
   event?.stopPropagation();
   closeSettingsMenu();
   pendingRestore = null;
-  elements.restoreFileInput.value = "";
   elements.mergeRestoreBtn.disabled = true;
-  elements.restorePreview.textContent = "Select a backup above to preview what will be restored.";
+  elements.restorePreview.textContent = "Tap a backup to see what it would bring back.";
+  elements.restorePreview.hidden = true;
   elements.fullRestoreBtn.disabled = true;
   elements.restoreDialog.showModal();
-  loadRestoreBackupList();
+  // Cloud only (Luke, 2026-11-29): the file picker and the dev-only "Backups
+  // on this Mac" list are gone — every backup worth restoring is in the cloud.
+  loadCloudBackupList();
 }
 
 function closeRestoreDialog() {
@@ -22209,39 +22578,16 @@ function closeRestoreDialog() {
   elements.restoreDialog.close();
 }
 
-async function loadRestoreBackupList() {
-  loadCloudBackupList();
-  if (!isLocalDevHost()) {
-    elements.restoreBackupList.hidden = true;
-    delete elements.restoreFileLabel.dataset.secondary;
-    elements.restorePreview.textContent = "Choose a backup above or upload a JSON file to preview what will be restored.";
+async function loadCloudBackupList() {
+  const list = elements.restoreCloudList;
+  // Park the preview + buttons back at the foot while the list redraws.
+  list.after(elements.restoreDetail);
+  elements.restoreDetail.hidden = true;
+  if (!authSession?.access_token || !userGroup?.id) {
+    list.innerHTML = `<p class="restore-backup-list-empty">Sign in to see your cloud backups.</p>`;
     return;
   }
-  elements.restoreBackupList.hidden = false;
-  elements.restoreFileLabel.dataset.secondary = "";
-  elements.restoreBackupList.innerHTML = `<p class="restore-backup-list-loading">Loading backups…</p>`;
-  try {
-    const response = await fetch("/api/backup", { cache: "no-store" });
-    if (!response.ok) throw new Error(`Status ${response.status}`);
-    const status = await response.json();
-    const backups = (status.backups || []);
-    if (!backups.length) {
-      elements.restoreBackupList.innerHTML = `<p class="restore-backup-list-empty">No local backups found yet.</p>`;
-      return;
-    }
-    elements.restoreBackupList.innerHTML = restoreBackupListTemplate(backups);
-    elements.restoreBackupList.querySelectorAll("[data-select-backup]").forEach((card) => {
-      card.addEventListener("click", () => selectRestoreBackup(card.dataset.selectBackup, card));
-    });
-  } catch (error) {
-    elements.restoreBackupList.innerHTML = `<p class="restore-backup-list-empty">Could not load backups: ${escapeHtml(error.message)}</p>`;
-  }
-}
-
-async function loadCloudBackupList() {
-  if (!authSession?.access_token || !userGroup?.id) { elements.restoreCloudList.hidden = true; return; }
-  elements.restoreCloudList.hidden = false;
-  elements.restoreCloudList.innerHTML = `<p class="restore-backup-list-loading">Loading cloud backups…</p>`;
+  list.innerHTML = `<p class="restore-backup-list-loading">Loading backups…</p>`;
   try {
     const res = await fetch(
       `${supabaseBaseUrl()}/rest/v1/tableplan_state_history?group_id=eq.${encodeURIComponent(userGroup.id)}&select=id,created_at&order=created_at.desc`,
@@ -22249,40 +22595,46 @@ async function loadCloudBackupList() {
     );
     if (!res.ok) throw new Error(`Status ${res.status}`);
     const rows = await res.json();
-    if (!rows.length) { elements.restoreCloudList.innerHTML = `<p class="restore-backup-list-empty">No cloud backups yet — one will be created on your next save.</p>`; return; }
-    elements.restoreCloudList.innerHTML = restoreCloudListTemplate(rows);
-    elements.restoreCloudList.querySelectorAll("[data-select-cloud-backup]").forEach((card) => {
+    if (!rows.length) { list.innerHTML = `<p class="restore-backup-list-empty">No backups yet — one is made within the hour while the app is open.</p>`; return; }
+    list.innerHTML = restoreCloudListTemplate(rows);
+    list.querySelectorAll("[data-select-cloud-backup]").forEach((card) => {
       card.addEventListener("click", () => selectCloudBackup(card.dataset.selectCloudBackup, card));
     });
   } catch (e) {
-    elements.restoreCloudList.innerHTML = `<p class="restore-backup-list-empty">Could not load cloud backups: ${escapeHtml(e.message)}</p>`;
+    list.innerHTML = `<p class="restore-backup-list-empty">Could not load backups: ${escapeHtml(e.message)}</p>`;
   }
 }
 
+// One scrolling list, newest first, grouped by day (Luke, 2026-11-29). The
+// preview and the restore buttons open right under the backup you tap.
 function restoreCloudListTemplate(rows) {
-  return `
-    <p class="restore-backup-list-label">Cloud backups</p>
-    <div class="restore-backup-list">
-      ${rows.map((row) => {
-        const date = new Date(row.created_at);
-        const timeStr = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-        const today = new Date(); today.setHours(0,0,0,0);
-        const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
-        const dateDay = new Date(date); dateDay.setHours(0,0,0,0);
-        const dateStr = dateDay >= today ? `Today at ${timeStr}` : dateDay >= yesterday ? `Yesterday at ${timeStr}` : `${date.toLocaleDateString([], { month: "short", day: "numeric" })} at ${timeStr}`;
-        return `<button type="button" class="restore-backup-card" data-select-cloud-backup="${escapeHtml(row.id)}">
-          <span class="restore-backup-card-date">${escapeHtml(dateStr)}</span>
-          <span class="restore-backup-card-meta">Cloud</span>
-        </button>`;
-      }).join("")}
-    </div>
-  `;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
+  const days = new Map();
+  for (const row of rows) {
+    const date = new Date(row.created_at);
+    const day = new Date(date); day.setHours(0, 0, 0, 0);
+    const label = day >= today ? "Today" : day >= yesterday ? "Yesterday"
+      : date.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+    if (!days.has(label)) days.set(label, []);
+    days.get(label).push({ id: row.id, time: date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) });
+  }
+  return [...days].map(([label, items]) => `
+    <section class="restore-day">
+      <p class="restore-backup-list-label">${escapeHtml(label)}</p>
+      <div class="restore-backup-list">
+        ${items.map((it) => `<button type="button" class="restore-backup-card" data-select-cloud-backup="${escapeHtml(it.id)}">
+          <span class="restore-backup-card-date">${escapeHtml(it.time)}</span>
+        </button>`).join("")}
+      </div>
+    </section>`).join("");
 }
 
 async function selectCloudBackup(id, cardEl) {
   elements.restoreCloudList.querySelectorAll(".restore-backup-card").forEach((c) => c.classList.remove("is-selected"));
-  elements.restoreBackupList?.querySelectorAll(".restore-backup-card").forEach((c) => c.classList.remove("is-selected"));
   cardEl?.classList.add("is-selected");
+  elements.restorePreview.hidden = false;
+  if (cardEl) { cardEl.after(elements.restoreDetail); elements.restoreDetail.hidden = false; }
   pendingRestore = null;
   elements.mergeRestoreBtn.disabled = true;
   elements.fullRestoreBtn.disabled = true;
@@ -22295,51 +22647,11 @@ async function selectCloudBackup(id, cardEl) {
     if (!res.ok) throw new Error("Could not load cloud backup.");
     const [row] = await res.json();
     if (!row) throw new Error("Backup not found.");
-    applyRestorePreview(row.state, `cloud-${id}`);
+    // Title the preview with the backup's time rather than its row id.
+    const label = cardEl?.closest(".restore-day")?.querySelector(".restore-backup-list-label")?.textContent || "";
+    applyRestorePreview(row.state, `Backup from ${label} ${cardEl?.textContent.trim() || ""}`.replace(/\s+/g, " ").trim());
   } catch (e) {
     elements.restorePreview.textContent = `Could not load this backup: ${e.message}`;
-  }
-}
-
-function restoreBackupListTemplate(backups) {
-  const now = Date.now();
-  return `
-    <p class="restore-backup-list-label">Backups on this Mac</p>
-    <div class="restore-backup-list">
-      ${backups.map((backup) => {
-        const date = new Date(backup.modifiedAt);
-        const timeStr = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-        const today = new Date(); today.setHours(0,0,0,0);
-        const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
-        const dateDay = new Date(date); dateDay.setHours(0,0,0,0);
-        const dateStr = dateDay >= today ? `Today at ${timeStr}` : dateDay >= yesterday ? `Yesterday at ${timeStr}` : `${date.toLocaleDateString([], { month: "short", day: "numeric" })} at ${timeStr}`;
-        const isSafety = backup.fileName.startsWith("eat-safety-");
-        const sizeKb = Math.round(backup.size / 1024);
-        return `
-          <button type="button" class="restore-backup-card" data-select-backup="${escapeHtml(backup.fileName)}">
-            <span class="restore-backup-card-date">${escapeHtml(dateStr)}</span>
-            <span class="restore-backup-card-meta">${sizeKb} KB${isSafety ? " · Safety" : ""}</span>
-          </button>
-        `;
-      }).join("")}
-    </div>
-  `;
-}
-
-async function selectRestoreBackup(fileName, cardEl) {
-  elements.restoreBackupList.querySelectorAll(".restore-backup-card").forEach((c) => c.classList.remove("is-selected"));
-  elements.restoreCloudList?.querySelectorAll(".restore-backup-card").forEach((c) => c.classList.remove("is-selected"));
-  cardEl?.classList.add("is-selected");
-  pendingRestore = null;
-  elements.mergeRestoreBtn.disabled = true;
-  elements.fullRestoreBtn.disabled = true;
-  elements.restorePreview.textContent = "Loading backup…";
-  try {
-    const response = await fetch(`/api/backup?file=${encodeURIComponent(fileName)}`, { cache: "no-store" });
-    if (!response.ok) throw new Error("Backup file could not be loaded.");
-    applyRestorePreview(await response.json(), fileName);
-  } catch (error) {
-    elements.restorePreview.textContent = `Could not load this backup: ${error.message}`;
   }
 }
 
@@ -22362,23 +22674,6 @@ function applyRestorePreview(parsed, fileName) {
     elements.restorePreview.innerHTML = restorePreviewTemplate(pendingRestore);
   } catch (error) {
     elements.restorePreview.textContent = `This backup could not be read: ${error.message || "Invalid file."}`;
-  }
-}
-
-async function previewRestoreFile() {
-  elements.restoreBackupList?.querySelectorAll(".restore-backup-card").forEach((c) => c.classList.remove("is-selected"));
-  pendingRestore = null;
-  elements.mergeRestoreBtn.disabled = true;
-  elements.fullRestoreBtn.disabled = true;
-  const file = elements.restoreFileInput.files?.[0];
-  if (!file) {
-    elements.restorePreview.textContent = "Select a backup above to preview what will be restored.";
-    return;
-  }
-  try {
-    applyRestorePreview(JSON.parse(await file.text()), file.name);
-  } catch (error) {
-    elements.restorePreview.textContent = `This backup could not be read: ${error.message || "Invalid JSON file."}`;
   }
 }
 
@@ -29097,6 +29392,8 @@ function renderPlanPage() {
   bindPlanSwipe(elements.planCalendar.querySelector("[data-plan-swipe]"));
   bindPlanEventDrag();
   if (planViewMode === "day" || planViewMode === "week") requestAnimationFrame(scrollPlanGridToNow);
+  // Bottom-up: the header names the selected day, which a re-render can move.
+  if (activeAppArea === "plan" && planMonthHeaderDayLabel()) setWeekToolsMode("plan");
 }
 
 // Coalesce bursts of render requests (e.g. several iCal calendars resolving at
@@ -30083,7 +30380,7 @@ function planEventPillTemplate(event) {
 // (and start time for timed events) when the cell is wide enough, collapsing to
 // a bare colour dot on phones (see .plan-month-chip CSS). All-day chips fill
 // with the event colour. Personal single-day events stay draggable.
-function planMonthChipTemplate(event) {
+function planMonthChipTemplate(event, extraClass = "") {
   const personal = !event.source || event.source === "personal";
   const movable = personal && !event.recurrence && !event.occurrenceOf;
   const occMovable = personal && event.recurrence && event.occurrenceOf;
@@ -30091,7 +30388,7 @@ function planMonthChipTemplate(event) {
   const timeLabel = (!event.allDay && event.startTime) ? planFormatTime(event.startTime) : "";
   const tip = `${timeLabel ? timeLabel + " · " : ""}${event.title || ""}`;
   const recur = (event.recurrence || event.occurrenceOf) ? '<span class="plan-month-chip-recur" aria-hidden="true">↻</span>' : "";
-  const cls = `plan-month-chip${event.allDay ? " is-allday" : ""}${movable || occMovable ? " is-movable" : ""}`;
+  const cls = `plan-month-chip${event.allDay ? " is-allday" : ""}${movable || occMovable ? " is-movable" : ""}${extraClass}`;
   return `<span class="${cls}" style="--evt-color:${escapeHtml(event.color || PLAN_COLORS[0])}" ` +
     `data-plan-event-id="${escapeHtml(event.id)}" data-plan-event-date="${escapeHtml(event.date || "")}" data-plan-event-source="${escapeHtml(event.source || "")}" data-plan-event-layer="${escapeHtml(event.layerView || "")}" ` +
     `data-tip="${escapeHtml(tip)}" tabindex="0" role="button" aria-label="${escapeHtml(tip)}"${dragAttrs}>` +
@@ -30145,10 +30442,22 @@ function renderPlanMonthView() {
     const eventChips = dayEvts.filter((e) => !planIsTaskEvent(e));
     const taskCount = dayEvts.length - eventChips.length;
     // Cap so busy days can't silently clip; the remainder shows as "+N".
-    // 5 titled rows fit a desktop cell, and the chips collapse to dots on phones.
+    // 5 titled rows fit a desktop cell. On phones the chips are dots in a
+    // 4-wide grid: 2 beside the date, then two rows of 4 — ten slots shared by
+    // the payday dot, the events and the hollow task dot (Luke, 2026-11-29).
+    // More than fits: the last slot becomes a small "+".
     const MONTH_CHIP_CAP = 5;
-    const shown = eventChips.slice(0, MONTH_CHIP_CAP);
-    const hidden = eventChips.length - shown.length;
+    const PHONE_SLOTS = 10;
+    const phoneRoom = PHONE_SLOTS - (paydaysByDay[key]?.length ? 1 : 0) - (taskCount ? 1 : 0);
+    const phoneOverflow = eventChips.length > phoneRoom;
+    const phoneShown = phoneOverflow ? phoneRoom - 1 : eventChips.length;
+    const shown = eventChips.slice(0, Math.max(MONTH_CHIP_CAP, phoneShown));
+    const hidden = Math.max(0, eventChips.length - MONTH_CHIP_CAP);
+    const chipsHtml = shown.map((e, i) => {
+      const extra = `${i >= MONTH_CHIP_CAP ? " is-desk-extra" : ""}${i >= phoneShown ? " is-phone-extra" : ""}`;
+      return planMonthChipTemplate(e, extra);
+    }).join("");
+    const phoneMore = phoneOverflow ? `<span class="plan-month-more-dot" aria-hidden="true">+</span>` : "";
     const taskChip = taskCount ? `<span class="plan-month-task-count" role="button" tabindex="0" aria-label="${taskCount} task${taskCount > 1 ? "s" : ""} — open day" title="${taskCount} task${taskCount > 1 ? "s" : ""}"><span aria-hidden="true">☑ ${taskCount}</span></span>` : "";
     const ariaParts = [];
     if (eventChips.length) ariaParts.push(`${eventChips.length} event${eventChips.length > 1 ? "s" : ""}`);
@@ -30160,7 +30469,7 @@ function renderPlanMonthView() {
         <span class="plan-day-number">${date.getDate()}</span>
       </div>
       ${paydayDotHtml(paydaysByDay[key])}
-      ${(shown.length || hidden || taskChip) ? `<div class="plan-month-events">${shown.map(planMonthChipTemplate).join("")}${hidden ? `<span class="plan-month-more" role="button" aria-label="${hidden} more — open day">+${hidden}</span>` : ""}${taskChip}</div>` : ""}
+      ${(shown.length || hidden || taskChip) ? `<div class="plan-month-events">${chipsHtml}${hidden ? `<span class="plan-month-more" role="button" aria-label="${hidden} more — open day">+${hidden}</span>` : ""}${phoneMore}${taskChip}</div>` : ""}
     </div>`;
   }).join("");
   // Phones (Luke, 2026-10-26, option C): the grid stays dots only and the
@@ -30229,6 +30538,7 @@ function selectPlanMonthDay(key) {
     const events = getPlanEventsForRange(key, key).filter((e) => e.date === key);
     list.innerHTML = renderPlanMonthDayList(key, events, paydaysByDate(key, key)[key] || []);
   }
+  if (planMonthHeaderDayLabel()) setWeekToolsMode("plan"); // the header names the selected day
 }
 
 function planIsPhoneWidth() {
@@ -30338,10 +30648,14 @@ function renderPlanDayView() {
 // Agenda view and the month view's day list.
 function planAgendaRowTemplate(e, key) {
   const timeStr = e.allDay ? "All day" : (e.startTime ? planFormatTime(e.startTime) + (e.endTime ? ` – ${planFormatTime(e.endTime)}` : "") : "");
+  // Start time alone, for the one-line rows of the Bottom-up phone day list
+  // (hidden everywhere else by CSS).
+  const startStr = e.allDay ? "All day" : (e.startTime ? planFormatTime(e.startTime) : "");
   const calLabel = e.calendarName ? `<span class="plan-agenda-cal">${escapeHtml(e.calendarName)}</span>` : "";
   return `<div class="plan-agenda-event" data-plan-event-id="${escapeHtml(e.id)}" data-plan-event-date="${escapeHtml(e.date || key)}" data-plan-event-source="${escapeHtml(e.source || "")}" data-plan-event-layer="${escapeHtml(e.layerView || "")}" data-plan-day="${escapeHtml(key)}" tabindex="0" role="button">
     <span class="plan-agenda-dot" style="background:${escapeHtml(e.color || PLAN_COLORS[0])}"></span>
     <div class="plan-agenda-info">
+      ${startStr ? `<span class="plan-agenda-start">${escapeHtml(startStr)}</span>` : ""}
       <span class="plan-agenda-title${planIsTaskEvent(e) ? " is-task" : ""}">${planIsTaskEvent(e) ? planTaskGlyph(e) + " " : ""}${escapeHtml(e.title)}${e.recurrence || e.occurrenceOf ? ' <span class="plan-event-recur" aria-hidden="true">↻</span>' : ""}</span>
       <span class="plan-agenda-time">${escapeHtml(timeStr)}${calLabel}</span>
     </div>
@@ -31633,9 +31947,33 @@ function initPlanCalListDelegation() {
       const box = document.getElementById("planSearchResults");
       if (box) box.hidden = true;
       searchInput.value = "";
+      document.querySelector(".plan-cal-toolbar")?.classList.remove("is-searching");
       openPlanEventDialog(parsed.date, null, { title: parsed.title, allDay: parsed.allDay, startTime: parsed.startTime, endTime: parsed.endTime, recurrence: parsed.recurrence });
     });
   }
+  // Phones (Luke, 2026-11-29): search is a magnifier button. Tapping it turns the
+  // bar into the search box (CSS: .plan-cal-toolbar.is-searching); Cancel, or
+  // leaving an empty box, turns it back. Wider screens always show the box.
+  const toolbar = document.querySelector(".plan-cal-toolbar");
+  const searchBtn = document.getElementById("planSearchBtn");
+  const setPlanSearching = (on) => {
+    if (!toolbar) return;
+    toolbar.classList.toggle("is-searching", on);
+    searchBtn?.setAttribute("aria-expanded", on ? "true" : "false");
+    if (on) { searchInput?.focus(); return; }
+    if (searchInput) searchInput.value = "";
+    const box = document.getElementById("planSearchResults");
+    if (box) { box.hidden = true; box.innerHTML = ""; }
+  };
+  searchBtn?.addEventListener("click", () => setPlanSearching(true));
+  // pointerdown (not click) so the input's blur below doesn't close it first.
+  document.getElementById("planSearchCancelBtn")?.addEventListener("pointerdown", (e) => { e.preventDefault(); setPlanSearching(false); });
+  document.getElementById("planSearchCancelBtn")?.addEventListener("click", () => setPlanSearching(false));
+  searchInput?.addEventListener("blur", () => setTimeout(() => {
+    const box = document.getElementById("planSearchResults");
+    if (toolbar?.classList.contains("is-searching") && !searchInput.value.trim() && !(box && box.matches(":hover"))) setPlanSearching(false);
+  }, 150));
+  searchInput?.addEventListener("keydown", (e) => { if (e.key === "Escape") setPlanSearching(false); });
   // Top-bar controls are static markup wired once here (renderPlanPage no longer
   // rebuilds the top bar, so these listeners persist).
   document.getElementById("planSidebarToggle")?.addEventListener("click", togglePlanSidebar);
@@ -31650,6 +31988,11 @@ function initPlanCalListDelegation() {
     renderPlanPage();
   });
   document.getElementById("planAddEventBtn")?.addEventListener("click", () => openPlanEventDialog(dateKeyFromDate(new Date())));
+  // The bar's "+" (shown in the Bottom-up layout, beside the bell): a new event
+  // on the day in view — the selected day in month view.
+  document.getElementById("planBarAddBtn")?.addEventListener("click", () => {
+    openPlanEventDialog(planViewMode === "month" ? planMonthSelectedKey() : dateKeyFromDate(planViewDate));
+  });
   // Scroll-wheel / pinch zoom between month → week → day (bound once; the grid is
   // re-rendered inside #planCalendar but the host element persists).
   bindPlanZoomNavigation(elements.planCalendar);
@@ -31992,6 +32335,7 @@ function renderPlanSearch(q) {
       box.hidden = true;
       const input = document.getElementById("planSearchInput");
       if (input) input.value = "";
+      document.querySelector(".plan-cal-toolbar")?.classList.remove("is-searching");
       setWeekToolsMode("plan");
       renderPlanPage();
       openPlanEventDialog(date, btn.dataset.searchEvent);
@@ -32477,7 +32821,6 @@ function wireMediaTabs() {
 
   // (Reset-order moved into the Playlist settings modal.)
 
-  document.getElementById("bookSearchBtn")?.addEventListener("click", openReadingSearchDialog);
   document.getElementById("bookArchiveBtn")?.addEventListener("click", openReadingArchive);
 }
 
@@ -33564,11 +33907,6 @@ let radioNative = null;
 let radioNativeError = "";
 let radioMod = null, radioRegistry = null, radioCatalog = null, radioPrograms = null;
 let radioPanelWired = false;
-let radioSearchQuery = "";
-let radioSearchResults = null; // { stations, providerStatuses } | null
-let radioSearchLoading = false;
-let radioSearchToken = 0;
-let radioSearchDebounce = null;
 let radioViewIndex = new Map();
 let musicStreamMod = null;     // lazy music-streaming.js
 let musicProviderRegistry = null;
@@ -33609,18 +33947,6 @@ function initPodcastPanel() {
 function wirePodcastPanel() {
   if (podcastPanelWired) return;
   podcastPanelWired = true;
-  document.getElementById("closePodcastAddBtn")?.addEventListener("click", closePodcastAddDialog);
-  document.getElementById("cancelPodcastAddBtn")?.addEventListener("click", closePodcastAddDialog);
-  document.getElementById("confirmPodcastAddBtn")?.addEventListener("click", confirmAddPodcast);
-  document.getElementById("podcastFeedUrlInput")?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") confirmAddPodcast();
-  });
-  document.getElementById("podcastModeToggleBtn")?.addEventListener("click", togglePodcastAddMode);
-  const searchInput = document.getElementById("podcastSearchInput");
-  searchInput?.addEventListener("input", () => debouncePodcastSearch(searchInput.value.trim()));
-  searchInput?.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { closePodcastAddDialog(); }
-  });
   document.getElementById("podcastPlayerCloseBtn")?.addEventListener("click", closePodcastPlayer);
   document.getElementById("podcastPlayPauseBtn")?.addEventListener("click", togglePodcastPlayPause);
   document.getElementById("podcastSkipBackBtn")?.addEventListener("click", () => skipPodcast(-15));
@@ -33670,9 +33996,6 @@ function renderPodcastPlaylistBar() {
       }
     </div>
     <div class="podcast-tabs-actions">
-      <button class="podcast-tabs-action-btn${activePodcastTab === "search" ? " is-active" : ""}" type="button" data-podcast-tab="search" title="Search podcasts" aria-label="Search podcasts">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-      </button>
       <button class="podcast-tabs-action-btn${activePodcastTab === "history" ? " is-active" : ""}" type="button" data-podcast-tab="history" title="Archive" aria-label="Podcast archive">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
       </button>
@@ -33681,7 +34004,7 @@ function renderPodcastPlaylistBar() {
   bar.querySelectorAll("[data-podcast-tab]").forEach(btn => {
     btn.addEventListener("click", () => switchPodcastTab(btn.dataset.podcastTab));
     btn.addEventListener("contextmenu", (e) => {
-      if (["playlist","recent","shows","saved","search","history"].includes(btn.dataset.podcastTab)) return;
+      if (["playlist","recent","shows","saved","history"].includes(btn.dataset.podcastTab)) return;
       e.preventDefault();
       showPodcastPlaylistTabMenu(btn.dataset.podcastTab, btn);
     });
@@ -33735,13 +34058,27 @@ function renderActiveMediaView() {
   else if (tab === "podcasts") switchPodcastTab(activePodcastTab); // re-dispatch the active podcast sub-tab
 }
 
-// ── Listen's top search bar (LISTEN_SEARCH_DESIGN.md §3.1) ─────────────────────
-// While it holds text, the Music panel shows the search: the catalog's results
-// (Best result, Songs, Artists, Albums, Playlists — the same rendering Music
-// used) in its body, then #listenSearchExtra with your own podcasts and books
-// and the "Find podcasts and radio" row. Clearing it returns to the tab you
+// ── Listen's one search bar (LISTEN_SEARCH_DESIGN.md §3.1, §5) ───────────────
+// While it holds text, the Music panel shows the search whatever tab is open.
+// It asks every catalog at once — Apple Music, podcast shows and episodes
+// (iTunes), radio stations (the radio registry) and books (Open Library) — then
+// shows one Best result picked across all of them (listen-search-rank.js), and
+// each kind's results below it, the best-matching kind first. Your own podcasts
+// and books that match are listed too. Clearing the bar returns to the tab you
 // were on. Articles are searched in News.
-const LISTEN_FIND_TYPES = ["podcast", "radio"]; // music is already searched above
+//
+// Layout: #listenSearchBest (the card), #musicModeBody (music, drawn by the
+// music code), and #listenSearchExtra's sections. While searching the panel is a
+// flex column and the extra container is `display: contents`, so each section
+// is ordered with `style.order`.
+function listenSearchBlank(q) {
+  return { q, loading: !!q, shows: [], episodes: [], stations: [], books: [], failed: [], rank: null, busy: {} };
+}
+let listenSearch = listenSearchBlank("");
+let listenSearchTimer = null;
+let listenSearchToken = 0;
+const LISTEN_SEARCH_LIMITS = { shows: 6, episodes: 5, stations: 6, books: 6, library: 40 };
+
 function runListenSearch(q, { now = false } = {}) {
   const panel = document.getElementById("mediaMusicPanel");
   if (!panel) return;
@@ -33759,20 +34096,397 @@ function runListenSearch(q, { now = false } = {}) {
     // Typing again from an artist or album page goes back to the results.
     musicOpenItem = null;
     musicOpenStack = [];
+    renderListenSearchView();
   }
-  renderListenSearchExtra(q);
-  updateMusicBody();
-  Promise.all([getMusicCanon(), getMusicProviders()]).then(() => {
-    if (!listenSearchActive || mediaSearchQuery !== q) return;
-    if (now) { clearTimeout(musicSearchDebounce); doMusicSearch(q); }
-    else queueMusicSearch(q);
-  }).catch((e) => { console.warn("music search load failed", e); updateMusicBody(); });
+  if (listenSearch.q !== q) {
+    listenSearchToken++; // an answer for the old text is dropped
+    // While you type, the last results stay up until the new search starts;
+    // the first letters show "Searching…" straight away.
+    if (starting || !listenSearch.q) { listenSearch = listenSearchBlank(q); renderListenSearchView(); }
+  }
+  clearTimeout(listenSearchTimer);
+  if (now) doListenSearch(q);
+  else listenSearchTimer = setTimeout(() => doListenSearch(q), 380);
 }
+
+async function doListenSearch(q) {
+  const token = ++listenSearchToken;
+  const stillWanted = () => token === listenSearchToken && listenSearchActive && mediaSearchQuery === q;
+  if (listenSearch.q !== q || !listenSearch.loading) { listenSearch = listenSearchBlank(q); renderListenSearchView(); }
+  if (looksLikeFeedUrl(q)) {
+    // A pasted feed link: offer to subscribe to it (the old Add podcast dialog's
+    // "Paste RSS URL"); searching the catalogs for a link finds nothing useful.
+    listenSearch = { ...listenSearchBlank(q), loading: false };
+    renderListenSearchView();
+    return;
+  }
+  const music = Promise.all([getMusicCanon(), getMusicProviders()]).then(() => doMusicSearch(q));
+  const radio = getRadio().then((reg) => reg.search(q, { limit: 10 }));
+  const [m, shows, episodes, stations, books] = await Promise.allSettled([
+    withTimeout(music, 9000),
+    withTimeout(searchPodcastShows(q, { limit: 8 })),
+    withTimeout(searchPodcastEpisodes(q, { limit: 8 })),
+    withTimeout(radio),
+    withTimeout(searchBooks(q, { limit: 8 })),
+  ]);
+  if (!stillWanted()) return;
+  const failed = [];
+  const val = (r, label, fallback) => { if (r.status === "fulfilled") return r.value; failed.push(label); console.warn(`listen search: ${label} failed`, r.reason); return fallback; };
+  val(m, "Music", null);
+  for (const st of (musicSearchResults?.providerStatuses || [])) if (!st.ok) failed.push(MUSIC_PROVIDER_LABELS[st.provider] || st.provider);
+  const radioRes = val(stations, "Radio", { stations: [] });
+  const eps = val(episodes, "Podcast episodes", []);
+  for (const e of eps) podcastTabEpisodeMap.set(e.id, e); // so they open and play like your own
+  listenSearch = {
+    ...listenSearch, q, loading: false, failed: [...new Set(failed)],
+    shows: listenSearchShowList(q, val(shows, "Podcasts", [])),
+    episodes: eps,
+    stations: (radioRes?.stations || []).filter((s) => s && s.id),
+    books: val(books, "Books", []),
+  };
+  listenSearch.rank = rankListenSearch(q, listenSearchCandidates());
+  renderListenSearchView();
+}
+
+// Shows you follow whose name matches come first, then the catalog's; a catalog
+// show you already follow is marked (and opens rather than subscribes).
+function listenSearchShowList(q, catalog) {
+  const mine = state.podcasts || [];
+  const byUrl = new Map(mine.map((p) => [p.url, p]));
+  const out = mine.filter((p) => nameScore(q, p.title) >= 0.5)
+    .map((p) => ({ id: `mine-${p.id}`, title: p.title || "", author: "", genre: "", art: p.art || "", feedUrl: p.url, subscribedId: p.id }));
+  const seen = new Set(out.map((s) => s.feedUrl));
+  for (const s of catalog) {
+    if (seen.has(s.feedUrl)) continue;
+    seen.add(s.feedUrl);
+    const have = byUrl.get(s.feedUrl);
+    out.push(have ? { ...s, subscribedId: have.id } : s);
+  }
+  return out;
+}
+
+function listenBookInLibrary(b) {
+  if (!b) return null;
+  const t = foldName(b.title);
+  return readingItemsList().find((x) => (b.olKey && x.googleBooksId === b.olKey) || (t && foldName(x.title) === t)) || null;
+}
+
+// Every result as a ranking candidate (listen-search-rank.js).
+function listenSearchCandidates() {
+  const q = listenSearch.q;
+  const items = (musicSearchQuery === q && musicSearchResults?.items) || [];
+  const apple = items.filter((i) => i.provider === "applemusic");
+  const seen = {};
+  const at = (type) => { seen[type] = (seen[type] || 0) + 1; return seen[type] - 1; };
+  const music = (apple.length ? apple : items).map((it) => {
+    const type = it.entity === "track" ? "song" : (it.kind || "album");
+    const sub = it.entity === "track" ? (it.artists?.[0]?.name || "") : (it.kind === "artist" ? "" : (it.artist || ""));
+    return { type, title: it.title, sub, index: at(type), bestMatch: !!it.bestMatch, item: it };
+  });
+  return {
+    music,
+    podcasts: listenSearch.shows.map((s, i) => ({ type: "podcast", title: s.title, sub: s.author, index: i, yours: !!s.subscribedId, item: s, key: i })),
+    episodes: listenSearch.episodes.map((e, i) => ({ type: "episode", title: e.title, sub: e.showTitle, index: i, item: e })),
+    radio: listenSearch.stations.map((s, i) => ({ type: "station", title: s.name, sub: s.category || "", index: i, yours: isRadioFav(s.id), item: s })),
+    books: listenSearch.books.map((b, i) => ({ type: "book", title: b.title, sub: (b.authors || []).join(" "), index: i, yours: !!listenBookInLibrary(b), item: b, key: i })),
+    library: listenLibraryMatches(q).map((r, i) => ({ type: "library", title: r.title, sub: r.sub, index: i, item: r })),
+  };
+}
+
+// The music item shown as the Best result card (so the music list leaves it out).
+function listenBestMusicItem() {
+  const b = listenSearchActive && !listenSearch.loading ? listenSearch.rank?.best : null;
+  return b && b.group === "music" ? b.item : null;
+}
+
+function renderListenSearchView() {
+  if (!listenSearchActive) return;
+  updateMusicBody(); // music results (and Best result visibility)
+  renderListenBest();
+  renderListenSearchSections();
+}
+
+function renderListenBest() {
+  const el = document.getElementById("listenSearchBest");
+  if (!el) return;
+  el.hidden = !listenSearchActive || !!musicOpenItem;
+  if (listenSearch.loading) { el.innerHTML = `<p class="music-status">Searching…</p>`; return; }
+  const best = listenSearch.rank?.best;
+  el.innerHTML = best ? listenBestCardHtml(best) : "";
+}
+
+const LS_PODCAST_SVG = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v4"/></svg>`;
+const LS_BOOK_SVG = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`;
+
+function listenBestCardHtml(best) {
+  if (best.group === "music") return musicBestResultHtml(best.item);
+  const it = best.item;
+  // A Subscribe / Add pill sits under the name (room for the title on a phone);
+  // a round Play button sits at the right, as on music's card.
+  const card = ({ attr, art, ph, title, sub, action, pill = /listen-best-pill/.test(action) }) => `<h4 class="music-section-h">Best result</h4>
+    <div class="music-best listen-best" ${attr} role="button" tabindex="0" aria-label="${escapeHtml(`${sub}: ${title}`)}">
+      ${art ? `<img class="music-best-art" src="${escapeHtml(art)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<span class="music-best-art music-thumb--ph" aria-hidden="true">${ph}</span>`}
+      <span class="music-best-main"><span class="music-best-title">${escapeHtml(title)}</span><span class="music-best-sub">${escapeHtml(sub)}</span>${pill ? action : ""}</span>
+      ${pill ? "" : action}
+    </div>`;
+  const play = (attr, label) => `<button class="music-best-play" type="button" ${attr} aria-label="Play ${escapeHtml(label)}">${MUSIC_PLAY_SVG}</button>`;
+  if (best.group === "podcasts") {
+    const state_ = listenShowState(it);
+    const action = it.subscribedId
+      ? play(`data-ls-show-play="${best.key}"`, `the newest episode of ${it.title}`)
+      : `<button class="listen-best-pill" type="button" data-ls-show="${best.key}">${escapeHtml(state_.label)}</button>`;
+    return card({ attr: `data-ls-show="${best.key}"`, art: it.art, ph: LS_PODCAST_SVG, title: it.title, sub: ["Podcast", it.author].filter(Boolean).join(" · "), action });
+  }
+  if (best.group === "episodes") {
+    return card({ attr: `data-ls-episode="${escapeHtml(it.id)}"`, art: it.art, ph: LS_PODCAST_SVG, title: it.title, sub: ["Episode", it.showTitle].filter(Boolean).join(" · "), action: play(`data-ls-episode="${escapeHtml(it.id)}"`, it.title) });
+  }
+  if (best.group === "radio") {
+    radioViewIndex.set(it.id, it);
+    return card({ attr: `data-radio-play="${escapeHtml(it.id)}"`, art: it.logoUrl, ph: RADIO_ICON_SVG, title: it.name, sub: ["Radio station", radioStationSubtitle(it)].filter(Boolean).join(" · "), action: play(`data-radio-play="${escapeHtml(it.id)}"`, it.name) });
+  }
+  if (best.group === "books") {
+    const have = listenBookInLibrary(it);
+    const label = have ? "In your books" : (listenSearch.busy[`book:${best.key}`] === "done" ? "Added ✓" : "Add");
+    return card({ attr: `data-ls-book="${best.key}"`, art: it.cover, ph: LS_BOOK_SVG, title: it.title, sub: ["Book", (it.authors || []).join(", ")].filter(Boolean).join(" · "), action: `<button class="listen-best-pill" type="button" data-ls-book="${best.key}">${escapeHtml(label)}</button>` });
+  }
+  return "";
+}
+
+// "Subscribe", "Loading…", "Subscribed" or "Failed: …" for a show in the results.
+function listenShowState(show) {
+  if (show.subscribedId) return { label: "Subscribed", done: true };
+  const b = listenSearch.busy[`show:${show.feedUrl}`];
+  if (b === "loading") return { label: "Loading…", busy: true };
+  if (b && b.startsWith("failed:")) return { label: podcastFetchFailLabel(b.slice(7)) };
+  return { label: "Subscribe" };
+}
+
+function renderListenSearchSections() {
+  const extra = document.getElementById("listenSearchExtra");
+  if (!extra) return;
+  extra.hidden = !listenSearchActive || !!musicOpenItem;
+  const q = listenSearch.q;
+  if (listenSearch.loading) { extra.innerHTML = ""; return; }
+  const sec = (group, title, inner) => inner ? `<section class="listen-search-sec" data-ls-group="${group}"><h4 class="music-section-h">${title}</h4>${inner}</section>` : "";
+  let html = "";
+
+  if (looksLikeFeedUrl(q)) {
+    const b = listenSearch.busy[`feed:${q}`];
+    const label = b === "loading" ? "Loading…" : b && b.startsWith("failed:") ? podcastFetchFailLabel(b.slice(7)) : "Subscribe to this podcast feed";
+    html += `<section class="listen-search-sec" data-ls-group="feed"><button class="media-search-discover-row" type="button" data-ls-feed>${LS_PODCAST_SVG}<span>${escapeHtml(label)}</span></button></section>`;
+  }
+
+  const best = listenSearch.rank?.best;
+  const notBest = (g, key) => !(best && best.group === g && best.key === key);
+
+  // Podcast shows: tap to subscribe (or open one you follow).
+  const shows = listenSearch.shows.map((s, i) => ({ s, i })).filter(({ i }) => notBest("podcasts", i)).slice(0, LISTEN_SEARCH_LIMITS.shows);
+  html += sec("podcasts", "Podcasts", shows.length ? `<div class="listen-search-list">${shows.map(({ s, i }) => {
+    const st = listenShowState(s);
+    return `<button class="podcast-search-result listen-search-result${s.subscribedId ? " is-subscribed" : ""}${st.busy ? " is-loading" : ""}" type="button" data-ls-show="${i}">
+        ${s.art ? `<img class="podcast-result-art" src="${escapeHtml(s.art)}" alt="" loading="lazy">` : `<div class="podcast-result-art podcast-result-art-placeholder">${LS_PODCAST_SVG}</div>`}
+        <div class="podcast-result-info">
+          <div class="podcast-result-name">${escapeHtml(s.title)}</div>
+          <div class="podcast-result-meta">${escapeHtml([s.author, s.genre].filter(Boolean).join(" · ") || (s.subscribedId ? "Your show" : ""))}</div>
+        </div>
+        <span class="podcast-result-action">${escapeHtml(st.label)}</span>
+      </button>`;
+  }).join("")}</div>` : "");
+
+  // Episodes from any show; they play like your own.
+  const bestEp = best && best.group === "episodes" ? best.item.id : null;
+  const eps = listenSearch.episodes.filter((e) => e.id !== bestEp).slice(0, LISTEN_SEARCH_LIMITS.episodes);
+  const hasPlaylists = (state.podcastPlaylists || []).length > 0;
+  html += sec("episodes", "Episodes", eps.length ? `<div class="article-list">${eps.map((e) => podcastEpisodeRowHtml(e, { showShowTitle: true, hasPlaylists })).join("")}</div>` : "");
+
+  // Radio stations: play, favourite.
+  const bestSt = best && best.group === "radio" ? best.item.id : null;
+  const sts = listenSearch.stations.filter((s) => s.id !== bestSt).slice(0, LISTEN_SEARCH_LIMITS.stations);
+  html += sec("radio", "Radio stations", sts.length ? `<div class="music-list">${sts.map(radioStationRow).join("")}</div>` : "");
+
+  // Books: tap to add to Books (or open one you have).
+  const books = listenSearch.books.map((b, i) => ({ b, i })).filter(({ i }) => notBest("books", i)).slice(0, LISTEN_SEARCH_LIMITS.books);
+  html += sec("books", "Books", books.length ? `<div class="listen-search-list">${books.map(({ b, i }) => {
+    const have = listenBookInLibrary(b);
+    const label = have ? "In your books" : "Add";
+    return `<button class="podcast-search-result listen-search-result${have ? " is-subscribed" : ""}" type="button" data-ls-book="${i}">
+        ${b.cover ? `<img class="podcast-result-art listen-book-art" src="${escapeHtml(b.cover)}" alt="" loading="lazy">` : `<div class="podcast-result-art podcast-result-art-placeholder listen-book-art">${LS_BOOK_SVG}</div>`}
+        <div class="podcast-result-info">
+          <div class="podcast-result-name">${escapeHtml(b.title)}</div>
+          <div class="podcast-result-meta">${escapeHtml([(b.authors || []).join(", "), b.year].filter(Boolean).join(" · "))}</div>
+        </div>
+        <span class="podcast-result-action">${escapeHtml(label)}</span>
+      </button>`;
+  }).join("")}</div>` : "");
+
+  // Your own episodes and books that match.
+  const TYPE_LABEL = { podcast: "Podcast", book: "Book" };
+  const lib = listenLibraryMatches(q).slice(0, LISTEN_SEARCH_LIMITS.library);
+  html += sec("library", "Your podcasts &amp; books", lib.length ? `<div class="article-list">${lib.map((r) => `
+    <div class="article-row" data-media-search-type="${r.type}" data-media-search-id="${escapeHtml(r.id)}" role="button" tabindex="0">
+      ${mediaRowArt(r.art, r.icon)}
+      <div class="article-row-main">
+        <div class="article-row-title">${escapeHtml(r.title)}</div>
+        <div class="article-row-meta">
+          <span class="article-row-pub">${escapeHtml(r.sub)}</span>
+          <span class="playlist-article-badge">${TYPE_LABEL[r.type]}</span>
+        </div>
+      </div>
+    </div>`).join("")}</div>` : "");
+
+  const anyMusic = !!(musicSearchResults?.items || []).length;
+  if (!html && !anyMusic && !best) html = `<section class="listen-search-sec"><p class="music-status">No results for “${escapeHtml(q)}”.</p></section>`;
+  if (listenSearch.failed.length) html += `<section class="listen-search-sec" data-ls-group="note"><p class="music-provider-note">${escapeHtml(listenSearch.failed.join(", "))} unavailable — showing the rest.</p></section>`;
+  extra.innerHTML = html;
+
+  // Order: Best result, then each kind by how well it matched (music included).
+  const order = listenSearch.rank?.order || [];
+  const pos = (g) => { const i = order.indexOf(g); return i < 0 ? 50 : i + 1; };
+  const body = document.getElementById("musicModeBody");
+  if (body) body.style.order = musicOpenItem ? "" : String(pos("music"));
+  extra.querySelectorAll("[data-ls-group]").forEach((el) => {
+    const g = el.dataset.lsGroup;
+    el.style.order = g === "feed" ? "0" : g === "note" ? "90" : String(pos(g));
+  });
+  wirePodcastEpisodeRows(extra);
+}
+
+// Clicks on the search's own rows (inside the Music panel). Returns true when handled.
+function handleListenSearchClick(e) {
+  if (!listenSearchActive) return false;
+  const showPlay = e.target.closest("[data-ls-show-play]");
+  if (showPlay) { e.stopPropagation(); playNewestListenShow(listenSearch.shows[+showPlay.dataset.lsShowPlay]); return true; }
+  const show = e.target.closest("[data-ls-show]");
+  if (show) { e.stopPropagation(); subscribeListenShow(+show.dataset.lsShow); return true; }
+  const book = e.target.closest("[data-ls-book]");
+  if (book) { e.stopPropagation(); addListenBook(+book.dataset.lsBook); return true; }
+  const ep = e.target.closest("[data-ls-episode]");
+  if (ep) { e.stopPropagation(); openPodcastEpisode(ep.dataset.lsEpisode); return true; }
+  if (e.target.closest("[data-ls-feed]")) { subscribeListenFeed(listenSearch.q); return true; }
+  const fav = e.target.closest("[data-radio-fav]");
+  if (fav) { e.stopPropagation(); toggleRadioFav(listenStation(fav.dataset.radioFav)); renderListenSearchSections(); return true; }
+  const del = e.target.closest("[data-radio-delete]");
+  if (del) {
+    e.stopPropagation();
+    const id = del.dataset.radioDelete;
+    deleteRadioUserStation(id).then(() => {
+      if (!(state.radioUserStations || []).some((s) => s.id === id)) { listenSearch.stations = listenSearch.stations.filter((s) => s.id !== id); renderListenSearchSections(); }
+    });
+    return true;
+  }
+  const play = e.target.closest("[data-radio-play]");
+  if (play) {
+    const st = listenStation(play.dataset.radioPlay);
+    if (st) {
+      if (radioCurStation && radioCurStation.id === st.id && (radioAudio || radioNative)) toggleRadioPlayPause();
+      else playRadioStation(st);
+      setTimeout(renderListenSearchSections, 400); // show it playing
+    }
+    return true;
+  }
+  return false;
+}
+function listenStation(id) { return listenSearch.stations.find((s) => s.id === id) || radioViewIndex.get(id) || null; }
+
+// Leave the search for somewhere in Listen (an opened show or book).
+function leaveListenSearch() {
+  const input = document.getElementById("mediaSearchInput");
+  if (input) { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); }
+  mediaSearchQuery = "";
+  endListenSearch();
+}
+function openListenShow(showId) {
+  leaveListenSearch();
+  activeMediaTab = "podcasts";
+  switchMediaTab("podcasts");
+  activePodcastTab = "shows";
+  renderPodcastPlaylistBar();
+  openPodcastShow(showId);
+}
+function playNewestListenShow(s) {
+  const show = s && (state.podcasts || []).find((p) => p.id === s.subscribedId);
+  const newest = show && [...(show.episodes || [])].sort((a, b) => new Date(b.pubDate || 0) - new Date(a.pubDate || 0))[0];
+  if (newest) openPodcastEpisode(newest.id);
+  else if (s?.subscribedId) openListenShow(s.subscribedId);
+}
+
+// Fetch a feed and add it to your shows (the Podcasts tab's Subscribe and the
+// old Add podcast dialog). Returns the show's id.
+async function addPodcastFeed(feedUrl, fallback = {}) {
+  if (!Array.isArray(state.podcasts)) state.podcasts = [];
+  const existing = state.podcasts.find((p) => p.url === feedUrl);
+  if (existing) return existing.id;
+  const fetched = await callNetlifyFunction("fetch-podcast", { url: feedUrl });
+  if (!fetched || fetched.error) throw new Error((fetched && fetched.error) || "Couldn't load the feed");
+  const again = state.podcasts.find((p) => p.url === feedUrl); // added elsewhere meanwhile
+  if (again) return again.id;
+  const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `pod_${Date.now()}`;
+  state.podcasts.push({
+    id, url: feedUrl,
+    title: fetched.title || fallback.title || "Podcast",
+    description: fetched.description || "",
+    art: fetched.art || fallback.art || "",
+    episodes: fetched.episodes || [],
+    lastFetched: new Date().toISOString(),
+  });
+  persist();
+  return id;
+}
+async function subscribeListenShow(i) {
+  const s = listenSearch.shows[i];
+  if (!s) return;
+  if (s.subscribedId) { openListenShow(s.subscribedId); return; }
+  const key = `show:${s.feedUrl}`;
+  if (listenSearch.busy[key] === "loading") return;
+  const forQuery = listenSearch.q;
+  listenSearch.busy[key] = "loading";
+  renderListenBest(); renderListenSearchSections();
+  try {
+    s.subscribedId = await addPodcastFeed(s.feedUrl, { title: s.title, art: s.art });
+    delete listenSearch.busy[key];
+    showMailToast(`Subscribed to ${s.title}`);
+  } catch (err) {
+    listenSearch.busy[key] = `failed:${err.message || ""}`;
+  }
+  if (listenSearchActive && listenSearch.q === forQuery) { renderListenBest(); renderListenSearchSections(); }
+}
+async function subscribeListenFeed(url) {
+  const key = `feed:${url}`;
+  if (listenSearch.busy[key] === "loading") return;
+  listenSearch.busy[key] = "loading";
+  renderListenSearchSections();
+  try {
+    const id = await addPodcastFeed(url);
+    if (listenSearchActive && listenSearch.q === url) openListenShow(id);
+  } catch (err) {
+    listenSearch.busy[key] = `failed:${err.message || ""}`;
+    if (listenSearchActive && listenSearch.q === url) renderListenSearchSections();
+  }
+}
+
+// Add a book to Books as Want to Read — into the custom wishlist you were on, if
+// you came from one (what the Books tab's search button did).
+function addListenBook(i) {
+  const b = listenSearch.books[i];
+  if (!b) return;
+  const have = listenBookInLibrary(b);
+  if (have) { leaveListenSearch(); openMediaAllBook(have.id); return; }
+  const custom = activeMediaTab === "books" && bookCategories().some((c) => c.id === activeBookTab);
+  activeReadingCategory = custom ? activeBookTab : "all";
+  addReadingItemFromGoogle(b);
+  listenSearch.busy[`book:${i}`] = "done";
+  showMailToast(`Added ${b.title} to Books`);
+  renderListenBest(); renderListenSearchSections();
+}
+
 function endListenSearch() {
   if (!listenSearchActive) return;
   listenSearchActive = false;
+  clearTimeout(listenSearchTimer);
+  listenSearchToken++; // a search still in flight is dropped
+  listenSearch = listenSearchBlank("");
   clearTimeout(musicSearchDebounce);
-  musicSearchToken++; // a search still in flight is dropped
+  musicSearchToken++;
   musicSearchQuery = "";
   musicSearchResults = null;
   musicSearchLoading = false;
@@ -33783,6 +34497,10 @@ function endListenSearch() {
   panel?.classList.remove("is-listen-search");
   const extra = document.getElementById("listenSearchExtra");
   if (extra) { extra.hidden = true; extra.innerHTML = ""; }
+  const best = document.getElementById("listenSearchBest");
+  if (best) { best.hidden = true; best.innerHTML = ""; }
+  const body = document.getElementById("musicModeBody");
+  if (body) body.style.order = "";
 }
 function exitMediaSearch() {
   endListenSearch();
@@ -33796,6 +34514,13 @@ function setListenSearchText(q) {
   input.value = String(q || "").trim();
   input.dispatchEvent(new Event("input", { bubbles: true })); // runs the search and shows the clear "x"
   document.getElementById("mediaMainPage")?.scrollTo?.({ top: 0 });
+}
+// Podcasts' "Add show" card: finding a show is the one search bar now.
+function focusListenSearch(hint) {
+  const input = document.getElementById("mediaSearchInput");
+  if (!input) return;
+  input.focus();
+  if (hint) showMailToast(hint);
 }
 
 // Your podcast episodes and books whose title (or show / author) matches.
@@ -33818,44 +34543,11 @@ function listenLibraryMatches(query) {
   }
   return results.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 }
-// Drawn only when the query changes (not on every playback re-render), so the
-// "Find podcasts and radio" results it may hold aren't wiped while you look.
-function renderListenSearchExtra(query) {
-  const extra = document.getElementById("listenSearchExtra");
-  if (!extra) return;
-  const results = listenLibraryMatches(query);
-  const TYPE_LABEL = { podcast: "Podcast", book: "Book" };
-  const rows = results.slice(0, 40).map((r) => `
-    <div class="article-row" data-media-search-type="${r.type}" data-media-search-id="${escapeHtml(r.id)}" role="button" tabindex="0">
-      ${mediaRowArt(r.art, r.icon)}
-      <div class="article-row-main">
-        <div class="article-row-title">${escapeHtml(r.title)}</div>
-        <div class="article-row-meta">
-          <span class="article-row-pub">${escapeHtml(r.sub)}</span>
-          <span class="playlist-article-badge">${TYPE_LABEL[r.type]}</span>
-        </div>
-      </div>
-    </div>`).join("");
-  extra.innerHTML = (rows ? `<h4 class="music-section-h">Your podcasts &amp; books</h4><div class="article-list">${rows}</div>` : "") +
-    `<button class="media-search-discover-row" type="button" data-discover-q="${escapeHtml(query)}">` +
-    `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>` +
-    `<span>Find podcasts and radio for “${escapeHtml(query)}”</span></button>` +
-    `<div class="discover-results listen-discover-results" id="mediaDiscoverResults" hidden></div>`;
-  extra.hidden = !!musicOpenItem;
-}
 function openListenLibraryMatch(type, id) {
   if (type === "podcast") openPodcastEpisode(id);
-  else if (type === "book") openMediaAllBook(id);
+  else if (type === "book") { leaveListenSearch(); openMediaAllBook(id); }
 }
-// Podcasts and radio online, right here in Listen (search is split per page);
-// films and shows are the Watch page's own search.
-function runListenFindRow(row) {
-  const q = row.dataset.discoverQ || "";
-  row.hidden = true;
-  const results = document.getElementById("mediaDiscoverResults");
-  if (results) { results.hidden = false; results.innerHTML = `<p class="discover-hint">Searching…</p>`; }
-  runDiscoverSearch(q, { resultsId: "mediaDiscoverResults", types: LISTEN_FIND_TYPES });
-}
+
 // Universal Watch search for `q` (mediaApi.open).
 function goToDiscoverSearch(q) {
   watchSideView = "list"; // a search from elsewhere is the all-media search
@@ -33887,8 +34579,6 @@ function switchPodcastTab(tabId) {
     refreshPodcastUpcomingThenRedraw(); // the panels' "Coming …" rows
   } else if (tabId === "saved") {
     renderPodcastSavedEpisodes();
-  } else if (tabId === "search") {
-    renderPodcastSearchTab();
   } else if (tabId === "history") {
     renderPodcastHistoryTab();
   } else {
@@ -34249,7 +34939,7 @@ function renderPodcastShowsGrid() {
     }, "show", e.currentTarget.dataset.podcastShowMore);
   });
   listEl.querySelector("[data-podcast-show-all]")?.addEventListener("click", (e) => openPodcastShow(e.currentTarget.dataset.podcastShowAll));
-  listEl.querySelector("#podcastShowAddCard")?.addEventListener("click", openPodcastAddDialog);
+  listEl.querySelector("#podcastShowAddCard")?.addEventListener("click", () => focusListenSearch("Search for a show, or paste its feed link"));
   const detail = listEl.querySelector("[data-podcast-show-detail]");
   if (detail) {
     wirePodcastEpisodeRows(detail);
@@ -35360,6 +36050,9 @@ function renderMediaAllList() {
   const nowId = queueNowId(items);         // …or, with nothing loaded, the one paused mid-play
   let html = "";
   let upNextEmitted = false;
+  // Bottom-up layout (Luke, 2026-12-01): the queue starts at the bottom, by the
+  // bar, and goes up — Now Playing lowest, then what plays next above it.
+  const bottomUp = document.body.dataset.controls === "bottom";
   items.forEach((e) => {
     const isPod = e.type === "podcast";
     const isArt = e.type === "article";
@@ -35367,9 +36060,11 @@ function renderMediaAllList() {
     const isMusic = e.type === "music";      // an album / song added with "Add to queue"
     const isResume = e.id === nowId;        // the "Now Playing" row (hoisted to top)
     // Section headers: "Now Playing" over the loaded item — or the one paused
-    // mid-play before the app was closed — and "Up Next" over the rest.
-    if (isResume) html += `<div class="playlist-section-head">Now Playing</div>`;
-    else if (!upNextEmitted) { html += `<div class="playlist-section-head">Up Next</div>`; upNextEmitted = true; }
+    // mid-play before the app was closed — and "Up Next" over the rest. In
+    // Bottom-up the list is drawn upward from the bar (column-reverse, like
+    // Mail), so each header comes after its rows in the markup to stay on top.
+    if (isResume && !bottomUp) html += `<div class="playlist-section-head">Now Playing</div>`;
+    else if (!isResume && !upNextEmitted) { upNextEmitted = true; if (!bottomUp) html += `<div class="playlist-section-head">Up Next</div>`; }
     const dur = (!isArt && !isBook && !isMusic) ? (e.duration || progress[e.id]?.duration || 0) : 0;
     const remain = (isResume && dur && progress[e.id]?.position) ? Math.max(0, dur - progress[e.id].position) : 0;
     const art = e.showArt
@@ -35409,7 +36104,9 @@ function renderMediaAllList() {
           </button>`}
       </div>
     </div>`;
+    if (isResume && bottomUp) html += `<div class="playlist-section-head">Now Playing</div>`;
   });
+  if (bottomUp && upNextEmitted) html += `<div class="playlist-section-head">Up Next</div>`;
   listEl.innerHTML = html;
 
   const rowType = (el) => el.closest("[data-all-type]")?.dataset.allType;
@@ -37864,6 +38561,8 @@ function initMusicPanel() {
   if (!musicPanelWired) {
     musicPanelWired = true;
     panel.addEventListener("click", (e) => {
+      // Listen search's podcasts, episodes, stations and books (LISTEN_SEARCH_DESIGN.md §5)
+      if (handleListenSearchClick(e)) return;
       // Tabs (Discover / Saved / Library / playlist tabs) + the inline new-playlist field
       const modeBtn = e.target.closest("[data-music-mode]");
       if (modeBtn) { enterMusicMode(modeBtn.dataset.musicMode); return; }
@@ -37913,11 +38612,9 @@ function initMusicPanel() {
         else queuedMusicItems({ kind: "album", item: it }).then((items) => { const t = items.map((x) => x.track).filter(Boolean); if (t.length) playStreamingTrack(t[0], t.slice(1)); }).catch((err) => console.warn("best play failed", err));
         return;
       }
-      // Your podcasts and books, and "Find podcasts and radio", under the search.
+      // Your podcasts and books that match, under the search.
       const libRow = e.target.closest("[data-media-search-id]");
       if (libRow) { openListenLibraryMatch(libRow.dataset.mediaSearchType, libRow.dataset.mediaSearchId); return; }
-      const findRow = e.target.closest(".media-search-discover-row");
-      if (findRow) { runListenFindRow(findRow); return; }
       const browse = e.target.closest("[data-music-browse]");
       if (browse) { openMusicCategory(browse.dataset.musicBrowse); return; }
       const replay = e.target.closest("[data-music-replay]");
@@ -38106,7 +38803,7 @@ function renderMusicPanel() {
   const panel = document.getElementById("mediaMusicPanel");
   if (!panel) return;
   if (!panel.querySelector("#musicModeBody")) {
-    panel.innerHTML = `<div class="podcast-playlist-bar music-bar" id="musicBar"></div><div id="musicSearchWrap"></div><div id="musicModeBody" class="music-mode-body"></div><div id="listenSearchExtra" class="listen-search-extra" hidden></div>`;
+    panel.innerHTML = `<div class="podcast-playlist-bar music-bar" id="musicBar"></div><div id="musicSearchWrap"></div><div id="listenSearchBest" class="listen-search-best" hidden></div><div id="musicModeBody" class="music-mode-body"></div><div id="listenSearchExtra" class="listen-search-extra" hidden></div>`;
   }
   // Don't redraw the tab strip under a half-typed playlist name (playback
   // state changes re-render the panel while the field is open).
@@ -38171,6 +38868,8 @@ function updateMusicBody() {
   }
   const extra = document.getElementById("listenSearchExtra");
   if (extra) extra.hidden = !listenSearchActive || !!musicOpenItem;
+  const best = document.getElementById("listenSearchBest");
+  if (best) best.hidden = !listenSearchActive || !!musicOpenItem;
   observeArtistSentinel(body);
 }
 
@@ -38899,10 +39598,16 @@ function discoverResultsHtml() {
   if (musicOpenItem) return musicOpenItemHtml();
   if (musicSearchLoading) return `<p class="music-status">Searching…</p>`;
   if (musicSearchResults) {
-    const { items, providerStatuses } = musicSearchResults;
-    const failed = (providerStatuses || []).filter((s) => !s.ok);
+    // In Listen's search the Best result card sits above every kind of result
+    // (#listenSearchBest); when it's a music item it isn't repeated here.
+    const lsBest = listenBestMusicItem();
+    if (lsBest) indexMusicItem(lsBest); // the card's taps look it up here
+    const { providerStatuses } = musicSearchResults;
+    const items = lsBest ? musicSearchResults.items.filter((i) => i.id !== lsBest.id) : musicSearchResults.items;
+    // (Listen's search lists unavailable sources once, under all the results.)
+    const failed = listenSearchActive ? [] : (providerStatuses || []).filter((s) => !s.ok);
     const note = failed.length ? `<p class="music-provider-note">${failed.map((s) => escapeHtml(MUSIC_PROVIDER_LABELS[s.provider] || s.provider)).join(", ")} unavailable — showing the rest.</p>` : "";
-    if (!items.length) return note + `<p class="music-status">No results for “${escapeHtml(musicSearchQuery)}”.</p>`;
+    if (!items.length) return listenSearchActive ? "" : note + `<p class="music-status">No results for “${escapeHtml(musicSearchQuery)}”.</p>`;
     // Apple Music is the primary catalog when connected: its results lead, and the
     // free/open sources follow in a collapsible section. Without Apple, the free
     // sources render exactly as before.
@@ -38940,7 +39645,9 @@ function musicAppleResultsHtml(items) {
     rest = items.filter((i) => !grouped.has(i.id));
   }
   // The Best result leads (LISTEN_SEARCH_DESIGN.md §3.2) and isn't repeated below.
-  const best = pickBestMusicResult(musicSearchQuery, items);
+  // In Listen's search it's picked across music, podcasts, radio and books and
+  // drawn above this list instead (§5).
+  const best = listenSearchActive ? null : pickBestMusicResult(musicSearchQuery, items);
   if (best) rest = rest.filter((i) => i.id !== best.id);
   const section = (title, list, cap) => list.length
     ? `<h4 class="music-section-h">${title}</h4><div class="music-results">${list.slice(0, cap).map(musicResultRow).join("")}</div>`
@@ -38990,8 +39697,11 @@ function updateDiscoverResults() {
 // The catalog part of Listen's search (the rest is #listenSearchExtra). Until the
 // first search answers it says "Searching…" rather than showing Discover's home.
 function listenSearchBodyHtml() {
-  const inner = (musicSearchResults || musicSearchLoading || musicOpenItem) ? discoverResultsHtml() : `<p class="music-status">Searching…</p>`;
-  return `<div class="music-discover"><div id="musicDiscoverResults" class="music-discover-results">${inner}</div></div>`;
+  // Nothing until every catalog has answered (the Best result card says
+  // "Searching…"); then only when there's music to show.
+  const show = musicOpenItem || (!listenSearch.loading && (musicSearchResults?.items || []).length);
+  if (!show) return "";
+  return `<div class="music-discover"><div id="musicDiscoverResults" class="music-discover-results">${discoverResultsHtml()}</div></div>`;
 }
 
 // ── Saved (personal library: favourites + playlists + recently played) ─────────
@@ -39516,21 +40226,6 @@ function toggleRadioFav(station) {
   renderRadioPanel();
 }
 
-function queueRadioSearch(q) { clearTimeout(radioSearchDebounce); radioSearchDebounce = setTimeout(() => doRadioSearch(q), 380); }
-async function doRadioSearch(query) {
-  const q = String(query || ""); radioSearchQuery = q;
-  const token = ++radioSearchToken;
-  if (!q.trim()) { radioSearchResults = null; radioSearchLoading = false; updateRadioBody(); return; }
-  radioSearchLoading = true; updateRadioBody();
-  try {
-    const reg = await getRadio();
-    const res = await reg.search(q, { limit: 20 });
-    if (token !== radioSearchToken) return;
-    radioSearchResults = res;
-  } catch (e) { if (token === radioSearchToken) radioSearchResults = { stations: [], providerStatuses: [] }; console.warn("radio search failed", e); }
-  finally { if (token === radioSearchToken) { radioSearchLoading = false; updateRadioBody(); } }
-}
-
 // ── Radio rendering ───────────────────────────────────────────────────────────
 const RADIO_ICON_SVG = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 10h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z"/><circle cx="8" cy="15" r="2.4"/><line x1="14" y1="13.5" x2="19" y2="13.5"/><line x1="14" y1="16.5" x2="17" y2="16.5"/><path d="M7 10l10-5"/></svg>`;
 function radioStationThumb(st) {
@@ -39615,18 +40310,8 @@ function radioHomeHtml() {
   const programsHtml = browseProgs.length ? `<h4 class="music-section-h">Programs</h4><div class="music-list">${browseProgs.map(radioProgramRow).join("")}</div>` : "";
   return `${radioNowCard()}${favHtml}${followedHtml}${catHtml}${programsHtml}${histHtml}`;
 }
-function radioBodyHtml() {
-  if (radioSearchLoading) return `<p class="music-status">Searching…</p>`;
-  if (radioSearchResults) {
-    radioViewIndex = new Map();
-    const { stations, providerStatuses } = radioSearchResults;
-    const failed = (providerStatuses || []).filter((s) => !s.ok);
-    const note = failed.length ? `<p class="music-provider-note">${failed.map((s) => escapeHtml(radioProviderLabel(s.provider))).join(", ")} unavailable.</p>` : "";
-    if (!stations.length) return note + `<p class="music-status">No stations for “${escapeHtml(radioSearchQuery)}”.</p>`;
-    return note + `<div class="music-list">${stations.map(radioStationRow).join("")}</div>`;
-  }
-  return radioHomeHtml();
-}
+// Finding a station is Listen's one search bar (LISTEN_SEARCH_DESIGN.md §5).
+function radioBodyHtml() { return radioHomeHtml(); }
 function updateRadioBody() { const el = document.getElementById("radioBody"); if (el) el.innerHTML = radioBodyHtml(); else if (activeMediaTab === "radio") renderRadioPanel(); }
 
 function renderRadioPanel() {
@@ -39637,17 +40322,8 @@ function renderRadioPanel() {
       <button class="icon-btn" type="button" data-radio-settings title="Radio settings" aria-label="Radio settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     </div></div>
     <div class="music-discover">
-      <div class="music-search-bar">
-        <svg class="music-search-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-        <input type="search" id="radioSearchInput" class="music-search-input" data-no-clear placeholder="Search stations…" autocomplete="off" spellcheck="false" value="${escapeHtml(radioSearchQuery)}">
-        <button type="button" class="music-search-clear" id="radioSearchClear" aria-label="Clear search"${radioSearchQuery ? "" : " hidden"}>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-      </div>
       <div id="radioBody" class="music-discover-results">${radioBodyHtml()}</div>
     </div>`;
-  const input = panel.querySelector("#radioSearchInput");
-  if (input && document.activeElement !== input) input.value = radioSearchQuery;
 }
 
 function initRadioPanel() {
@@ -39656,14 +40332,6 @@ function initRadioPanel() {
   if (!radioPanelWired) {
     radioPanelWired = true;
     panel.addEventListener("click", (e) => {
-      if (e.target.closest("#radioSearchClear")) {
-        const input = panel.querySelector("#radioSearchInput");
-        if (input) { input.value = ""; input.focus(); }
-        e.target.closest("#radioSearchClear").hidden = true;
-        clearTimeout(radioSearchDebounce);
-        doRadioSearch("");
-        return;
-      }
       if (e.target.closest("[data-radio-settings]")) { openContextSettingsDialog("radio"); return; }
       const del = e.target.closest("[data-radio-delete]");
       if (del) { e.stopPropagation(); deleteRadioUserStation(del.dataset.radioDelete); return; }
@@ -39685,13 +40353,6 @@ function initRadioPanel() {
       if (prog && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openRadioProgram(radioViewIndex.get(prog.dataset.radioProgram)); return; }
       const row = e.target.closest?.("[data-radio-play]");
       if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); const st = radioViewIndex.get(row.dataset.radioPlay); if (st) playRadioStation(st); return; }
-      if (e.target.id === "radioSearchInput" && e.key === "Enter") { e.preventDefault(); clearTimeout(radioSearchDebounce); doRadioSearch(e.target.value); }
-    });
-    panel.addEventListener("input", (e) => {
-      if (e.target.id !== "radioSearchInput") return;
-      const clear = panel.querySelector("#radioSearchClear");
-      if (clear) clear.hidden = !e.target.value;
-      queueRadioSearch(e.target.value);
     });
   }
   renderRadioPanel();
@@ -40543,56 +41204,6 @@ function toggleOpenEpisodePlayed() {
   setPodcastEpisodePlayed(openPodcastEpisodeId, !played);
 }
 
-// ── Add podcast dialog ────────────────────────────────────────────────────────
-
-let podcastSearchDebounceTimer = null;
-let podcastAddMode = "search"; // "search" | "url"
-
-function openPodcastAddDialog() {
-  const dialog = document.getElementById("podcastAddDialog");
-  if (!dialog) return;
-  podcastAddMode = "search";
-  setPodcastAddMode("search");
-  document.getElementById("podcastSearchInput").value = "";
-  document.getElementById("podcastSearchResults").hidden = true;
-  document.getElementById("podcastSearchResults").innerHTML = "";
-  dialog.showModal();
-  requestAnimationFrame(() => document.getElementById("podcastSearchInput")?.focus());
-}
-
-function closePodcastAddDialog() {
-  document.getElementById("podcastAddDialog")?.close();
-}
-
-function togglePodcastAddMode() {
-  setPodcastAddMode(podcastAddMode === "search" ? "url" : "search");
-}
-
-function setPodcastAddMode(mode) {
-  podcastAddMode = mode;
-  const searchMode = document.getElementById("podcastSearchMode");
-  const urlMode = document.getElementById("podcastUrlMode");
-  const urlActions = document.getElementById("podcastUrlActions");
-  const toggleBtn = document.getElementById("podcastModeToggleBtn");
-  const status = document.getElementById("podcastAddStatus");
-  const urlInput = document.getElementById("podcastFeedUrlInput");
-  if (mode === "search") {
-    if (searchMode) searchMode.hidden = false;
-    if (urlMode) urlMode.hidden = true;
-    if (urlActions) urlActions.hidden = true;
-    if (toggleBtn) toggleBtn.textContent = "Paste RSS URL instead";
-    requestAnimationFrame(() => document.getElementById("podcastSearchInput")?.focus());
-  } else {
-    if (searchMode) searchMode.hidden = true;
-    if (urlMode) urlMode.hidden = false;
-    if (urlActions) urlActions.hidden = false;
-    if (toggleBtn) toggleBtn.textContent = "Search by name instead";
-    if (status) { status.textContent = ""; status.classList.remove("is-error"); }
-    if (urlInput) urlInput.value = "";
-    requestAnimationFrame(() => urlInput?.focus());
-  }
-}
-
 // ── History tab ───────────────────────────────────────────────────────────────
 
 function renderPodcastHistoryTab() {
@@ -40655,325 +41266,9 @@ function renderPodcastHistoryTab() {
   });
 }
 
-// ── Search tab ────────────────────────────────────────────────────────────────
-
-let podcastTabSearchTimer = null;
-let podcastTabSearchQuery = "";
-let podcastTabSearchMode = "podcasts";
-let podcastTabSearchCache = { shows: [], episodes: [] };
-let podcastTabEpisodeMap = new Map(); // id → episode obj for iTunes results not in state.podcasts
-
-function renderPodcastSearchTab() {
-  const listEl = document.getElementById("podcastEpisodeList");
-  if (!listEl) return;
-  const emptyMsg = podcastTabSearchQuery.length >= 2 ? "Searching…"
-    : podcastTabSearchMode === "podcasts" ? "Search for podcasts to subscribe to."
-    : "Search for episodes within your subscribed shows.";
-  listEl.innerHTML = `
-    <div class="podcast-tab-search">
-      <div class="podcast-tab-search-bar">
-        <svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input class="podcast-tab-search-input" id="podcastTabSearchInput" type="search"
-               placeholder="${podcastTabSearchMode === "podcasts" ? "Search podcasts…" : "Search episodes…"}" autocomplete="off"
-               value="${escapeHtml(podcastTabSearchQuery)}" />
-      </div>
-      <div class="podcast-search-mode-toggle">
-        <button class="podcast-search-mode-btn${podcastTabSearchMode === "podcasts" ? " is-active" : ""}" data-mode="podcasts">Podcasts</button>
-        <button class="podcast-search-mode-btn${podcastTabSearchMode === "episodes" ? " is-active" : ""}" data-mode="episodes">Episodes</button>
-      </div>
-      <div id="podcastTabSearchResults">
-        <div class="podcast-search-empty">${emptyMsg}</div>
-      </div>
-    </div>`;
-
-  const input = listEl.querySelector("#podcastTabSearchInput");
-  input?.addEventListener("input", () => {
-    podcastTabSearchQuery = input.value.trim();
-    debounceTabSearch(podcastTabSearchQuery);
-  });
-
-  listEl.querySelectorAll(".podcast-search-mode-btn").forEach(btn => {
-    btn.addEventListener("click", () => switchPodcastSearchMode(btn.dataset.mode));
-  });
-
-  requestAnimationFrame(() => input?.focus());
-  if (podcastTabSearchQuery.length >= 2) runPodcastTabSearch(podcastTabSearchQuery);
-  else if (podcastTabSearchCache.shows.length || podcastTabSearchCache.episodes.length) {
-    renderPodcastTabSearchResults(podcastTabSearchCache.shows, podcastTabSearchCache.episodes);
-  }
-}
-
-function switchPodcastSearchMode(mode) {
-  podcastTabSearchMode = mode;
-  document.querySelectorAll(".podcast-search-mode-btn").forEach(b =>
-    b.classList.toggle("is-active", b.dataset.mode === mode)
-  );
-  const input = document.getElementById("podcastTabSearchInput");
-  if (input) input.placeholder = mode === "podcasts" ? "Search podcasts…" : "Search episodes…";
-  renderPodcastTabSearchResults(podcastTabSearchCache.shows, podcastTabSearchCache.episodes);
-}
-
-function debounceTabSearch(query) {
-  clearTimeout(podcastTabSearchTimer);
-  const resultsEl = document.getElementById("podcastTabSearchResults");
-  if (query.length < 2) {
-    podcastTabSearchCache = { shows: [], episodes: [] };
-    const emptyMsg = podcastTabSearchMode === "podcasts" ? "Search for podcasts to subscribe to." : "Search for episodes within your subscribed shows.";
-    if (resultsEl) resultsEl.innerHTML = `<div class="podcast-search-empty">${emptyMsg}</div>`;
-    return;
-  }
-  if (resultsEl) resultsEl.innerHTML = `<div class="podcast-search-empty">Searching…</div>`;
-  podcastTabSearchTimer = setTimeout(() => runPodcastTabSearch(query), 320);
-}
-
-async function runPodcastTabSearch(query) {
-  const term = encodeURIComponent(query);
-  const [showRes, episodeRes] = await Promise.allSettled([
-    fetch(`https://itunes.apple.com/search?term=${term}&entity=podcast&limit=10`),
-    fetch(`https://itunes.apple.com/search?term=${term}&media=podcast&entity=podcastEpisode&limit=25`)
-  ]);
-
-  if (!document.getElementById("podcastTabSearchResults")) return;
-
-  let showResults = [];
-  if (showRes.status === "fulfilled" && showRes.value.ok) {
-    showResults = (await showRes.value.json()).results || [];
-  }
-
-  let episodeResults = [];
-  if (episodeRes.status === "fulfilled" && episodeRes.value.ok) {
-    const raw = (await episodeRes.value.json()).results || [];
-    episodeResults = raw.map(r => {
-      const id = `itunes-ep-${r.trackId}`;
-      const ep = {
-        id,
-        title: r.trackName || "",
-        showTitle: r.collectionName || "",
-        pubDate: r.releaseDate || "",
-        duration: r.trackTimeMillis ? Math.round(r.trackTimeMillis / 1000) : 0,
-        description: r.description || r.shortDescription || "",
-        audioUrl: r.episodeUrl || r.previewUrl || "",
-        art: r.artworkUrl600 || r.artworkUrl100 || "",
-      };
-      podcastTabEpisodeMap.set(id, ep);
-      return ep;
-    });
-  }
-
-  podcastTabSearchCache = { shows: showResults, episodes: episodeResults };
-  renderPodcastTabSearchResults(showResults, episodeResults);
-}
-
-function renderPodcastTabSearchResults(shows, episodes) {
-  const resultsEl = document.getElementById("podcastTabSearchResults");
-  if (!resultsEl) return;
-
-  const showingPodcasts = podcastTabSearchMode === "podcasts";
-  const active = showingPodcasts ? shows : episodes;
-
-  if (!active.length) {
-    const emptyMsg = (shows.length === 0 && episodes.length === 0)
-      ? "No results found."
-      : showingPodcasts ? "No podcasts found. Try Episodes." : "No episodes found in your subscribed shows.";
-    resultsEl.innerHTML = `<div class="podcast-search-empty">${emptyMsg}</div>`;
-    return;
-  }
-
-  const addedUrls = new Set((state.podcasts || []).map(p => p.url));
-  const hasPlaylists = (state.podcastPlaylists || []).length > 0;
-  let html = "";
-
-  if (showingPodcasts) {
-    html += shows.map((r, i) => {
-      const art = (r.artworkUrl100 || "").replace("100x100", "300x300");
-      const added = addedUrls.has(r.feedUrl);
-      return `
-      <button class="podcast-search-result${added ? " is-added" : ""}" type="button" data-show-result="${i}" ${added ? 'aria-disabled="true"' : ""}>
-        ${art
-          ? `<img class="podcast-result-art" src="${escapeHtml(art)}" alt="" loading="lazy">`
-          : `<div class="podcast-result-art podcast-result-art-placeholder"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg></div>`}
-        <div class="podcast-result-info">
-          <div class="podcast-result-name">${escapeHtml(r.collectionName || "")}</div>
-          <div class="podcast-result-meta">${escapeHtml(r.artistName || "")}${r.primaryGenreName ? ` · ${escapeHtml(r.primaryGenreName)}` : ""}</div>
-        </div>
-        <span class="podcast-result-action">${added ? "Subscribed" : "Subscribe"}</span>
-      </button>`;
-    }).join("");
-  } else {
-    html += episodes.map(e => podcastEpisodeRowHtml(e, { showShowTitle: true, hasPlaylists })).join("");
-  }
-
-  resultsEl.innerHTML = html;
-
-  if (showingPodcasts) {
-    resultsEl.querySelectorAll("[data-show-result]:not(.is-added)").forEach(btn => {
-      const idx = parseInt(btn.dataset.showResult, 10);
-      btn.addEventListener("click", () => subscribeFromTabSearch(shows[idx], btn));
-    });
-  } else {
-    wirePodcastEpisodeRows(resultsEl);
-  }
-}
-
-async function subscribeFromTabSearch(result, btn) {
-  const feedUrl = result.feedUrl;
-  if (!feedUrl || (state.podcasts || []).find(p => p.url === feedUrl)) return;
-  if (!Array.isArray(state.podcasts)) state.podcasts = [];
-
-  btn.classList.add("is-loading");
-  const actionEl = btn.querySelector(".podcast-result-action");
-  if (actionEl) actionEl.textContent = "Loading…";
-
-  try {
-    const fetched = await callNetlifyFunction("fetch-podcast", { url: feedUrl });
-    if (fetched.error) { if (actionEl) actionEl.textContent = podcastFetchFailLabel(fetched.error); btn.classList.remove("is-loading"); return; }
-    const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `pod_${Date.now()}`;
-    state.podcasts.push({
-      id, url: feedUrl,
-      title: fetched.title || result.collectionName,
-      description: fetched.description || "",
-      art: fetched.art || result.artworkUrl100 || "",
-      episodes: fetched.episodes,
-      lastFetched: new Date().toISOString()
-    });
-    persist();
-    btn.classList.remove("is-loading");
-    btn.classList.add("is-added");
-    btn.setAttribute("aria-disabled", "true");
-    if (actionEl) actionEl.textContent = "Subscribed ✓";
-  } catch {
-    if (actionEl) actionEl.textContent = "Failed";
-    btn.classList.remove("is-loading");
-  }
-}
-
-// ── Add podcast dialog search ─────────────────────────────────────────────────
-
-function debouncePodcastSearch(query) {
-  clearTimeout(podcastSearchDebounceTimer);
-  const resultsEl = document.getElementById("podcastSearchResults");
-  if (query.length < 2) {
-    if (resultsEl) resultsEl.hidden = true;
-    return;
-  }
-  podcastSearchDebounceTimer = setTimeout(() => runPodcastSearch(query), 320);
-}
-
-async function runPodcastSearch(query) {
-  const resultsEl = document.getElementById("podcastSearchResults");
-  if (!resultsEl) return;
-  resultsEl.hidden = false;
-  resultsEl.innerHTML = `<div class="podcast-search-empty">Searching…</div>`;
-  try {
-    const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=podcast&limit=15`);
-    if (!res.ok) throw new Error("Search failed");
-    const data = await res.json();
-    renderPodcastSearchResults(data.results || []);
-  } catch {
-    resultsEl.innerHTML = `<div class="podcast-search-empty">Search failed — check your connection.</div>`;
-  }
-}
-
-function renderPodcastSearchResults(results) {
-  const resultsEl = document.getElementById("podcastSearchResults");
-  if (!resultsEl) return;
-  const addedUrls = new Set((state.podcasts || []).map(p => p.url));
-  if (!results.length) {
-    resultsEl.innerHTML = `<div class="podcast-search-empty">No podcasts found.</div>`;
-    return;
-  }
-  resultsEl.innerHTML = results.map((r, i) => {
-    const art = (r.artworkUrl100 || "").replace("100x100", "300x300");
-    const added = addedUrls.has(r.feedUrl);
-    return `
-    <button class="podcast-search-result${added ? " is-added" : ""}" type="button" data-result-index="${i}" ${added ? 'aria-disabled="true"' : ""}>
-      ${art
-        ? `<img class="podcast-result-art" src="${escapeHtml(art)}" alt="" loading="lazy">`
-        : `<div class="podcast-result-art podcast-result-art-placeholder"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg></div>`}
-      <div class="podcast-result-info">
-        <div class="podcast-result-name">${escapeHtml(r.collectionName || "")}</div>
-        <div class="podcast-result-meta">${escapeHtml(r.artistName || "")}${r.primaryGenreName ? ` · ${escapeHtml(r.primaryGenreName)}` : ""}</div>
-      </div>
-      <span class="podcast-result-action">${added ? "Added" : "Add"}</span>
-    </button>`;
-  }).join("");
-
-  resultsEl.querySelectorAll(".podcast-search-result:not(.is-added)").forEach(btn => {
-    const idx = parseInt(btn.dataset.resultIndex, 10);
-    btn.addEventListener("click", () => addPodcastFromSearchResult(results[idx], btn));
-  });
-}
-
-async function addPodcastFromSearchResult(result, btn) {
-  const feedUrl = result.feedUrl;
-  if (!feedUrl) return;
-  if (!Array.isArray(state.podcasts)) state.podcasts = [];
-  if (state.podcasts.find(p => p.url === feedUrl)) return;
-
-  btn.classList.add("is-loading");
-  const actionEl = btn.querySelector(".podcast-result-action");
-  if (actionEl) actionEl.textContent = "Loading…";
-
-  try {
-    const fetched = await callNetlifyFunction("fetch-podcast", { url: feedUrl });
-    if (fetched.error) {
-      if (actionEl) actionEl.textContent = podcastFetchFailLabel(fetched.error);
-      btn.classList.remove("is-loading");
-      return;
-    }
-    const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `pod_${Date.now()}`;
-    state.podcasts.push({
-      id, url: feedUrl,
-      title: fetched.title || result.collectionName,
-      description: fetched.description || "",
-      art: fetched.art || result.artworkUrl100 || "",
-      episodes: fetched.episodes,
-      lastFetched: new Date().toISOString()
-    });
-    persist();
-    closePodcastAddDialog();
-    switchPodcastTab("shows");
-    openPodcastShow(id);
-  } catch {
-    if (actionEl) actionEl.textContent = "Failed";
-    btn.classList.remove("is-loading");
-  }
-}
-
-async function confirmAddPodcast() {
-  const input = document.getElementById("podcastFeedUrlInput");
-  const status = document.getElementById("podcastAddStatus");
-  const btn = document.getElementById("confirmPodcastAddBtn");
-  const url = input?.value.trim();
-  if (!url) return;
-
-  if (!Array.isArray(state.podcasts)) state.podcasts = [];
-  if (state.podcasts.find(p => p.url === url)) {
-    if (status) { status.textContent = "This feed is already added."; status.classList.add("is-error"); }
-    return;
-  }
-
-  if (btn) { btn.disabled = true; btn.textContent = "Loading…"; }
-  if (status) { status.textContent = "Fetching feed…"; status.classList.remove("is-error"); }
-
-  try {
-    const result = await callNetlifyFunction("fetch-podcast", { url });
-    if (result.error) {
-      if (status) { status.textContent = result.error; status.classList.add("is-error"); }
-      return;
-    }
-    const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `pod_${Date.now()}`;
-    state.podcasts.push({ id, url, title: result.title, description: result.description, art: result.art, episodes: result.episodes, lastFetched: new Date().toISOString() });
-    persist();
-    closePodcastAddDialog();
-    switchPodcastTab("shows");
-    openPodcastShow(id);
-  } catch {
-    if (status) { status.textContent = "Failed to load feed. Check the URL and try again."; status.classList.add("is-error"); }
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "Add Podcast"; }
-  }
-}
+// Episodes found by Listen's search (LISTEN_SEARCH_DESIGN.md §5) that aren't in
+// any show you follow: kept here so they open and play like your own.
+const podcastTabEpisodeMap = new Map(); // id → episode obj from the iTunes catalog
 
 // Short, button-sized version of a fetch-podcast error for the subscribe buttons.
 function podcastFetchFailLabel(error) {
@@ -43857,7 +44152,7 @@ function renderBookTabs() {
 function renderBooksView() {
   renderBookTabs();
   const fmt = BOOK_FORMAT_TABS.find((t) => t.key === activeBookTab);
-  // Adding a book (search button) drops it into the active custom wishlist.
+  // A book added from Listen's search while this tab is open lands in this custom wishlist.
   activeReadingCategory = fmt ? "all" : activeBookTab;
   if (!elements.readingPlannerGrid) return;
   if (fmt) renderBookFormatPanel(elements.readingPlannerGrid, { format: fmt.format, label: fmt.label });
@@ -43897,8 +44192,8 @@ function renderBookFormatPanel(gridEl, { format, categoryId, label }) {
     </div>`;
 
   const emptyHint = categoryId
-    ? `<p>No books in this wishlist yet.</p><p>Open this tab and use the <strong>search</strong> button to add one.</p>`
-    : `<p>No ${escapeHtml(label || "books")} tracked yet.</p><p>Use the <strong>search</strong> button to add a book.</p>`;
+    ? `<p>No books in this wishlist yet.</p><p>Open this tab, then find a book with <strong>Search Listen</strong> at the top and add it.</p>`
+    : `<p>No ${escapeHtml(label || "books")} tracked yet.</p><p>Find a book with <strong>Search Listen</strong> at the top and add it.</p>`;
   gridEl.innerHTML = `
     <section class="day-column planner-day-panel do-backlog-panel watch-list-panel" aria-label="${escapeHtml(label || "Books")}">
       <div class="do-board">

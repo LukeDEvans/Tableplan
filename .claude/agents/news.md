@@ -40,7 +40,7 @@ open News → Scores. Scores has no menu entry of its own.
 
 ## Your scope (edit these)
 - **`news-ui.js`** — `createNewsModule(deps)` (instantiated in app.js as `_news`):
-  the page shell (top bar; a centered **section header pinned above the stories** —
+  the page shell (top bar; a centered **section header pinned below the stories, at the window's foot** —
   swipe it, ←/→ or a sideways trackpad swipe to change section, tap it for the menu of
   sections with papers and "What News has learned" at its foot; a **sidebar that is
   only the Saved list**, opened over the page by the menu button), story lists and the story ⋯ menu (**Save, Open, Listen, Share,
@@ -125,9 +125,20 @@ open News → Scores. Scores has no menu entry of its own.
   Swipe order (revised the same evening when Scores became a section): **Scores** ·
   **Front page (default)** · World · U.S. · Politics · Minnesota · Business · Science &
   Health · Opinion · Culture · Sports · More — a swipe right from the Front page goes
-  to Scores; no wrap-around. Sections and papers left the sidebar; it holds
+  to Scores. **The order is a cycle (Luke, 2026-12-01):** past the last section the
+  first comes round again (and back), so a swipe never stops; `stepView` wraps. Sections and papers left the sidebar; it holds
   only the Saved list (the Saved view is gone; old links open the sidebar). QA:
   `npm run qa:news-header`.
+- **One header row (Luke, 2026-11-29):** no "Search news" bar — a square search button
+  on the right mirrors the ☰/‹ button on the left, and the section title sits between
+  them on the same line (the button row lies over the section header). The neighbouring
+  sections show as small gray ‹ › arrows only (names kept in their labels). The search
+  button opens the box over the row; the button (which also clears), Escape, or leaving
+  it empty closes it.
+- **Header row at the foot of the window (Luke, 2026-12-01), both layouts:** the section
+  header, ☰/‹ and search sit along the bottom of News's window, below the stories; the
+  Saved sidebar fills the window above the row and the section list opens upward (sized
+  to the window by `fitSectionMenu`). The save-status pill lets touches through to it.
 - **Front page + For you, blended (Luke, 2026-11-20; NEWS_FRONT_PAGE_DESIGN.md §12):**
   one page — **Top stories** chosen by importance (`rankFrontFor`: the angle the person
   reads most stands for an event; up to 2 near-misses with strong interest lifted, a

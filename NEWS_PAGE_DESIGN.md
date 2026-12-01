@@ -39,7 +39,7 @@ section like a newspaper.
 
 ## 3. Layout
 
-Same shell as Mail and Media: top bar (sidebar toggle, "Search news"), a **sidebar
+Same shell as Mail and Media: top bar (sidebar toggle, and since 2026-11-29 a search button on the right with the section title between them), a **sidebar
 directory**, content on the right. Coloring takes after Weather's hero moods.
 
 - **Sidebar:** Front page · Briefings · Sent to Media · *Sections* (each with a color
@@ -244,8 +244,13 @@ q }`), counts come from the server, "Load more" pages on, search is server-side.
 - **Order** (`headerViews`): (For you, until the server blends it into the Front page —
   NEWS_FRONT_PAGE_DESIGN.md §12) · **Front page** (default) · Sports · World · U.S. ·
   Politics · Minnesota · Business · Science & Health · Opinion · Culture · More. A swipe
-  left from the Front page goes to Sports; For you sits one swipe right of it. No
-  wrap-around. Every section is always in the order, so swipes are predictable.
+  left from the Front page goes to Sports; For you sits one swipe right of it. The order
+  is a cycle (Luke, 2026-12-01): past the last section the first comes round again,
+  so swiping one way never stops. Every section is always in the order, so swipes are predictable.
+- **At the foot of the window (Luke, 2026-12-01).** The header row — ☰/‹, the section
+  title and search — sits along the bottom of News's window in both layouts (easier to
+  reach one-handed); the Saved list fills the window above it and the section list opens
+  upward.
 - **Sidebar = Saved.** The sections and papers left the sidebar; it now holds the
   Saved list (the former Saved view, which is gone — old links to it open the
   sidebar). Closed by default on every screen; the menu button slides it in over the

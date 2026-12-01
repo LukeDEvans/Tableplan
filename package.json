@@ -31,6 +31,7 @@
     "qa:page-groups": "node scripts/qa-page-groups.mjs",
     "qa:views": "node scripts/qa-views.mjs",
     "qa:listen-queue": "node scripts/qa-listen-queue.mjs",
+    "qa:listen-queue-bottom": "node scripts/qa-listen-queue-bottom.mjs",
     "qa:listen-search": "node scripts/qa-listen-search.mjs",
     "qa:podcast-upcoming": "node scripts/qa-podcast-upcoming.mjs",
     "qa:view-deletes": "node scripts/qa-view-deletes.mjs",
@@ -58,7 +59,8 @@
     "ios:sync": "vite build && npx cap sync ios",
     "ios:open": "npx cap open ios",
     "qa:sheet": "node scripts/qa-sheet.mjs",
-    "sheet:conformance": "node scripts/sheet-conformance.mjs"
+    "sheet:conformance": "node scripts/sheet-conformance.mjs",
+    "qa:layouts": "node scripts/qa-controls-bottom.mjs"
   },
   "dependencies": {
     "@capacitor/core": "^6.2.2",

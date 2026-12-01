@@ -67,6 +67,13 @@ describe("matchReceipts", () => {
     expect(m.get("r1")).toMatchObject({ confidence: "sure" });
     expect(m.get("r1").txn.id).toBe("b");
   });
+  it("the account picked on the receipt breaks a tie the same way (Luke, 2026-12-01)", () => {
+    const a = { ...txn("a", -20, "2026-11-03", "ALDI 72", "U.S. Bank"), accountId: "acct-us" };
+    const b = { ...txn("b", -20, "2026-11-03", "ALDI 72", "SoFi"), accountId: "acct-sofi" };
+    const m = matchReceipts([rc("r1", "Aldi", "2026-11-03", 20, { accountId: "acct-sofi" })], [a, b]);
+    expect(m.get("r1")).toMatchObject({ confidence: "sure" });
+    expect(m.get("r1").txn.id).toBe("b");
+  });
 });
 
 describe("receiptStatus", () => {

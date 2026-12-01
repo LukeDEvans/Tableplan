@@ -189,6 +189,7 @@ changes to the Watch page only.
   where-to-watch on view after 7 days; two-line titles + grid/list toggle; hide empty
   Upcoming / In Theaters; Archive window actions; Continue
   watching row; Sort + Filter; "Finished — move to Archive?"; housekeeping.
+- **(2026-11-30) Bottom-up layout:** the bar (☰, search, filter) pinned along the window's foot, search ringed like the buttons; the ☰ menu stops above it.
 
 ## Domain landmines (do NOT change without flagging)
 - **Merges:** `watchItems` is an id-keyed union with tombstones (delete through

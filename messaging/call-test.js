@@ -15,6 +15,7 @@
 //   deps.openChannel(topic, { message, presence, status }) → { send, track, close }
 //   deps.scope       — the scope whose members may join (household id, else u-<uid>)
 //   deps.native      — the CallTest plugin (iPhone build), or null
+//   deps.push        — push-device.js (sync / test / ring), or null in a browser
 //   deps.deviceLabel — "iPhone", "Mac app", "Chrome"…
 //   deps.escapeHtml, deps.toast
 
@@ -27,7 +28,9 @@ export const CASES = [
   { id: "basic", label: "Phone ↔ laptop, app open: you hear and see each other" },
   { id: "lock", label: "Lock the phone mid-call: audio keeps going both ways" },
   { id: "background", label: "Go to the home screen mid-call: audio keeps going" },
-  { id: "ring", label: "Ring this phone, lock it, answer on the lock screen: the call connects with audio" },
+  { id: "ring", label: "Ring this phone now (app open): the iOS call screen appears" },
+  { id: "push-test", label: "Send a test notification, lock the phone: it arrives" },
+  { id: "push-ring", label: "Ring by push, lock the phone: it rings, and answering connects with audio" },
   { id: "resume", label: "After answering on the lock screen, open the app: video comes back" },
   { id: "cellular", label: "Phone on cellular (Wi-Fi off), laptop on Wi-Fi: the call connects" },
   { id: "group", label: "Three devices for 15 minutes: phone stays comfortable (see heat in the log)" },
@@ -72,7 +75,7 @@ export function mountCallTest(root, deps) {
   const s = {
     joined: false, joining: false, ch: null, local: null, audioOnly: false, room: "test",
     peers: new Map(), // id → { pc, label, stream, ice: [], last: null, flowing: null, route: "" }
-    statsTimer: null, statusTimer: null, callKit: false, onMac: false, destroyed: false, listener: null,
+    statsTimer: null, statusTimer: null, lastError: "", pushInfo: null, pushNote: "", callKit: false, onMac: false, destroyed: false, listener: null,
   };
 
   function log(line) {
@@ -255,26 +258,68 @@ export function mountCallTest(root, deps) {
   // ---- the iOS call screen (CallKit) ----------------------------------------------------
   async function setupNative() {
     if (!native) return;
-    try { const st = await native.status(); s.onMac = !!st.onMac; } catch { /* old build */ }
+    let st = null;
+    try { st = await native.status(); s.onMac = !!st.onMac; } catch { /* old build */ }
     try {
       s.listener = await native.addListener("callEvent", (e) => {
         const type = e?.type;
         log(`call screen: ${type}${e?.message ? ` — ${e.message}` : ""}`);
+        if (type === "error") { s.lastError = e?.message || "the call screen refused"; deps.toast?.(`Call screen: ${s.lastError}`); render(); }
+        if (type === "ringing") { s.lastError = ""; render(); }
         if (type === "answer") { s.callKit = true; s.audioOnly = e.video === false; join({ viaCallKit: true }); }
         else if (type === "outgoing") { s.callKit = true; }
         else if (type === "end" || type === "reset") { if (s.joined) leave("ended from the call screen", { fromCallKit: true }); s.callKit = false; }
         else if (type === "mute") { for (const t of s.local?.getAudioTracks() || []) t.enabled = !e.muted; }
       });
     } catch { /* no events */ }
+    // A ring answered on the call screen before this panel opened (Liv was closed).
+    if (st?.answeredPending && !s.joined) {
+      log("answered on the call screen — joining");
+      s.callKit = true;
+      join({ viaCallKit: true });
+    }
     render();
   }
 
-  async function ringMe() {
-    try { await native.reportIncoming({ afterSecs: 10, video: !s.audioOnly, name: "Call Test" }); log("ringing in 10 s — lock the phone now"); deps.toast?.("Ringing in 10 seconds — lock the phone"); }
-    catch (e) { log(`ring: ${e.message || e}`); }
+  // ---- push (alerts + call rings through Apple) --------------------------------------------
+  async function refreshPush() {
+    if (!deps.push) return;
+    try { s.pushInfo = await deps.push.sync(); } catch (e) { s.pushNote = `couldn't register: ${e.message || e}`; }
+    render();
+  }
+  function describeSend(r) {
+    if (!r) return "no reply";
+    if (r.note) return r.note;
+    const bad = (r.results || []).filter((x) => x.status !== 200).map((x) => `${x.status || "no answer"} ${x.reason || ""}`.trim());
+    return `sent to ${r.sent} device${r.sent === 1 ? "" : "s"}${bad.length ? ` — Apple said: ${bad.join(", ")}` : ""}`;
+  }
+  async function pushAction(kind) {
+    s.pushNote = kind === "allow" ? "asking…" : "sending…"; render();
+    try {
+      if (kind === "allow") { s.pushInfo = await deps.push.sync({ ask: true }); s.pushNote = s.pushInfo?.alertStatus === "authorized" ? "notifications allowed" : "notifications not allowed — turn them on in iPhone Settings › Liv"; }
+      else if (kind === "test") { s.pushNote = `test: ${describeSend(await deps.push.test())}`; }
+      else {
+        const delaySecs = kind === "ring-later" ? 10 : 0;
+        if (delaySecs) deps.toast?.("Lock the phone now — it rings in about 10 seconds");
+        s.pushNote = `ring: ${describeSend(await deps.push.ring({ delaySecs, video: !s.audioOnly }))}`;
+      }
+    } catch (e) { s.pushNote = `${kind}: ${e.message || e}`; }
+    log(s.pushNote);
+    render();
+  }
+
+  async function ringMe(afterSecs) {
+    s.lastError = ""; render();
+    try {
+      await native.reportIncoming({ afterSecs, video: !s.audioOnly, name: "Call Test" });
+      log(afterSecs ? `ringing in ${afterSecs} s — lock the phone now` : "ringing now");
+      if (afterSecs) deps.toast?.(`Ringing in ${afterSecs} seconds — lock the phone`);
+    } catch (e) { log(`ring: ${e.message || e}`); }
   }
   async function joinWithCallScreen() {
-    try { await native.startOutgoing({ name: "Call Test", video: !s.audioOnly }); s.callKit = true; } catch (e) { log(`call screen: ${e.message || e}`); }
+    s.lastError = "";
+    try { await native.startOutgoing({ name: "Call Test", video: !s.audioOnly }); s.callKit = true; }
+    catch (e) { s.lastError = e.message || String(e); log(`call screen: ${s.lastError}`); deps.toast?.(`Call screen: ${s.lastError}`); }
     join();
   }
 
@@ -292,10 +337,19 @@ export function mountCallTest(root, deps) {
     ].join("\n");
   }
 
+  function pushStatusText() {
+    const p = s.pushInfo;
+    if (!p) return "Checking this device…";
+    if (p.onMac) return "This Mac doesn't get rings; use it to ring your iPhone.";
+    const alerts = p.alertStatus === "authorized" ? "notifications on" : p.alertStatus === "denied" ? "notifications off" : "notifications not set up";
+    return `This iPhone: ${alerts}; calls ${p.hasVoip ? "ready" : "not ready yet"}.`;
+  }
+
   // ---- screen -------------------------------------------------------------------------------
   function render() {
     if (s.destroyed) return;
-    const canRing = !!native && !s.onMac;
+    const onMac = s.onMac || !!s.pushInfo?.onMac;
+    const canRing = !!native && !onMac;
     const peersHtml = [...s.peers.entries()].map(([id, p]) => `
       <figure class="ct-tile"><video data-ct-remote="${esc(id)}" autoplay playsinline></video><figcaption>${esc(p.label)} · ${esc(p.pc.connectionState)}</figcaption></figure>`).join("");
     root.innerHTML = `
@@ -304,8 +358,17 @@ export function mountCallTest(root, deps) {
         ${s.joined || s.joining
           ? `<button type="button" data-ct-leave>${s.joining ? "Joining…" : "Hang up"}</button>`
           : `<button type="button" data-ct-join>Join test call</button>
-             ${canRing ? `<button type="button" data-ct-join-ck>Join with call screen</button><button type="button" data-ct-ring>Ring this phone in 10 s</button>` : ""}`}
+             ${canRing ? `<button type="button" data-ct-join-ck>Join with call screen</button><button type="button" data-ct-ring-now>Ring this phone now</button>` : ""}`}
       </div>
+      ${s.lastError ? `<p class="settings-panel-note ct-error" role="alert">Call screen refused: ${esc(s.lastError)}</p>` : ""}
+      ${deps.push ? `
+        <div class="fin-subhead">Push</div>
+        <p class="settings-panel-note">${esc(pushStatusText())}</p>
+        <div class="settings-action-grid">
+          ${onMac ? "" : `<button type="button" data-ct-push="allow">Allow notifications</button><button type="button" data-ct-push="test">Send test notification</button>`}
+          <button type="button" data-ct-push="${onMac ? "ring-now" : "ring-later"}">${onMac ? "Ring my iPhone" : "Ring by push in 10 s"}</button>
+        </div>
+        ${s.pushNote ? `<p class="settings-panel-note ct-error" role="status">${esc(s.pushNote)}</p>` : ""}` : ""}
       <label class="ct-row"><input type="checkbox" class="live-toggle" data-ct-audio ${s.audioOnly ? "checked" : ""} ${s.joined ? "disabled" : ""}> Audio only</label>
       ${s.joined ? `
         <div class="ct-stage">
@@ -342,7 +405,8 @@ export function mountCallTest(root, deps) {
     if (!b || !root.contains(b)) return;
     if (b.matches("[data-ct-join]")) join();
     else if (b.matches("[data-ct-join-ck]")) joinWithCallScreen();
-    else if (b.matches("[data-ct-ring]")) ringMe();
+    else if (b.matches("[data-ct-ring-now]")) ringMe(0);
+    else if (b.matches("[data-ct-push]")) pushAction(b.dataset.ctPush);
     else if (b.matches("[data-ct-leave]")) leave();
     else if (b.matches("[data-ct-audio]")) { s.audioOnly = b.checked; }
     else if (b.matches("[data-ct-case]")) {
@@ -361,6 +425,7 @@ export function mountCallTest(root, deps) {
   document.addEventListener("visibilitychange", onVis);
   render();
   setupNative();
+  refreshPush();
 
   return {
     destroy() {

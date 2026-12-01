@@ -122,6 +122,12 @@ as security-critical.
   `migrations/2026-11-29-call-test.sql`. Throwaway — plain JSON signaling, STUN only.
   QA: `npm run qa:call-test`. Delete it (and the two `calltest:` realtime policies) when
   the real calls build replaces it.
+- **Push for calls (2026-11-30):** `ios/App/App/CallCenter.swift` — the one CallKit provider +
+  PushKit registry, started in AppDelegate (a VoIP push must be reported to CallKit at once or
+  iOS stops delivering them), plus the `LivePush` (tokens) and `CallTest` plugins.
+  `push-device.js` uploads tokens; `supabase/functions/push` sends (test alerts, VoIP rings).
+  Step 0 found: the `voip` background mode is required for the call screen at all, and a
+  locked phone can only be rung by a VoIP push.
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are

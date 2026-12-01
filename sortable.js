@@ -52,6 +52,11 @@ function suppressClickOnce() {
   setTimeout(() => window.removeEventListener("click", swallow, true), 400);
 }
 
+// True when a list lays its children out bottom-to-top.
+function isReversed(el) {
+  try { return !!el && getComputedStyle(el).flexDirection === "column-reverse"; } catch { return false; }
+}
+
 export function makeSortable(container, opts = {}) {
   if (!container) return { destroy() {} };
   const {
@@ -111,7 +116,10 @@ export function makeSortable(container, opts = {}) {
     const ph = g.placeholder;
     if (under) {
       const r = under.getBoundingClientRect();
-      const before = g.lastY < r.top + r.height / 2;
+      // A list drawn upward (flex column-reverse, e.g. Bottom-up's Listen queue)
+      // shows the next row in the markup ABOVE this one.
+      const above = g.lastY < r.top + r.height / 2;
+      const before = isReversed(under.parentElement) ? !above : above;
       if (before && under.previousElementSibling === ph) return;
       if (!before && under.nextElementSibling === ph) return;
       const topBefore = under.getBoundingClientRect().top;
@@ -318,8 +326,10 @@ export function makeSortable(container, opts = {}) {
     const rows = rowsIn(list);
     const fromIndex = rows.indexOf(row);
     let moved = false;
-    if (e.key === "ArrowUp" && fromIndex > 0) { list.insertBefore(row, rows[fromIndex - 1]); moved = true; }
-    else if (e.key === "ArrowDown" && fromIndex < rows.length - 1) { list.insertBefore(row, rows[fromIndex + 1].nextSibling); moved = true; }
+    // In a list drawn upward, ↑ moves a row later in the markup.
+    const key = isReversed(row.parentElement) ? (e.key === "ArrowUp" ? "ArrowDown" : "ArrowUp") : e.key;
+    if (key === "ArrowUp" && fromIndex > 0) { list.insertBefore(row, rows[fromIndex - 1]); moved = true; }
+    else if (key === "ArrowDown" && fromIndex < rows.length - 1) { list.insertBefore(row, rows[fromIndex + 1].nextSibling); moved = true; }
     if (!moved) return;
     e.preventDefault();
     const id = getId(row);

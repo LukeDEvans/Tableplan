@@ -23,7 +23,7 @@ changes to the Listen page's audio (everything except streaming music) only.
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `media-queue-*.js`, `listen-queue.js`, `media-tier.js`, `media-progress.js`, `media-history.js`, `media-state.js`, `media-sources.js`, `media-model.js`, `media-search.js`, `media-provider.js`, `media-provider-podcast.js`, `media-provider-radio.js`, `media-content.js`, `radio*.js`, `podcast-retention.js`, `podcast-upcoming.js`, `playback-*.js`, `voice-*.js`, `tts-*.js`, `tts-*.mjs`, `kokoro-*.mjs`, `article-body-backfill.mjs`, `netlify/functions/fetch-podcast.js`, `netlify/functions/generate-tts.js`, `netlify/functions/kokoro-tts.mjs`, `netlify/functions/presynth-*.mjs`, `netlify/functions/_presynth-key.mjs`, `netlify/functions/tts-cache-cleanup.js`, `netlify/functions/check-hcl.js`, `media-music-show.js`, `media-music-show-ui.js`, `netlify/functions/_music-show.js`
+- files: `media-queue-*.js`, `listen-queue.js`, `media-tier.js`, `media-progress.js`, `media-history.js`, `media-state.js`, `media-sources.js`, `media-model.js`, `media-search.js`, `media-provider.js`, `media-provider-podcast.js`, `media-provider-radio.js`, `media-content.js`, `radio*.js`, `podcast-retention.js`, `podcast-upcoming.js`, `listen-search-rank.js`, `listen-search-sources.js`, `playback-*.js`, `voice-*.js`, `tts-*.js`, `tts-*.mjs`, `kokoro-*.mjs`, `article-body-backfill.mjs`, `netlify/functions/fetch-podcast.js`, `netlify/functions/generate-tts.js`, `netlify/functions/kokoro-tts.mjs`, `netlify/functions/presynth-*.mjs`, `netlify/functions/_presynth-key.mjs`, `netlify/functions/tts-cache-cleanup.js`, `netlify/functions/check-hcl.js`, `media-music-show.js`, `media-music-show-ui.js`, `netlify/functions/_music-show.js`
 - state: `podcast*`, `media*`, `radio*`, `readingItems`, `readingSettings`, `readingProgress`, `libraryKey`, `publicationTiers`
 
 ## Naming — read this first
@@ -56,8 +56,18 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
 - **`app.js`:** the Listen sections of `activeAppArea === "media"` other than the
   music tab — `showMediaApp`, `renderMediaAllList` (the queue), podcasts, radio,
   Books, the mini-player / Now Playing. The top search bar is shared with the
-  music agent: it shows the music results first, then `listenLibraryMatches`
-  (your episodes and books) and "Find podcasts and radio" (LISTEN_SEARCH_DESIGN.md). Search:
+  music agent and is the **only** search in Listen (Luke, 2026-11-30;
+  LISTEN_SEARCH_DESIGN.md §5): Podcasts, Radio and Books have **no** search button
+  or bar of their own, and the Podcasts "Add show" card just focuses the bar. It
+  asks Apple Music, podcast shows + episodes (iTunes, `listen-search-sources.js`),
+  radio (`getRadio().search`) and books (Open Library) at once, and one **Best
+  result** is picked across all of them by `rankListenSearch`
+  (`listen-search-rank.js`: name match × kind weight + place in its own list +
+  Apple's top hit + already yours) — "This American Life" → the podcast,
+  "Olivia Rodrigo" → the artist. Sections below are ordered by how well each kind
+  matched (music first on a tie). Subscribing, adding a book (into the custom
+  wishlist you came from), playing a station or episode and pasting a feed link
+  all work from the results. Search:
   `showMediaApp`, `renderMediaAllList`, `podcastQueue`, `mediaQueueAdded`, `miniPlayer`.
 - **One queue and player per person (Luke, 2026-11-13; LISTEN_QUEUE_DESIGN.md):**
   `listen-queue.js` lists the keys that live in the person's own **`listen`** row
@@ -72,6 +82,13 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   Saved shows/episodes stay per view. Watch is unchanged (shared in Household). A
   one-time move (`seedListenRowOnce`) folds the old per-view copies in. QA:
   `npm run qa:listen-queue`.
+- **Bottom-up queue (Luke, 2026-12-01):** in the Bottom-up layout the queue starts at
+  the bottom, by the bar, and goes up, like Mail: Now Playing lowest, Up Next above it
+  in play order. `#mediaAllList` is a `column-reverse` scroller (styles.css Bottom-up
+  block), so it opens at its bottom and stays anchored there on re-render;
+  `renderMediaAllList` writes each section head after its rows when
+  `data-controls="bottom"`. `sortable.js` reads `column-reverse` lists the right way up
+  (drag and Alt+arrows). Top-down is unchanged. QA: `npm run qa:listen-queue-bottom`.
 - **Data (`media` section — the library; the queue keys above moved to `listen`):** `podcasts`, `podcastProgress`, `podcastQueue`,
   `podcast*` settings and tiers, `mediaProgress`, `mediaHistory`, `mediaSaved`,
   `mediaQueueAdded` / `mediaQueueRemoved` / `mediaQueueFallback`,
@@ -139,6 +156,7 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   normal speed); forward past the end finishes the article. A skip while paused
   stays paused. Every `tts.<method>()` call must be registered in the plugin's
   `pluginMethods` (checked by the same test).
+- **(2026-11-30) Bottom-up layout:** each panel's tab row (`.podcast-playlist-bar`) along the window's foot and Listen's bar (☰, search, bell) floating just above it; the search box is ringed like the buttons.
 
 ## Shared infrastructure you steward (flag cross-domain effects)
 `playback-engine.js`, `playback-coordinator.js`, `playback-speed.js` (one speed for

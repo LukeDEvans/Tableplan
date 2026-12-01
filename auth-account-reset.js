@@ -18,6 +18,7 @@ export const ACCOUNT_SCOPED_STORAGE_KEYS = [
   "tableplan-trips-v1",      // TRIP_BACKUP_KEY — travel backup (restored by applyStoredState)
   "live-shadow-sections-v1", // SHADOW_KEY — scope-inactive section rows
   "live-shadow-sections-v2", // SHADOW_KEY_V2 — the same, keyed by scope (views.js)
+  "live-app-owner-v1", // APP_OWNER_CACHE_KEY — last "am I the app owner?" answer (also keyed by user id)
   "live-business-space-v1",  // BUSINESS_SPACE_KEY — the admin's business space id (views.js)
   "live-photos-probe-v1",    // PHOTOS_PROBE_KEY — the last Photos Check: counts and sizes of this person's photo library
   "live-photos-sync-v1",     // PHOTOS_SYNC_KEY — per device, how far this person's library was synced (a re-sync after sign-in is safe)

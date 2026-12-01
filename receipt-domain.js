@@ -83,6 +83,10 @@ return {
       // ("" = household; "personal" = that person's own purchase).
       tip: Math.max(0, number(receipt?.tip)),
       paymentLast4: /^\d{4}$/.test(text(receipt?.paymentLast4)) ? text(receipt.paymentLast4) : "",
+      // The Finance account that paid, picked in the receipt editor (Luke,
+      // 2026-12-01) — in place of typing the card's last 4. Once the receipt is
+      // matched to its bank charge, the charge's account is the one that counts.
+      accountId: text(receipt?.accountId).slice(0, 200),
       scannedBy: text(receipt?.scannedBy),
       view: text(receipt?.view) === "personal" ? "personal" : "",
       // Last day to return it, and when its warranty ends ("YYYY-MM-DD" or "").
@@ -343,6 +347,7 @@ return {
       financeTxnId: receipt.financeTxnId || "",
       tip: number(receipt.tip),
       last4: receipt.paymentLast4 || "",
+      accountId: receipt.accountId || "",
       orderNumber: receipt.orderNumber || "",
       notDuplicateOf: receipt.notDuplicateOf || [],
       createdAt: receipt.createdAt || "",
