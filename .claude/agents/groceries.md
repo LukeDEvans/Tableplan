@@ -77,7 +77,14 @@ almost all your work is there. Make focused changes to the Groceries domain only
   Personal rows** (Luke, 2026-12-01; saved values are kept, just not shown). **Whose is per
   item**: the item window's Whose select is Household or anyone in the household
   (`householdMemberList`), saved as the line's `owedBy`; the list tags it ("Mine", "Marijane's").
-  Opening the editor with `{ lineId }` (an item tapped on a Finance card) goes straight to that item. **Account** (Finance's accounts,
+  An item tapped on a Finance card opens **on its own** (`openReceiptItemOnly`): the editor's
+  fields are filled but its window stays closed, and closing the item window saves the receipt
+  (no Inventory step). `#receiptItemDialog` therefore lives outside the form, after
+  `#shopReceiptsDialog`. **One Category** in the item window (Luke, 2026-12-01): the budget's
+  dropdown; the grocery category text box is gone (the read value is kept for Inventory rooms).
+  **View receipt** (`viewReceiptSource`, `#receiptViewerDialog`): the email in Mail
+  (`openReceiptEmail`), else the photos (scan-content, then Document via
+  `loadReceiptDocumentFile`) or Document's PDF. **Account** (Finance's accounts,
   `receipt.accountId`) replaces typing the card's last 4; a receipt matched to its charge
   shows that charge's account, fixed. Items are **one line each** (name · price); tapping one
   opens `#receiptItemDialog` with all its fields; Add item opens it empty. The items are held

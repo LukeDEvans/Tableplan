@@ -2775,7 +2775,6 @@
                 <div class="rcpt-edit-store-list" id="receiptStoreLinkList"></div>
               </div>
             </dialog>
-
             <dialog class="recipe-dialog auth-dialog rcpt-edit-pop" id="receiptTotalDialog">
               <div class="recipe-form">
                 <div class="dialog-head">
@@ -2795,25 +2794,38 @@
                 <div class="rcpt-edit-pop-foot"><button class="primary-btn" type="button" data-rcpt-pop-close>Done</button></div>
               </div>
             </dialog>
-
-            <dialog class="recipe-dialog auth-dialog rcpt-edit-pop" id="receiptItemDialog">
-              <div class="recipe-form">
-                <div class="dialog-head">
-                  <h2 id="receiptItemTitle">Item</h2>
-                  <button class="icon-btn" type="button" data-rcpt-pop-close title="Close" aria-label="Close">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
-                  </button>
-                </div>
-                <div class="rcpt-edit-fields" id="receiptItemFields"></div>
-                <div class="rcpt-edit-pop-foot">
-                  <button class="danger-btn" type="button" id="receiptItemDeleteBtn">Remove item</button>
-                  <button class="primary-btn" type="button" id="receiptItemDoneBtn">Done</button>
-                </div>
-              </div>
-            </dialog>
           </form>
         </div>
       </section>
+    </dialog>
+
+    <!-- One item of a receipt; opens over the receipt editor, or on its own from Finance (Luke, 2026-12-01). -->
+    <dialog class="recipe-dialog auth-dialog rcpt-edit-pop" id="receiptItemDialog">
+      <div class="recipe-form">
+        <div class="dialog-head">
+          <h2 id="receiptItemTitle">Item</h2>
+          <button class="icon-btn" type="button" data-rcpt-pop-close title="Close" aria-label="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
+        </div>
+        <div class="rcpt-edit-fields" id="receiptItemFields"></div>
+        <div class="rcpt-edit-pop-foot">
+          <button class="danger-btn" type="button" id="receiptItemDeleteBtn">Remove item</button>
+          <button class="primary-btn" type="button" id="receiptItemDoneBtn">Done</button>
+        </div>
+      </div>
+    </dialog>
+    <!-- A receipt's own picture or email, opened from a transaction's receipt mark (Luke, 2026-12-01). -->
+    <dialog class="recipe-dialog rcpt-view-dialog" id="receiptViewerDialog">
+      <div class="recipe-form">
+        <div class="dialog-head">
+          <h2 id="receiptViewerTitle">Receipt</h2>
+          <button class="icon-btn" type="button" id="receiptViewerCloseBtn" title="Close" aria-label="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
+        </div>
+        <div class="rcpt-view-body" id="receiptViewerBody"></div>
+      </div>
     </dialog>
 
     <dialog class="recipe-dialog auth-dialog" id="ingredientOptionsDialog">

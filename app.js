@@ -2072,6 +2072,7 @@ const _finance = createFinanceModule({
   linkReceiptToFinanceTxn: (...a) => linkReceiptToFinanceTxn(...a),
   setReceiptLineCategories: (...a) => setReceiptLineCategories(...a),
   openReceiptDetail: (...a) => openReceiptDetail(...a),
+  viewReceiptSource: (...a) => viewReceiptSource(...a),
   // A receipt scanned in Finance's split editor is filed in Document like any scan.
   queueReceiptFile: (files, opts) => queueReceiptForDocuments(files, opts),
   memberName: (userId) => (userId === authSession?.user?.id ? "You" : groupMembers.find((gm) => gm.user_id === userId)?.display_name || "A household member"),
@@ -2117,6 +2118,14 @@ const _groceries = createGroceriesModule({
   financeReceiptInfo: (id) => _finance.financeReceiptInfo(id),
   rememberItemCategories: (lines) => _finance.financeRememberItemCategories(lines),
   // Finance behind the receipt editor shows the new categories at once.
+  // A transaction's "View receipt" (Luke, 2026-12-01): the email in Mail, or the
+  // receipt's file from Document › Receipts.
+  openReceiptEmail: (messageId) => {
+    try { localStorage.setItem(MESSAGE_TAB_KEY, "mail"); } catch { /* private mode */ }
+    showMailApp();
+    openMailThread(messageId).catch(() => {});
+  },
+  loadReceiptDocumentFile: (...a) => loadReceiptDocumentFile(...a),
   afterReceiptSaved: () => { if (activeAppArea === "finance") { _finance.invalidateFinanceLabeled(); _finance.renderFinancePage(); } },
   householdMemberList: () => householdMemberList(),
   loadReceiptDocumentBytes: (...a) => loadReceiptDocumentBytes(...a),
@@ -2219,6 +2228,7 @@ const {
   linkReceiptToFinanceTxn,
   setReceiptLineCategories,
   openReceiptDetail,
+  viewReceiptSource,
   mergeReceiptPair,
   keepReceiptsApart,
   receiptDuplicateOf,
@@ -19605,6 +19615,26 @@ async function loadReceiptDocumentBytes(receiptId) {
     if (!bytes?.length) continue;
     const prepared = await prepareScanImage(new Blob([bytes], { type: mime || "image/jpeg" }), {}, { maxDimension: 1600, quality: 0.82 });
     return new Uint8Array(await prepared.arrayBuffer());
+  }
+  return null;
+}
+
+// A receipt's own file from Document › Receipts (a scan's photo or the PDF of an
+// emailed receipt), as kept: { bytes, mime } or null. For "View receipt".
+async function loadReceiptDocumentFile(receiptId) {
+  if (!receiptId || localDevMode || !authSession?.user?.id || !userGroup?.id) return null;
+  const [{ createEverydayLibrary }, { createDocumentsStorage, edgePresigner }, { createRestTransport }] = await Promise.all([
+    import("./documents/everyday.js"), import("./documents/storage.js"), import("./messaging/server.js"),
+  ]);
+  const library = createEverydayLibrary({
+    transport: createRestTransport({ baseUrl: () => supabaseBaseUrl(), headers: () => supabaseHeaders() }),
+    storage: createDocumentsStorage({ presign: edgePresigner({ functionsUrl: `${supabaseBaseUrl()}/functions/v1`, getToken: async () => authSession?.access_token || "" }), tier: "everyday" }),
+  });
+  for (const scope of [userGroup.id, `u-${authSession.user.id}`]) {
+    const file = (await library.files(scope).catch(() => [])).find((f) => String(f?.source?.receiptId || "") === String(receiptId));
+    if (!file) continue;
+    const { bytes, mime } = await library.open(scope, file.id);
+    if (bytes?.length) return { bytes, mime: mime || file.mime || "application/octet-stream" };
   }
   return null;
 }

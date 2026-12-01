@@ -303,7 +303,7 @@ export function parseFinAmount(str) {
 // (payday dots / bill display); state-sync calls invalidateFinanceLabeled.
 // ══════════════════════════════════════════════════════════════════════════
 export function createFinanceModule(deps) {
-  const { state, elements, persist, createId, escapeHtml, showMailToast, recordDeletion, callNetlifyFunction, trackUsage, dateKeyFromDate, setPageNotifCount, setWeekToolsMode, closeWeekJumpMenu, getCurrentProfileMember, renderContextSettingsDialog, openContextSettingsDialog, prepareScanImage, fileToDataUrl, getActiveAppArea, getSupabaseClient, getAuthSession, getContextSettingsKind, getFinanceStoreGroupId, getFinanceScope, canMoveFinanceAccounts, reloadFinanceAfterMove, openHouseholdFinance, fetchSupabaseJson, writeSupabaseJson, canUseFinanceStore, receiptsForFinance, importFinanceInboxReceipts, linkReceiptToFinanceTxn, setReceiptLineCategories, openReceiptDetail, queueReceiptFile, onFinanceCountChanged, memberName, currentViewKey, householdMemberList } = deps;
+  const { state, elements, persist, createId, escapeHtml, showMailToast, recordDeletion, callNetlifyFunction, trackUsage, dateKeyFromDate, setPageNotifCount, setWeekToolsMode, closeWeekJumpMenu, getCurrentProfileMember, renderContextSettingsDialog, openContextSettingsDialog, prepareScanImage, fileToDataUrl, getActiveAppArea, getSupabaseClient, getAuthSession, getContextSettingsKind, getFinanceStoreGroupId, getFinanceScope, canMoveFinanceAccounts, reloadFinanceAfterMove, openHouseholdFinance, fetchSupabaseJson, writeSupabaseJson, canUseFinanceStore, receiptsForFinance, importFinanceInboxReceipts, linkReceiptToFinanceTxn, setReceiptLineCategories, openReceiptDetail, viewReceiptSource, queueReceiptFile, onFinanceCountChanged, memberName, currentViewKey, householdMemberList } = deps;
 
 // Download the viewed month's transactions as CSV (real app — blob download is
 // fine here; this is not an artifact/sandbox).
@@ -4917,7 +4917,7 @@ function renderFinancePage() {
     <div class="fin-txn-detail fin-txn-card" data-fin-receipt-only="${id}">
       <div class="fin-txn-card-head">
         <div class="fin-txn-card-title"><span class="fin-txn-card-merchant">${escapeHtml(t.displayName)}</span></div>
-        ${evidenceMarks({ receiptBtn: receiptMarkBtn(`data-fin-action="open-receipt" data-id="${id}"`, t.unread ? "Open the receipt" : "Edit the receipt"), accountId: rcAccount, accountName: rcAccount ? financeAccountName(rcAccount) : "" })}
+        ${evidenceMarks({ receiptBtn: receiptMarkBtn(`data-fin-action="receipt-menu" data-id="${id}" aria-haspopup="menu"`, "Receipt"), accountId: rcAccount, accountName: rcAccount ? financeAccountName(rcAccount) : "" })}
       </div>
       <div class="fin-txn-card-amount is-neg"><span>${t.unread ? "Total not read yet" : formatFinMoney(t.amount)}</span></div>
       <div class="fin-txn-card-facts">${escapeHtml([day, src].filter(Boolean).join(" · "))}</div>
@@ -4951,7 +4951,7 @@ function renderFinancePage() {
     const tax = spend ? financeTaxTag(t) : { kind: "" };
     // The receipt mark: the receipt editor for a receipt record; the image for a
     // photo kept on the charge only.
-    const receiptMark = rc?.id ? receiptMarkBtn(`data-fin-action="open-receipt" data-id="${escapeHtml(rc.id)}"`, "Edit the receipt")
+    const receiptMark = rc?.id ? receiptMarkBtn(`data-fin-action="receipt-menu" data-id="${escapeHtml(rc.id)}" aria-haspopup="menu"`, "Receipt")
       : keptReceipt ? receiptMarkBtn(`data-fin-action="view-receipt-image" data-id="${escapeHtml(t.id)}"`, "View the receipt")
       : "";
     const catLink = (label, text) => label && label.startsWith("cat:")
@@ -6014,6 +6014,16 @@ function onFinanceGridClick(e) {
   }
   if (action === "start-split") { startSplitTxn(btn.dataset.id); return; }
   if (action === "open-receipt") { openReceiptDetail(btn.dataset.id); return; }
+  // The receipt mark: Edit receipt, or View receipt — the scan or the email
+  // (Luke, 2026-12-01).
+  if (action === "receipt-menu") {
+    const id = btn.dataset.id;
+    showFinMenuAt(btn, [
+      { label: "Edit receipt", run: () => openReceiptDetail(id) },
+      { label: "View receipt", run: () => { try { viewReceiptSource?.(id); } catch { /* nothing to show */ } } },
+    ]);
+    return;
+  }
   if (action === "approve-receipt-items") {
     // Every item's suggestion becomes its category, and the purchase is filed item
     // by item (recordFinanceReceiptCategories also remembers each item).
