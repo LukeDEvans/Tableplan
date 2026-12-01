@@ -105,13 +105,17 @@ export function headerViews({ forYou = false, scores = false } = {}) {
   return out;
 }
 const sameView = (a, b) => !!a && !!b && a.kind === b.kind && (a.key || "") === (b.key || "");
-// The view one step from `current` (+1 = the next one, a swipe left), or null at
-// either end. A view that isn't in the list (a paper) steps from the Front page.
+// The view one step from `current` (+1 = the next one, a swipe left). The order
+// is a cycle (Luke, 2026-12-01): past the last section comes the first again, so
+// swiping one way never hits a stop. Null only when there's nothing else to go to.
+// A view that isn't in the list (a paper) steps from the Front page.
 export function stepView(views, current, dir) {
+  const n = views.length;
   let i = views.findIndex((v) => sameView(v, current));
-  if (i < 0) i = views.findIndex((v) => v.kind === "front");
-  const next = views[i + dir];
-  return next || null;
+  const inList = i >= 0;
+  if (!inList) i = views.findIndex((v) => v.kind === "front");
+  if (i < 0 || n === 0 || (inList && n < 2)) return null;
+  return views[(((i + dir) % n) + n) % n];
 }
 // A finished touch on the header → +1 (next: swiped left), -1 (previous), 0.
 export function swipeStep(dx, dy, minPx = 40) {
@@ -1079,16 +1083,24 @@ export function createNewsModule(deps) {
   function renderBar() {
     const bar = $("newsContent")?.querySelector("[data-news-section-bar]");
     if (bar) bar.outerHTML = sectionBarHtml(); else renderContent();
+    fitSectionMenu();
+  }
+  // The header sits at the foot of the window (Luke, 2026-12-01), so the section
+  // list opens upward: keep it inside the window (News's content area clips it);
+  // past that it scrolls.
+  function fitSectionMenu() {
+    const content = $("newsContent");
+    const menu = content?.querySelector(".news-section-menu");
+    const bar = content?.querySelector("[data-news-section-bar]");
+    if (!menu || !bar) return;
+    const room = bar.getBoundingClientRect().top - content.getBoundingClientRect().top - 12;
+    menu.style.maxHeight = `${Math.max(160, Math.round(room))}px`;
   }
   function setSectionMenu(open) {
     if (sectionMenuOpen === open) return;
     sectionMenuOpen = open;
     renderBar();
     if (!open) return;
-    // Fit the menu inside News's content area (which clips it); it scrolls past that.
-    const menu = $("newsContent")?.querySelector(".news-section-menu");
-    const area = $("newsContent")?.getBoundingClientRect();
-    if (menu && area) menu.style.maxHeight = `${Math.max(160, Math.floor(area.bottom - menu.getBoundingClientRect().top - 10))}px`;
     $("newsContent")?.querySelector(".news-section-item.is-current")?.focus?.({ preventScroll: true });
   }
 
