@@ -27617,6 +27617,12 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   body.app-authed[data-controls="bottom"] .topbar .page-title-wrap.is-view-band > #pageTitle { display: none; }
   body.app-authed[data-controls="bottom"] .topbar .page-title-button { padding: 10px 12px; max-width: 100%; }
   body.app-authed[data-controls="bottom"] .topbar :is(#pageTitleText, .view-band-name) { text-box: trim-both cap alphabetic; }
+  /* The trim shrinks the box to cap height, and #pageTitleText clips (it cuts
+     long names with "…"), which sliced off the script face's tall loops and
+     descenders (TestFlight, 2026-12-01). Padding widens the clip area back out
+     to the glyphs; the matching negative margin keeps the trimmed box — and so
+     the centring — exactly as it was. */
+  body.app-authed[data-controls="bottom"] .topbar :is(#pageTitleText, .view-band-name) { padding-block: 0.6em; margin-block: -0.6em; }
 
   /* Menus off the header open upward and stop under the dock. */
   body.app-authed[data-controls="bottom"] .topbar .app-menu {
@@ -27787,6 +27793,10 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
   }
   body.app-authed[data-controls="bottom"] #mailMainPage .mail-list-panel { display: flex; flex-direction: column; }
+  /* An open email replaces the list, as in Top-down. The ID above outranks the
+     base rule that hides the list, so without this the list stayed beside the
+     email and the email got only the right half (TestFlight, 2026-12-01). */
+  body.app-authed[data-controls="bottom"] #mailMainPage .mail-content:has(.mail-thread-panel:not([hidden])) .mail-list-panel { display: none; }
   body.app-authed[data-controls="bottom"] #mailMainPage .mail-list { display: flex; flex-direction: column-reverse; margin-top: auto; flex: 0 0 auto; }
   body.app-authed[data-controls="bottom"] #mailMainPage .mail-list-toolbar {
     order: 2;
