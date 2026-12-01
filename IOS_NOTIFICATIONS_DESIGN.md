@@ -180,6 +180,8 @@ Luke plans a significantly reworked version later. Nothing here needs preserving
 
 ## 6. Phase 2: native push (APNs) + connection alerts
 
+> **Built so far (2026-11-30, with calls — CALLS_DESIGN.md §2):** Luke's APNs key is made (Key ID `35K4XVA33U`, team-scoped, sandbox & production) and the four `APNS_*` secrets are in **Supabase Edge Function secrets**, not Netlify env vars. So the sender is the **`push` Supabase Edge Function** (`supabase/functions/push`: register / unregister / test / ring), not `_push.js`: its secrets work without a Netlify deploy. Migration `2026-11-30-push-apns.sql` (applied): `platform` ('web' | 'apns' | 'apns-voip'), `device_id`, `env`, `updated_at`, `tested_at`, `scheduled_through`; unique per (user, device, platform); anon revoked. The iPhone has its own small plugins instead of `@capacitor/push-notifications`: `CallCenter.swift` (alert token via AppDelegate, PushKit VoIP token, CallKit) with `LivePush` / `CallTest`; `push-device.js` uploads tokens only when they change. `aps-environment` = production in App.entitlements (CI checks it). **Still to do for Phase 2:** Settings › Notifications (Allow / categories / test — for now Allow and Send test live in Settings › Beta › Call Test), connection alerts (the Netlify hooks would call the `push` function), sign-out already removes the device's rows.
+
 **Apple / Xcode (Luke, about 15 minutes, one time)**
 1. Identifiers → `com.mrlukedevans.live` → enable **Push Notifications**.
 2. Keys → create an **APNs key** (.p8, downloads once). Note the Key ID and Team ID.

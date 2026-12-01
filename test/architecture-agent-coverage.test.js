@@ -43,6 +43,7 @@ const SHARED_FILES = {
   "stamped-lists.js": "state + sync: add/remove stamps for small union-merged lists (radio, Next Stop)",
   "settings-sync.js": "synced-settings stamps",
   "native-bridge.js": "Capacitor bridge",
+  "push-device.js": "notifications/push (shared infra): this iPhone's alert + VoIP push tokens, used by reminders and calls",
   "link-out.js": "the one hand-off to streaming apps, used by Watch and Scores (STREAMING_HANDOFF_DESIGN.md)",
   "out-catalog.js": "banks, stores, billers, papers, travel and maps opened through link-out.js, used by Finance, Shop, News, Calendar, Contacts and Explore (APP_LINKS_DESIGN.md)",
   "platform-capabilities.js": "platform detection",

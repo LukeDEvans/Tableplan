@@ -408,6 +408,23 @@ export function nativePhotoLibrary() {
   return _photoLibrary;
 }
 
+// Push tokens (LivePush plugin, CallCenter.swift; IOS_NOTIFICATIONS_DESIGN.md §6 and
+// CALLS_DESIGN.md §2): tokens() → { voip, alert, alertStatus, onMac }, requestAlerts()
+// → { granted, alert }. push-device.js uploads them. null in a browser or an older build.
+let _livePush;
+export function nativeLivePush() {
+  if (_livePush !== undefined) return _livePush;
+  try {
+    if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
+      _livePush = null;
+      return _livePush;
+    }
+    const p = registerPlugin("LivePush");
+    _livePush = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LivePush")) ? p : null;
+  } catch { _livePush = null; }
+  return _livePush;
+}
+
 // Call Test (CallTest plugin, CALLS_DESIGN.md §3 step 0): the native iOS call
 // screen (CallKit) for the throwaway call check — reportIncoming({ afterSecs, video,
 // name }), startOutgoing({ name, video }), connected(), end(), status() →

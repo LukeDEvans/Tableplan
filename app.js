@@ -72,7 +72,8 @@ import { proposeGoogleLinks, appCalendarIdForGoogle, buildSeveranceReport, googl
 import { gcalApi, loadGcalCache, saveGcalCache, buildEventsRequest, applyEventsResponse, cacheEntriesFor, reconcileGoogleLinks, readdAppCalendarId, panelRows as gcalPanelRows, feedEventsFor } from './calendar/google-client.js';
 import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './finance-review-gesture.js';
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { createPushDevice } from "./push-device.js";
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeLivePush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.js';
 import { reminderInstances, legacyReminderFolds, reminderSelectValue, reminderValueFromSelect, googleReminderKey, reminderDescription, normalizeReminderValue } from './calendar/reminders.js';
@@ -3454,6 +3455,7 @@ async function initializeApp() {
   refreshAllCalendarSources({ kinds: ["linked"] }); // boot: refresh the linked pipeline (ics refreshes on Plan-open)
   initGoogleCalendarSync(); // Google Calendar API: OAuth return, calendar discovery, 5-min refresh while visible
   initEventReminders(); // per-user reminders: prefs refresh, legacy fold, iPhone local notifications
+  initPushDevice(); // iPhone push tokens (alerts + call rings) → the push function, only when they change
   startReceiptScanQueue(); // scan and go: resend anything cut off, import receipts read meanwhile
   initAiChatPanel();
   initRecipeTimer();
@@ -4888,6 +4890,7 @@ async function toggleAuth() {
     purgeLocalFinanceTxnStore(); // same: drop the durable-transaction mirror (live-finance-txns IDB)
     purgeLocalPhotos();          // same: drop the device copy of Photos' records and thumbnails (live-photos IDB)
     await purgeLocalMessaging(messagingHeaders); // secure messages: remove this device from the account, delete its store and key
+    await forgetPushDevice(); // this iPhone stops getting this account's notifications and call rings
     await forgetPhotoSyncDevice(); // background photo sync stops on this iPhone
     await syncShareTokenForSession(false); // the iPhone Share Extension stops sending receipts for this account
     try {
@@ -20192,6 +20195,40 @@ function renderLinkTestPanel() {
 // the call; this only mounts it. Signaling uses a private Realtime channel for the
 // household (else just me), checked by doc_can_access (migrations/2026-11-29-call-test.sql).
 let callTestHandle = null;
+
+// iPhone push (IOS_NOTIFICATIONS_DESIGN.md §6, CALLS_DESIGN.md §2): push-device.js uploads
+// this iPhone's alert and VoIP tokens to the `push` Edge Function — only when one changes,
+// so an ordinary launch or return to the app sends nothing. No polling.
+let pushDeviceMem;
+function pushDevice() {
+  if (pushDeviceMem !== undefined) return pushDeviceMem;
+  const plugin = nativeLivePush();
+  pushDeviceMem = plugin ? createPushDevice({
+    plugin,
+    functionsUrl: () => `${supabaseBaseUrl()}/functions/v1`,
+    getToken: async () => authSession?.access_token || "",
+    userId: () => authSession?.user?.id || "",
+  }) : null;
+  return pushDeviceMem;
+}
+function initPushDevice() {
+  const dev = pushDevice();
+  if (!dev || !authSession?.access_token) return;
+  const run = () => dev.sync().catch((e) => console.warn("push sync:", e?.message || e));
+  run();
+  window.setTimeout(run, 8000); // the VoIP token can land a moment after launch
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") run(); });
+  // A ring answered while Liv was closed or on another page: open Call Test, which joins.
+  nativeCallTest()?.addListener?.("callEvent", (e) => {
+    if (e?.type === "answer" && !callTestHandle) openContextSettingsDialog("call-test");
+  });
+}
+async function forgetPushDevice() {
+  const dev = pushDevice();
+  if (!dev) return;
+  await Promise.race([dev.forget().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
+}
+
 function closeCallTest() {
   if (!callTestHandle) return;
   try { callTestHandle.destroy(); } catch { /* gone */ }
@@ -20214,6 +20251,7 @@ async function renderCallTestPanel() {
     openChannel: (topic, handlers) => openLiveDocChannel(topic, handlers),
     scope,
     native: nativeCallTest(),
+    push: pushDevice(),
     deviceLabel,
     escapeHtml,
     toast: (text) => showMailToast(text),
