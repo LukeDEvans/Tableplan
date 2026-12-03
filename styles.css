@@ -27718,8 +27718,8 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   body.app-authed[data-controls="bottom"] #planMainPage .plan-view-select:is(:focus, :focus-visible) { border-color: var(--window-border); }
   body.app-authed[data-controls="bottom"] #planMainPage #planTodayBtn { margin-right: auto; padding: 0 12px; }
   body.app-authed[data-controls="bottom"] #planMainPage :is(.plan-view-select, #planTodayBtn):hover { background-color: color-mix(in srgb, var(--accent-soft) 82%, #ffffff); }
-  /* Month view's day list: the header above the window names the selected
-     day, so the list has no date line or "+" of its own; each event is one
+  /* Month view's day list: the selected day is marked on the grid (the
+     header shows the month, 2026-12-02), so the list has no date line or "+" of its own; each event is one
      line — start time, then the title, cut with "…" — without calendar names
      or the repeat mark (tap a row for the rest). */
   body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist-head { display: none; }

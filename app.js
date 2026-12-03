@@ -9537,9 +9537,10 @@ function setWeekToolsMode(mode) {
     elements.weekLabel.removeAttribute("aria-label");
     elements.weekLabel.textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   } else if (mode === "plan") {
-    const dayLabel = planMonthHeaderDayLabel();
-    const shortLabel = dayLabel || planViewLabel("short");
-    const fullLabel = dayLabel || planViewLabel("full");
+    // Month view's header is the month's name in both layouts (Luke, 2026-12-02:
+    // the selected day is plain on the grid; a full date up top confused the page).
+    const shortLabel = planViewLabel("short");
+    const fullLabel = planViewLabel("full");
     elements.weekLabel.setAttribute("aria-label", fullLabel);
     elements.weekLabel.innerHTML =
       `<span class="plan-label-full" aria-hidden="true">${escapeHtml(fullLabel)}</span>` +
@@ -9552,17 +9553,6 @@ function setWeekToolsMode(mode) {
     const endOffset = activeAppArea === "do" ? 6 : 7;
     elements.weekLabel.textContent = formatWeekRange(currentWeek, endOffset);
   }
-}
-
-// Bottom-up layout, phone month view (Luke, 2026-11-30): the header over the
-// window names the selected day ("Monday, November 30") rather than just the
-// month, so the day list under it needn't repeat the date. "" otherwise.
-function planMonthHeaderDayLabel() {
-  if (document.body.dataset.controls !== "bottom" || planViewMode !== "month" || !planIsPhoneWidth()) return "";
-  const d = new Date(planMonthSelectedKey() + "T00:00:00");
-  if (Number.isNaN(d.getTime())) return "";
-  const sameYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
 function planViewLabel(format = "short") {
@@ -29384,8 +29374,6 @@ function renderPlanPage() {
   bindPlanSwipe(elements.planCalendar.querySelector("[data-plan-swipe]"));
   bindPlanEventDrag();
   if (planViewMode === "day" || planViewMode === "week") requestAnimationFrame(scrollPlanGridToNow);
-  // Bottom-up: the header names the selected day, which a re-render can move.
-  if (activeAppArea === "plan" && planMonthHeaderDayLabel()) setWeekToolsMode("plan");
 }
 
 // Coalesce bursts of render requests (e.g. several iCal calendars resolving at
@@ -30530,7 +30518,6 @@ function selectPlanMonthDay(key) {
     const events = getPlanEventsForRange(key, key).filter((e) => e.date === key);
     list.innerHTML = renderPlanMonthDayList(key, events, paydaysByDate(key, key)[key] || []);
   }
-  if (planMonthHeaderDayLabel()) setWeekToolsMode("plan"); // the header names the selected day
 }
 
 function planIsPhoneWidth() {
