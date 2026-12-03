@@ -27775,6 +27775,67 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   body.app-authed[data-controls="bottom"] #financePlannerGrid .fin-tab-body { padding-top: 10px; }
   body.app-authed[data-controls="bottom"] #financePlannerGrid .fin-tab-body[data-fin-tab-body="transactions"] { padding-top: 0; }
 
+  /* Meal Plan (2026-12-02 audit, following Finance): the day tabs and the
+     bell along the window's foot, the underline on their top edge. */
+  body.app-authed[data-controls="bottom"] [data-section="mealPrep"] #section-mealPrep { flex: 1 0 auto; display: flex; flex-direction: column; }
+  body.app-authed[data-controls="bottom"] [data-section="mealPrep"] #plannerGrid { flex: 1 0 auto; display: flex; flex-direction: column; gap: 8px; }
+  body.app-authed[data-controls="bottom"] [data-section="mealPrep"] .eat-top-row {
+    order: 99;
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+    margin-top: auto;
+    padding: 0 8px 4px;
+    background: var(--window-bg);
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  }
+  body.app-authed[data-controls="bottom"] [data-section="mealPrep"] .eat-top-row .day-tabs::after { bottom: auto; top: 0; }
+  body.app-authed[data-controls="bottom"] [data-section="mealPrep"] .eat-top-row .day-tab { border-bottom: 0; }
+
+  /* Shop (2026-12-02 audit, following Message): Checklist · List · Inventory
+     along the window's foot, the Add item bar just above them, the list above
+     that. The same tab row sits at the foot of Inventory. */
+  body.app-authed[data-controls="bottom"] #shopMainPage .shop-list-panel { padding-bottom: 0; }
+  body.app-authed[data-controls="bottom"] #shopMainPage .shop-list-panel > #groceryList { order: 1; }
+  body.app-authed[data-controls="bottom"] #shopMainPage .shop-list-panel > #groceryForm {
+    order: 2;
+    position: sticky;
+    bottom: 44px;
+    z-index: 6;
+    margin: auto -16px 0;
+    padding: 8px 16px;
+    background: var(--window-bg);
+    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  body.app-authed[data-controls="bottom"] #shopMainPage .shop-list-panel > #groceryStoreTabBar,
+  body.app-authed[data-controls="bottom"] #inventoryMainPage > #inventorySpaceTabBar {
+    order: 3;
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+    background: var(--window-bg);
+  }
+  body.app-authed[data-controls="bottom"] #shopMainPage .shop-list-panel > #groceryList:last-of-type { margin-bottom: 0; }
+  body.app-authed[data-controls="bottom"] #shopMainPage .shop-list-panel:not(:has(> #groceryForm:not([hidden]))) > #groceryStoreTabBar { margin-top: auto; }
+  body.app-authed[data-controls="bottom"] #inventoryMainPage > #inventorySpaceTabBar { margin-top: auto; }
+  body.app-authed[data-controls="bottom"] #inventoryMainPage.planner-column { padding-top: 0; }
+  body.app-authed[data-controls="bottom"] :is(#shopMainPage, #inventoryMainPage) .shop-space-tabs,
+  body.app-authed[data-controls="bottom"] #inventoryMainPage #inventorySpaceTabBar .watch-category-tabs {
+    border-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  }
+  body.app-authed[data-controls="bottom"] :is(#shopMainPage, #inventoryMainPage) .watch-category-tabs::after { bottom: auto; top: 0; }
+  body.app-authed[data-controls="bottom"] :is(#shopMainPage, #inventoryMainPage) .watch-category-tab { margin-bottom: 0; margin-top: -1px; }
+
+  /* Calendar at 360px (2026-12-02 audit): the bar's six controls squeezed the
+     view picker to "Mor"; tighter padding keeps "Month" whole. */
+  @media (max-width: 370px) {
+    body.app-authed[data-controls="bottom"] #planMainPage .plan-cal-toolbar { gap: 4px; }
+    body.app-authed[data-controls="bottom"] #planMainPage .plan-view-select { padding: 0 20px 0 7px; background-position: right 5px center; }
+    body.app-authed[data-controls="bottom"] #planMainPage #planTodayBtn { padding: 0 8px; }
+  }
+
   /* Search boxes in a page's bar wear the same ring as the square buttons
      beside them (Luke, 2026-11-30): Message, Listen and Watch. */
   body.app-authed[data-controls="bottom"] :is(#mailMainPage, #mediaMainPage) .mail-topbar .mail-search-wrap,
@@ -27900,6 +27961,9 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
      centred over the page name, under the window: the window's foot is
      where the pages' own bars now live (2026-11-30). */
   body.app-authed[data-controls="bottom"].has-bottom-dock .sync-status { bottom: calc(var(--bu-corner-bottom) + var(--bu-corner-h) - 12px); right: auto; left: 50%; transform: translateX(-50%); }
+  /* It sits on the window's edge, so it wears the window's colour as a pill
+     rather than the border running through the word (2026-12-02 audit). */
+  body.app-authed[data-controls="bottom"].has-bottom-dock .sync-status:not([data-status="failed"], [data-status="offline"]) { padding: 1px 8px; border-radius: 999px; background: var(--window-bg); }
   body.app-authed[data-controls="bottom"] .recipe-timer-widget { bottom: calc(var(--safe-bottom) + var(--bar-h) + 16px); }
 }
 /* ══ end Bottom-up layout ══ */

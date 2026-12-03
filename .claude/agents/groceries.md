@@ -217,3 +217,5 @@ you notice but don't fix to `ISSUES.md`.
 this domain's data shape, slot ids, tombstone keys or view rules, update write-tools.js and
 its tests (test/assistant-liv-mcp.test.js) in the same PR; then `npm run build:liv-mcp`
 and redeploy the liv-mcp Edge Function. DUET_CONNECTOR_DESIGN.md §5.
+
+**Bottom-up layout (2026-12-02 audit):** Shop's Checklist · List · Inventory tabs sit along the window's foot with the Add item bar just above them and the list above that (Message's arrangement); Inventory's tab row sits at its foot too. CSS only, in styles.css's Bottom-up block; `npm run qa:layouts` checks it.
