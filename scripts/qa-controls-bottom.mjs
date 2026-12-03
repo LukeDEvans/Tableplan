@@ -62,7 +62,7 @@ const goPage = async (btnId) => {
 const boxes = () => page.evaluate(() => {
   const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), h: Math.round(b.height) }; };
   const ws = document.querySelector(".workspace");
-  return { vh: innerHeight, dock: r(document.getElementById("bottomDock")), bar: r(document.querySelector(".topbar")), gear: r(document.getElementById("appMenuBtn")), workspace: r(ws), flipped: document.body.dataset.controls === "bottom" };
+  return { vh: innerHeight, dock: r(document.getElementById("bottomDock")), bar: r(document.querySelector(".topbar")), gear: r(document.getElementById("livBtn")), workspace: r(ws), flipped: document.body.dataset.controls === "bottom" };
 });
 
 const PAGES = [["meal", "titleMealPlanBtn"], ["calendar", "titlePlanBtn"], ["news", "titleNewsBtn"], ["finance", "titleFinanceBtn"], ["shop", "titleShopBtn"], ["watch", "titleWatchBtn"], ["listen", "titleListenBtn"],
@@ -158,7 +158,7 @@ await page.evaluate(() => { document.documentElement.style.removeProperty("--saf
 
 // Menus off the header open upward and stay on screen, clear of the dock.
 await goPage("titleMealPlanBtn");
-for (const [label, btn, menu] of [["settings", "appMenuBtn", "appMenu"], ["page", "pageTitleWrap", "pageTitleMenu"], ["tools", "utilitiesBtn", "utilitiesMenu"]]) {
+for (const [label, btn, menu] of [["page", "pageTitleWrap", "pageTitleMenu"], ["tools", "utilitiesBtn", "utilitiesMenu"]]) {
   await page.evaluate((id) => (id === "pageTitleWrap" ? document.getElementById("pageTitleBtn") : document.getElementById(id))?.click(), btn);
   await page.waitForTimeout(350);
   const m = await page.evaluate(([mid, bid]) => {
@@ -180,11 +180,11 @@ await page.waitForTimeout(600);
 await shot("30-home-bottom");
 
 const corners = await page.evaluate(() => {
-  const g = document.getElementById("appMenuBtn").getBoundingClientRect(), t = document.getElementById("utilitiesBtn").getBoundingClientRect();
+  const g = document.getElementById("livBtn").getBoundingClientRect(), t = document.getElementById("utilitiesBtn").getBoundingClientRect();
   const h = document.getElementById("homeMainPage");
   return { gearL: Math.round(g.left), toolsR: Math.round(innerWidth - t.right), gearB: Math.round(innerHeight - g.bottom), toolsB: Math.round(innerHeight - t.bottom), homeScroll: h ? h.scrollHeight - h.clientHeight : 0 };
 });
-check(Math.abs(corners.gearB - corners.toolsB) <= 2 && corners.gearB <= 24, "settings and tools sit low in the bottom corners", JSON.stringify(corners));
+check(Math.abs(corners.gearB - corners.toolsB) <= 2 && corners.gearB <= 24, "Liv and tools sit low in the bottom corners", JSON.stringify(corners));
 check(corners.homeScroll <= 2, "landing page needs no vertical scroll", JSON.stringify(corners));
 
 // Back to normal.

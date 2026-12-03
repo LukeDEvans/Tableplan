@@ -6,7 +6,7 @@ import * as clock from "../clock-model.js";
 import { normalizeSong, addToHistory, createSongRecognizer, shazamKitAdapter } from "../song-recognizer.js";
 import { suggestDestination, scanDocumentName, recognizedText } from "../scan-route.js";
 import { searchParts, searchResultsHtml } from "../liv-search.js";
-import { visibleUtilityItems, UTILITY_ITEMS } from "../utilities-ui.js";
+import { visibleUtilityItems, UTILITY_ITEMS, utilityTilesHtml, utilityIcon } from "../utilities-ui.js";
 
 const sum = (p) => p.split("").reduce((a, b) => a + Number(b), 0);
 
@@ -145,8 +145,18 @@ describe("liv search", () => {
 
 describe("utilities menu", () => {
   it("keeps the agreed order and hides phone-only tools on a laptop", () => {
-    expect(UTILITY_ITEMS.map((i) => i.label)).toEqual(["Chat with Liv", "Scan", "Camera", "Shazam", "Calculator", "Clock", "Wallet"]);
-    expect(visibleUtilityItems({}).map((i) => i.id)).toEqual(["chat", "scan", "calculator", "clock", "wallet"]);
-    expect(visibleUtilityItems({ camera: true, shazam: true }).length).toBe(7);
+    // Chat with Liv has its own button (where Settings was); Profile and Settings
+    // moved in as tiles (Luke, 2026-12-03).
+    expect(UTILITY_ITEMS.map((i) => i.label)).toEqual(["Scan", "Camera", "Shazam", "Calculator", "Clock", "Wallet", "Profile", "Settings"]);
+    expect(visibleUtilityItems({}).map((i) => i.id)).toEqual(["scan", "calculator", "clock", "wallet", "profile", "settings"]);
+    expect(visibleUtilityItems({ camera: true, shazam: true }).length).toBe(8);
+  });
+  it("draws every tile with an icon and a label", () => {
+    const html = utilityTilesHtml(visibleUtilityItems({ camera: true, shazam: true }));
+    expect((html.match(/class="utility-tile"/g) || []).length).toBe(8);
+    for (const it of UTILITY_ITEMS) {
+      expect(utilityIcon(it.id)).toMatch(/<svg[^>]*>.+<\/svg>/);
+      expect(html).toContain(`<span class="utility-tile-label">${it.label}</span>`);
+    }
   });
 });

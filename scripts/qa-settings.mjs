@@ -121,7 +121,7 @@ for (const label of ["Assistant", "AI Action Log"]) {
 // Mail › Automation (was Settings › Mail AI): opens from Mail's gear menu; no long
 // write-ups in the list; each (i) opens one in a small window.
 await visit("mail");
-await page.evaluate(() => { document.getElementById("appMenuBtn")?.click(); document.getElementById("menuMailAutomationBtn")?.click(); });
+await page.evaluate(() => { document.getElementById("utilitiesBtn")?.click(); document.getElementById("menuMailAutomationBtn")?.click(); });
 await page.waitForTimeout(250);
 const autoTitle = await page.evaluate(() => document.getElementById("contextSettingsDialog")?.open && document.getElementById("contextSettingsTitle")?.textContent);
 check(autoTitle === "Automation", "Mail gear › Automation opens the Mail AI switches", String(autoTitle));
@@ -193,14 +193,14 @@ check(groupKeys.includes("plan,do") && groupKeys.includes("mail,contacts") && gr
 const pages = ["eat", "shop", "inventory", "plan", "news", "media", "watch", "recreate", "sweat", "finance", "contacts"];
 for (const p of pages) {
   await visit(p);
-  await page.evaluate(() => document.getElementById("appMenuBtn")?.click());
+  await page.evaluate(() => document.getElementById("utilitiesBtn")?.click());
   await page.waitForTimeout(100);
   const items = await page.evaluate(() => [...document.querySelectorAll("#appMenu > button")].filter((b) => !b.hidden).map((b) => ({ id: b.id, label: b.textContent.trim() })));
-  await page.evaluate(() => document.getElementById("appMenuBtn")?.click());
+  await page.evaluate(() => document.getElementById("utilitiesBtn")?.click());
   for (const { id, label } of items) {
     if (["menuUserBtn", "generalSettingsMenuBtn", "menuContactsExportBtn", "menuContactsImportBtn"].includes(id)) continue;
     const before = errors.length;
-    await page.evaluate(() => document.getElementById("appMenuBtn")?.click());
+    await page.evaluate(() => document.getElementById("utilitiesBtn")?.click());
     await page.waitForTimeout(80);
     await page.evaluate((i) => document.getElementById(i)?.click(), id);
     await page.waitForTimeout(300);
@@ -215,10 +215,10 @@ for (const p of pages) {
 // Receipts and Price History and drops Checklist; News keeps only Sync Settings.
 const menuFor = async (p) => {
   await visit(p);
-  await page.evaluate(() => document.getElementById("appMenuBtn")?.click());
+  await page.evaluate(() => document.getElementById("utilitiesBtn")?.click());
   await page.waitForTimeout(100);
   const items = await page.evaluate(() => [...document.querySelectorAll("#appMenu > button")].filter((b) => !b.hidden).map((b) => b.textContent.trim()).filter((t) => !["User Profile", "Settings"].includes(t)));
-  await page.evaluate(() => document.getElementById("appMenuBtn")?.click());
+  await page.evaluate(() => document.getElementById("utilitiesBtn")?.click());
   return items;
 };
 // Finance gear menu gained Bank Link and Alerts (2026-11-23); News gained Scores (2026-11-20).
@@ -280,7 +280,7 @@ await page.waitForTimeout(200);
 await openGeneral();
 await page.evaluate(() => { document.getElementById("contextSettingsDialog").close(); });
 await visit("news");
-await page.evaluate(() => { document.getElementById("appMenuBtn")?.click(); document.getElementById("menuReadSyncBtn")?.click(); });
+await page.evaluate(() => { document.getElementById("utilitiesBtn")?.click(); document.getElementById("menuReadSyncBtn")?.click(); });
 await page.waitForTimeout(300);
 const sync = await page.evaluate(() => { const b = document.getElementById("contextSettingsBody"); return { cookies: b.querySelectorAll("input[type=password]").length, text: b.innerText.trim() }; });
 check(sync.cookies === 0 && !/cookie/i.test(sync.text) && sync.text.length > 0, "News › Sync Settings has no subscriber cookies", JSON.stringify(sync));
@@ -289,7 +289,7 @@ await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) 
 // Watch (2026-10-15): Streaming Services looks like Sync Settings (rows, status,
 // one button, (i)); Theaters has a search box and "+", no Watch Tabs, no URL box.
 await visit("watch");
-await page.evaluate(() => { document.getElementById("appMenuBtn")?.click(); document.getElementById("menuWatchServicesBtn")?.click(); });
+await page.evaluate(() => { document.getElementById("utilitiesBtn")?.click(); document.getElementById("menuWatchServicesBtn")?.click(); });
 await page.waitForTimeout(250);
 const svc = await page.evaluate(() => {
   const b = document.getElementById("contextSettingsBody");
@@ -301,7 +301,7 @@ const svc = await page.evaluate(() => {
   return { title: document.getElementById("contextSettingsTitle")?.textContent, rows: b.querySelectorAll(".sync-context-field").length, info: !!b.querySelector("[data-settings-info]"), before, after };
 });
 check(svc.title === "Streaming Services" && svc.rows > 5 && svc.info && svc.before !== svc.after, "Watch › Streaming Services: Sync-Settings rows with an (i), Add/Remove toggles", JSON.stringify(svc));
-await page.evaluate(() => { document.getElementById("contextSettingsDialog").close(); document.getElementById("appMenuBtn")?.click(); document.getElementById("menuWatchTheatersBtn")?.click(); });
+await page.evaluate(() => { document.getElementById("contextSettingsDialog").close(); document.getElementById("utilitiesBtn")?.click(); document.getElementById("menuWatchTheatersBtn")?.click(); });
 await page.waitForTimeout(250);
 const th = await page.evaluate(() => {
   const b = document.getElementById("contextSettingsBody");

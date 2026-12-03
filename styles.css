@@ -1257,18 +1257,6 @@ svg {
   height: 29px;
 }
 
-.brand-mark .directory-mark-icon {
-  display: none;
-}
-
-.brand-mark.is-directory .settings-mark-icon {
-  display: none;
-}
-
-.brand-mark.is-directory .directory-mark-icon {
-  display: block;
-}
-
 .page-title-wrap {
   position: relative;
   z-index: 60;
@@ -1559,53 +1547,123 @@ h3 {
   .auth-profile-btn:hover { background: var(--accent-dark); }
 }
 
-/* Utilities menu (UTILITIES_MENU_DESIGN.md): the settings menu's look, anchored
-   right, one line per item (decision 10). */
+/* Tools panel (UTILITIES_MENU_DESIGN.md §13, Luke 2026-12-03): tool tiles four
+   to a row — an icon with a small label under it — then the page's own settings
+   (the old Settings menu) under a small heading. Anchored right. */
 .app-menu.utilities-menu {
   left: auto;
   right: 0;
   z-index: 60;
+  display: block;
+  width: min(312px, calc(100vw - 28px));
+  min-width: 0;
+  padding: 12px 10px 10px;
 }
-.utilities-menu button {
-  min-height: 44px;
-  padding: 0 14px;
+.app-menu.utilities-menu[hidden] { display: none; }
+.utilities-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 4px;
 }
-.utilities-btn {
-  touch-action: none;
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
+.app-menu .utility-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: center;
+  white-space: normal;
+  cursor: pointer;
 }
+.utility-tile-icon {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--on-accent, #fffaf0);
+}
+.utility-tile-icon svg { width: 26px; height: 26px; }
+.utility-tile-label {
+  max-width: 100%;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.app-menu .utility-tile:hover,
+.app-menu .utility-tile:focus-visible { background: transparent; outline: none; }
+.app-menu .utility-tile:hover .utility-tile-icon,
+.app-menu .utility-tile:focus-visible .utility-tile-icon,
+.app-menu .utility-tile:active .utility-tile-icon { background: var(--accent-dark); }
+.utilities-settings-wrap {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.utilities-settings-wrap[hidden] { display: none; }
+.utilities-settings-title {
+  margin: 0 0 2px;
+  padding: 0 10px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.utilities-settings { display: grid; }
+.utilities-settings > button[hidden] { display: none; }
 .auth-profile-btn.utilities-btn svg {
   width: 22px;
   height: 22px;
   fill: currentColor;
   stroke: none;
-  grid-area: 1 / 1;
-  transition: opacity 0.18s ease, transform 0.18s ease;
 }
-.utilities-btn .utilities-wave { opacity: 0; transform: scale(0.6); }
-/* Hold to talk: the nine dots become a moving sound wave. */
-.utilities-btn.is-talking { background: var(--accent-dark); }
-.utilities-btn.is-talking .utilities-dots { opacity: 0; transform: scale(0.6); }
-.utilities-btn.is-talking .utilities-wave { opacity: 1; transform: scale(1); }
-.utilities-btn.is-talking .utilities-wave rect {
+
+/* The Liv button, where Settings was (Luke, 2026-12-03): tap = Chat with Liv,
+   press and hold = talk. Liv's portrait in the theme's colours; her speech marks
+   pulse while she listens. */
+.liv-btn {
+  overflow: hidden;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.brand-mark.liv-btn svg.liv-mark {
+  width: 100%;
+  height: 100%;
+}
+.liv-mark .liv-face { fill: currentColor; }
+.liv-mark .liv-spark {
+  fill: var(--liv-spark, #f3c145);
+  /* A rim in the theme's darker accent keeps the gold marks visible on the
+     themes whose accent is itself gold. */
+  stroke: var(--accent-dark);
+  stroke-width: 22;
+  paint-order: stroke;
   transform-box: fill-box;
-  transform-origin: center;
-  animation: utilities-wave 0.9s ease-in-out infinite;
+  transform-origin: left center;
+  transition: opacity 0.18s ease;
 }
-.utilities-btn.is-talking .utilities-wave rect:nth-child(2) { animation-delay: -0.15s; }
-.utilities-btn.is-talking .utilities-wave rect:nth-child(3) { animation-delay: -0.3s; }
-.utilities-btn.is-talking .utilities-wave rect:nth-child(4) { animation-delay: -0.45s; }
-.utilities-btn.is-talking .utilities-wave rect:nth-child(5) { animation-delay: -0.6s; }
-.utilities-btn.is-cancelling { background: var(--muted); }
-.utilities-btn.is-cancelling .utilities-wave rect { animation: none; }
-@keyframes utilities-wave {
-  0%, 100% { transform: scaleY(0.45); }
-  50% { transform: scaleY(1); }
+.liv-btn.is-talking { background: var(--accent-dark); }
+.liv-btn.is-talking .liv-spark { animation: liv-speak 0.8s ease-in-out infinite; }
+.liv-btn.is-talking .liv-spark:nth-of-type(3) { animation-delay: -0.2s; }
+.liv-btn.is-talking .liv-spark:nth-of-type(4) { animation-delay: -0.4s; }
+.liv-btn.is-cancelling { background: var(--muted); }
+.liv-btn.is-cancelling .liv-spark { animation: none; opacity: 0.35; }
+@keyframes liv-speak {
+  0%, 100% { transform: scale(0.55); opacity: 0.55; }
+  50% { transform: scale(1.25); opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .utilities-btn.is-talking .utilities-wave rect { animation: none; }
+  .liv-btn.is-talking .liv-spark { animation: none; }
 }
 
 .auth-profile-btn svg {

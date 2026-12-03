@@ -107,7 +107,7 @@ import { captureBefore, captureAfter, canUndo, buildUndo } from './assistant-und
 import { computeSuggestions, pruneDismissed } from './assistant-suggestions.js';
 import { buildIndex as buildSearchIndex, toSearchDocsForViews, search as searchIndexQuery } from './search-index.js';
 import { searchParts, searchResultsHtml } from './liv-search.js';
-import { bindUtilitiesMenu, openScanDestinationSheet } from './utilities-ui.js';
+import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet } from './utilities-ui.js';
 import { SCAN_DESTINATIONS, suggestDestination, recognizedText, scanDocumentName } from './scan-route.js';
 import { normalizeCards, walletApps } from './wallet-model.js';
 import { createSongRecognizer, shazamKitAdapter, addToHistory as addSongToHistory } from './song-recognizer.js';
@@ -1179,6 +1179,10 @@ const elements = {
   menuUserBtn: document.querySelector("#menuUserBtn"),
   utilitiesBtn: document.querySelector("#utilitiesBtn"),
   utilitiesMenu: document.querySelector("#utilitiesMenu"),
+  utilitiesGrid: document.querySelector("#utilitiesGrid"),
+  utilitiesSettingsWrap: document.querySelector("#utilitiesSettingsWrap"),
+  utilitiesSettingsTitle: document.querySelector("#utilitiesSettingsTitle"),
+  livBtn: document.querySelector("#livBtn"),
   receiptScannerCameraInput: document.querySelector("#receiptScannerCameraInput"),
   receiptScannerPhotoInput: document.querySelector("#receiptScannerPhotoInput"),
   profileDialog: document.querySelector("#profileDialog"),
@@ -1253,7 +1257,6 @@ const elements = {
   homeMainPage: document.querySelector("#homeMainPage"),
   homeEatBtn: document.querySelector("#homeEatBtn"),
   homeWatchBtn: document.querySelector("#homeWatchBtn"),
-  appMenuBtn: document.querySelector("#appMenuBtn"),
   appMenu: document.querySelector("#appMenu"),
   openMealPlanBtn: document.querySelector("#openMealPlanBtn"),
   recipeSearch: document.querySelector("#recipeSearch"),
@@ -2778,8 +2781,9 @@ function bindEvents() {
     lockDevBtn.addEventListener("click", signInLocalDev);
   }
   elements.hydrationContinueBtn?.addEventListener("click", hideHydrationOverlay);
-  elements.appMenuBtn.addEventListener("click", handleAppMenuButtonClick);
-  elements.appMenu.addEventListener("click", (event) => event.stopPropagation());
+  // Settings' old corner holds the Liv button now (Luke, 2026-12-03); the
+  // settings list lives in the tools panel (bindUtilitiesMenuButton).
+  bindLivButton();
   elements.pageTitleBtn.addEventListener("click", togglePageTitleMenu);
   elements.pageTitleMenu.addEventListener("click", (event) => event.stopPropagation());
   // Both page menus: the group headings open like an accordion (page-groups.js),
@@ -19233,17 +19237,7 @@ function updatePageVisibilityControls() {
 }
 
 function updateTopLeftNavigation() {
-  elements.appMenuBtn.classList.remove("is-directory");
-  elements.appMenuBtn.title = "Settings";
-  elements.appMenuBtn.setAttribute("aria-label", "Settings");
-  elements.appMenuBtn.setAttribute("aria-expanded", String(!elements.appMenu.hidden));
   updateSettingsMenuOptions();
-}
-
-// Always the menu: "User" sits at its top on every page, so pages with no
-// page-specific settings show just User + Settings.
-function handleAppMenuButtonClick(event) {
-  toggleAppMenu(event);
 }
 
 // ── Utilities menu (UTILITIES_MENU_DESIGN.md) ───────────────────────────────
@@ -19257,13 +19251,14 @@ function bindUtilitiesMenuButton() {
   utilitiesMenu = bindUtilitiesMenu({
     button: elements.utilitiesBtn,
     menu: elements.utilitiesMenu,
+    grid: elements.utilitiesGrid,
+    settings: elements.appMenu,
+    onOpen: refreshToolsSettingsList,
     capabilities: utilityCapabilities,
     closeOtherMenus: () => closeFloatingMenus(),
     actions: {
-      talkStart: () => startLivTalk({ hold: true }),
-      talkEnd: () => finishLivTalk(),
-      talkCancel: () => cancelLivTalk(),
-      chat: () => openAiPanel(false),
+      profile: () => elements.menuUserBtn.click(),
+      settings: () => elements.generalSettingsMenuBtn.click(),
       // Scan opens the scanner straight away (Luke, 2026-11-20); with no document
       // camera (the laptop, the web) it opens the photo picker instead.
       scan: () => (nativeDocumentScanner() ? openScanCamera() : elements.receiptScannerPhotoInput.click()),
@@ -19285,6 +19280,20 @@ function bindUtilitiesMenuButton() {
 }
 function closeUtilitiesMenu() {
   utilitiesMenu?.close();
+}
+
+// The Liv button (top-left; bottom-left in Bottom-up): tap → Chat with Liv,
+// press and hold → talk to Liv (her speech marks pulse while she listens).
+function bindLivButton() {
+  bindHoldToTalk({
+    button: elements.livBtn,
+    label: "Chat with Liv — hold to talk",
+    beforeHold: () => closeFloatingMenus(),
+    onTap: () => { closeFloatingMenus(); openAiPanel(false); },
+    talkStart: () => startLivTalk({ hold: true }),
+    talkEnd: () => finishLivTalk(),
+    talkCancel: () => cancelLivTalk(),
+  });
 }
 
 // The iPhone's own camera; photos and videos go to the library, and from there
@@ -19746,22 +19755,26 @@ async function recognizeReceiptText(blobs) {
   } catch { return null; }
 }
 
-function toggleAppMenu(event) {
-  event.stopPropagation();
-  const willOpen = elements.appMenu.hidden;
-  closeFolderMenu();
+// The settings list sits in the tools panel since 2026-12-03, so closing "the
+// app menu" (every settings item does on its way to its window) closes the panel.
+function closeAppMenu() {
+  closeUtilitiesMenu();
   closeDirectorySubmenus();
-  closePageTitleMenu();
-  closeWeekJumpMenu();
-  updateSettingsMenuOptions();
-  elements.appMenu.hidden = !willOpen;
-  elements.appMenuBtn.setAttribute("aria-expanded", String(willOpen));
 }
 
-function closeAppMenu() {
-  elements.appMenu.hidden = true;
-  elements.appMenuBtn.setAttribute("aria-expanded", "false");
-  closeDirectorySubmenus();
+// Before the tools panel shows: the page's own settings under the tiles. Profile
+// and Settings are tiles, so they're left out of the list; with nothing else for
+// this page the list (and its heading) hides.
+function refreshToolsSettingsList() {
+  updateSettingsMenuOptions();
+  elements.menuUserBtn.hidden = true;
+  elements.generalSettingsMenuBtn.hidden = true;
+  const any = [...elements.appMenu.querySelectorAll(":scope > button")].some((b) => !b.hidden);
+  if (elements.utilitiesSettingsWrap) elements.utilitiesSettingsWrap.hidden = !any;
+  if (elements.utilitiesSettingsTitle) {
+    const page = elements.pageTitleText?.textContent?.trim();
+    elements.utilitiesSettingsTitle.textContent = page && !elements.pageTitleWrap?.hidden ? page : "This page";
+  }
 }
 
 function updateSettingsMenuOptions() {
@@ -21925,7 +21938,7 @@ function closeFloatingMenusOnPageScroll(event) {
   if (elements.weekJumpMenu?.contains(event.target)) return;
   if (Date.now() - pageTitleMenuOpenedAt < PAGE_MENU_SCROLL_GRACE_MS) return;
   // Scrolling inside a menu (a long Watch tab list) isn't a page scroll.
-  if (event.target instanceof Element && event.target.closest(".folder-context-menu")) return;
+  if (event.target instanceof Element && event.target.closest(".folder-context-menu, .utilities-menu")) return;
   const startMenu = document.getElementById("groceryRangeStartMenu");
   const endMenu = document.getElementById("groceryRangeEndMenu");
   if (startMenu?.contains(event.target) || endMenu?.contains(event.target)) return;
