@@ -10,3 +10,4 @@ Each entry: what shipped · PR · post-deploy steps.
 
 ---
 
+- **AMiON shifts at the right time on the iPhone** · PR (claude/ics-timezone) · client only — **TestFlight fixes it; no Netlify deploy needed** (the website already sent the zone). The iPhone app called the calendar function without the viewer's time zone, so AMiON times came back in UTC (1–5p showed 7–11p). Luke (iPhone, new TestFlight build): Calendar shows Marijane's Dec 3 shift at 1–5p.
