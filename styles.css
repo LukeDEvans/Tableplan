@@ -14138,6 +14138,18 @@ body[data-theme="dark"] .watch-provider-link:hover {
 /* "Show on Meal Plan": label left, house toggle right (sized back up from the
    .plan-todo-toggle checkbox rule this row otherwise inherits). */
 .plan-cal-mealplan-toggle { justify-content: space-between; font-weight: 600; }
+/* Combined calendars: a calendar's links (CALENDAR_COMBINE_DESIGN.md, 2026-12-02). */
+.plan-cal-links { display: grid; gap: 6px; }
+.plan-cal-links .info-head { margin: 2px 0 0; }
+.plan-cal-links-title { margin: 0; font-size: 0.88rem; }
+.plan-cal-link-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.plan-cal-link-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.9rem; }
+.plan-cal-link-state { flex: 0 0 auto; font-size: 0.75rem; font-weight: 700; color: var(--muted); }
+.plan-cal-link-state.is-ended { color: var(--tomato); }
+.plan-cal-link-remove { flex: 0 0 auto; width: 30px; height: 30px; }
+.plan-cal-link-add { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.plan-cal-link-add input { flex: 1 1 auto; min-width: 0; }
+.plan-cal-link-add :is(button) { flex: 0 0 auto; }
 .plan-cal-mealplan-toggle input.live-toggle { width: 36px; height: 20px; }
 .plan-cal-delete-btn {
   border: none; background: none; color: #c62828; font: inherit; font-weight: 600;

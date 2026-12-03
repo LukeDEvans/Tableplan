@@ -57,6 +57,7 @@ import { SPEED_MIN, SPEED_MAX, snapPlaybackSpeed, stepPlaybackSpeed, formatSpeed
 import { unionById as syncUnionById, unionStrings as syncUnionStrings, unionByKey as syncUnionByKey, mergeTombstones, effectiveTombstones, tombstoneIdsFor, addTombstone, removeTombstone, computeDirtySections, settledSectionsAfterLoad, writeDirtySections, changedSectionRowIds, resumeCheckDue } from './state-sync.js';
 import { normalizeRecurrence, expandRecurringOccurrences, planNthOccurrenceDate } from './calendar/recurrence.js';
 import { shortTimeRange } from "./calendar/time-label.js";
+import { combineFeedEvents, uncombineEvent, linkState, defaultLinkLabel } from "./calendar/combine.js";
 import { normalizePlanEvents } from './calendar/model.js';
 import { wirePageGroups, syncPageGroups, openPageGroup, groupForArea, setFlatPageGroups } from './page-groups.js';
 import { VIEW_TOGGLE_SECTIONS, scopeForView, scopesForSection, rowIdForScope, upgradeShadowStore, layerViewsFor, VIEW_LABELS, availableViews, startingView, stepView, swipeStep, viewHasPage, viewForPage, isFlatView, splitViewHash, viewHash, primaryView, cleanViewDisplayPrefs, displayPrefsForView, MIRROR_SCOPES_FIELD, mirrorScopeStamp, resolveBootScopes, ROW_RESET_SECTIONS, applyRowReset, listenHomeScope } from './views.js';
@@ -3489,6 +3490,7 @@ async function initializeApp() {
   initDoPlannerDelegation();
   initTasksPageDelegation();
   initPlanCalListDelegation();
+  bindPlanCalLinks();
   initPlanEventDetail();
   initPodcastEpisodeListDelegation();
   initEpisodeContextMenu();
@@ -4396,6 +4398,11 @@ function setupDiagnostics() {
     openExerciseForQa: () => { if (!localDevMode) return null; showPlayApp(); return true; },
     healthInboxForQa: () => { if (!localDevMode) return null; openHealthInbox(); return true; },
     billsSeedForQa: (bills) => { if (!localDevMode) return null; state.financeRecurring = bills; planAppDataIndex = null; planRangeCache.clear(); return true; },
+    // Combined calendars QA (scripts/qa-calendar-combine.mjs).
+    openAddPlanCalendarForQa: () => { if (!localDevMode) return null; openAddPlanCalDialog(); return true; },
+    openEditPlanCalendarForQa: (id) => { if (!localDevMode) return null; openEditCalDialog(id); return true; },
+    planCalendarsForQa: () => (localDevMode ? (state.planCalendars || []).map((c) => ({ id: c.id, name: c.name, url: c.url, moreLinks: c.moreLinks || [] })) : null),
+    planEventsDetailForQa: (a, b) => (localDevMode ? getPlanEventsForRange(a, b).map((e) => ({ date: e.date, title: e.title, startTime: e.startTime, endTime: e.endTime, notes: e.notes || "", calendarName: e.calendarName || "" })) : null),
     planSeedForQa: (events) => { if (!localDevMode) return null; state.planEvents = events; planRangeCache.clear(); persist(); return true; },
     planEventsInRangeForQa: (a, b) => (localDevMode ? getPlanEventsForRange(a, b).map((e) => ({ id: e.id, title: e.title, source: e.source, layerView: e.layerView || null })) : null),
     setLayerForQa: (view, on) => { if (!localDevMode) return null; setPlanLayer(view, on); return true; },
@@ -29268,10 +29275,20 @@ function planNthWeekdayInfo(d) {
 function normalizePlanCalendars(calendars) {
   return Array.isArray(calendars) ? calendars.map((c) => {
     const url = String(c?.url || "").trim();
+    // Combined calendars (CALENDAR_COMBINE_DESIGN.md, 2026-12-02): links beyond
+    // the first, each { id, url, label, addedAt }; https only, no repeats.
+    const seenLinks = new Set([url]);
+    const moreLinks = (Array.isArray(c?.moreLinks) ? c.moreLinks : []).map((l) => ({
+      id: String(l?.id || createId("cal-link")),
+      url: String(l?.url || "").trim(),
+      label: String(l?.label || "").trim().slice(0, 60),
+      addedAt: l?.addedAt || null
+    })).filter((l) => /^https:\/\//i.test(l.url) && !seenLinks.has(l.url) && seenLinks.add(l.url));
     return {
       id: c?.id || createId("plan-cal"),
       name: String(c?.name || "Calendar").trim(),
       url,
+      ...(url && moreLinks.length ? { moreLinks } : {}),
       color: String(c?.color || PLAN_COLORS[0]),
       enabled: c?.enabled !== false,
       lastFetched: c?.lastFetched || null,
@@ -31846,6 +31863,82 @@ function closePlanSidebar() {
 // edited (null = adding).
 let planCalDialogEditId = null;
 
+// ── Combined calendars: the Links list (CALENDAR_COMBINE_DESIGN.md) ──────────
+// Editing a subscribed calendar lists every link (the first is the calendar's
+// `url`, the rest `moreLinks`); adding one shows "More links" once the first
+// link is typed. Each link fetches separately; the calendar shows them merged.
+let planCalDialogLinks = [];
+let planCalDialogListMode = false; // editing a subscribed calendar: the list holds every link
+function planCalDialogEditingLinks() { return Boolean(planCalDialogEditId) && planCalDialogListMode; }
+function renderPlanCalLinks() {
+  const box = document.getElementById("planCalLinks");
+  if (!box) return;
+  const editingLinks = planCalDialogEditingLinks();
+  const firstTyped = elements.planNewCalUrl.value.trim();
+  elements.planNewCalUrl.hidden = editingLinks;
+  const show = editingLinks || (!planCalDialogEditId && firstTyped && !isGoogleCalendarUrl(firstTyped));
+  box.hidden = !show;
+  if (!show) return;
+  const calId = planCalDialogEditId;
+  const rows = planCalDialogLinks.map((l, i) => {
+    const ended = calId && planLinkState(calId, l.id) === "ended";
+    const failing = calId && !ended && planLinkState(calId, l.id) === "failing";
+    return `<div class="plan-cal-link-row">
+      <span class="plan-cal-link-name" title="${escapeHtml(l.url)}">${escapeHtml(l.label || defaultLinkLabel(l.url, i))}</span>
+      ${ended ? `<span class="plan-cal-link-state is-ended">Ended</span>` : failing ? `<span class="plan-cal-link-state">Not answering</span>` : ""}
+      <button type="button" class="icon-btn plan-cal-link-remove" data-plan-cal-link-remove="${escapeHtml(l.id)}" aria-label="Remove this link">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>`;
+  }).join("");
+  box.innerHTML = `${infoHeading({ tag: "h4", cls: "plan-cal-links-title", title: editingLinks ? "Links" : "More links", id: "plan-cal-links",
+      text: "Add every link for the same schedule — each new AMiON calendar, say. The calendar shows them as one: an event in two links shows once, and when links disagree both copies show, marked ⚠. A link that stops working, or has nothing coming up, is marked Ended so you can remove it." })}
+    ${rows}
+    <div class="plan-cal-link-add">
+      <input type="url" id="planCalLinkInput" class="plan-title-input" placeholder="Add a link" autocomplete="off" />
+      <button type="button" class="secondary-btn" id="planCalLinkPaste">Paste</button>
+      <button type="button" class="icon-btn" id="planCalLinkAdd" aria-label="Add link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    </div>`;
+}
+function addPlanCalDialogLink(raw) {
+  const url = String(raw || "").trim().replace(/^webcal:\/\//i, "https://");
+  if (!/^https:\/\/\S+$/i.test(url)) { showMailToast("That doesn't look like a calendar link."); return false; }
+  if (isGoogleCalendarUrl(url)) { showMailToast("Google calendars can't be combined yet — add it as its own calendar."); return false; }
+  const all = [...(planCalDialogEditingLinks() ? [] : [elements.planNewCalUrl.value.trim()]), ...planCalDialogLinks.map((l) => l.url)];
+  if (all.includes(url)) { showMailToast("That link is already here."); return false; }
+  planCalDialogLinks.push({ id: createId("cal-link"), url, label: "", addedAt: new Date().toISOString() });
+  renderPlanCalLinks();
+  return true;
+}
+function bindPlanCalLinks() {
+  const box = document.getElementById("planCalLinks");
+  if (!box || box.dataset.bound) return;
+  box.dataset.bound = "1";
+  box.addEventListener("click", async (e) => {
+    const rm = e.target.closest("[data-plan-cal-link-remove]");
+    if (rm) { planCalDialogLinks = planCalDialogLinks.filter((l) => l.id !== rm.dataset.planCalLinkRemove); renderPlanCalLinks(); return; }
+    if (e.target.closest("#planCalLinkAdd")) { const input = document.getElementById("planCalLinkInput"); if (addPlanCalDialogLink(input?.value)) input.value = ""; return; }
+    if (e.target.closest("#planCalLinkPaste")) {
+      try { addPlanCalDialogLink(await navigator.clipboard.readText()); }
+      catch { showMailToast("Couldn't read the clipboard — paste into the box instead."); }
+    }
+  });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.id === "planCalLinkInput") { e.preventDefault(); if (addPlanCalDialogLink(e.target.value)) e.target.value = ""; }
+  });
+  elements.planNewCalUrl.addEventListener("input", () => { if (!planCalDialogEditingLinks()) renderPlanCalLinks(); });
+}
+// The links to save: [first, ...more], from the list when editing a subscribed
+// calendar, else the URL box plus any added below it.
+function planCalDialogSavedLinks() {
+  const list = planCalDialogEditingLinks()
+    ? planCalDialogLinks
+    : [{ id: "main", url: elements.planNewCalUrl.value.trim(), label: "" }, ...planCalDialogLinks].filter((l) => l.url);
+  if (!list.length) return { url: "", moreLinks: [] };
+  const [first, ...rest] = list;
+  return { url: first.url, moreLinks: rest.map((l) => ({ id: l.id === "main" ? createId("cal-link") : l.id, url: l.url, label: l.label || "", addedAt: l.addedAt || null })) };
+}
+
 function setPlanCalDialogMode(editing) {
   const titleEl = document.getElementById("planCalDialogTitle");
   if (titleEl) titleEl.textContent = editing ? "Edit Calendar" : "Add Calendar";
@@ -31876,10 +31969,13 @@ function openAddPlanCalDialog() {
   planCalDialogEditId = null;
   const used = usedCalendarColors();
   elements.planNewCalName.value = "";
+  planCalDialogLinks = [];
+  planCalDialogListMode = false;
   elements.planNewCalUrl.value = "";
   renderCalendarColorPicker(elements.planNewCalColorPicker, firstUnusedPlanColor(used), "planNewCalColor", used);
   setPlanCalMealPlanToggle(false, true);
   setPlanCalDialogMode(false);
+  renderPlanCalLinks();
   renderGcalPanels();
   elements.planAddCalDialog.showModal();
   requestAnimationFrame(() => elements.planNewCalName.focus());
@@ -31892,12 +31988,18 @@ function openEditCalDialog(id) {
   planCalDialogEditId = id;
   elements.planNewCalName.value = cal.name || "";
   elements.planNewCalUrl.value = cal.url || "";
+  // A subscribed (non-Google) calendar lists all its links instead of one box.
+  planCalDialogListMode = store === "planCalendars" && Boolean(cal.url);
+  planCalDialogLinks = planCalDialogListMode
+    ? [{ id: "main", url: cal.url, label: "" }, ...(cal.moreLinks || []).map((l) => ({ ...l }))]
+    : [];
   renderCalendarColorPicker(elements.planNewCalColorPicker, cal.color, "planNewCalColor", usedCalendarColors(id));
   // iCal-linked Google calendars only show on the meal plan's day strip (no
   // times), so the switch is for calendars whose events carry times: your own,
   // subscribed feeds, and Google calendars connected through the Google API.
   setPlanCalMealPlanToggle(Boolean(state.planMealPlanCalendars?.[id]), store === "planCalendars" || Boolean(cal.googleCalendarId));
   setPlanCalDialogMode(true);
+  renderPlanCalLinks();
   elements.planAddCalDialog.showModal();
   requestAnimationFrame(() => elements.planNewCalName.focus());
 }
@@ -32456,7 +32558,7 @@ function planCalIsGoogle(id) {
 
 async function addPlanCalendar() {
   const name = elements.planNewCalName.value.trim() || "My Calendar";
-  const url = elements.planNewCalUrl.value.trim();
+  const { url, moreLinks } = planCalDialogSavedLinks();
   const color = elements.planNewCalColorPicker.querySelector("input:checked")?.value
     || firstUnusedPlanColor(usedCalendarColors(planCalDialogEditId));
   const showOnMealPlan = Boolean(document.getElementById("planCalMealPlan")?.checked);
@@ -32469,8 +32571,9 @@ async function addPlanCalendar() {
     const store = planCalIsGoogle(id) ? "calendars" : "planCalendars";
     const existing = (state[store] || []).find((c) => c.id === id);
     if (!existing) return;
-    const urlChanged = (existing.url || "") !== url;
-    state[store] = (state[store] || []).map((c) => c.id === id ? { ...c, name, color, url } : c);
+    const linksKey = (c) => JSON.stringify([c.url || "", ...(c.moreLinks || []).map((l) => l.url)]);
+    const urlChanged = linksKey(existing) !== linksKey({ url, moreLinks });
+    state[store] = (state[store] || []).map((c) => c.id === id ? (store === "planCalendars" ? normalizePlanCalendars([{ ...c, name, color, url, moreLinks }])[0] : { ...c, name, color, url }) : c);
     if (store === "planCalendars" || existing.googleCalendarId) setCalendarOnMealPlan(id, showOnMealPlan);
     persist();
     maybeWriteCloudSnapshot({ force: true }).catch(() => {});
@@ -32498,7 +32601,7 @@ async function addPlanCalendar() {
     return;
   }
   // Blank URL creates a personal calendar; a URL subscribes to an external one.
-  const newCal = { id: createId("plan-cal"), name, url, color, enabled: true, lastFetched: null };
+  const newCal = { id: createId("plan-cal"), name, url, ...(moreLinks.length ? { moreLinks } : {}), color, enabled: true, lastFetched: null };
   // Flag C: route through the normalizer so the new entry carries source/readOnly
   // (and lands in the derived calendarSources) immediately, not only after a reload.
   // normalizePlanCalendars preserves ids, so newCal's id is unchanged.
@@ -32533,16 +32636,70 @@ function icsProxyUrl(url) {
   return "";
 }
 
-async function fetchOnePlanCalendar(cal) {
-  if (!cal?.url) return;
-  const proxy = icsProxyUrl(cal.url);
-  if (!proxy) return;
+// A calendar's outside links, first one first: its `url` plus any `moreLinks`
+// (combined calendars, CALENDAR_COMBINE_DESIGN.md).
+function planCalendarLinks(cal) {
+  if (!cal?.url) return [];
+  return [{ id: "main", url: cal.url, label: cal.mainLinkLabel || "" }, ...(Array.isArray(cal.moreLinks) ? cal.moreLinks : [])]
+    .map((l, i) => ({ ...l, label: l.label || defaultLinkLabel(l.url, i) }));
+}
+
+// What this device has seen of each link (okAt / failingSince / lastEvents), so
+// the calendar's Links list can mark one Ended. Device-local: each phone works
+// it out from its own fetches; nothing about it syncs.
+const PLAN_LINK_STATUS_KEY = "live_plan_link_status";
+function readPlanLinkStatus() {
+  try { return JSON.parse(localStorage.getItem(PLAN_LINK_STATUS_KEY) || "{}") || {}; } catch { return {}; }
+}
+function writePlanLinkStatus(calId, linkId, patch) {
+  const all = readPlanLinkStatus();
+  const key = `${calId}:${linkId}`;
+  all[key] = { ...(all[key] || {}), ...patch };
+  try { localStorage.setItem(PLAN_LINK_STATUS_KEY, JSON.stringify(all)); } catch { /* quota */ }
+}
+function planLinkState(calId, linkId) {
+  return linkState(readPlanLinkStatus()[`${calId}:${linkId}`], { today: dateKeyFromDate(new Date()) });
+}
+
+async function fetchPlanCalendarLink(calId, link) {
+  const proxy = icsProxyUrl(link.url);
+  if (!proxy) return null;
   try {
     // The Netlify proxy is session-gated; the local one ignores the header.
     const res = await fetch(proxy, { headers: { Authorization: `Bearer ${authSession?.access_token || ""}` } });
-    if (!res.ok) return;
-    const data = await res.json();
-    writeCalendarSourceCache(cal, data.events || []); // per-cal ics entry via the facade (persists so it renders instantly on next reload)
+    if (!res.ok) throw new Error(String(res.status));
+    const events = (await res.json()).events || [];
+    // Only a few date fields are kept for the Ended check, not whole events.
+    writePlanLinkStatus(calId, link.id, { okAt: Date.now(), failingSince: null, lastEvents: events.map((e) => ({ date: e.date, endDate: e.endDate || null, recurrence: e.recurrence ? 1 : 0 })) });
+    return events;
+  } catch {
+    const prev = readPlanLinkStatus()[`${calId}:${link.id}`];
+    writePlanLinkStatus(calId, link.id, { failingSince: prev?.failingSince || Date.now() });
+    return null;
+  }
+}
+
+async function fetchOnePlanCalendar(cal) {
+  const links = planCalendarLinks(cal);
+  if (!links.length) return;
+  try {
+    const results = await Promise.all(links.map((l) => fetchPlanCalendarLink(cal.id, l)));
+    if (results.every((r) => r === null)) return; // nothing answered: keep what's cached
+    // One link: its events as they are (ids unchanged). Several: merged, repeats
+    // removed, disagreements kept and marked (calendar/combine.js). A link that
+    // failed this time keeps its last copy from the cache.
+    let events;
+    if (links.length === 1) events = results[0];
+    else {
+      const cachedByLink = new Map();
+      for (const e of planCalendarCache[cal.id]?.events || []) {
+        if (!e.linkId) continue;
+        if (!cachedByLink.has(e.linkId)) cachedByLink.set(e.linkId, []);
+        cachedByLink.get(e.linkId).push(uncombineEvent(e));
+      }
+      events = combineFeedEvents(links.map((l, i) => ({ linkId: l.id, label: l.label, events: results[i] ?? cachedByLink.get(l.id) ?? [] })));
+    }
+    writeCalendarSourceCache(cal, events); // per-cal ics entry via the facade (persists so it renders instantly on next reload)
     planRangeCache.clear(); // fresh iCal events — drop the memoized range
     state.planCalendars = (state.planCalendars || []).map((c) => c.id === cal.id ? { ...c, lastFetched: new Date().toISOString() } : c);
     persist();
