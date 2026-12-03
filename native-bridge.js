@@ -245,6 +245,26 @@ export function nativeShareToken() {
   return _shareToken;
 }
 
+// Calendar widget (LivWidget plugin — the keychain group the widget extension
+// shares): set({ view, json }) stores one view's snapshot and redraws the widget,
+// clearAll() empties them (sign-out), takePendingOpen() → { url } for a widget tap
+// that launched the app, and a "widgetOpen" event ({ url }) for taps while it runs.
+// null in a browser/PWA or an app build from before the widget existed.
+// calendar/widget-snapshot.js builds the snapshot; app.js decides when.
+let _livWidget;
+export function nativeLivWidget() {
+  if (_livWidget !== undefined) return _livWidget;
+  try {
+    if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
+      _livWidget = null;
+      return _livWidget;
+    }
+    const p = registerPlugin("LivWidget");
+    _livWidget = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LivWidget")) ? p : null;
+  } catch { _livWidget = null; }
+  return _livWidget;
+}
+
 // Home-screen icon (AppIcon plugin): get() → { name }, set({ name }) where name
 // "" = the default icon, "AppIconHalloween" / "AppIconChristmas" = a seasonal one. null in a
 // browser/PWA or an app build from before the plugin existed. theme.js decides

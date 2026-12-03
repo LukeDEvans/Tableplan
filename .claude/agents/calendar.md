@@ -78,6 +78,8 @@ changes to the Calendar (and its sibling Tasks) domain only.
   keep titled chips and no list. QA: `npm run qa:calendar-month`.
 - **(2026-11-30) Bottom-up layout only:** the bar is ☰ 🔍 · view ▾ Today · + 🔔 (`#planBarAddBtn`, hidden in Top-down); month view's day list has no date line or + — one line per event (`.plan-agenda-start` time range, then the title with "…"; no calendar names or ↻). The header over the window shows the month's name (Luke, 2026-12-02: the selected day's full date there was confusing; it named the day from 11-30 to 12-02).
 
+- **iPhone calendar widget (Luke, 2026-12-03):** `calendar/widget-snapshot.js` turns `getPlanEventsForRange` (today + 13 days) into one snapshot per view, written through the `LivWidget` plugin into the shared keychain group; the widget (`ios/App/LivWidget/`) reads nothing else and never the network. Events and open tasks only — meals, workouts, bills stay off. `planRangeCache.clear()` schedules the write, so any new calendar data path that clears the cache reaches the widget for free. CAPACITOR.md → Calendar widget.
+
 ## Domain landmines (do NOT change without flagging)
 - **The authority flip is HELD.** Never make `calendarSources` authoritative or
   write to it directly, and don't touch the calendar tombstone handling in

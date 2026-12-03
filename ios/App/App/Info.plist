@@ -2,6 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<!-- Calendar widget taps: liv-widget://open?view=…&date=… (SceneDelegate → LivWidgetInbox). -->
+			<key>CFBundleURLName</key>
+			<string>com.mrlukedevans.live.widget</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>liv-widget</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>

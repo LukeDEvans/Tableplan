@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		9B1D6E012F20000100C0FFEE /* LivWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E072F20000100C0FFEE /* LivWidget.swift */; };
+		9B1D6E022F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E0A2F20000100C0FFEE /* WidgetSnapshotStore.swift */; };
+		9B1D6E032F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E0A2F20000100C0FFEE /* WidgetSnapshotStore.swift */; };
+		9B1D6E042F20000100C0FFEE /* LivWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 9B1D6E0B2F20000100C0FFEE /* LivWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
 		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
@@ -48,6 +52,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		9B1D6E052F20000100C0FFEE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 9B1D6E0D2F20000100C0FFEE;
+			remoteInfo = LivWidget;
+		};
 		7A1C0E7D2E90000100C0FFEE /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
@@ -65,6 +76,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				7A1C0E7B2E90000100C0FFEE /* ShareExtension.appex in Embed Foundation Extensions */,
+				9B1D6E042F20000100C0FFEE /* LivWidget.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -72,6 +84,11 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		9B1D6E072F20000100C0FFEE /* LivWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivWidget.swift; sourceTree = "<group>"; };
+		9B1D6E082F20000100C0FFEE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		9B1D6E092F20000100C0FFEE /* LivWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LivWidget.entitlements; sourceTree = "<group>"; };
+		9B1D6E0A2F20000100C0FFEE /* WidgetSnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotStore.swift; sourceTree = "<group>"; };
+		9B1D6E0B2F20000100C0FFEE /* LivWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LivWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -119,6 +136,13 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		9B1D6E0F2F20000100C0FFEE /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		504EC3011FED79650016851F /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -151,6 +175,7 @@
 				504EC3061FED79650016851F /* App */,
 				7A1C0E862E90000100C0FFEE /* Shared */,
 				7A1C0E872E90000100C0FFEE /* ShareExtension */,
+				9B1D6E0C2F20000100C0FFEE /* LivWidget */,
 				504EC3051FED79650016851F /* Products */,
 				7F8756D8B27F46E3366F6CEA /* Pods */,
 				27E2DDA53C4D2A4D1A88CE4A /* Frameworks */,
@@ -162,6 +187,7 @@
 			children = (
 				504EC3041FED79650016851F /* App.app */,
 				7A1C0E7A2E90000100C0FFEE /* ShareExtension.appex */,
+				9B1D6E0B2F20000100C0FFEE /* LivWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -221,6 +247,7 @@
 			isa = PBXGroup;
 			children = (
 				7A1C0E742E90000100C0FFEE /* ShareTokenStore.swift */,
+				9B1D6E0A2F20000100C0FFEE /* WidgetSnapshotStore.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -233,6 +260,16 @@
 				7A1C0E792E90000100C0FFEE /* ShareExtension.entitlements */,
 			);
 			path = ShareExtension;
+			sourceTree = "<group>";
+		};
+		9B1D6E0C2F20000100C0FFEE /* LivWidget */ = {
+			isa = PBXGroup;
+			children = (
+				9B1D6E072F20000100C0FFEE /* LivWidget.swift */,
+				9B1D6E082F20000100C0FFEE /* Info.plist */,
+				9B1D6E092F20000100C0FFEE /* LivWidget.entitlements */,
+			);
+			path = LivWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -253,6 +290,7 @@
 			);
 			dependencies = (
 				7A1C0E7E2E90000100C0FFEE /* PBXTargetDependency */,
+				9B1D6E062F20000100C0FFEE /* PBXTargetDependency */,
 			);
 			name = App;
 			productName = App;
@@ -276,6 +314,23 @@
 			productReference = 7A1C0E7A2E90000100C0FFEE /* ShareExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		9B1D6E0D2F20000100C0FFEE /* LivWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9B1D6E112F20000100C0FFEE /* Build configuration list for PBXNativeTarget "LivWidget" */;
+			buildPhases = (
+				9B1D6E0E2F20000100C0FFEE /* Sources */,
+				9B1D6E0F2F20000100C0FFEE /* Frameworks */,
+				9B1D6E102F20000100C0FFEE /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = LivWidget;
+			productName = LivWidget;
+			productReference = 9B1D6E0B2F20000100C0FFEE /* LivWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -292,6 +347,10 @@
 					};
 					7A1C0E7F2E90000100C0FFEE = {
 						CreatedOnToolsVersion = 16.0;
+						ProvisioningStyle = Automatic;
+					};
+					9B1D6E0D2F20000100C0FFEE = {
+						CreatedOnToolsVersion = 27.0;
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -313,6 +372,7 @@
 			targets = (
 				504EC3031FED79650016851F /* App */,
 				7A1C0E7F2E90000100C0FFEE /* ShareExtension */,
+				9B1D6E0D2F20000100C0FFEE /* LivWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -332,6 +392,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		7A1C0E822E90000100C0FFEE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9B1D6E102F20000100C0FFEE /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -409,6 +476,7 @@
 				D07C4A102E90000100D07C4A /* LiveLanguagePlugin.swift in Sources */,
 				E1A40C102E90000100E1A40C /* LinkOutPlugin.swift in Sources */,
 				7A1C0E722E90000100C0FFEE /* ShareTokenStore.swift in Sources */,
+				9B1D6E022F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -421,6 +489,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		9B1D6E0E2F20000100C0FFEE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9B1D6E012F20000100C0FFEE /* LivWidget.swift in Sources */,
+				9B1D6E032F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -428,6 +505,11 @@
 			isa = PBXTargetDependency;
 			target = 7A1C0E7F2E90000100C0FFEE /* ShareExtension */;
 			targetProxy = 7A1C0E7D2E90000100C0FFEE /* PBXContainerItemProxy */;
+		};
+		9B1D6E062F20000100C0FFEE /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 9B1D6E0D2F20000100C0FFEE /* LivWidget */;
+			targetProxy = 9B1D6E052F20000100C0FFEE /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -641,6 +723,46 @@
 			};
 			name = Release;
 		};
+		9B1D6E122F20000100C0FFEE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = LivWidget/LivWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = LivWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mrlukedevans.live.LivWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		9B1D6E132F20000100C0FFEE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = LivWidget/LivWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = LivWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mrlukedevans.live.LivWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -667,6 +789,15 @@
 			buildConfigurations = (
 				7A1C0E842E90000100C0FFEE /* Debug */,
 				7A1C0E852E90000100C0FFEE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		9B1D6E112F20000100C0FFEE /* Build configuration list for PBXNativeTarget "LivWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9B1D6E122F20000100C0FFEE /* Debug */,
+				9B1D6E132F20000100C0FFEE /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

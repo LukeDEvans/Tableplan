@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import WidgetKit
 
 // The app's bridge view controller (Main.storyboard's initial scene).
 //
@@ -33,6 +34,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(StatusBarStylePlugin())
         bridge?.registerPluginInstance(CallTestPlugin())
         bridge?.registerPluginInstance(LivePushPlugin())
+        bridge?.registerPluginInstance(LivWidgetPlugin())
 
         // Tap the status bar → scroll to top. iOS only scrolls the web view's own
         // document on that tap, and this app's document never scrolls (each page
@@ -79,5 +81,81 @@ public class StatusBarStylePlugin: CAPPlugin, CAPBridgedPlugin {
             }
             call.resolve()
         }
+    }
+}
+
+// A tap on the calendar widget opens liv-widget://open?view=…&date=…[&event=…].
+// SceneDelegate parks the URL here (a cold launch can arrive before the bridge and
+// its plugins exist) and posts a notification for a running app.
+enum LivWidgetInbox {
+    static let scheme = "liv-widget"
+    static let notification = Notification.Name("LivWidgetOpen")
+    static var pending: URL?
+
+    /// true when the URL was the widget's (so it isn't handed to Capacitor).
+    static func receive(_ url: URL) -> Bool {
+        guard url.scheme == scheme else { return false }
+        pending = url
+        NotificationCenter.default.post(name: notification, object: url)
+        return true
+    }
+}
+
+// The calendar widget, exposed as the "LivWidget" plugin (native-bridge.js →
+// nativeLivWidget()). calendar/widget-snapshot.js builds the snapshot.
+//   • set({ view, json })  → stores that view's snapshot (WidgetSnapshotStore)
+//                            and asks iOS to redraw the widgets
+//   • clearAll()           → removes every snapshot (sign-out)
+//   • takePendingOpen()    → { url } of a widget tap that launched the app, once
+//   • "widgetOpen" event   → { url } for a tap while the app is running
+// Lives in this file so it needs no Xcode project entry of its own.
+@objc(LivWidgetPlugin)
+public class LivWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "LivWidgetPlugin"
+    public let jsName = "LivWidget"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "set", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearAll", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "takePendingOpen", returnType: CAPPluginReturnPromise)
+    ]
+    private var observer: NSObjectProtocol?
+
+    override public func load() {
+        observer = NotificationCenter.default.addObserver(forName: LivWidgetInbox.notification, object: nil, queue: .main) { [weak self] note in
+            guard let url = note.object as? URL else { return }
+            LivWidgetInbox.pending = nil // delivered live; don't replay it on takePendingOpen
+            self?.notifyListeners("widgetOpen", data: ["url": url.absoluteString], retainUntilConsumed: true)
+        }
+    }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    @objc func set(_ call: CAPPluginCall) {
+        guard let view = call.getString("view"), let json = call.getString("json"),
+              !json.isEmpty, json.utf8.count < 256 * 1024 else {
+            call.reject("view and json required", "INVALID")
+            return
+        }
+        let status = WidgetSnapshotStore.save(view: view, json: json)
+        guard status == errSecSuccess else {
+            call.reject("Keychain refused the snapshot (\(status))", "KEYCHAIN")
+            return
+        }
+        WidgetCenter.shared.reloadAllTimelines()
+        call.resolve()
+    }
+
+    @objc func clearAll(_ call: CAPPluginCall) {
+        WidgetSnapshotStore.clearAll()
+        WidgetCenter.shared.reloadAllTimelines()
+        call.resolve()
+    }
+
+    @objc func takePendingOpen(_ call: CAPPluginCall) {
+        let url = LivWidgetInbox.pending
+        LivWidgetInbox.pending = nil
+        call.resolve(url.map { ["url": $0.absoluteString] } ?? [:])
     }
 }

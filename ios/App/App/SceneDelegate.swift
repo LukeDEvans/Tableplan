@@ -43,6 +43,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func openURL(_ context: UIOpenURLContext) {
+        if LivWidgetInbox.receive(context.url) { return } // a calendar widget tap
         var options: [UIApplication.OpenURLOptionsKey: Any] = [:]
         if let source = context.options.sourceApplication { options[.sourceApplication] = source }
         if let annotation = context.options.annotation { options[.annotation] = annotation }
