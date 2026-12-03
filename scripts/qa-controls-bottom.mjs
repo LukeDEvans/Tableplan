@@ -65,7 +65,9 @@ const boxes = () => page.evaluate(() => {
   return { vh: innerHeight, dock: r(document.getElementById("bottomDock")), bar: r(document.querySelector(".topbar")), gear: r(document.getElementById("appMenuBtn")), workspace: r(ws), flipped: document.body.dataset.controls === "bottom" };
 });
 
-const PAGES = [["meal", "titleMealPlanBtn"], ["calendar", "titlePlanBtn"], ["news", "titleNewsBtn"], ["finance", "titleFinanceBtn"], ["shop", "titleShopBtn"], ["watch", "titleWatchBtn"], ["listen", "titleListenBtn"]];
+const PAGES = [["meal", "titleMealPlanBtn"], ["calendar", "titlePlanBtn"], ["news", "titleNewsBtn"], ["finance", "titleFinanceBtn"], ["shop", "titleShopBtn"], ["watch", "titleWatchBtn"], ["listen", "titleListenBtn"],
+  // Added in the 2026-12-02 audit: every page the local-dev view reaches.
+  ["message", "titleMailBtn"], ["document", "titleDocumentsBtn"], ["explore", "titleExploreBtn"], ["exercise", "titleExerciseBtn"], ["leisure", "titleLeisureBtn"]];
 
 await setControls(false); // a previous run may have left Bottom-up on
 check(await page.evaluate(() => document.body.dataset.controls === undefined), "Top-down: picked");
@@ -94,6 +96,37 @@ for (const [name, id] of PAGES) {
   const fit = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
   check(fit.sw <= fit.cw + 1, `bottom-up ${name}: no sideways scroll`, JSON.stringify(fit));
   await shot(`10-${name}-bottom`);
+}
+
+// Rows that sit at the window's foot in Bottom-up (2026-12-02 audit): Meal
+// Plan's day tabs, Shop's tabs with Add item just above them, Inventory's tabs.
+// And Calendar's view picker shows its whole word at this width.
+{
+  const footGap = (rowSel) => page.evaluate((rowSel) => {
+    const row = [...document.querySelectorAll(rowSel)].find((el) => el.offsetParent);
+    const ws = document.querySelector(".workspace");
+    if (!row || !ws) return null;
+    return Math.round(ws.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom);
+  }, rowSel);
+  await goPage("titleMealPlanBtn");
+  let g = await footGap('[data-section="mealPrep"] .eat-top-row');
+  check(g !== null && g >= 0 && g <= 8, "bottom-up meal: day tabs along the window's foot", String(g));
+  await goPage("titleShopBtn");
+  await page.evaluate(() => [...document.querySelectorAll(".shop-space-tabs button")].find((b) => b.textContent.trim() === "List")?.click());
+  await page.waitForTimeout(500);
+  g = await footGap("#shopMainPage #groceryStoreTabBar");
+  check(g !== null && g >= 0 && g <= 8, "bottom-up shop: Checklist · List · Inventory along the window's foot", String(g));
+  const order = await page.evaluate(() => { const f = document.getElementById("groceryForm").getBoundingClientRect(); const t = document.getElementById("groceryStoreTabBar").getBoundingClientRect(); return f.bottom <= t.top + 1; });
+  check(order, "bottom-up shop: Add item sits just above the tabs");
+  await page.evaluate(() => [...document.querySelectorAll(".shop-space-tabs button")].find((b) => b.textContent.trim() === "Inventory")?.click());
+  await page.waitForTimeout(700);
+  g = await footGap("#inventoryMainPage #inventorySpaceTabBar");
+  check(g !== null && g >= 0 && g <= 8, "bottom-up inventory: tabs along the window's foot", String(g));
+  await page.setViewportSize({ width: 360, height: 780 });
+  await goPage("titlePlanBtn");
+  const sel = await page.evaluate(() => { const s = document.querySelector("#planMainPage .plan-view-select"); if (!s) return null; const c = document.createElement("canvas").getContext("2d"); const cs = getComputedStyle(s); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; const text = s.options[s.selectedIndex]?.text || ""; return { need: Math.ceil(c.measureText(text).width) + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), have: Math.floor(s.clientWidth) }; });
+  check(sel && sel.need <= sel.have + 2, "bottom-up calendar at 360px: the view picker's word fits", JSON.stringify(sel));
+  await page.setViewportSize({ width: 390, height: 844 });
 }
 
 // The ticker sits under the player; the dock's colour reaches the top of the
