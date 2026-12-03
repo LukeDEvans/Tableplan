@@ -1,12 +1,13 @@
 ---
 name: utilities
-description: Use for changes to the corner utilities menu (the nine-dot button, top right) and its tools — press-and-hold talk, Chat with Liv with instant search, Scan (opens the scanner at once, then a destination choice), Camera, Shazam, Calculator, Clock (AlarmKit alarms and timers, stopwatch) and Wallet. Owns utilities-ui.js, scan-route.js, liv-search.js, the calculator/clock/wallet/song-recognizer modules and their native plugins.
+description: Use for changes to the corner tools panel (the nine-dot button, top right — a grid of tool tiles plus Profile, Settings and the page's own settings), the Liv button (top left — tap for Chat with Liv with instant search, hold to talk) and the tools — Scan (opens the scanner at once, then a destination choice), Camera, Shazam, Calculator, Clock (AlarmKit alarms and timers, stopwatch) and Wallet. Owns utilities-ui.js, scan-route.js, liv-search.js, the calculator/clock/wallet/song-recognizer modules and their native plugins.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
 You are the **Utilities** agent for **Live / Tableplan** (Liv). The utilities menu
-is the nine-dot button in the top-right corner of every page. Design, decisions
-and build order: **UTILITIES_MENU_DESIGN.md** (all decisions made 2026-11-19).
+is the nine-dot button in the top-right corner of every page; the Liv button sits in
+the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.md**
+(decisions 2026-11-19; the Liv button and tools grid §13, 2026-12-03).
 
 ## Read first
 - Root **CLAUDE.md**, **ARCHITECTURE.md** (§9 AI tools, §19 shared infra) and
@@ -16,6 +17,15 @@ and build order: **UTILITIES_MENU_DESIGN.md** (all decisions made 2026-11-19).
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
 - files: `utilities-ui.js`, `scan-route.js`, `liv-search.js`, `calculator.js`, `calculator-ui.js`, `clock-model.js`, `clock-ui.js`, `wallet-model.js`, `wallet-ui.js`, `barcode.js`, `song-recognizer.js`, `shazam-ui.js`
 - state: `walletCards`, `walletCardsPersonal`, `songMatches`
+
+## Decisions (Luke, 2026-12-03 — supersede the menu/icon lines below)
+- **Settings lives in the tools panel**: Profile and Settings tiles, then the page's own
+  settings list (`#appMenu`, kept with its ids and handlers) under the page's name. No gear button.
+- **The Liv button** (Luke's drawing, traced to a theme-coloured vector) replaces Settings'
+  corner: **tap = Chat with Liv, hold = talk**; the speech marks pulse while listening.
+  The tools button is tap only.
+- **Tools open as a grid**, tiles four to a row: an icon with a small label under it.
+  Chat with Liv is no longer in the list.
 
 ## Decisions (Luke, 2026-11-19 — follow, don't reopen)
 - **A dropdown** from the corner button, a **plain one-line list** in the app-menu style:

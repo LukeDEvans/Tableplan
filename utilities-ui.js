@@ -1,47 +1,77 @@
-// utilities-ui.js — the corner utilities menu (UTILITIES_MENU_DESIGN.md).
+// utilities-ui.js — the corner tools panel and the Liv button
+// (UTILITIES_MENU_DESIGN.md §13).
 //
-// The nine-dot button in the top-right corner: tap opens a plain dropdown of
-// tools (Chat with Liv, Scan, Camera, Shazam, Calculator, Clock, Wallet); press
-// and hold talks to Liv (the dots become a sound wave; release
-// sends, slide away cancels). Each tool opens as a full-screen sheet over the
-// current page (openUtilitySheet). Items that don't work on this device are left
-// off (decision 11: the laptop has no Camera, Shazam or alarms).
+// Two corner buttons (Luke, 2026-12-03):
+//  - The Liv button (where Settings used to be): tap opens Chat with Liv; press
+//    and hold talks to Liv (her speech marks pulse; release sends, slide away
+//    cancels). bindHoldToTalk.
+//  - The tools button (nine dots): tap opens a panel of tool tiles, four to a
+//    row, each an icon with a small label (Scan, Camera, Shazam, Calculator,
+//    Clock, Wallet, Profile, Settings), and under them the current page's own
+//    settings (what the old Settings menu held). bindUtilitiesMenu.
+// Each tool opens as a full-screen sheet over the current page (openUtilitySheet).
+// Items that don't work on this device are left off (the laptop has no Camera,
+// Shazam or alarms).
 //
-// DOM only, no app state: everything the menu does goes through `actions`.
+// DOM only, no app state: everything the panel does goes through `actions`.
 
 export const HOLD_MS = 420;
 export const CANCEL_DISTANCE = 60;
 
+// Icons are Liv's own line drawings (24×24, stroked in currentColor).
+const ICONS = {
+  scan: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/>',
+  camera: '<path d="M4.5 8H7l1.8-2.6h6.4L17 8h2.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-8A1.5 1.5 0 0 1 4.5 8Z"/><circle cx="12" cy="13.2" r="3.4"/>',
+  shazam: '<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>',
+  calculator: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7.5h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01" stroke-width="2.2"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  wallet: '<path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H17v4"/><path d="M4 7.5v10A2.5 2.5 0 0 0 6.5 20H19a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H6.5A2.5 2.5 0 0 1 4 7.5Z"/><path d="M16 14.5h.01" stroke-width="2.4"/>',
+  profile: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.3-3.6 4.1-5.6 7.5-5.6s6.2 2 7.5 5.6"/>',
+  settings: '<g transform="scale(0.75)"><path d="M13.7 4.8h4.6l.7 3.2c.8.3 1.5.7 2.1 1.2l3.1-1 2.3 4-2.4 2.2c.1.5.2 1.1.2 1.6s-.1 1.1-.2 1.6l2.4 2.2-2.3 4-3.1-1c-.6.5-1.3.9-2.1 1.2l-.7 3.2h-4.6L13 24c-.8-.3-1.5-.7-2.1-1.2l-3.1 1-2.3-4 2.4-2.2c-.1-.5-.2-1.1-.2-1.6s.1-1.1.2-1.6l-2.4-2.2 2.3-4 3.1 1c.6-.5 1.3-.9 2.1-1.2l.7-3.2Z"/><path d="M16 12.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6Z"/></g>',
+};
+
 export const UTILITY_ITEMS = Object.freeze([
-  { id: "chat", label: "Chat with Liv" },
   { id: "scan", label: "Scan" },
   { id: "camera", label: "Camera", phoneOnly: true },
   { id: "shazam", label: "Shazam", phoneOnly: true },
   { id: "calculator", label: "Calculator" },
   { id: "clock", label: "Clock" },
   { id: "wallet", label: "Wallet" },
+  { id: "profile", label: "Profile" },
+  { id: "settings", label: "Settings" },
 ]);
 
-// "Talk to Liv" was dropped from the list (Luke, 2026-11-20): it opened the same
-// chat as "Chat with Liv", whose mic button and the button's press-and-hold both
-// still talk. Scan opens the scanner straight away (no Camera / Library step).
+// Chat with Liv left the list (Luke, 2026-12-03): it has its own button now,
+// where Settings was, and Settings moved in here (Profile and Settings tiles,
+// plus the page's own settings under the tiles).
 
 // The items this device shows. `can` = { camera, shazam } capability flags.
 export function visibleUtilityItems({ camera = false, shazam = false } = {}) {
   return UTILITY_ITEMS.filter((it) => (it.id === "camera" ? camera : it.id === "shazam" ? shazam : true));
 }
 
+export function utilityIcon(id) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[id] || ""}</svg>`;
+}
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-export function bindUtilitiesMenu({ button, menu, capabilities = () => ({}), actions = {}, closeOtherMenus = () => {} }) {
+export function utilityTilesHtml(items) {
+  return items.map((it) => `<button type="button" class="utility-tile" role="menuitem" data-util="${it.id}"><span class="utility-tile-icon">${utilityIcon(it.id)}</span><span class="utility-tile-label">${esc(it.label)}</span></button>`).join("");
+}
+
+// The tools panel. `grid` takes the tiles; `settings` is the page's settings
+// list (its buttons keep their own handlers — a tap on one closes the panel).
+// `onOpen` runs before the panel shows (the app refreshes the settings list).
+export function bindUtilitiesMenu({ button, menu, grid, settings = null, capabilities = () => ({}), actions = {}, onOpen = () => {}, closeOtherMenus = () => {} }) {
   if (!button || !menu) return null;
+  const tiles = grid || menu;
   function render() {
-    menu.innerHTML = visibleUtilityItems(capabilities()).map((it) => `<button type="button" role="menuitem" data-util="${it.id}">${esc(it.label)}</button>`).join("");
+    tiles.innerHTML = utilityTilesHtml(visibleUtilityItems(capabilities()));
   }
 
-  // Any press outside the button and the list closes it (Luke, 2026-11-20: opening
-  // Settings left it open). Listened for in the capture phase, so another control
-  // that stops its own click from bubbling (the Settings button does) still closes it.
+  // Any press outside the button and the panel closes it. Listened for in the
+  // capture phase, so a control that stops its own click from bubbling still closes it.
   const ownerDoc = button.ownerDocument || document;
   function onOutside(e) {
     if (menu.hidden) return;
@@ -54,6 +84,7 @@ export function bindUtilitiesMenu({ button, menu, capabilities = () => ({}), act
   function open() {
     closeOtherMenus();
     render();
+    try { onOpen(); } catch { /* ignore */ }
     menu.hidden = false;
     button.setAttribute("aria-expanded", "true");
     ownerDoc.addEventListener("pointerdown", onOutside, true);
@@ -69,15 +100,33 @@ export function bindUtilitiesMenu({ button, menu, capabilities = () => ({}), act
   }
   const toggle = () => (menu.hidden ? open() : close());
 
+  // Bubble phase: a settings button's own handler has already run by now.
   menu.addEventListener("click", (e) => {
     e.stopPropagation();
-    const id = e.target.closest("[data-util]")?.dataset.util;
-    if (!id) return;
-    close();
-    actions[id]?.();
+    const tile = e.target.closest?.("[data-util]");
+    if (tile) {
+      close();
+      actions[tile.dataset.util]?.();
+      return;
+    }
+    if (settings && e.target.closest?.("button") && settings.contains(e.target)) close();
   });
 
-  // ── Tap = menu; press and hold = talk ──────────────────────────────────────
+  button.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggle();
+  });
+
+  return { open, close, toggle, isOpen: () => !menu.hidden, render };
+}
+
+// ── Press and hold to talk ────────────────────────────────────────────────────
+// Tap → onTap; hold HOLD_MS → talkStart, release → talkEnd, slide more than
+// CANCEL_DISTANCE away (or the press is cancelled) → talkCancel. The button gets
+// .is-talking / .is-cancelling for the look.
+export function bindHoldToTalk({ button, onTap = () => {}, talkStart = () => {}, talkEnd = () => {}, talkCancel = () => {}, label = "", beforeHold = () => {} }) {
+  if (!button) return null;
+  const idleLabel = label || button.getAttribute("aria-label") || "";
   let holdTimer = null;
   let holding = false;
   let cancelled = false;
@@ -87,7 +136,7 @@ export function bindUtilitiesMenu({ button, menu, capabilities = () => ({}), act
   function setTalking(on, cancel = false) {
     button.classList.toggle("is-talking", on);
     button.classList.toggle("is-cancelling", on && cancel);
-    button.setAttribute("aria-label", on ? (cancel ? "Release to cancel" : "Listening — release to send") : "Tools");
+    button.setAttribute("aria-label", on ? (cancel ? "Release to cancel" : "Listening — release to send") : idleLabel);
   }
 
   button.addEventListener("pointerdown", (e) => {
@@ -98,10 +147,10 @@ export function bindUtilitiesMenu({ button, menu, capabilities = () => ({}), act
     holdTimer = setTimeout(() => {
       holding = true;
       suppressClick = true;
-      close();
+      try { beforeHold(); } catch { /* ignore */ }
       try { button.setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
       setTalking(true);
-      actions.talkStart?.();
+      talkStart();
     }, HOLD_MS);
   });
   button.addEventListener("pointermove", (e) => {
@@ -114,7 +163,7 @@ export function bindUtilitiesMenu({ button, menu, capabilities = () => ({}), act
     if (!holding) return;
     holding = false;
     setTalking(false);
-    if (cancel || cancelled) actions.talkCancel?.(); else actions.talkEnd?.();
+    if (cancel || cancelled) talkCancel(); else talkEnd();
   };
   button.addEventListener("pointerup", () => finish(false));
   button.addEventListener("pointercancel", () => finish(true));
@@ -122,10 +171,9 @@ export function bindUtilitiesMenu({ button, menu, capabilities = () => ({}), act
   button.addEventListener("click", (e) => {
     e.stopPropagation();
     if (suppressClick) { suppressClick = false; return; }
-    toggle();
+    onTap();
   });
-
-  return { open, close, toggle, isOpen: () => !menu.hidden, render };
+  return { isTalking: () => holding };
 }
 
 // ── Sheets ───────────────────────────────────────────────────────────────────

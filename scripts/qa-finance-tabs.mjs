@@ -350,7 +350,7 @@ async function run(browser, { width, height, dark }) {
   await page.click('[data-fin-action="acct-edit-done"]');
 
   // Gear menu
-  await page.click("#appMenuBtn");
+  await page.click("#utilitiesBtn");
   const gear = await page.$$eval("#appMenu button:not([hidden])", (els) => els.map((e) => e.textContent.trim()));
   check(gear.includes("Bank Link") && gear.includes("Alerts"), `gear menu: ${gear.join(", ")}`);
   await page.click("#menuFinanceBankLinkBtn");
@@ -359,7 +359,7 @@ async function run(browser, { width, height, dark }) {
   check(/Refresh/.test(bank) && /Disconnect/.test(bank), "Bank Link window has Refresh / Disconnect");
   await shot(page, "finance-banklink", tag);
   await page.click("#finSettingsOverlay .fin-review-close");
-  await page.click("#appMenuBtn");
+  await page.click("#utilitiesBtn");
   await page.click("#menuFinanceAlertsBtn");
   await page.waitForTimeout(300);
   check(await page.$$eval("#finSettingsOverlay .fin-alert-pref", (e) => e.length) > 0, "Alerts window lists the alert switches");

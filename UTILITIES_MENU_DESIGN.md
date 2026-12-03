@@ -185,3 +185,28 @@ No database migration: every new key sits in an existing section.
   Liv's own wave mark, not Shazam's logo.
 - Icons are Liv's own drawings throughout; nothing of Apple's or Shazam's artwork is used.
 - Client only: no database or server change. Reaches the iPhone by TestFlight.
+
+---
+
+## 13. The Liv button and the tools grid (Luke, 2026-12-03; branch `claude/liv-button-tools-grid`)
+
+- **Settings moved into the tools button.** The top-left gear is gone. The tools panel
+  (nine dots) has **Profile** and **Settings** tiles, and under the tiles the current
+  page's own settings (Meal Plan's Auto-Fill Rules, Meals and so on) under a small
+  heading with the page's name. That part hides on a page with none. Every settings
+  item keeps its id and handler (`#appMenu` now sits inside `#utilitiesMenu`);
+  `closeAppMenu()` closes the panel.
+- **The Liv button takes the old Settings corner** (top left; bottom left in Bottom-up).
+  **Tap = Chat with Liv; press and hold = talk to Liv** (release sends, slide away
+  cancels). Hold-to-talk left the tools button, which is tap only now.
+  `bindHoldToTalk` in utilities-ui.js; `bindLivButton` in app.js.
+- **The Liv mark** is Luke's drawing (2026-12-03), traced to a vector so it is sharp at
+  any size and follows the theme: the button is the theme's accent, Liv is drawn in
+  `--on-accent`, her three speech marks in gold (`--liv-spark`, rimmed in
+  `--accent-dark` so they show on gold-accent themes). Cropped closer than the original
+  so her face fills the small button. **While she listens, the speech marks pulse**
+  (this replaces the dots → sound-wave morph).
+- **Tools open as a grid**: tiles four to a row, each a rounded icon with a small label
+  (Scan, Camera, Shazam, Calculator, Clock, Wallet, Profile, Settings): two full rows on
+  the phone, six tiles on a laptop (no Camera or Shazam). Chat with Liv left the list.
+- Client only: no database or server change. Reaches the iPhone by TestFlight.

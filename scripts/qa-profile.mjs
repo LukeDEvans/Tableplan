@@ -65,8 +65,8 @@ for (const scheme of ["light", "dark"]) {
   await page.evaluate((t) => document.body.dataset.theme = t, scheme);
   await page.waitForTimeout(800);
 
-  await page.click("#appMenuBtn");
-  await page.click("#menuUserBtn");
+  await page.click("#utilitiesBtn");
+  await page.click('[data-util="profile"]');
   await page.waitForSelector("#profileDialog[open]");
   ok(await page.isVisible("#profileView") && !(await page.isVisible("#profileEdit")), "opens read-only");
   ok(await page.isVisible("#profileEditBtn"), "Edit button is shown");

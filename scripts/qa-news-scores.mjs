@@ -292,7 +292,7 @@ async function run(browser, { width, height }) {
   check(!(await page.$("#scoresMineDialog[open]")) && !!(await page.$('.scores-game.is-open [data-scores-game="mine|live-vik"], [data-scores-game="mine|live-vik"][aria-expanded="true"]')), "a game in My teams opens on today's board");
 
   // ── Gear menu › Scores ──
-  await page.evaluate(() => document.getElementById("appMenuBtn")?.click() || document.querySelector("#settingsBtn, .settings-btn, [aria-controls='appMenu']")?.click());
+  await page.evaluate(() => document.getElementById("utilitiesBtn")?.click() || document.querySelector("#settingsBtn, .settings-btn, [aria-controls='appMenu']")?.click());
   await page.waitForTimeout(200);
   const menuOk = await page.evaluate(() => { const b = document.getElementById("menuScoresBtn"); return !!b && !b.hidden; });
   check(menuOk, "News's gear menu has Scores");

@@ -1,6 +1,6 @@
 ---
 name: settings
-description: Use for changes to the Settings shell and Display — the gear menu (updateSettingsMenuOptions), the Settings dialog and its panels (openContextSettingsDialog / renderContextSettingsDialog), the house conventions every settings screen follows, where each setting lives, and Display (Light/Dark/Auto, themes, per-view looks; theme.js). Owns theme.js and the display state keys. Each page's own settings content stays with that page's agent; this agent owns the structure and placement.
+description: Use for changes to the Settings shell and Display — the settings list in the tools panel (updateSettingsMenuOptions; the gear button went 2026-12-03), the Settings dialog and its panels (openContextSettingsDialog / renderContextSettingsDialog), the house conventions every settings screen follows, where each setting lives, and Display (Light/Dark/Auto, themes, per-view looks; theme.js). Owns theme.js and the display state keys. Each page's own settings content stays with that page's agent; this agent owns the structure and placement.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
