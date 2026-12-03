@@ -21268,48 +21268,15 @@ function renderContextSettingsDialog(kind) {
   }
 
   // Assistant settings (SETTINGS_AUDIT.md). AI Notes, the assistant's saved memory,
-  // was removed 2026-10-14 (Luke: the assistant will be rebuilt fresh).
+  // was removed 2026-10-14 (Luke: the assistant will be rebuilt fresh). The daily
+  // briefing and its web-push switch were removed 2026-12-02 (Luke: not used, don't pay for it).
   if (kind === "assistant") {
-    const briefingOn = state.aiSettings?.dailyBriefingEnabled !== false;
     const financeAccessOn = state.aiSettings?.assistantFinanceRead === true;
     const healthAccessOn = state.aiSettings?.assistantHealthRead === true;
     const suggestionsOn = state.aiSettings?.assistantSuggestionsEnabled !== false;
     const mailAccessOn = state.mailAiSettings?.assistantMailRead === true;
-    const pushSupported = "PushManager" in window && "serviceWorker" in navigator;
-    const pushSubscribed = localStorage.getItem("live_push_subscribed") === "1";
-    const pushPermission = pushSupported ? Notification.permission : "denied";
-    const pushStatusText = !pushSupported ? "Not supported in this browser."
-      : pushPermission === "denied" ? "Blocked by browser — check site settings."
-      : pushSubscribed ? "Active — you'll receive a morning notification daily."
-      : "Not enabled.";
-    const canSubscribe = pushSupported && pushPermission !== "denied" && !pushSubscribed && briefingOn;
-    const canUnsubscribe = pushSubscribed;
     elements.contextSettingsBody.innerHTML = `
       <div class="ai-settings-section">
-        <div class="ai-settings-row">
-          <div>
-            <strong>Daily briefing</strong>
-            <p class="muted-label" style="margin:2px 0 0;font-size:0.8rem">Summarises your day: tasks, meals, calendar, and daily dozen progress.</p>
-          </div>
-          <label class="toggle-switch" aria-label="Daily briefing">
-            <input type="checkbox" id="dailyBriefingToggle" ${briefingOn ? "checked" : ""} />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-        ${briefingOn ? `
-        <div style="border-top:1px solid var(--border-subtle,#e5e7eb);margin-top:12px;padding-top:12px">
-          <div class="ai-settings-row" style="align-items:center">
-            <div>
-              <strong style="font-size:0.88rem">Push notifications</strong>
-              <p class="muted-label" style="margin:2px 0 0;font-size:0.78rem">${escapeHtml(pushStatusText)}</p>
-            </div>
-            ${canSubscribe ? `<button type="button" class="secondary-btn" id="pushEnableBtn" style="font-size:0.82rem;white-space:nowrap">Enable</button>` : ""}
-            ${canUnsubscribe ? `<button type="button" class="secondary-btn" id="pushDisableBtn" style="font-size:0.82rem;white-space:nowrap">Disable</button>` : ""}
-          </div>
-          ${!pushSupported || pushPermission === "denied" ? "" : `<p class="muted-label" style="font-size:0.75rem;margin-top:6px">On iOS: add this app to your Home Screen first, then enable notifications here.</p>`}
-        </div>` : ""}
-      </div>
-      <div class="ai-settings-section" style="margin-top:12px">
         <div class="ai-settings-row">
           <div>
             <strong>Suggestions in the assistant</strong>
@@ -21334,20 +21301,6 @@ function renderContextSettingsDialog(kind) {
         <p class="muted-label" style="margin:10px 0 0;font-size:0.78rem">Email access: ${mailAccessOn ? "on" : "off"} — change it in Mail → gear → Automation.</p>
       </div>
     `;
-    document.getElementById("dailyBriefingToggle")?.addEventListener("change", (e) => {
-      if (!state.aiSettings) state.aiSettings = {};
-      state.aiSettings.dailyBriefingEnabled = e.target.checked;
-      persist();
-      renderContextSettingsDialog("assistant");
-    });
-    document.getElementById("pushEnableBtn")?.addEventListener("click", async () => {
-      await enablePushNotifications();
-      renderContextSettingsDialog("assistant");
-    });
-    document.getElementById("pushDisableBtn")?.addEventListener("click", async () => {
-      await disablePushNotifications();
-      renderContextSettingsDialog("assistant");
-    });
     document.getElementById("assistantSuggestionsToggle")?.addEventListener("change", (e) => {
       if (!state.aiSettings) state.aiSettings = {};
       state.aiSettings.assistantSuggestionsEnabled = e.target.checked;
@@ -46373,59 +46326,6 @@ async function executeChatTool(name, input) {
 }
 
 // ── Chat context serializers ───────────────────────────────────────────────────
-
-// ── Push notifications ─────────────────────────────────────────────────────────
-
-const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY || "";
-
-function urlBase64ToUint8Array(base64String) {
-  const clean = base64String.trim().replace(/^["']|["']$/g, "");
-  const padding = "=".repeat((4 - (clean.length % 4)) % 4);
-  const base64 = (clean + padding).replace(/-/g, "+").replace(/_/g, "/");
-  const raw = atob(base64);
-  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
-}
-
-async function enablePushNotifications() {
-  if (!VAPID_PUBLIC_KEY) { alert("Push notifications are not configured yet."); return; }
-  if (!("PushManager" in window)) { alert("Your browser doesn't support push notifications."); return; }
-  try {
-    const permission = await Notification.requestPermission();
-    if (permission !== "granted") { alert("Notification permission was not granted."); return; }
-    const reg = await navigator.serviceWorker.ready;
-    const subscription = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
-    });
-    const res = await fetch("/api/push-subscribe", {
-      method: "POST",
-      headers: { "content-type": "application/json", Authorization: `Bearer ${authSession?.access_token || ""}` },
-      body: JSON.stringify({ subscription: subscription.toJSON() })
-    });
-    if (!res.ok) throw new Error("Server failed to save subscription.");
-    localStorage.setItem("live_push_subscribed", "1");
-  } catch (err) {
-    alert(`Could not enable push notifications: ${err.message}`);
-  }
-}
-
-async function disablePushNotifications() {
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    const subscription = await reg.pushManager.getSubscription();
-    if (subscription) {
-      await fetch("/api/push-subscribe", {
-        method: "DELETE",
-        headers: { "content-type": "application/json", Authorization: `Bearer ${authSession?.access_token || ""}` },
-        body: JSON.stringify({ endpoint: subscription.endpoint })
-      });
-      await subscription.unsubscribe();
-    }
-    localStorage.removeItem("live_push_subscribed");
-  } catch (err) {
-    alert(`Could not disable push notifications: ${err.message}`);
-  }
-}
 
 function buildBriefingContext() {
   const today = new Date().toLocaleDateString("en-US", {

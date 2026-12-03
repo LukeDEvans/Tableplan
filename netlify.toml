@@ -73,8 +73,9 @@
 [functions."scheduled-email"]
   schedule = "*/15 * * * *"
 
-# daily-briefing + simplefin ingest bank pulls into the durable transaction store
-# via _finance-ingest.js, which dynamically imports the shared pure module.
+# daily-briefing is now daily housekeeping only (TTS audio cleanup, secure-message
+# pruning); the briefing itself was stopped 2026-12-02. It still re-exports the
+# finance snapshot for tests, hence finance-transactions.js.
 [functions."daily-briefing"]
   schedule = "0 13 * * *"
   included_files = ["finance-transactions.js"]

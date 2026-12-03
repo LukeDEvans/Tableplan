@@ -136,3 +136,28 @@ describe("gcal-events reminder ownership", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("getAccessToken saves a refreshed token", () => {
+  it("updates the row with PATCH (an upsert without refresh_token never changed it)", async () => {
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "svc";
+    const calls = [];
+    vi.stubGlobal("fetch", vi.fn(async (url, init = {}) => {
+      const u = String(url);
+      calls.push({ u, method: init.method || "GET", body: init.body ? String(init.body) : "" });
+      if (u.includes("oauth2.googleapis.com/token")) return { ok: true, status: 200, json: async () => ({ access_token: "new-at", expires_in: 3600 }) };
+      if (u.includes("/rest/v1/gcal_accounts")) return { ok: true, status: 204, json: async () => null, text: async () => "" };
+      throw new Error(`unexpected fetch ${u}`);
+    }));
+    const past = new Date(Date.now() - 1000).toISOString();
+    const out = await g.getAccessToken({ user_id: "luke", refresh_token: "r", access_token: "old", expires_at: past });
+    expect(out).toEqual({ token: "new-at" });
+    const save = calls.find((c) => c.u.includes("/rest/v1/gcal_accounts"));
+    expect(save.method).toBe("PATCH");
+    expect(save.u).toContain("user_id=eq.luke");
+    const body = JSON.parse(save.body);
+    expect(body.access_token).toBe("new-at");
+    expect(body).not.toHaveProperty("user_id");
+    expect(body).not.toHaveProperty("refresh_token");
+    vi.unstubAllGlobals();
+  });
+});
