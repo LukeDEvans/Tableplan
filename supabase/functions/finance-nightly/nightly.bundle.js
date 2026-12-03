@@ -38,6 +38,7 @@ __export(finance_transactions_exports, {
   FINANCE_TXN_ID_MAPS: () => FINANCE_TXN_ID_MAPS,
   carrySupersededAnnotations: () => carrySupersededAnnotations,
   feedToStoreRows: () => feedToStoreRows,
+  financeMemoryKey: () => financeMemoryKey,
   financeMerchantKey: () => financeMerchantKey,
   financeMerchantTokens: () => financeMerchantTokens,
   hideCsvDuplicatesOfBank: () => hideCsvDuplicatesOfBank,
@@ -365,7 +366,13 @@ function carrySupersededAnnotations(state, storeRows) {
   }
   return moved;
 }
-var FIN_MERCHANT_STOPWORDS, DAY_MS, round2, time, REMAP_WINDOW_DAYS, activeSimplefin, FINANCE_TXN_ID_MAPS;
+function financeMemoryKey(desc) {
+  const s = String(desc || "");
+  if (/\b(?:pmts?|payments?|autopay)\b/i.test(s)) return financeMerchantKey(s);
+  for (const [re, key] of ORDER_CODE_MERCHANTS) if (re.test(s)) return key;
+  return financeMerchantKey(s);
+}
+var FIN_MERCHANT_STOPWORDS, DAY_MS, round2, time, REMAP_WINDOW_DAYS, activeSimplefin, FINANCE_TXN_ID_MAPS, ORDER_CODE_MERCHANTS;
 var init_finance_transactions = __esm({
   "finance-transactions.js"() {
     FIN_MERCHANT_STOPWORDS = /* @__PURE__ */ new Set(["pos", "debit", "credit", "card", "purchase", "ach", "web", "id", "des", "co", "the", "of", "and", "inc", "llc", "com"]);
@@ -385,6 +392,10 @@ var init_finance_transactions = __esm({
       "financeTxnConfirmed",
       "financeNotifDismissed",
       "financeTxnLinks"
+    ];
+    ORDER_CODE_MERCHANTS = [
+      [/\bamazon\b|\bamzn\b/i, "amazon"],
+      [/\bairbnb\b/i, "airbnb"]
     ];
   }
 });
