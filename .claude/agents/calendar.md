@@ -182,3 +182,5 @@ you notice but don't fix to `ISSUES.md`.
 this domain's data shape, slot ids, tombstone keys or view rules, update write-tools.js and
 its tests (test/assistant-liv-mcp.test.js) in the same PR; then `npm run build:liv-mcp`
 and redeploy the liv-mcp Edge Function. DUET_CONNECTOR_DESIGN.md §5.
+
+**ICS times on the iPhone (2026-12-02):** the app's origin is capacitor://localhost, so `icsProxyUrl` takes its `/api/ics-proxy` branch, which the native fetch shim sends on to the deployed (UTC) function. Both branches must carry `&tz=<viewer's zone>` or every AMiON time comes back in UTC (Marijane's 1–5p shift showed 7–11p). Guarded by test/calendar-ics-proxy-timezone.test.js.
