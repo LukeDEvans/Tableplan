@@ -80,10 +80,10 @@ try {
   const shot = async (name) => { if (!SHOT) return; await page.waitForTimeout(350); await page.screenshot({ path: `${SHOT}-${name}.png` }); };
 
   // Every view lists its pages flat (Luke, 2026-10-20): no group headings.
-  // Personal: Overview, then Calendar, News, Finance, Watch, Listen, Mail,
+  // Personal: Overview, then Calendar, News, Finance, Document, Watch, Listen, Photos, Message,
   // Exercise, Leisure — no Tasks, Weather, Scores, Meal Plan, Shop or Explore
   // (Explore is Household's since 2026-10-22).
-  const PERSONAL = ["Overview", "Calendar", "News", "Finance", "Document", "Watch", "Listen", "Message", "Exercise", "Leisure"];
+  const PERSONAL = ["Overview", "Calendar", "News", "Finance", "Document", "Watch", "Listen", "Photos", "Message", "Exercise", "Leisure"];
   const listed = (root) => visibleIn(`${root} .page-overview-btn, ${root} .page-group-pages > button`);
   console.log("Landing page");
   check((await visibleIn("#homePageGroups .page-group-head")).length === 0, "no group headings");
@@ -112,7 +112,8 @@ try {
   await page.waitForTimeout(500);
   await page.evaluate(() => window.__liveQA.showScoresForQa?.());
   await page.waitForTimeout(600);
-  check(await area() === "news" && await page.evaluate(() => !!document.querySelector("[data-news-sports-tab]")), "News → Sports has Scores and Stories tabs");
+  // Scores is its own News section since 2026-11-20 (no Scores/Stories tabs under Sports).
+  check(await area() === "news" && await page.evaluate(() => /Scores/.test(document.querySelector("[data-news-section-bar]")?.textContent || "")), "News opens on its Scores section");
   check(await page.evaluate(() => (document.getElementById("newsScoresMount")?.innerHTML || "").length > 50), "the Scores view mounts in News");
   check(await fits(), "News → Scores fits the phone width");
   await shot("news-scores");

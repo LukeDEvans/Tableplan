@@ -325,7 +325,8 @@ async function run(browser, { width, height, dark }) {
   await page.click('[data-fin-action="fin-tab"][data-tab="accounts"]');
   await page.waitForTimeout(500);
   const acct = await page.evaluate(() => ({
-    boxes: document.querySelectorAll(".fin-tab-body .fin-card").length,
+    // "Needs your attention" (Luke, 2026-11-24) is the one card Accounts may show.
+    boxes: document.querySelectorAll(".fin-tab-body .fin-card:not(.fin-attn-card)").length,
     pills: document.querySelectorAll(".fin-acct-status").length,
     edits: document.querySelectorAll(".fin-acct-edit-btn, .fin-label-btn").length,
     links: [...document.querySelectorAll(".fin-acct-link")].map((e) => e.textContent.trim()),
