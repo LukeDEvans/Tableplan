@@ -79,23 +79,25 @@ export function financeOwedLedger({ txns = [], portionsOf = () => [], receipts =
     for (const p of portionsOf(t) || []) {
       const by = owedByLabel(p?.label);
       const amount = num(p?.amount);
-      if (!by || !(amount > 0)) continue;
+      // Negative on a refund: a returned personal item comes off what's owed.
+      if (!by || !amount) continue;
       counted.add(t.id);
       const e = get(by);
       e.owes += amount;
-      e.items.push({ kind: "owes", txnId: t.id, date: (t.posted || "").slice(0, 10), name: t.displayName || t.description || "", amount: round(amount) });
+      e.items.push({ kind: amount < 0 ? "returned" : "owes", txnId: t.id, date: (t.posted || "").slice(0, 10), name: t.displayName || t.description || "", amount: round(amount) });
     }
   }
   for (const r of receipts || []) {
     if (r?.view === "personal") continue; // paid personally: nothing owed
     if (r?.financeTxnId && counted.has(r.financeTxnId)) continue;
+    const sign = r?.isReturn ? -1 : 1; // a returned item comes off what's owed (2026-12-03)
     for (const it of r?.items || []) {
       const by = String(it?.owedBy || "");
       const price = num(it?.price);
       if (!by || !(price > 0)) continue;
       const e = get(by);
-      e.owes += price;
-      e.items.push({ kind: "owes", receiptId: r.id, date: r.date || "", name: `${it.name || "Item"}${r.merchant ? ` · ${r.merchant}` : ""}`, amount: round(price) });
+      e.owes += sign * price;
+      e.items.push({ kind: sign < 0 ? "returned" : "owes", receiptId: r.id, date: r.date || "", name: `${it.name || "Item"}${r.merchant ? ` · ${r.merchant}` : ""}`, amount: round(sign * price) });
     }
   }
   for (const m of manual || []) {

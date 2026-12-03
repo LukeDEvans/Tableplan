@@ -134,6 +134,7 @@ function receiptScanInstructions(categories = [], { ocrText = "", storeHints = "
     "- coupons, instant savings, member, Circle or Prime offers printed among the items: k \"d\", price NEGATIVE, and \"for\" = the index in lines of the product it applies to, when clear. Never net a coupon into a product's price.",
     "- fees, deposits or bags printed among the items: k \"f\".",
     "Leave out payment, change, card, loyalty-balance and \"you saved\" summary lines.",
+    "A return or refund receipt (items brought back: printed as RETURN, REFUND or CREDIT, or with prices and total marked with a minus sign, before or after the number): add ret true, and still give every product price and the summary numbers as positive amounts. Savings printed on it are taken back, so they stay negative with k \"d\" as on a purchase. A receipt with both purchases and returned items: leave ret out and give the returned items NEGATIVE prices.",
     "Also copy, only when printed: tip = a tip or gratuity amount written or printed on the receipt (0 when there's none or the tip line is blank; it is not part of total unless the receipt adds it in, in which case still give it); card = the last 4 digits of the payment card (\"\" when not printed).",
     "Then copy the summary numbers exactly as printed (0 when not printed): subtotal; discounts = savings printed BELOW the subtotal only (for example RedCard 5%); fees = fees printed below the subtotal only; tax = the tax lines (add them if there are several); total = the amount charged.",
     "Each line: text = the line as printed; name = a clean product name; cat = a short grocery category; price = the amount printed for that line; conf = your confidence from 0 to 1.",
@@ -179,7 +180,15 @@ function receiptRecheckPrompt(categories = [], { ocrText = "", storeHints = "", 
 function expandScanReceipt(parsed, categories = []) {
   const src = parsed && typeof parsed === "object" ? parsed : {};
   const lines = Array.isArray(src.lines) ? src.lines : (Array.isArray(src.lineItems) ? src.lineItems : []);
-  const { lines: _lines, card, ...rest } = src;
+  const { lines: _lines, card, ret, ...rest } = src;
+  // A return / refund receipt (Luke, 2026-12-03): flagged, with magnitudes kept
+  // positive so the reconciler's arithmetic is the same as for a purchase. A
+  // negative total read off the paper means the same thing.
+  if (ret === true || Number(rest.total) < 0) {
+    rest.isReturn = true;
+    for (const k of ["total", "subtotal", "tax", "fees"]) if (Number(rest[k]) < 0) rest[k] = Math.abs(Number(rest[k]));
+    if (Number(src.total) < 0 && ret !== true) lines.forEach((l) => { if (l && !l.k && Number(l.price) < 0) l.price = Math.abs(Number(l.price)); });
+  }
   // The card's last 4 and a tip, when printed (FINANCE_AUDIT D5): they help match
   // the receipt to its charge. Anything that isn't 4 digits is dropped.
   const digits = String(card ?? "").replace(/\D/g, "");

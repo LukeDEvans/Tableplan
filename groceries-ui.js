@@ -12,6 +12,7 @@ import { isGroceryReceipt, receiptIntoPantry, undoPantry, PANTRY_ROOMS } from ".
 import * as LiveGroceryCatalog from './grocery-catalog.js';
 import * as LiveGrocerySources from './grocery-sources.js';
 import * as LiveReceiptDomain from './receipt-domain.js';
+import { withReturnOrigins } from './receipt-returns.js';
 import { findDuplicate, duplicateMap, mergeKeeper, mergeReceipts, keepBoth } from './receipt-duplicates.js';
 import * as ReceiptQueue from './receipt-scan-queue.js';
 import * as LiveDailyDozen from './daily-dozen.js';
@@ -1426,10 +1427,12 @@ function openReceiptEditView(receiptId, { lineId = "" } = {}) {
   elements.editReceiptTotal.value = receipt.total || "";
   const tipEl = document.getElementById("editReceiptTip");
   if (tipEl) tipEl.value = receipt.tip || "";
+  const returnEl = document.getElementById("editReceiptIsReturn");
+  if (returnEl) returnEl.checked = Boolean(receipt.isReturn);
   renderEditReceiptAccount(receipt);
   const pantryBtn = document.getElementById("editReceiptPantryBtn");
   if (pantryBtn) {
-    pantryBtn.hidden = Boolean(receipt.pantryAddedAt) || receipt.view === "personal" || !(receipt.lineItems || []).length;
+    pantryBtn.hidden = Boolean(receipt.pantryAddedAt) || receipt.view === "personal" || Boolean(receipt.isReturn) || !(receipt.lineItems || []).length;
     pantryBtn.onclick = () => { if (addReceiptsToPantry([receipt.id], { force: true })) pantryBtn.hidden = true; };
   }
   editReceiptLines = (receipt.lineItems || []).map((line) => ({ ...line }));
@@ -1791,6 +1794,7 @@ function editedReceiptFromForm() {
     fees: elements.editReceiptFees.value,
     total: elements.editReceiptTotal.value,
     tip: document.getElementById("editReceiptTip")?.value ?? original.tip,
+    isReturn: document.getElementById("editReceiptIsReturn")?.checked ?? Boolean(original.isReturn),
     accountId,
     lineItems: editReceiptLines.map((line) => ({ ...line }))
   }, createId);
@@ -2296,7 +2300,7 @@ function addReceiptsToPantry(receiptIds, { force = false } = {}) {
   let added = 0, updated = 0;
   for (const id of receiptIds || []) {
     const r = (state.receipts || []).find((x) => x.id === id);
-    if (!r || r.pantryAddedAt || r.view === "personal") continue;
+    if (!r || r.pantryAddedAt || r.view === "personal" || r.isReturn) continue; // a return takes things out, never in
     if (!force && (!isGroceryReceipt(r) || (r.purchaseDate || "") < cutoff)) continue;
     const out = receiptIntoPantry(r, items, { createId, roomsAvailable: rooms });
     if (!out.added && !out.updated) continue;
@@ -6203,7 +6207,11 @@ function renderShopReceipts() {
   // ── Receipts → Finance interface (one list, RECEIPTS.md) ──────────────────
   // Finance reads receipts only through these; state.receipts stays Shop-owned.
   function receiptsForFinance() {
-    return normalizeReceipts(state.receipts).map(LiveReceiptDomain.receiptForFinance);
+    // A return's items take the category and owner of the purchase they came
+    // back from (receipt-returns.js), worked out each read so a later change to
+    // the purchase follows through.
+    const list = normalizeReceipts(state.receipts);
+    return list.map((r) => LiveReceiptDomain.receiptForFinance(r.isReturn ? withReturnOrigins(r, list) : r));
   }
   // Email / extension receipts from the server inbox (finreceipts_) join the
   // list once; a receipt deleted here stays deleted (tombstone check).

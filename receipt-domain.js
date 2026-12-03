@@ -77,6 +77,10 @@ return {
       fees: number(receipt?.fees),
       discounts: number(receipt?.discounts),
       total: number(receipt?.total),
+      // A return or refund receipt (Luke, 2026-12-03): money coming back. Amounts
+      // stay as printed magnitudes (positive); Finance treats the whole receipt as
+      // a credit that fits the bank's refund and nets against its items' categories.
+      isReturn: Boolean(receipt?.isReturn),
       // What bookkeeping needs beyond the total (FINANCE_AUDIT D5). All optional:
       // a tip printed on the receipt (not part of `total`), the paying card's last
       // 4 digits when printed, who scanned it, and which view it belongs to
@@ -247,6 +251,7 @@ return {
   }
 
   function feedsPriceHistory(receipt) {
+    if (receipt?.isReturn) return false; // a refund isn't a price paid
     return !receipt?.source || receipt.source === "scan" || receipt.source === "manual";
   }
 
@@ -342,6 +347,7 @@ return {
       merchant: receipt.storeName,
       date: receipt.purchaseDate,
       total: round2(number(receipt.total)),
+      isReturn: Boolean(receipt.isReturn),
       source: receipt.source || "scan",
       externalId: receipt.externalId || "",
       financeTxnId: receipt.financeTxnId || "",
@@ -378,7 +384,8 @@ return {
       id,
       storeName: text(inbound?.merchant) || "Receipt",
       purchaseDate: text(inbound?.date),
-      total: number(inbound?.total),
+      total: Math.abs(number(inbound?.total)),
+      isReturn: Boolean(inbound?.isReturn) || number(inbound?.total) < 0,
       source,
       externalId: source === "email" ? externalId : "",
       createdAt: text(inbound?.at),

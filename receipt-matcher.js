@@ -19,6 +19,10 @@
 //   card     the receipt's last 4 digits appear in the account's name.
 // "sure" = same amount, right dates, same store. Everything else that still fits
 // is "likely": shown as a match, never linked on its own.
+//
+// A return receipt (receipt.isReturn) fits money coming BACK — a credit
+// (positive amount) — by the same rules, minus the tip ones (Luke, 2026-12-03).
+// A purchase receipt only ever fits a charge.
 import { financeMerchantTokens } from "./finance-transactions.js";
 
 const DAY_MS = 86400000;
@@ -50,17 +54,25 @@ export function receiptStoreMatches(merchant, description) {
 
 // How well one receipt fits one transaction. → null (doesn't fit) or
 // { score, confidence: "sure" | "likely", amount: "exact" | "tip" | "tip-guess", dayGap }.
+// The sign a receipt's transaction must have: a return wants a credit.
+export const receiptWantsCredit = (receipt) => Boolean(receipt?.isReturn);
+export function receiptFitsSign(receipt, txn) {
+  const a = num(txn?.amount);
+  return receiptWantsCredit(receipt) ? a > 0 : a < 0;
+}
+
 export function scoreReceiptTxn(receipt, txn) {
   const total = num(receipt?.total);
-  const charge = -num(txn?.amount);
+  const isReturn = receiptWantsCredit(receipt);
+  const charge = isReturn ? num(txn?.amount) : -num(txn?.amount);
   if (!(total > 0) || !(charge > 0)) return null;
-  const tip = Math.max(0, num(receipt?.tip));
+  const tip = isReturn ? 0 : Math.max(0, num(receipt?.tip));
   const store = receiptStoreMatches(receipt?.merchant, txn?.description);
 
   let amount = "";
   if (Math.abs(charge - total) <= CENTS) amount = "exact";
   else if (tip > 0 && Math.abs(charge - (total + tip)) <= CENTS) amount = "tip";
-  else if (!tip && store && charge > total + CENTS && charge <= total * (1 + RECEIPT_TIP_MAX) + CENTS) amount = "tip-guess";
+  else if (!isReturn && !tip && store && charge > total + CENTS && charge <= total * (1 + RECEIPT_TIP_MAX) + CENTS) amount = "tip-guess";
   if (!amount) return null;
 
   const rDay = dayOf(receipt?.date);
@@ -105,7 +117,7 @@ export function matchReceipts(receipts, txns) {
   const pairs = [];
   for (const r of open) {
     for (const t of txns || []) {
-      if (!t?.id || taken.has(t.id) || !(num(t.amount) < 0)) continue;
+      if (!t?.id || taken.has(t.id) || !receiptFitsSign(r, t)) continue;
       const fit = scoreReceiptTxn(r, t);
       if (fit) pairs.push({ r, t, ...fit });
     }
@@ -149,7 +161,8 @@ export const RECEIPT_STATUS_LABEL = { reading: "Reading…", unread: "Needs a re
 // merchant rules already handle, not an itemization.
 export function receiptAutoSplit(receipt, txn) {
   if (!receipt || !txn || txn.labelSource === "manual") return null;
-  const charge = -num(txn.amount);
+  if (!receiptFitsSign(receipt, txn)) return null;
+  const charge = Math.abs(num(txn.amount));
   const portions = Array.isArray(receipt.portions) ? receipt.portions : [];
   const items = Array.isArray(receipt.items) ? receipt.items : [];
   if (!(charge > 0) || portions.length < 2 || !items.length) return null;

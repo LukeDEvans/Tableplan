@@ -54,8 +54,9 @@ export function receiptWaitDays(receipt) {
 export function receiptOnlyPurchases(receipts, txns, { now = Date.now(), duplicates = new Set() } = {}) {
   const waiting = [];
   const stale = [];
-  const spend = (txns || []).filter((t) => t && !isReceiptRowId(t.id) && num(t.amount) < 0);
-  const fits = matchReceipts((receipts || []).filter((r) => r && r.id), spend);
+  // Charges and credits both: a return receipt fits the credit (receipt-matcher.js).
+  const bank = (txns || []).filter((t) => t && !isReceiptRowId(t.id) && num(t.amount) !== 0);
+  const fits = matchReceipts((receipts || []).filter((r) => r && r.id), bank);
   const sure = new Map();
   for (const [rid, fit] of fits) if (fit.confidence === "sure") sure.set(rid, fit.txn.id);
   for (const r of receipts || []) {
@@ -73,7 +74,11 @@ export function receiptOnlyPurchases(receipts, txns, { now = Date.now(), duplica
       unread,
       posted: `${String(r.date).slice(0, 10)}T12:00:00`,
       description: r.merchant || "Receipt",
-      amount: total > 0 ? -Math.round(total * 100) / 100 : 0,
+      // A return is money coming back: a credit that nets against its items'
+      // categories, waiting for the bank's refund the same way a purchase waits
+      // for its charge.
+      amount: total > 0 ? (r.isReturn ? 1 : -1) * Math.round(total * 100) / 100 : 0,
+      isReturn: Boolean(r.isReturn),
       account: "Waiting for the bank",
       accountId: "receipt",
       pending: false,

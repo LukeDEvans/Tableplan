@@ -9,6 +9,7 @@ empty this list.
 Each entry: what shipped · PR · post-deploy steps.
 
 ---
+- **Returns, item by item** · PR (claude/receipt-returns) · app via TestFlight; **the reader part needs the deploy** (`receipt-scan.js` in scan-receipt-background, `_receipt-extract.js`, `_receipt-link.js` nightly now matches credits). Return receipts (`isReturn`, editor switch) match the bank's refund, net item by item against the purchase's categories and owners, and stop going "no charge"; household receipts no longer become rows in Personal. RETURNS_DESIGN.md. Claude after deploy: scan-receipt logs show `ret` read on a return; nightly link counts unchanged otherwise. Luke (iPhone): Finance › the Nov 21 Costco $117.93 is gone from both views and the refund shows its items.
 - **Month view day list shows the whole time range** · PR (claude/month-day-times) · client only (TestFlight / next deploy). Each row above the month reads "1–5p" instead of "1p" (`calendar/time-label.js`). Luke (iPhone): tap a day with a timed event.
 
 - **AMiON shifts at the right time on the iPhone** · PR (claude/ics-timezone) · client only — **TestFlight fixes it; no Netlify deploy needed** (the website already sent the zone). The iPhone app called the calendar function without the viewer's time zone, so AMiON times came back in UTC (1–5p showed 7–11p). Luke (iPhone, new TestFlight build): Calendar shows Marijane's Dec 3 shift at 1–5p.
