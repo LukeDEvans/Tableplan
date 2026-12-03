@@ -183,4 +183,5 @@ this domain's data shape, slot ids, tombstone keys or view rules, update write-t
 its tests (test/assistant-liv-mcp.test.js) in the same PR; then `npm run build:liv-mcp`
 and redeploy the liv-mcp Edge Function. DUET_CONNECTOR_DESIGN.md §5.
 
+**Month view day list shows the whole time range (Luke, 2026-12-02):** each row reads "1–5p", "11a–1:30p", "9:30–10:15a" (a/p written once when both ends share it) via `shortTimeRange` in `calendar/time-label.js`; the column is 6.6em so titles line up.
 **ICS times on the iPhone (2026-12-02):** the app's origin is capacitor://localhost, so `icsProxyUrl` takes its `/api/ics-proxy` branch, which the native fetch shim sends on to the deployed (UTC) function. Both branches must carry `&tz=<viewer's zone>` or every AMiON time comes back in UTC (Marijane's 1–5p shift showed 7–11p). Guarded by test/calendar-ics-proxy-timezone.test.js.
