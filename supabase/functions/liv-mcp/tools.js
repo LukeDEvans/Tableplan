@@ -524,6 +524,7 @@ const HANDLERS = {
 // set well past a normal gap to keep false alarms rare.
 export const HEALTH_LIMITS = Object.freeze({
   financeNightlyHours: 26,   // runs once a day
+  gcalTokenHours: 48,        // a token lasts an hour and is saved when refreshed; days without one means Calendar isn't reaching Google
   podcastUpcomingHours: 26,  // runs once a day (09:23 UTC)
   newsFeedsHours: 2,         // runs hourly
   newsLatestHours: 24,
@@ -590,6 +591,7 @@ export function formatHealth(h, now = new Date()) {
 
   const gc = h?.googleCalendar || [];
   lines.push(gc.length ? `Google Calendar: ${gc.length} account${gc.length === 1 ? "" : "s"} linked, token refreshed ${ago(gc[0].updatedAt, t)}.` : "Google Calendar: not linked on the server.");
+  if (gc.length && hoursSince(gc[0].updatedAt, t) > L.gcalTokenHours) problems.push(`Google Calendar token last refreshed ${ago(gc[0].updatedAt, t)} (Calendar may not be reaching Google).`);
 
   const ph = h?.photos;
   if (ph) {

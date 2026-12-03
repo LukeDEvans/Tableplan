@@ -95,6 +95,17 @@ async function saveAccount(userId, fields) {
   });
 }
 
+// A refresh changes only the access token. An upsert can't do that: Postgres
+// checks NOT NULL (refresh_token) on the insert half before ON CONFLICT, so the
+// row never changed and every call re-asked Google for a token (audit 2026-12-02).
+async function updateAccessToken(userId, fields) {
+  await sb(`gcal_accounts?user_id=eq.${encodeURIComponent(userId)}`, {
+    method: "PATCH",
+    prefer: "return=minimal",
+    body: { ...fields, updated_at: new Date().toISOString() }
+  });
+}
+
 async function deleteAccount(userId) {
   await sb(`gcal_links?user_id=eq.${encodeURIComponent(userId)}`, { method: "DELETE", prefer: "return=minimal" });
   await sb(`gcal_accounts?user_id=eq.${encodeURIComponent(userId)}`, { method: "DELETE", prefer: "return=minimal" });
@@ -124,10 +135,13 @@ async function getAccessToken(account) {
     }
     return { error: `token refresh failed (${res.status})` };
   }
-  await saveAccount(account.user_id, {
+  const fields = {
     access_token: data.access_token,
     expires_at: new Date(Date.now() + (data.expires_in || 3600) * 1000).toISOString()
-  }).catch(() => {});
+  };
+  // Google sometimes rotates the refresh token; keep the new one.
+  if (data.refresh_token) fields.refresh_token = data.refresh_token;
+  await updateAccessToken(account.user_id, fields).catch((e) => console.warn("[gcal] token save failed:", e?.message || e));
   return { token: data.access_token };
 }
 
@@ -273,7 +287,7 @@ async function listGoogleEvents(token, googleCalendarId, { mode = "live", timeMi
 
 module.exports = {
   SUPABASE_URL, GCAL_SCOPE, DOCS_SCOPES, json, sb, userIdFromRequest, signState, verifyState, redirectUri, appBase,
-  loadAccount, saveAccount, deleteAccount, getAccessToken,
+  loadAccount, saveAccount, updateAccessToken, deleteAccount, getAccessToken,
   listLinks, insertLinks, relink, disableLink, linksForAppIds, groupIdFor, chooseLinks, validLinkInput,
   gApi, listGoogleCalendars, listGoogleEvents
 };
