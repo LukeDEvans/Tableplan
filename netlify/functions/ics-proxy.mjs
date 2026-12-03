@@ -53,7 +53,10 @@ export const handler = async (event) => {
     if (!res.ok) return jsonResponse(res.status >= 400 ? res.status : 502, { error: `Calendar returned ${res.status}.` });
     // Convert Z/TZID times into the viewer's zone (the function itself runs in UTC).
     // parsePlanIcs validates the name via Intl and falls back when it's unusable.
-    const tz = String(event.queryStringParameters?.tz || "").slice(0, 64);
+    // An app build from before 2026-12-02 sends no zone from the iPhone; without
+    // one every time came back in UTC (a 1–5p shift read 7–11p). Fall back to the
+    // household's zone rather than the function's.
+    const tz = String(event.queryStringParameters?.tz || process.env.ICS_DEFAULT_TZ || "America/Chicago").slice(0, 64);
     return jsonResponse(200, { events: parsePlanIcs(res.body, { timeZone: tz }) });
   } catch (error) {
     if (error && (error.isImportFetchError || error.isImportUrlError)) {
