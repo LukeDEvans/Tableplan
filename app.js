@@ -32537,7 +32537,11 @@ function icsProxyUrl(url) {
   let tz = "";
   try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { /* no Intl zone */ }
   const tzParam = tz ? `&tz=${encodeURIComponent(tz)}` : "";
-  if (canUseLocalBackend()) return `/api/ics-proxy?url=${enc}`;
+  // The iPhone app's origin is capacitor://localhost, so canUseLocalBackend() is
+  // true there too and its /api/ call is sent on to the deployed function. Without
+  // the zone, every AMiON time came back in UTC (a 1–5p shift showed 7–11p,
+  // 2026-12-02), so both routes carry it; the local dev server ignores it.
+  if (canUseLocalBackend()) return `/api/ics-proxy?url=${enc}${tzParam}`;
   if (window.location.protocol.startsWith("http")) return `/.netlify/functions/ics-proxy?url=${enc}${tzParam}`;
   return "";
 }
