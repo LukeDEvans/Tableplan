@@ -77,7 +77,8 @@ import { gcalApi, loadGcalCache, saveGcalCache, buildEventsRequest, applyEventsR
 import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './finance-review-gesture.js';
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
 import { createPushDevice } from "./push-device.js";
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeLivePush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { buildWidgetSnapshot, snapshotFingerprint, parseWidgetUrl } from './calendar/widget-snapshot.js';
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeLivePush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.js';
 import { reminderInstances, legacyReminderFolds, reminderSelectValue, reminderValueFromSelect, googleReminderKey, reminderDescription, normalizeReminderValue } from './calendar/reminders.js';
@@ -857,7 +858,13 @@ const secondStep = createSecondStepModule({
 // Memoized getPlanEventsForRange results, keyed by range; a small LRU so paging
 // months/weeks and the zoom ladder can reuse recent ranges. Cleared on persist,
 // iCal fetch, and full state replacement so it can never go stale.
-const planRangeCache = new Map();
+// Clearing it also means the calendar changed, so the iPhone widget's snapshot is
+// refreshed (debounced; a no-op on the web) — every invalidation point already
+// clears this cache, so the widget can't miss one.
+class PlanRangeCache extends Map {
+  clear() { super.clear(); scheduleWidgetSnapshot(); }
+}
+const planRangeCache = new PlanRangeCache();
 const PLAN_RANGE_CACHE_MAX = 8;
 // Date-keyed index of app-data calendar events (meal plan / workouts / to-dos),
 // built lazily and cleared whenever planRangeCache is, so navigation doesn't
@@ -3643,6 +3650,7 @@ async function initializeSupabaseAuth() {
   if (oauthFailure && !authSession?.access_token) updateAuthUi(oauthErrorMessage(oauthFailure));
   secondStep.startFaceIdLock(() => !!authSession?.access_token);
   if (authSession?.access_token) { warmMailStatus(); warmMailList(); warmPageNotifs(); syncShareTokenForSession(true); refreshNewsTicker(); }
+  initWidgetBridge();
   supabaseClient.auth.onAuthStateChange(async (_event, session) => {
     // Multi-tab account isolation: classify the change against the account whose
     // data this tab holds. A transition can arrive cross-tab (Supabase broadcasts
@@ -3723,6 +3731,7 @@ async function initializeSupabaseAuth() {
       warmMailList();
       warmPageNotifs();
       syncShareTokenForSession(true);
+      initWidgetBridge();
     } else {
       mailStatusPromise = null;
       mailListPreload = null;
@@ -3742,6 +3751,74 @@ function syncShareTokenForSession(signedIn) {
     storage: localStorage,
     mint: () => callNetlifyFunction("share-receipt", { action: "mint" }),
   }).catch(() => "failed");
+}
+
+// ── iPhone calendar widget (calendar/widget-snapshot.js, LivWidget plugin) ──
+// The app writes the current view's next two weeks (the Calendar's own merged
+// list) into the keychain group the widget shares; the widget never reads the
+// network. One snapshot per view, so a widget set to Household keeps showing
+// Household while the app is in Personal. Debounced; rewritten only when it
+// changed. State lives on the functions (no top-level lets: the cache's clear()
+// can run during boot, before a let below would exist).
+function scheduleWidgetSnapshot(delay = 2500) {
+  if (!nativeLivWidget()) return;
+  clearTimeout(scheduleWidgetSnapshot.timer);
+  scheduleWidgetSnapshot.timer = setTimeout(() => { writeWidgetSnapshot().catch(() => {}); }, delay);
+}
+
+async function writeWidgetSnapshot() {
+  const plugin = nativeLivWidget();
+  if (!plugin || !(sharedStorageReady && authSession?.access_token)) return;
+  await (alignScopesToView.chain || Promise.resolve());
+  const view = currentViewKey();
+  // Only while the Calendar's row is this view's — mid-swap it could be another's.
+  const want = scopeForView(view, "plan", { hasBusiness: Boolean(businessSpace?.id), hasPersonalFinance });
+  if (sectionScope("plan") !== want) return;
+  const snap = buildWidgetSnapshot({ view, label: viewLabel(view), now: new Date(), eventsForRange: getPlanEventsForRange });
+  const fp = snapshotFingerprint(snap);
+  const last = (writeWidgetSnapshot.last ||= {});
+  if (last[view] === fp) return;
+  await plugin.set({ view, json: JSON.stringify(snap) });
+  last[view] = fp;
+}
+
+async function clearWidgetSnapshots() {
+  writeWidgetSnapshot.last = {};
+  try { await nativeLivWidget()?.clearAll(); } catch { /* older build */ }
+}
+
+// A tap on the widget opens the Calendar on that day (and the event, when it's
+// one the Calendar edits), in the widget's view.
+function initWidgetBridge() {
+  const plugin = nativeLivWidget();
+  if (!plugin || initWidgetBridge.done) return;
+  initWidgetBridge.done = true;
+  try { plugin.addListener("widgetOpen", (info) => openFromWidget(info?.url)); } catch { /* ignore */ }
+  plugin.takePendingOpen().then((r) => { if (r?.url) openFromWidget(r.url); }).catch(() => {});
+  document.addEventListener("visibilitychange", () => {
+    // Leaving the app: write now, so the widget is current; coming back: a new day.
+    scheduleWidgetSnapshot(document.visibilityState === "hidden" ? 0 : 1500);
+  });
+  scheduleWidgetSnapshot(4000);
+}
+
+async function openFromWidget(url) {
+  const target = parseWidgetUrl(url);
+  if (!target) return;
+  // Wait (bounded, local only) for sign-in and the first load on a cold start.
+  for (let i = 0; i < 60 && !(sharedStorageReady || localDevMode); i++) await new Promise((r) => setTimeout(r, 300));
+  if (!(sharedStorageReady || localDevMode)) return;
+  if (target.view && target.view !== currentViewKey() && currentViewList().includes(target.view)) {
+    applyView(target.view, { keepPage: true });
+  }
+  await (alignScopesToView.chain || Promise.resolve());
+  if (target.date) {
+    const [y, m, d] = target.date.split("-").map(Number);
+    planViewDate = new Date(y, m - 1, d);
+    planMonthSelectedDay = target.date;
+  }
+  showPlanApp();
+  if (target.event && target.date) { try { openPlanEventDetail(target.event, target.date); } catch { /* not openable */ } }
 }
 
 // `message` (optional) is shown on the sign-in gate's status line — used for
@@ -5003,6 +5080,7 @@ async function toggleAuth() {
     await forgetPushDevice(); // this iPhone stops getting this account's notifications and call rings
     await forgetPhotoSyncDevice(); // background photo sync stops on this iPhone
     await syncShareTokenForSession(false); // the iPhone Share Extension stops sending receipts for this account
+    await clearWidgetSnapshots(); // the home-screen calendar widget forgets this account's events
     try {
       await supabaseClient.auth.signOut();
     } finally {

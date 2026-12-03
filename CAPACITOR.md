@@ -208,6 +208,37 @@ summary: in Amazon open the order → Order Summary → Save → Live. If Live i
 sheet, Amazon is sharing a link rather than a PDF; use Print → pinch out on the preview →
 Share → Live instead.
 
+## Calendar widget (LivWidget)
+
+A WidgetKit extension (`ios/App/LivWidget/`, bundle ID `com.mrlukedevans.live.LivWidget`)
+shows the Calendar on the Home Screen and Lock Screen (Luke, 2026-12-03): small (what's
+next today), medium (today's list), large (the next days), Lock Screen rectangular and
+inline. Long-press → Edit Widget picks the view (Personal / Household / Business, or
+"Last used in Liv").
+
+- **Data:** the app writes one snapshot per view (`calendar/widget-snapshot.js`: today +
+  13 days of the Calendar's own merged list — events and open tasks; meals, workouts and
+  bills left off) into the shared keychain group via the `LivWidget` plugin
+  (`MainViewController.swift`) and `Shared/WidgetSnapshotStore.swift`. It writes when the
+  calendar changes (every `planRangeCache.clear()`), debounced, only if the snapshot
+  changed, and right away when the app goes to the background. The widget reads no
+  network and costs no Supabase egress. A view's widget fills in once Liv has shown that
+  view. Sign-out clears every snapshot.
+- **Why a keychain group, not an App Group:** it already survives the CI's ad hoc archive
+  + cloud-signed export (see Share sheet above); `scripts/ios-check-entitlements.sh` now
+  checks `LivWidget.appex` carries it too.
+- **Taps:** `liv-widget://open?view=…&date=…[&event=…]` (`CFBundleURLTypes` in
+  App/Info.plist) → `SceneDelegate` → `LivWidgetInbox` → the plugin's `widgetOpen` event
+  or `takePendingOpen()` → app.js `openFromWidget` switches view, opens the Calendar on
+  that day and, for an event the Calendar edits, the event.
+- **Refresh:** iOS decides; the timeline also redraws at each event's start and end and
+  at midnight, so "next up" moves along without the app.
+
+**First TestFlight build with it:** the export registers the new bundle ID with the API
+key. If it fails with a profile or bundle-ID error, register
+`com.mrlukedevans.live.LivWidget` at developer.apple.com → Identifiers (no capabilities)
+and run it again.
+
 ## Opening streaming apps (LinkOut plugin)
 
 `LinkOutPlugin.swift` (registered in `MainViewController.swift`) is how Watch and
