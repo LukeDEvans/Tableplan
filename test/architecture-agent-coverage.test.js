@@ -79,7 +79,7 @@ const SHARED_FILES = {
   "netlify/functions/_oauth-state.js": "signed OAuth state (Gmail + Google Calendar)",
   "netlify/functions/_auth-user.js": "every function's sign-in check; refuses a token that skipped the authenticator code (auth)",
   "netlify/functions/chat.js": "assistant",
-  "netlify/functions/daily-briefing.js": "daily maintenance (TTS cleanup, finance snapshot) + the briefing push until notifications Phase 2 retires it",
+  "netlify/functions/daily-briefing.js": "daily housekeeping (TTS audio cleanup, secure-message pruning); the briefing was stopped 2026-12-02",
   "netlify/functions/push-subscribe.js": "notifications/push",
   "netlify/functions/accept-invite.js": "household invites (auth)",
   "netlify/functions/send-invite.js": "household invites (auth)",
