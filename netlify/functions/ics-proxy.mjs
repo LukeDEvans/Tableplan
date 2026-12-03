@@ -7,12 +7,15 @@
 // authenticated user (i.e. the app's owner) can call it — and (b) fetched through
 // the shared SSRF-guarded safeFetch (_import-fetch.js: DNS-resolved blocked-IP
 // checks on every redirect hop, timeout, size cap) — SRV-10 / CAL-5.
-import { createRequire } from "node:module";
 import { parsePlanIcs } from "../../calendar/ics.mjs";
+// Static imports, never createRequire(import.meta.url): Netlify bundles this
+// handler to CommonJS with esbuild, where import.meta is empty and createRequire
+// throws at load — every call then fails with Netlify's own 502 (audit 2026-12-02).
+import authUser from "./_auth-user.js";
+import importFetch from "./_import-fetch.js";
 
-const require = createRequire(import.meta.url);
-const { authUserFetch } = require("./_auth-user.js");
-const { safeFetch, statusForImportError } = require("./_import-fetch.js");
+const { authUserFetch } = authUser;
+const { safeFetch, statusForImportError } = importFetch;
 
 // Test seam only: lets tests inject fetchImpl / lookupImpl into safeFetch.
 let testDeps = {};
