@@ -154,7 +154,9 @@ export function addCount(counts, label) {
   return out;
 }
 
-// Lines [{ price, label }] → a split for a charge of `charge` (positive dollars).
+// Lines [{ price, label, opposite? }] → a split for a charge of `charge` (positive
+// dollars). A portion can be negative when an exchange's returned items outweigh
+// what was bought in their category.
 // Tax, fees and discounts are spread over the categories in proportion, so the
 // portions always add up to the charge. Null when any priced line has no label.
 // One category → [{ label, amount: charge }].
@@ -179,7 +181,10 @@ export function splitFromLines(lines, charge, { tax = 0, untaxed = null } = {}) 
   let sum = 0, taxedSum = 0;
   for (const l of lines || []) {
     const price = Number(l?.price) || 0;
-    if (!(price > 0)) continue; // discounts are absorbed by scaling to the charge
+    // Discounts are absorbed by scaling to the charge. An item handed back in an
+    // exchange (`opposite`, Luke 2026-12-03) is an item, not a discount: it comes
+    // off its own category, which can leave that portion negative.
+    if (!(price > 0) && !(price < 0 && l.opposite)) continue;
     if (!l.label) return null;
     byLabel.set(l.label, (byLabel.get(l.label) || 0) + price);
     sum += price;
@@ -204,6 +209,8 @@ export function splitFromLines(lines, charge, { tax = 0, untaxed = null } = {}) 
     const scale = total / sum;
     portions = [...byLabel.entries()].map(([label, amount]) => ({ label, amount: Math.round(amount * scale * 100) / 100 }));
   }
+  portions = portions.filter((p) => p.amount !== 0);
+  if (!portions.length) return null;
   const drift = Math.round((total - portions.reduce((s, p) => s + p.amount, 0)) * 100) / 100;
   if (drift) {
     const biggest = portions.reduce((a, b) => (b.amount > a.amount ? b : a));

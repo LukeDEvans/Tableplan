@@ -95,6 +95,7 @@ almost all your work is there. Make focused changes to the Groceries domain only
   and Save changes (right) stick to the bottom, even on a short receipt; Add item is a "+".
   Saving remembers each item's new Budget category for Finance (`rememberItemCategories`).
   `npm run qa:receipts` checks it at 390 and 360 px.
+- **Returns in the receipt editor (Luke, 2026-12-03; RETURNS_DESIGN.md).** A **Return** switch (`isReturn`, saved only when true). Item rows show the return trace from `receipt-returns.js` (`tracedReceipts()` → `traceReturns` / `applyReturnTrace`): "Bought Nov 2 · Costco ›" on a returned item, "Returned Nov 21 ›" on a bought item that came back (each opens the other receipt), "Returned · refunded" for a line marked from a bank refund (`returnedIn`, set through `setReceiptLineReturnedIn` / `clearReceiptReturnedIn`). Returns never go into Inventory or price history. `receiptsForFinance()` hands Finance the traced list.
 
 - **Possible duplicate receipts (Luke, 2026-11-22): the app always asks.** `receipt-duplicates.js`
   (finance-owned, pure) finds the same purchase saved twice: same order number, or same total

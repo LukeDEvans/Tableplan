@@ -80,7 +80,8 @@ return {
       // A return or refund receipt (Luke, 2026-12-03): money coming back. Amounts
       // stay as printed magnitudes (positive); Finance treats the whole receipt as
       // a credit that fits the bank's refund and nets against its items' categories.
-      isReturn: Boolean(receipt?.isReturn),
+      // Only present when true, so other receipts' saved shape doesn't change.
+      ...(receipt?.isReturn ? { isReturn: true } : {}),
       // What bookkeeping needs beyond the total (FINANCE_AUDIT D5). All optional:
       // a tip printed on the receipt (not part of `total`), the paying card's last
       // 4 digits when printed, who scanned it, and which view it belongs to
@@ -152,7 +153,11 @@ return {
       budgetCategory: text(line?.budgetCategory),
       // A personal item on a household-paid receipt: the user id of the person who
       // pays the household back for it (finance-settle.js), or "".
-      owedBy: text(line?.owedBy)
+      owedBy: text(line?.owedBy),
+      // A bought item marked as returned by hand: the bank refund (transaction id)
+      // it came back in, for a refund with no return receipt (Luke, 2026-12-03;
+      // receipt-returns.js). Only present when set, so older receipts don't change.
+      ...(text(line?.returnedIn) ? { returnedIn: text(line.returnedIn).slice(0, 200) } : {})
     };
   }
 
@@ -367,7 +372,17 @@ return {
       // (FINANCE_EVIDENCE_DESIGN.md §2.3).
       unread: receipt.extraction?.status === "unread",
       hasImage: (receipt.imageRefs || []).length > 0,
-      items: (receipt.lineItems || []).map((line) => ({ ...(line.owedBy ? { owedBy: line.owedBy } : {}), id: line.id || "", name: line.normalizedName || line.rawText, price: number(line.totalPrice), category: line.budgetCategory || "" })),
+      items: (receipt.lineItems || []).map((line) => ({
+        ...(line.owedBy ? { owedBy: line.owedBy } : {}),
+        id: line.id || "", name: line.normalizedName || line.rawText, price: number(line.totalPrice), category: line.budgetCategory || "",
+        // Savings and fees aren't items (an exchange's handed-back items are
+        // negative too, so this is how the two are told apart).
+        ...(/^(savings|fee)$/i.test(text(line.category)) ? { notItem: true } : {}),
+        // Returns traced (receipt-returns.js applyReturnTrace; 2026-12-03).
+        ...(line.returnOf ? { returnOf: line.returnOf } : {}),
+        ...(line.returnedBy ? { returnedBy: line.returnedBy } : {}),
+        ...(line.returnedIn ? { returnedIn: line.returnedIn } : {}),
+      })),
       portions: receiptFinancePortions(receipt)
     };
   }

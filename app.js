@@ -2073,6 +2073,8 @@ const _finance = createFinanceModule({
   importFinanceInboxReceipts: (...a) => importFinanceInboxReceipts(...a),
   linkReceiptToFinanceTxn: (...a) => linkReceiptToFinanceTxn(...a),
   setReceiptLineCategories: (...a) => setReceiptLineCategories(...a),
+  setReceiptLineReturnedIn: (...a) => setReceiptLineReturnedIn(...a),
+  clearReceiptReturnedIn: (...a) => clearReceiptReturnedIn(...a),
   openReceiptDetail: (...a) => openReceiptDetail(...a),
   viewReceiptSource: (...a) => viewReceiptSource(...a),
   // A receipt scanned in Finance's split editor is filed in Document like any scan.
@@ -2229,6 +2231,8 @@ const {
   importFinanceInboxReceipts,
   linkReceiptToFinanceTxn,
   setReceiptLineCategories,
+  setReceiptLineReturnedIn,
+  clearReceiptReturnedIn,
   openReceiptDetail,
   viewReceiptSource,
   mergeReceiptPair,

@@ -23639,6 +23639,12 @@ body:has(#overflowMainPage:not([hidden])) .travel-page { flex: 1; min-height: 0;
 }
 .fin-return-box .fin-hint { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.04em; }
 .fin-return-box .fin-add-btn { align-self: flex-start; }
+.fin-return-items { display: flex; flex-direction: column; gap: 6px; }
+.fin-return-item { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fin-return-item-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fin-return-item-amt { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.fin-return-item.is-elsewhere { opacity: 0.55; }
+.fin-return-items .fin-hint { text-transform: none; letter-spacing: 0; }
 /* Kept receipt image: lay the View / Replace / Remove buttons in a wrap row. */
 .fin-receipt-kept { flex-direction: row; flex-wrap: wrap; align-items: center; }
 .fin-receipt-kept .fin-hint { flex: 1 1 100%; }
@@ -28050,6 +28056,9 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .rcpt-edit-item:last-child { border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); }
 .rcpt-edit-item:hover, .rcpt-edit-item:focus-visible { background: color-mix(in srgb, var(--ink) 4%, transparent); outline: none; }
 .rcpt-edit-item-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rcpt-edit-item-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; text-align: left; }
+.rcpt-edit-item-trace { color: var(--accent); font-size: 0.74rem; font-weight: 650; }
+.rcpt-edit-item-trace.is-plain { color: var(--muted); }
 .rcpt-edit-item-qty { color: var(--muted); font-weight: 600; }
 .rcpt-edit-item-tag { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); font-size: 0.7rem; font-weight: 800; vertical-align: 1px; }
 .rcpt-edit-item-price { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-weight: 650; }
