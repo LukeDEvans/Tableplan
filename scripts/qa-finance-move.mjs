@@ -81,10 +81,10 @@ try {
     await page.evaluate(() => document.getElementById("finSettingsOverlay")?.remove());
     await page.evaluate(() => window.__liveQA.openPageForQa("finance"));
     await page.waitForTimeout(700);
-    await page.click("#appMenuBtn");
+    await page.click("#utilitiesBtn");
     await page.waitForTimeout(150);
     const item = await page.$("#menuFinancePersonalBtn:not([hidden])");
-    if (item) await item.click(); else await page.click("#appMenuBtn");
+    if (item) await item.click(); else await page.click("#utilitiesBtn");
     await page.waitForTimeout(400);
   };
   const text = (sel) => page.evaluate((s) => document.querySelector(s)?.innerText || "", sel);
