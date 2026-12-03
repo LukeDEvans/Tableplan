@@ -94,10 +94,11 @@ export function financeOwedLedger({ txns = [], portionsOf = () => [], receipts =
     for (const it of r?.items || []) {
       const by = String(it?.owedBy || "");
       const price = num(it?.price);
-      if (!by || !(price > 0)) continue;
+      // Negative prices are an exchange's handed-back items (savings and fees aren't items).
+      if (!by || !price || it?.notItem) continue;
       const e = get(by);
       e.owes += sign * price;
-      e.items.push({ kind: sign < 0 ? "returned" : "owes", receiptId: r.id, date: r.date || "", name: `${it.name || "Item"}${r.merchant ? ` · ${r.merchant}` : ""}`, amount: round(sign * price) });
+      e.items.push({ kind: sign * price < 0 ? "returned" : "owes", receiptId: r.id, date: r.date || "", name: `${it.name || "Item"}${r.merchant ? ` · ${r.merchant}` : ""}`, amount: round(sign * price) });
     }
   }
   for (const m of manual || []) {

@@ -27,12 +27,18 @@ Prompted by a Costco return scanned on 2026-11-21. The reader took it for a $117
 ## Data fixed
 The 2026-11-21 Costco receipt is marked a return and linked to its credit (`TRN-d7cccea3…`) in `fin_receipts` and the household state copy.
 
-## Open questions (one at a time)
-1. **Exchanges and mixed receipts.** These are a purchase and a return on one receipt. The reader now gives returned lines negative prices on a purchase receipt, but the split ignores negative non-coupon lines. *Recommended:* net them into their traced category.
-2. **A refund with no return receipt** (bank credit only). Today's Link as return covers one category. *Recommended:* let Link as return pick the purchase's items when that purchase has a receipt.
-3. **Show the trace.** A returned item could say "Bought Nov 2 · Costco" and open that receipt. *Recommended:* yes, in the item window.
+## Decided (Luke, 2026-12-03) and built (second PR)
+1. **Exchanges net per category.** A purchase receipt's negative item lines (not savings or fees) are items handed back. They're traced like a return receipt's items and come off their own category and owner. A category can end up negative in the split (`splitFromLines` `opposite` lines; negative split portions are allowed in `financeTxnPortions` and the owed ledger). The reader gives handed-back items negative prices on a mixed receipt.
+2. **A refund with no return receipt: pick the returned items.** "Link as return" can now link to an itemized purchase, which was impossible before because split purchases were excluded. The linked box lists the purchase's items as switches ("What came back?"). A picked line saves `returnedIn: <refund txn id>` on the purchase receipt's line, and the refund is split by those items (category or `owe:` owner). Unlinking clears the marks. With nothing picked, it falls back to the purchase's single category as before.
+3. **Trace shown both ways.** In the receipt editor, a returned item shows "Bought Nov 2 · Costco ›" and a bought item that came back shows "Returned Nov 21 ›". Each opens the other receipt. An item marked from a refund shows "Returned · refunded".
+- One trace for the whole list (`traceReturns`): earliest return first, most recent purchase first, each bought line claimed once. Lines marked by hand are never claimed by a return receipt.
+- `isReturn` and `returnedIn` are saved only when set, so other receipts' saved shape doesn't change (no wave of re-syncs).
+
+## Still open
+- A **net-refund exchange** (more handed back than bought) read as a return receipt with negative bought items: handled by the math, but the reader's prompt doesn't ask for that shape yet.
+- Finance's transaction card doesn't show the trace yet (the receipt editor does). Its items open the editor.
 
 ## Checked
-- `test/finance-receipt-returns-items.test.js` (13): matching by sign, credit rows, auto-split on a refund, tracing by item number, one-to-one use, store and date limits, hand corrections winning, owed balances, no return-by reminder, email reader flag.
-- Full suite 4,537 passing; build.
-- **Not checked:** on the iPhone; a fresh scan of a return (needs the deploy for the reader).
+- `test/finance-receipt-returns-items.test.js` (13) and `test/finance-returns-exchanges.test.js` (9): matching by sign, credit rows, tracing by item number, one claim per bought line across receipts, hand marks, per-category netting with negative portions, savings still absorbed, owed balances for exchanges, saved shape unchanged for ordinary receipts.
+- Full suite (4,546), build, browser boot check.
+- **Not checked:** on the iPhone (the picker and trace lines need a look); a fresh scan of a return or exchange (needs the deploy for the reader).

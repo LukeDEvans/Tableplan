@@ -58,17 +58,38 @@ export function returnReminderInstances(receipts, now = Date.now()) {
 }
 
 // ── Returns, item by item (Luke, 2026-12-03) ────────────────────────────────
-// A return receipt's lines are traced back to the purchase they came from, so a
-// returned item comes off the same budget category and the same person it was
-// charged to when it was bought. Warehouse and big-box receipts print an item
-// number first ("2007721 DNSKNLEGGING"); that is the surest key. Otherwise the
-// clean item name. Each purchased line is used once (two pairs of jeans bought,
-// two returned → two different lines), most recent purchase first.
+// A returned item is traced back to the line it was bought on, so it comes off
+// the same budget category and the same person it was charged to. Warehouse and
+// big-box receipts print an item number first ("2007721 DNSKNLEGGING"); that is
+// the surest key, else the clean item name. Same store, up to 180 days back. Each
+// bought line comes back once (two pairs of jeans bought, two returned → two
+// different lines), most recent purchase first, earliest return first.
+//
+// Which lines are returned items:
+//   • on a return receipt (isReturn): its items, printed as positive amounts;
+//   • on a purchase receipt with items handed back too (an exchange): the items
+//     with a negative price.
+// Savings and fees ("Savings" / "Fee" lines) are never items. On a return receipt
+// a negative item is the reverse — something bought in an exchange.
+//
+// A bought line can also be marked returned by hand: `returnedIn` = the bank
+// refund it came back in (a refund with no return receipt, picked when linking).
 //
 // receipts: normalized receipts (receipt-domain normalizeReceipt shape).
-// → Map returnLineId → { receiptId, lineId, budgetCategory, owedBy, date }
 
 export const RETURN_ORIGIN_DAYS = 180;
+const NOT_ITEMS = new Set(["savings", "fee"]);
+export const isItemLine = (line) => !NOT_ITEMS.has(String(line?.category || "").toLowerCase());
+export function isReturnedLine(receipt, line) {
+  const price = Number(line?.totalPrice) || 0;
+  if (!price || !isItemLine(line)) return false;
+  return receipt?.isReturn ? price > 0 : price < 0;
+}
+const isBoughtLine = (receipt, line) => {
+  const price = Number(line?.totalPrice) || 0;
+  if (!price || !isItemLine(line)) return false;
+  return receipt?.isReturn ? price < 0 : price > 0;
+};
 export function receiptItemKey(line) {
   const raw = String(line?.rawText || "").trim();
   const code = raw.match(/^0*(\d{4,})\b/);
@@ -77,48 +98,79 @@ export function receiptItemKey(line) {
   return name ? `n:${name}` : "";
 }
 const dayNum = (d) => { const t = Date.parse(`${String(d || "").slice(0, 10)}T12:00:00`); return Number.isFinite(t) ? t / 86400000 : null; };
+const sameStore = (a, b) => (a.storeId && a.storeId === b.storeId) || receiptStoreMatches(a.storeName, b.storeName);
+export const lineRef = (receiptId, lineId) => `${receiptId}/${lineId}`;
 
-export function returnLineOrigins(ret, receipts, { days = RETURN_ORIGIN_DAYS } = {}) {
-  const out = new Map();
-  if (!ret?.isReturn) return out;
-  const retDay = dayNum(ret.purchaseDate);
-  const candidates = (receipts || [])
-    .filter((r) => r && r.id !== ret.id && !r.isReturn)
-    .filter((r) => (ret.storeId && r.storeId === ret.storeId) || receiptStoreMatches(ret.storeName, r.storeName))
-    .filter((r) => { const d = dayNum(r.purchaseDate); return retDay == null || d == null || (d <= retDay && retDay - d <= days); })
-    .sort((a, b) => String(b.purchaseDate || "").localeCompare(String(a.purchaseDate || "")));
-  const used = new Set();
-  for (const line of ret.lineItems || []) {
-    if (!(Number(line?.totalPrice) > 0)) continue; // savings taken back follow their item via the receipt's own split
-    const key = receiptItemKey(line);
-    if (!key) continue;
-    for (const r of candidates) {
-      const hit = (r.lineItems || []).find((l) => !used.has(`${r.id}/${l.id}`) && Number(l.totalPrice) > 0 && receiptItemKey(l) === key);
-      if (!hit) continue;
-      used.add(`${r.id}/${hit.id}`);
-      out.set(line.id, { receiptId: r.id, lineId: hit.id, budgetCategory: hit.budgetCategory || "", owedBy: hit.owedBy || "", date: r.purchaseDate || "" });
-      break;
+// Every return in the list at once, so two return receipts never claim the same
+// bought line. → {
+//   origins:  Map "retReceiptId/lineId" → { receiptId, lineId, budgetCategory, owedBy, date, store }
+//   returned: Map "boughtReceiptId/lineId" → { receiptId, lineId, date, store } (a return receipt)
+//             or { txnId } (marked by hand: returnedIn)
+// }
+export function traceReturns(receipts, { days = RETURN_ORIGIN_DAYS } = {}) {
+  const list = (receipts || []).filter((r) => r && r.id);
+  const origins = new Map();
+  const returned = new Map();
+  for (const r of list) {
+    for (const l of r.lineItems || []) if (l?.returnedIn && isBoughtLine(r, l)) returned.set(lineRef(r.id, l.id), { txnId: String(l.returnedIn) });
+  }
+  const returns = list
+    .filter((r) => (r.lineItems || []).some((l) => isReturnedLine(r, l)))
+    .sort((a, b) => String(a.purchaseDate || "").localeCompare(String(b.purchaseDate || "")) || String(a.id).localeCompare(String(b.id)));
+  for (const ret of returns) {
+    const retDay = dayNum(ret.purchaseDate);
+    const candidates = list
+      .filter((r) => r.id !== ret.id && sameStore(ret, r))
+      .filter((r) => { const d = dayNum(r.purchaseDate); return retDay == null || d == null || (d <= retDay && retDay - d <= days); })
+      .sort((a, b) => String(b.purchaseDate || "").localeCompare(String(a.purchaseDate || "")));
+    for (const line of ret.lineItems || []) {
+      if (!isReturnedLine(ret, line)) continue;
+      const key = receiptItemKey(line);
+      if (!key) continue;
+      for (const r of candidates) {
+        const hit = (r.lineItems || []).find((l) => isBoughtLine(r, l) && !returned.has(lineRef(r.id, l.id)) && receiptItemKey(l) === key);
+        if (!hit) continue;
+        returned.set(lineRef(r.id, hit.id), { receiptId: ret.id, lineId: line.id, date: ret.purchaseDate || "", store: ret.storeName || "" });
+        origins.set(lineRef(ret.id, line.id), { receiptId: r.id, lineId: hit.id, budgetCategory: hit.budgetCategory || "", owedBy: hit.owedBy || "", date: r.purchaseDate || "", store: r.storeName || "" });
+        break;
+      }
     }
   }
-  return out;
+  return { origins, returned };
 }
 
-// The return receipt with each traced line taking its purchase's decisions: the
-// purchase's budget category (unless the return line was corrected by hand) and
-// whose item it was (unless the return line already says). Pure; returns the
-// same object when nothing changes.
-export function withReturnOrigins(ret, receipts) {
-  const origins = returnLineOrigins(ret, receipts);
-  if (!origins.size) return ret;
+// One receipt with its trace applied: a returned line takes its purchase's budget
+// category (unless corrected by hand) and owner (unless it says already), and is
+// marked `returnOf`; a bought line that came back is marked `returnedBy`. Pure;
+// the same object when nothing changes.
+export function applyReturnTrace(receipt, trace) {
+  if (!receipt || !trace) return receipt;
   let changed = false;
-  const lineItems = (ret.lineItems || []).map((line) => {
-    const o = origins.get(line.id);
-    if (!o) return line;
-    const next = { ...line, returnOf: { receiptId: o.receiptId, lineId: o.lineId } };
-    if (o.budgetCategory && !line.userCorrected) next.budgetCategory = o.budgetCategory;
-    if (o.owedBy && !line.owedBy) next.owedBy = o.owedBy;
+  const lineItems = (receipt.lineItems || []).map((line) => {
+    const ref = lineRef(receipt.id, line.id);
+    const o = trace.origins.get(ref);
+    const back = trace.returned.get(ref);
+    if (!o && !back) return line;
+    const next = { ...line };
+    if (o) {
+      next.returnOf = { receiptId: o.receiptId, lineId: o.lineId, date: o.date, store: o.store };
+      if (o.budgetCategory && !line.userCorrected) next.budgetCategory = o.budgetCategory;
+      if (o.owedBy && !line.owedBy) next.owedBy = o.owedBy;
+    }
+    if (back) next.returnedBy = back;
     changed = true;
     return next;
   });
-  return changed ? { ...ret, lineItems } : ret;
+  return changed ? { ...receipt, lineItems } : receipt;
+}
+
+// Older names, kept for callers and tests: one return receipt against the list.
+export function returnLineOrigins(ret, receipts, opts) {
+  const { origins } = traceReturns([...(receipts || []).filter((r) => r?.id !== ret?.id), ret], opts);
+  const out = new Map();
+  for (const line of ret?.lineItems || []) { const o = origins.get(lineRef(ret.id, line.id)); if (o) out.set(line.id, o); }
+  return out;
+}
+export function withReturnOrigins(ret, receipts) {
+  return applyReturnTrace(ret, traceReturns([...(receipts || []).filter((r) => r?.id !== ret?.id), ret]));
 }

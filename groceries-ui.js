@@ -12,7 +12,7 @@ import { isGroceryReceipt, receiptIntoPantry, undoPantry, PANTRY_ROOMS } from ".
 import * as LiveGroceryCatalog from './grocery-catalog.js';
 import * as LiveGrocerySources from './grocery-sources.js';
 import * as LiveReceiptDomain from './receipt-domain.js';
-import { withReturnOrigins } from './receipt-returns.js';
+import { traceReturns, applyReturnTrace } from './receipt-returns.js';
 import { findDuplicate, duplicateMap, mergeKeeper, mergeReceipts, keepBoth } from './receipt-duplicates.js';
 import * as ReceiptQueue from './receipt-scan-queue.js';
 import * as LiveDailyDozen from './daily-dozen.js';
@@ -1467,6 +1467,8 @@ function wireReceiptEditForm() {
     document.getElementById("receiptTotalDialog")?.showModal();
   });
   elements.editReceiptLineList.addEventListener("click", (e) => {
+    const trace = e.target.closest("[data-receipt-trace]");
+    if (trace) { e.stopPropagation(); openReceiptEditView(trace.dataset.receiptTrace, { lineId: trace.dataset.traceLine || "" }); return; }
     const row = e.target.closest("[data-receipt-line-open]");
     if (row) openReceiptLineEditor(row.dataset.receiptLineOpen);
   });
@@ -1546,12 +1548,24 @@ function renderEditReceiptLines() {
   if (!list) return;
   const title = document.getElementById("editReceiptItemsTitle");
   if (title) title.textContent = editReceiptLines.length ? `Items · ${editReceiptLines.length}` : "Items";
+  // Returns traced both ways (Luke, 2026-12-03; receipt-returns.js): a returned
+  // item says where it was bought, a bought item says when it came back. Each
+  // opens the other receipt.
+  const traced = new Map(((tracedReceipts().find((r) => r.id === editingReceiptId) || {}).lineItems || []).map((l) => [l.id, l]));
+  const shortDate = (d) => { const t = Date.parse(`${String(d || "").slice(0, 10)}T12:00:00`); return Number.isFinite(t) ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""; };
+  const traceHtml = (line) => {
+    const t = traced.get(line.id);
+    if (t?.returnOf?.receiptId) return `<span class="rcpt-edit-item-trace" role="link" tabindex="0" data-receipt-trace="${escapeHtml(t.returnOf.receiptId)}" data-trace-line="${escapeHtml(t.returnOf.lineId || "")}">Bought ${escapeHtml([shortDate(t.returnOf.date), t.returnOf.store].filter(Boolean).join(" · "))} ›</span>`;
+    if (t?.returnedBy?.receiptId) return `<span class="rcpt-edit-item-trace" role="link" tabindex="0" data-receipt-trace="${escapeHtml(t.returnedBy.receiptId)}" data-trace-line="${escapeHtml(t.returnedBy.lineId || "")}">Returned ${escapeHtml(shortDate(t.returnedBy.date))} ›</span>`;
+    if (line.returnedIn || t?.returnedBy?.txnId) return `<span class="rcpt-edit-item-trace is-plain">Returned · refunded</span>`;
+    return "";
+  };
   list.innerHTML = editReceiptLines.length
     ? editReceiptLines.map((line) => {
       const price = Number(line.totalPrice) || 0;
       const qty = Number(line.quantity) || 1;
       return `<button class="rcpt-edit-item" type="button" data-receipt-line-open="${escapeHtml(line.id)}" data-receipt-line-id="${escapeHtml(line.id)}">
-          <span class="rcpt-edit-item-name">${escapeHtml(receiptLineName(line))}${qty !== 1 ? `<span class="rcpt-edit-item-qty"> × ${escapeHtml(String(+qty.toFixed(3)))}</span>` : ""}${line.owedBy ? `<span class="rcpt-edit-item-tag">${escapeHtml(receiptOwnerShort(line.owedBy))}</span>` : ""}</span>
+          <span class="rcpt-edit-item-main"><span class="rcpt-edit-item-name">${escapeHtml(receiptLineName(line))}${qty !== 1 ? `<span class="rcpt-edit-item-qty"> × ${escapeHtml(String(+qty.toFixed(3)))}</span>` : ""}${line.owedBy ? `<span class="rcpt-edit-item-tag">${escapeHtml(receiptOwnerShort(line.owedBy))}</span>` : ""}</span>${traceHtml(line)}</span>
           <span class="rcpt-edit-item-price${price < 0 ? " is-credit" : ""}">${price < 0 ? "−" : ""}${formatCurrency(Math.abs(price))}</span>
         </button>`;
     }).join("")
@@ -6206,12 +6220,22 @@ function renderShopReceipts() {
 
   // ── Receipts → Finance interface (one list, RECEIPTS.md) ──────────────────
   // Finance reads receipts only through these; state.receipts stays Shop-owned.
+  // Receipts with returns traced (receipt-returns.js): returned items carry
+  // returnOf, bought items that came back carry returnedBy. Cached per list.
+  let tracedCache = { src: null, list: [] };
+  function tracedReceipts() {
+    if (tracedCache.src === state.receipts) return tracedCache.list;
+    const list = normalizeReceipts(state.receipts);
+    const trace = traceReturns(list);
+    tracedCache = { src: state.receipts, list: list.map((r) => applyReturnTrace(r, trace)) };
+    return tracedCache.list;
+  }
   function receiptsForFinance() {
     // A return's items take the category and owner of the purchase they came
     // back from (receipt-returns.js), worked out each read so a later change to
     // the purchase follows through.
-    const list = normalizeReceipts(state.receipts);
-    return list.map((r) => LiveReceiptDomain.receiptForFinance(r.isReturn ? withReturnOrigins(r, list) : r));
+    const list = tracedReceipts();
+    return list.map((r) => LiveReceiptDomain.receiptForFinance(r));
   }
   // Email / extension receipts from the server inbox (finreceipts_) join the
   // list once; a receipt deleted here stays deleted (tombstone check).
@@ -6266,6 +6290,40 @@ function renderShopReceipts() {
     });
     if (!changed) return false;
     state.receipts = normalizeReceipts((state.receipts || []).map((r) => r.id === receiptId ? { ...r, lineItems } : r));
+    persist();
+    return true;
+  }
+  // A refund with no return receipt (Luke, 2026-12-03): the bought items picked
+  // as having come back in it carry its transaction id (returnedIn). Toggling a
+  // line marks or clears it; clearReceiptReturnedIn clears every mark for a refund
+  // (the link was removed).
+  function setReceiptLineReturnedIn(receiptId, lineId, txnId) {
+    const receipt = (state.receipts || []).find((r) => r.id === receiptId);
+    if (!receipt) return false;
+    let changed = false;
+    const lineItems = (receipt.lineItems || []).map((line) => {
+      if (line.id !== lineId) return line;
+      const next = { ...line };
+      if (txnId) next.returnedIn = String(txnId); else delete next.returnedIn;
+      if ((next.returnedIn || "") === (line.returnedIn || "")) return line;
+      changed = true;
+      return next;
+    });
+    if (!changed) return false;
+    state.receipts = normalizeReceipts((state.receipts || []).map((r) => r.id === receiptId ? { ...r, lineItems } : r));
+    persist();
+    return true;
+  }
+  function clearReceiptReturnedIn(txnId) {
+    if (!txnId) return false;
+    let changed = false;
+    const next = (state.receipts || []).map((r) => {
+      if (!(r.lineItems || []).some((l) => l.returnedIn === txnId)) return r;
+      changed = true;
+      return { ...r, lineItems: r.lineItems.map((l) => { if (l.returnedIn !== txnId) return l; const c = { ...l }; delete c.returnedIn; return c; }) };
+    });
+    if (!changed) return false;
+    state.receipts = normalizeReceipts(next);
     persist();
     return true;
   }
@@ -6415,6 +6473,8 @@ function renderShopReceipts() {
     importFinanceInboxReceipts,
     linkReceiptToFinanceTxn,
     setReceiptLineCategories,
+    setReceiptLineReturnedIn,
+    clearReceiptReturnedIn,
     openReceiptDetail,
     openShopReceiptsDialog,
     mergeReceiptPair,

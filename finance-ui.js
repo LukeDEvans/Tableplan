@@ -303,7 +303,7 @@ export function parseFinAmount(str) {
 // (payday dots / bill display); state-sync calls invalidateFinanceLabeled.
 // ══════════════════════════════════════════════════════════════════════════
 export function createFinanceModule(deps) {
-  const { state, elements, persist, createId, escapeHtml, showMailToast, recordDeletion, callNetlifyFunction, trackUsage, dateKeyFromDate, setPageNotifCount, setWeekToolsMode, closeWeekJumpMenu, getCurrentProfileMember, renderContextSettingsDialog, openContextSettingsDialog, prepareScanImage, fileToDataUrl, getActiveAppArea, getSupabaseClient, getAuthSession, getContextSettingsKind, getFinanceStoreGroupId, getFinanceScope, canMoveFinanceAccounts, reloadFinanceAfterMove, openHouseholdFinance, fetchSupabaseJson, writeSupabaseJson, canUseFinanceStore, receiptsForFinance, importFinanceInboxReceipts, linkReceiptToFinanceTxn, setReceiptLineCategories, openReceiptDetail, viewReceiptSource, queueReceiptFile, onFinanceCountChanged, memberName, currentViewKey, householdMemberList } = deps;
+  const { state, elements, persist, createId, escapeHtml, showMailToast, recordDeletion, callNetlifyFunction, trackUsage, dateKeyFromDate, setPageNotifCount, setWeekToolsMode, closeWeekJumpMenu, getCurrentProfileMember, renderContextSettingsDialog, openContextSettingsDialog, prepareScanImage, fileToDataUrl, getActiveAppArea, getSupabaseClient, getAuthSession, getContextSettingsKind, getFinanceStoreGroupId, getFinanceScope, canMoveFinanceAccounts, reloadFinanceAfterMove, openHouseholdFinance, fetchSupabaseJson, writeSupabaseJson, canUseFinanceStore, receiptsForFinance, importFinanceInboxReceipts, linkReceiptToFinanceTxn, setReceiptLineCategories, setReceiptLineReturnedIn, clearReceiptReturnedIn, openReceiptDetail, viewReceiptSource, queueReceiptFile, onFinanceCountChanged, memberName, currentViewKey, householdMemberList } = deps;
 
 // Download the viewed month's transactions as CSV (real app — blob download is
 // fine here; this is not an artifact/sandbox).
@@ -1369,8 +1369,11 @@ function financeReceiptLines(receipt) {
   const choices = financeCategoryChoices();
   const valid = new Set(choices.map((c) => c.key));
   const rules = state.financeTxnRules || {};
-  return items.filter((i) => Number(i.price) > 0).map((i, n) => {
-    const base = { id: i.id || `line-${n}`, name: i.name || "Item", price: Number(i.price) || 0 };
+  // Items only: positive lines, plus an exchange's items going the other way
+  // (negative, not savings or a fee; Luke 2026-12-03), which come off their own
+  // category. Savings are absorbed into the split by scaling.
+  return items.filter((i) => Number(i.price) > 0 || (Number(i.price) < 0 && !i.notItem)).map((i, n) => {
+    const base = { id: i.id || `line-${n}`, name: i.name || "Item", price: Number(i.price) || 0, ...(Number(i.price) < 0 ? { opposite: true } : {}) };
     if (i.owedBy && financeOwesAllowed()) return { ...base, label: oweLabel(i.owedBy), source: "set", mixed: false };
     if (i.category && valid.has(i.category)) return { ...base, label: i.category, source: "set", mixed: false };
     const g = guessForLine({ name: i.name, readCategory: "", rules, categories: choices });
@@ -1407,7 +1410,7 @@ let financeLabeledReceiptSig = "";
 let financeStaleReceiptRows = [];
 function financeReceiptSig(list) {
   // Items count too: their categories decide the purchase's (Luke, 2026-12-01).
-  return list.map((r) => `${r.id}:${r.isReturn ? "R" : ""}${r.total}:${r.tip}:${r.tax || 0}:${r.date}:${r.financeTxnId || ""}:${r.merchant || ""}:${r.unread ? 1 : 0}:${(r.notDuplicateOf || []).length}:${(r.items || []).map((i) => `${i.id}/${i.price}/${i.category || ""}/${i.owedBy || ""}`).join(",")}`).join("|");
+  return list.map((r) => `${r.id}:${r.isReturn ? "R" : ""}${r.total}:${r.tip}:${r.tax || 0}:${r.date}:${r.financeTxnId || ""}:${r.merchant || ""}:${r.unread ? 1 : 0}:${(r.notDuplicateOf || []).length}:${(r.items || []).map((i) => `${i.id}/${i.price}/${i.category || ""}/${i.owedBy || ""}/${i.returnedIn || ""}/${i.returnOf?.lineId || ""}`).join(",")}`).join("|");
 }
 
 // Flattened transactions with resolved labels; cached per live payload +
@@ -1617,11 +1620,33 @@ function financeLabeledTxns() {
     const ret = byId.get(retId);
     const purchase = byId.get(purchaseId);
     if (!ret || !purchase || explicit[retId]) continue;
+    // Item by item (Luke, 2026-12-03): when the purchase has a receipt, the items
+    // picked as returned (their returnedIn is this refund) decide where the refund
+    // goes — each item back off its own category, or off its owner's balance.
+    const rc = receiptByTxn.get(String(purchaseId));
+    const picked = rc ? (rc.items || []).filter((i) => i.returnedIn === retId) : [];
+    if (rc && (rc.items || []).some((i) => Number(i.price) > 0 && !i.notItem)) {
+      ret.linkedPurchaseId = purchaseId;
+      ret.linkedReceiptId = rc.id;
+      (purchase.linkedReturnIds || (purchase.linkedReturnIds = [])).push(retId);
+      const lines = picked.length ? financeReceiptLines({ ...rc, items: picked }) : [];
+      const portions = lines.length && lines.every((l) => l.label) ? splitFromLines(lines, Math.abs(ret.amount || 0), { tax: 0 }) : null;
+      if (portions) {
+        if (portions.length === 1) ret.label = portions[0].label;
+        else { ret.label = "split"; ret.split = portions; }
+        ret.labelSource = "linked";
+        ret.returnItemIds = picked.map((i) => i.id);
+        continue;
+      }
+      // Nothing picked yet: fall back to the purchase's one category, if it has one.
+    }
     if (!purchase.label || purchase.label === "split" || purchase.label === "mgmt" || purchase.label === "income" || purchase.label.startsWith("income:")) continue;
     ret.label = purchase.label;
     ret.labelSource = "linked";
-    ret.linkedPurchaseId = purchaseId;
-    (purchase.linkedReturnIds || (purchase.linkedReturnIds = [])).push(retId);
+    if (!ret.linkedPurchaseId) {
+      ret.linkedPurchaseId = purchaseId;
+      (purchase.linkedReturnIds || (purchase.linkedReturnIds = [])).push(retId);
+    }
   }
 
   txns.sort((x, y) => (y.posted || "").localeCompare(x.posted || ""));
@@ -1645,6 +1670,14 @@ function financeLinkedReturnsTotal(purchaseId, allTxns) {
   return total;
 }
 
+// A purchase a refund can be linked to: one with a single spending category, or
+// one with an itemized receipt (its items are picked; Luke, 2026-12-03).
+function financeReturnablePurchase(p) {
+  if (!p?.label || p.label === "mgmt" || p.label === "income" || p.label.startsWith("income:")) return Boolean(p && !p.label && p.receiptItemized);
+  if (p.label === "split") return Boolean(p.receiptItemized);
+  return true;
+}
+
 function financeSuggestReturnMatch(t, allTxns) {
   if ((t.amount || 0) <= 0 || state.financeTxnLinks?.[t.id]) return null;
   const retTokens = new Set(financeMerchantKey(t.description).split(" ").filter(Boolean));
@@ -1653,7 +1686,7 @@ function financeSuggestReturnMatch(t, allTxns) {
   let best = null, bestScore = -Infinity;
   for (const p of allTxns) {
     if (p.id === t.id || p.accountId !== t.accountId || (p.amount || 0) >= 0) continue;
-    if (!p.label || ["split", "mgmt", "income"].includes(p.label) || p.label.startsWith("income:")) continue;
+    if (!financeReturnablePurchase(p)) continue;
     const pTokens = new Set(financeMerchantKey(p.description).split(" ").filter(Boolean));
     if (![...retTokens].some((tok) => pTokens.has(tok))) continue;
     const days = (retTime - new Date(p.posted || 0).getTime()) / 86400000;
@@ -1674,7 +1707,7 @@ let financeReturnLinkSearch = null; // { txnId, q }
 function financeReturnLinkCandidates(t, allTxns, query) {
   const q = String(query || "").trim().toLowerCase();
   return allTxns
-    .filter((p) => p.id !== t.id && (p.amount || 0) < 0 && p.label && !["split", "mgmt", "income"].includes(p.label) && !p.label.startsWith("income:"))
+    .filter((p) => p.id !== t.id && (p.amount || 0) < 0 && financeReturnablePurchase(p))
     .filter((p) => Math.abs(p.amount) - financeLinkedReturnsTotal(p.id, allTxns) >= t.amount - 0.01)
     .filter((p) => !q || (p.displayName || p.description || "").toLowerCase().includes(q))
     .sort((a, b) => (b.posted || "").localeCompare(a.posted || ""))
@@ -1698,6 +1731,7 @@ function recordFinanceTxnLink(returnId, purchaseId) {
 function clearFinanceTxnLink(returnId) {
   if (!state.financeTxnLinks) return;
   delete state.financeTxnLinks[returnId];
+  try { clearReceiptReturnedIn(returnId); } catch { /* receipts not loaded */ }
   invalidateFinanceLabeled();
   setPageNotifCount("finance", financeBellCount());
   updateFinanceMonthActuals();
@@ -1843,9 +1877,11 @@ function financeTxnPortions(t) {
     // split by its return receipt's items, Luke 2026-12-03) the spending
     // portions come back negative so they net against their categories, the
     // same way a single-category credit already does below.
+    // A portion can itself be negative: an exchange's handed-back items
+    // outweighing what was bought in that category.
     const credit = (t.amount || 0) > 0;
     return t.split
-      .filter((p) => p.label && Number(p.amount) > 0)
+      .filter((p) => p.label && Number(p.amount))
       .map((p) => {
         const isIncome = p.label === "income" || p.label.startsWith("income:");
         return { label: p.label, amount: credit && !isIncome ? -Number(p.amount) : Number(p.amount) };
@@ -4805,10 +4841,28 @@ function renderFinancePage() {
       const purchase = allTxns.find((x) => x.id === t.linkedPurchaseId);
       if (!purchase) return "";
       const pDate = purchase.posted ? new Date(purchase.posted).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—";
+      // The purchase's items to pick from (Luke, 2026-12-03): what came back.
+      const rc = t.linkedReceiptId ? financeReceiptList().find((r) => r.id === t.linkedReceiptId) : null;
+      const items = rc ? (rc.items || []).filter((i) => Number(i.price) > 0 && !i.notItem) : [];
+      const pickedSum = items.filter((i) => i.returnedIn === t.id).reduce((n, i) => n + (Number(i.price) || 0), 0);
+      const picker = items.length ? `
+        <div class="fin-return-items" role="group" aria-label="Items that came back">
+          <span class="fin-hint">What came back?${pickedSum ? ` · ${formatFinMoney(pickedSum)} of items` : ""}</span>
+          ${items.map((i) => {
+            const mine = i.returnedIn === t.id;
+            const elsewhere = !mine && (i.returnedIn || i.returnedBy);
+            return `<label class="fin-return-item${elsewhere ? " is-elsewhere" : ""}">
+              <input type="checkbox" class="live-toggle" data-fin-edit="return-item" data-id="${escapeHtml(t.id)}" data-receipt-id="${escapeHtml(rc.id)}" data-line-id="${escapeHtml(i.id)}" ${mine ? "checked" : ""} ${elsewhere ? "disabled" : ""} />
+              <span class="fin-return-item-name">${escapeHtml(i.name || "Item")}${elsewhere ? ` <span class="fin-hint">· returned already</span>` : ""}</span>
+              <span class="fin-return-item-amt">${formatFinMoney(Number(i.price) || 0)}</span>
+            </label>`;
+          }).join("")}
+        </div>` : "";
       return `
       <div class="fin-return-box fin-return-linked">
         <span class="fin-hint">Linked return</span>
         <div>Offsets <strong>${escapeHtml(purchase.displayName)}</strong> · ${escapeHtml(pDate)} · ${formatFinMoney(purchase.amount || 0)}</div>
+        ${picker}
         <button class="secondary-btn fin-add-btn" type="button" data-fin-action="unlink-return" data-id="${escapeHtml(t.id)}">Unlink</button>
       </div>`;
     }
@@ -5046,7 +5100,7 @@ function renderFinancePage() {
       : isSplit ? `
       <div class="fin-txn-card-line fin-txn-card-line--split">
         <span class="fin-txn-card-key">Split</span>
-        <span class="fin-txn-card-splits">${t.split.map((p) => `<span class="fin-txn-card-split">${catLink(p.label, financeTxnLabelShortName(p.label))}<span class="fin-txn-card-split-amt">${formatFinMoney(((t.amount || 0) > 0 ? 1 : -1) * Math.abs(p.amount || 0))}</span></span>`).join("")}</span>
+        <span class="fin-txn-card-splits">${t.split.map((p) => `<span class="fin-txn-card-split">${catLink(p.label, financeTxnLabelShortName(p.label))}<span class="fin-txn-card-split-amt">${formatFinMoney(((t.amount || 0) > 0 ? 1 : -1) * (Number(p.amount) || 0))}</span></span>`).join("")}</span>
       </div>`
       : t.label ? `
       <div class="fin-txn-card-line">
@@ -6589,6 +6643,16 @@ function onFinanceGridChange(e) {
     else if (kind === "txn-filter-kind") financeTxnFilter.kind = el.value;
     else if (kind === "txn-filter-sort") financeTxnFilter.sort = el.value;
     else if (kind === "txn-filter-account") financeTxnFilter.account = el.value;
+    renderFinancePage();
+    return;
+  }
+  if (kind === "return-item") {
+    // An item that came back in this refund (Luke, 2026-12-03; receipt-returns.js).
+    try { setReceiptLineReturnedIn(el.dataset.receiptId, el.dataset.lineId, el.checked ? el.dataset.id : ""); } catch { /* receipt gone */ }
+    invalidateFinanceLabeled();
+    setPageNotifCount("finance", financeBellCount());
+    updateFinanceMonthActuals();
+    persist();
     renderFinancePage();
     return;
   }
