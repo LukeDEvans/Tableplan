@@ -28,11 +28,11 @@
 // `from` then records what left in `financeMovedOut`, so a device (or the
 // database trigger) holding an older copy can't put any of it back.
 
-import { FINANCE_TXN_ID_MAPS, financeMerchantKey, manualAccountSlug } from "./finance-transactions.js";
+import { FINANCE_TXN_ID_MAPS, financeMemoryKey, manualAccountSlug } from "./finance-transactions.js";
 
 export const FINANCE_MOVED_OUT_KEY = "financeMovedOut";
 
-// Maps keyed by merchant key (financeMerchantKey of a description).
+// Maps keyed by merchant key (financeMemoryKey of a description).
 const MERCHANT_MAPS = ["financeTxnRules", "financeMerchantNames", "financeTxnNoteCounts"];
 // Merchant maps that are also copied when the merchant stays behind too.
 const MERCHANT_MAPS_COPIED_WHEN_SHARED = ["financeTxnRules", "financeMerchantNames"];
@@ -132,7 +132,7 @@ export function planFinanceMove({ from, to = {}, accountIds, storeRows = [] } = 
   const manualStaying = arr(src.financeManualTxns).filter((m) => !manualMoving.includes(m));
   const txnIds = uniq([...movedRows.map((r) => r.id), ...manualMoving.map((m) => m.id)]);
   const txnSet = new Set(txnIds);
-  const merchantsOf = (list) => new Set(list.map((r) => financeMerchantKey(r.description)).filter(Boolean));
+  const merchantsOf = (list) => new Set(list.map((r) => financeMemoryKey(r.description)).filter(Boolean));
   const movedMerchants = merchantsOf([...movedRows, ...manualMoving]);
   const stayMerchants = merchantsOf([...stayRows, ...manualStaying]);
   const exclusive = new Set([...movedMerchants].filter((k) => !stayMerchants.has(k)));
@@ -180,7 +180,7 @@ export function planFinanceMove({ from, to = {}, accountIds, storeRows = [] } = 
     }
   }
   for (const key of MIXED_KEY_MAPS) {
-    const n = take(key, (k) => txnSet.has(keyTail(k)) || exclusive.has(k) || exclusive.has(keyTail(k)) || exclusive.has(financeMerchantKey(keyTail(k))));
+    const n = take(key, (k) => txnSet.has(keyTail(k)) || exclusive.has(k) || exclusive.has(keyTail(k)) || exclusive.has(financeMemoryKey(keyTail(k))));
     if (n) counts[key] = n;
   }
   if (manualMoving.length) {

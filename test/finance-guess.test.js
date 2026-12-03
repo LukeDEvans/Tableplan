@@ -159,3 +159,19 @@ describe("cleanMerchantName", () => {
     ["", ""],
   ])("%s → %s", (raw, want) => expect(cleanMerchantName(raw)).toBe(want));
 });
+
+describe("merchant memory key (2026-12-02 audit)", () => {
+  it("remembers every Amazon and Airbnb order as one merchant", async () => {
+    const { financeMemoryKey, financeMerchantKey } = await import("../finance-transactions.js");
+    const amazon = ["AMAZON MKTPL*CV18J53Y3", "Amazon.com*SP2LZ7VW3", "AMAZON MKTPL*0J5Z37UN3", "Amazon.com*1441T8OE3"];
+    expect(new Set(amazon.map(financeMemoryKey))).toEqual(new Set(["amazon"]));
+    expect(new Set(amazon.map(financeMerchantKey)).size).toBe(4); // why it never learned
+    expect(financeMemoryKey("AIRBNB * HMS9553K3C AIRBNB.COM CA")).toBe(financeMemoryKey("AIRBNB * HMRCBFDWW3 4158005959 CA"));
+  });
+  it("leaves every other merchant's key as it was", async () => {
+    const { financeMemoryKey, financeMerchantKey } = await import("../finance-transactions.js");
+    for (const d of ["AMAZON MKTPLACE PMTS", "SQ *DAWN2DUSK FARM Minneapolis MN", "TRADER JOE S #725 MINNEAPOLIS MN", "TARGET T-1375 MINNEAPOLIS MN", "UBER *EATS HELP.UBER.COMCA", "COSTCO WHSE#0652 MINNEAPOLIS MN", "Web Authorized Pmt Target Card Srvc"]) {
+      expect(financeMemoryKey(d)).toBe(financeMerchantKey(d));
+    }
+  });
+});

@@ -444,3 +444,24 @@ export function carrySupersededAnnotations(state, storeRows) {
   }
   return moved;
 }
+
+// ── Merchant memory key (2026-12-02 audit) ───────────────────────────────────
+// What Finance remembers a merchant by: its rules (where charges go), your name
+// for it, skips and snoozes. Same as financeMerchantKey, except for merchants
+// whose bank text carries a per-order code ("AMAZON MKTPL*CV18J53Y3",
+// "Amazon.com*SP2LZ7VW3", "AIRBNB * HMRCBFDWW3"): the code's letters made every
+// order a new store, so nothing you sorted was ever learned. A generic "drop the
+// code after *" rule also ate real names ("SQ *DAWN2DUSK FARM"), so it's a list.
+// Duplicate and refund pairing keep the full financeMerchantKey, where a
+// different order code does mean a different charge.
+const ORDER_CODE_MERCHANTS = [
+  [/\bamazon\b|\bamzn\b/i, "amazon"],
+  [/\bairbnb\b/i, "airbnb"],
+];
+export function financeMemoryKey(desc) {
+  const s = String(desc || "");
+  // "AMAZON MKTPLACE PMTS" is a card payment, not a purchase: keep it apart.
+  if (/\b(?:pmts?|payments?|autopay)\b/i.test(s)) return financeMerchantKey(s);
+  for (const [re, key] of ORDER_CODE_MERCHANTS) if (re.test(s)) return key;
+  return financeMerchantKey(s);
+}

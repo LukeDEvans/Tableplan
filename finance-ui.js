@@ -3,7 +3,7 @@ import { financeMonthsToSnapshot, financeOffsettingPairIds, financeTransferPairI
 import { dedupeFinanceRecurring } from './finance-sync.js';
 import { parseCsvRows, aggregateCsvBackfill, csvRowsToTxns, dedupeImport, findDuplicateCsvAccount } from './finance-csv.js';
 import { saveFile } from './save-file.js';
-import { financeMerchantTokens, financeMerchantKey, storeAccountsView, snapshotWindowTxns, recentTxns, manualTxnToRow, mergeManualTxns, manualRowsToCopy, planAccountRemap, remapCandidateAccounts, suggestRemapTarget, carrySupersededAnnotations } from './finance-transactions.js';
+import { financeMerchantTokens, financeMerchantKey, financeMemoryKey, storeAccountsView, snapshotWindowTxns, recentTxns, manualTxnToRow, mergeManualTxns, manualRowsToCopy, planAccountRemap, remapCandidateAccounts, suggestRemapTarget, carrySupersededAnnotations } from './finance-transactions.js';
 import { createFinanceTxnStore, FIN_TXN_DB, FIN_TXN_STORES } from './finance-txn-store.js';
 import { createIdbStorage, createMemoryStorage } from './content-store/storage.js';
 import { usableViewportBottom, notificationsWindowBox } from './dock-space.js';
@@ -364,7 +364,7 @@ async function financeExportTransactions() {
         const split = ex && typeof ex === "object" && Array.isArray(ex.split) ? ex.split : null;
         const label = split ? "split" : (typeof ex === "string" ? ex : r.import_label || "");
         out.set(r.id, {
-          id: r.id, date: day(r.posted), merchant: names[financeMerchantKey(r.description)] || r.description || "",
+          id: r.id, date: day(r.posted), merchant: names[financeMemoryKey(r.description)] || r.description || "",
           description: r.description || "", amount: Number(r.amount || 0),
           category: split ? "Split" : labelText(label), split: split ? labelText("split", split) : "",
           labelSource: ex ? "manual" : (r.import_label ? "import" : ""),
@@ -1348,7 +1348,7 @@ function financeSuggestedNote(counts) {
 // had more than one category (Trader Joe's: food and booze), only gives a guess
 // on the review card (finance-guess.js; Luke, 2026-11-23).
 function financeTxnRuleGuess(desc) {
-  const key = financeMerchantKey(desc);
+  const key = financeMemoryKey(desc);
   return merchantDecision(key ? state.financeTxnRules?.[key] : null).auto;
 }
 
@@ -1525,7 +1525,7 @@ function financeLabeledTxns() {
     // memory. Transactions with no override of their own default to the
     // merchant's majority note (financeSuggestedNote), the same "sender
     // usually goes to X" fallback the Mail page uses for folder suggestions.
-    const merchantKey = financeMerchantKey(t.description);
+    const merchantKey = financeMemoryKey(t.description);
     // Your own name for the store wins; otherwise a readable version of the
     // bank's text ("TARGET T-2177 MPLS" → "Target"). A linked receipt's store
     // name is used at render time (financeTxnRowName).
@@ -1594,7 +1594,7 @@ function financeLabeledTxns() {
   const rules = state.financeTxnRules || {};
   for (const t of txns) {
     if (t.label) { delete t.guess; continue; }
-    t.guess = guessForMerchant({ description: t.description, merchantKey: financeMerchantKey(t.description), rules, categories: choices });
+    t.guess = guessForMerchant({ description: t.description, merchantKey: financeMemoryKey(t.description), rules, categories: choices });
   }
 
   // Linked returns: a manually-confirmed return→purchase link (financeTxnLinks)
@@ -2158,7 +2158,7 @@ function financeUnlabeledByMerchant(txns) {
     if (t.label) continue;
     if (t.unread) continue; // a receipt not read yet has nothing to categorize
     if (dismissed[t.id]) continue; // swiped left out of the notifications deck (keeps its red list dot until confirmed)
-    const k = financeMerchantKey(t.description) || `id:${t.id}`;
+    const k = financeMemoryKey(t.description) || `id:${t.id}`;
     if (skips[k]) continue; // user chose to skip labeling this merchant's charges
     if (snoozes[k] === today) continue; // snoozed for today — returns tomorrow
     // One card per charge (Luke, 2026-11-23): a choice on one charge never
@@ -2196,7 +2196,7 @@ function financeDismissNotifGroup(key, repId) {
   if (repId) ids.add(repId);
   for (const t of financeDeckWindow(financeLabeledTxns())) {
     if (t.label) continue;
-    const k = financeMerchantKey(t.description) || `id:${t.id}`;
+    const k = financeMemoryKey(t.description) || `id:${t.id}`;
     if (k === key) ids.add(t.id);
   }
   for (const id of ids) state.financeNotifDismissed[id] = true;
@@ -2667,7 +2667,7 @@ function financeReviewOneHtml(t, frequent) {
   const selected = guess?.label || "";
   // The store's own past categories come first (a mixed store's alternatives),
   // then the ones used most overall.
-  const storeCounts = state.financeTxnRules?.[financeMerchantKey(t.description)] || {};
+  const storeCounts = state.financeTxnRules?.[financeMemoryKey(t.description)] || {};
   const storeLabels = Object.entries(storeCounts).filter(([k, c]) => Number(c) > 0 && financeTxnLabelName(k)).sort((a, b) => b[1] - a[1]).map(([k]) => k);
   const chips = [...new Set([selected, ...storeLabels, ...frequent].filter((k) => k && !owedByLabel(k)))].slice(0, 4);
   // Whose it is: a personal item on a household card leaves the household budget
@@ -2755,7 +2755,7 @@ function renderFinanceReviewDeck() {
   const frequent = financeFrequentLabels();
   deck.innerHTML = alertsHtml + groups.map((g) => {
     const t = g.rep;
-    const mKey = financeMerchantKey(t.description);
+    const mKey = financeMemoryKey(t.description);
     const nameVal = names[mKey] || "";
     const noteVal = Object.prototype.hasOwnProperty.call(noteOverrides, t.id) ? (noteOverrides[t.id] || "") : "";
     const facts = financeTxnFactsLine(t);
@@ -3509,7 +3509,7 @@ function cancelRenameTxn() {
 function saveRenameTxn(txnId, rawDescription, newName, newNote) {
   const name = newName.trim().slice(0, 80);
   const note = String(newNote || "").trim().slice(0, 60);
-  const key = financeMerchantKey(rawDescription);
+  const key = financeMemoryKey(rawDescription);
   if (key) {
     if (!state.financeMerchantNames || typeof state.financeMerchantNames !== "object") state.financeMerchantNames = {};
     if (name) state.financeMerchantNames[key] = name;
@@ -3565,7 +3565,7 @@ function recordFinanceTxnLabel(txnId, labelKey, description) {
   const ids = Object.keys(labels);
   for (let i = 0; i < ids.length - 600; i++) delete labels[ids[i]];
   if (labelKey) {
-    const key = financeMerchantKey(description);
+    const key = financeMemoryKey(description);
     if (key) {
       if (!state.financeTxnRules || typeof state.financeTxnRules !== "object") state.financeTxnRules = {};
       const counts = (state.financeTxnRules[key] && typeof state.financeTxnRules[key] === "object") ? state.financeTxnRules[key] : {};
@@ -3627,7 +3627,7 @@ function recordFinanceReceiptCategories(txnId, description, receiptId, lines) {
   // (Luke, 2026-12-01): stored as filled in from the receipt, it updates when an
   // item is changed later in the receipt editor. One category still teaches the store.
   if (portions.length === 1) {
-    const key = financeMerchantKey(description);
+    const key = financeMemoryKey(description);
     if (key) {
       const counts = addCount(state.financeTxnRules[key], portions[0].label);
       delete state.financeTxnRules[key];
@@ -4738,7 +4738,7 @@ function renderFinancePage() {
     const rawEsc = escapeHtml(raw);
     const descTitle = t.displayName !== raw ? `${escapeHtml(t.account)} · was: ${rawEsc}` : escapeHtml(t.account);
     if (renaming) {
-      const merchantKey = financeMerchantKey(raw);
+      const merchantKey = financeMemoryKey(raw);
       const currentMerchant = (state.financeMerchantNames || {})[merchantKey] || raw;
       const overrides = state.financeTxnNoteOverrides || {};
       const hasOverride = Object.prototype.hasOwnProperty.call(overrides, t.id);
@@ -4933,7 +4933,7 @@ function renderFinancePage() {
     const raw = String(t.description || "");
     const rawEsc = escapeHtml(raw);
     const editing = financeRenamingTxnId === t.id;
-    const merchantKey = financeMerchantKey(raw);
+    const merchantKey = financeMemoryKey(raw);
     const currentMerchant = (state.financeMerchantNames || {})[merchantKey] || cleanMerchantName(raw) || raw;
     const noteOverrides = state.financeTxnNoteOverrides || {};
     const hasNote = Object.prototype.hasOwnProperty.call(noteOverrides, t.id);
