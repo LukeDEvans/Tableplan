@@ -60,6 +60,7 @@
     "ios:open": "npx cap open ios",
     "qa:sheet": "node scripts/qa-sheet.mjs",
     "sheet:conformance": "node scripts/sheet-conformance.mjs",
+    "qa:calendar-combine": "node scripts/qa-calendar-combine.mjs",
     "qa:layouts": "node scripts/qa-controls-bottom.mjs"
   },
   "dependencies": {

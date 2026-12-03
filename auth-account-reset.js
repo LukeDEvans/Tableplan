@@ -28,6 +28,7 @@ export const ACCOUNT_SCOPED_STORAGE_KEYS = [
   "live-section-scopes-v1",  // SCOPE_PREFS_KEY — per-section personal/household scope
   "eat-calendars-v1",        // CALENDAR_CACHE_KEY — linked-calendar events cache
   "live_plan_ics_cache",     // subscribed ICS/Amion events cache
+  "live_plan_link_status",   // combined calendars: which of a calendar's links answer (device-local)
   "live-chat-history",       // CHAT_STORAGE_KEY — AI chat history
   "live_watch_search_scope", // WATCH_SCOPE_KEY — watch search scope
   "live-explore-last-trip",  // last-opened trip id (account-owned)
