@@ -104,7 +104,7 @@ try {
   await page.waitForTimeout(500);
   check(await area() === "plan" && !(await page.evaluate(() => document.getElementById("overviewDialog").open)), "its Calendar panel closes it and opens the Calendar");
   await goHome();
-  check(JSON.stringify(await flatPages("#homePageGroups")) === JSON.stringify(["Calendar", "News", "Finance", "Document", "Watch", "Listen", "Message", "Exercise", "Leisure"]) && (await visibleIn("#homePageGroups .page-group-head")).length === 0, "Personal: its pages flat, no Tasks / Weather / Scores / Meal Plan / Shop / Explore", (await flatPages("#homePageGroups")).join(", "));
+  check(JSON.stringify(await flatPages("#homePageGroups")) === JSON.stringify(["Calendar", "News", "Finance", "Document", "Watch", "Listen", "Photos", "Message", "Exercise", "Leisure"]) && (await visibleIn("#homePageGroups .page-group-head")).length === 0, "Personal: its pages flat, no Tasks / Weather / Scores / Meal Plan / Shop / Explore", (await flatPages("#homePageGroups")).join(", "));
   await shot("personal");
 
   console.log("Swiping on the landing page");
@@ -165,7 +165,7 @@ try {
   await shot("menu-household");
   await swipe("#headerViewBand", -90);
   check(await bandName("#headerViewBand") === "Personal", "swiping the header band shows Personal in the band");
-  check(JSON.stringify(await flatPages("#pageTitleMenu")) === JSON.stringify(["Calendar", "News", "Finance", "Document", "Watch", "Listen", "Message", "Exercise", "Leisure"]), "…and Personal's pages in the menu", (await flatPages("#pageTitleMenu")).join(", "));
+  check(JSON.stringify(await flatPages("#pageTitleMenu")) === JSON.stringify(["Calendar", "News", "Finance", "Document", "Watch", "Listen", "Photos", "Message", "Exercise", "Leisure"]), "…and Personal's pages in the menu", (await flatPages("#pageTitleMenu")).join(", "));
   check(await view() === "household" && await area() === "plan" && (await page.evaluate(() => window.__liveQA.scopes())).plan === "household", "the page doesn't change yet: still Household's Calendar");
   check(await palette() === "household", "…in Household's look");
   check(!(await page.evaluate(() => document.querySelector("#pageTitleMenu").hidden)), "the menu stays open");

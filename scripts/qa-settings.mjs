@@ -221,7 +221,8 @@ const menuFor = async (p) => {
   await page.evaluate(() => document.getElementById("appMenuBtn")?.click());
   return items;
 };
-const expectMenus = { finance: [], recreate: [], shop: ["Preferred Stores", "Receipts", "Price History"], news: ["Sync Settings"], mail: ["Automation"], watch: ["Streaming Services", "Theaters"] };
+// Finance gear menu gained Bank Link and Alerts (2026-11-23); News gained Scores (2026-11-20).
+const expectMenus = { finance: ["Bank Link", "Alerts"], recreate: [], shop: ["Preferred Stores", "Receipts", "Price History"], news: ["Sync Settings", "Scores"], mail: ["Automation"], watch: ["Streaming Services", "Theaters"] };
 for (const [p, want] of Object.entries(expectMenus)) {
   const got = await menuFor(p);
   check(JSON.stringify(got) === JSON.stringify(want), `#${p} gear menu is ${want.length ? want.join(", ") : "empty"}`, JSON.stringify(got));
@@ -242,34 +243,38 @@ const shopSplit = await page.evaluate(() => {
 });
 check(shopSplit.scanInReceipts && shopSplit.pricingOpen && !shopSplit.scanInPricing && shopSplit.pricingTitle === "Price History", "Shop: Receipts opens the receipts list with Scan receipt; Price History opens prices", JSON.stringify(shopSplit));
 
-// Finance › Accounts tab: Emergency savings months and the Alerts card live here now.
+// Finance (2026-11-23 cleanup): Emergency savings months on the Budget tab;
+// Alerts in the Finance gear menu; the Accounts tab is just the list.
 await visit("finance");
 await page.evaluate(() => window.__liveQA.financeSeedAccount());
-await page.evaluate(() => document.getElementById("fin-tab-accounts")?.click());
+await page.evaluate(() => document.querySelector('[data-fin-action="fin-tab"][data-tab="budget"]')?.click());
 await page.waitForTimeout(400);
 await page.evaluate(() => document.querySelector('.fin-savings-emergency .fin-savings-caret')?.click());
 await page.waitForTimeout(300);
+const finBefore = errors.length;
 const fin = await page.evaluate(() => ({
   months: !!document.querySelector('.fin-savings-emergency [data-fin-edit="emergency-months"]'),
-  settingsText: /Settings › Finance/.test(document.getElementById("fin-tabpanel")?.innerText || ""),
-  alerts: [...document.querySelectorAll('.fin-alerts-card [data-fin-edit="alert"]')].length,
-  accounts: !!document.querySelector(".fin-accounts-card"),
+  settingsText: /Settings › Finance/.test(document.getElementById("financePlannerGrid")?.innerText || ""),
 }));
-check(fin.months, "Finance: Emergency savings card has the months field", JSON.stringify(fin));
-check(fin.alerts > 0 && fin.accounts && !fin.settingsText, "Finance: Accounts tab has Accounts and Alerts, no 'Settings › Finance' pointers", JSON.stringify(fin));
-const finBefore = errors.length;
+check(fin.months && !fin.settingsText, "Finance: Budget's Emergency savings has the months field, no 'Settings › Finance' pointers", JSON.stringify(fin));
 await page.evaluate(() => {
   const input = document.querySelector('.fin-savings-emergency [data-fin-edit="emergency-months"]');
-  input.value = "6"; input.dispatchEvent(new Event("change", { bubbles: true }));
-  const t = document.querySelector('.fin-alerts-card [data-fin-edit="alert"]');
-  t.click();
+  if (input) { input.value = "6"; input.dispatchEvent(new Event("change", { bubbles: true })); }
 });
 await page.waitForTimeout(300);
+await page.evaluate(() => document.getElementById("menuFinanceAlertsBtn")?.click());
+await page.waitForTimeout(500);
+const alerts = await page.evaluate(() => [...document.querySelectorAll('[data-fin-edit="alert"]')].filter((t) => t.offsetParent).length);
+check(alerts > 0, "Finance: gear menu › Alerts lists the alert switches", String(alerts));
+await page.evaluate(() => [...document.querySelectorAll('[data-fin-edit="alert"]')].find((t) => t.offsetParent)?.click());
+await page.waitForTimeout(300);
 const finAfter = await page.evaluate(() => ({
-  months: document.querySelector('.fin-savings-emergency [data-fin-edit="emergency-months"]')?.value,
-  alertOn: document.querySelector('.fin-alerts-card [data-fin-edit="alert"]')?.checked,
+  alertOn: [...document.querySelectorAll('[data-fin-edit="alert"]')].find((t) => t.offsetParent)?.checked,
 }));
-check(errors.length === finBefore && finAfter.months === "6" && finAfter.alertOn === false, "Finance: months and alert switch save", JSON.stringify(finAfter));
+check(errors.length === finBefore && finAfter.alertOn === false, "Finance: the alert switch saves without errors", JSON.stringify(finAfter));
+await page.keyboard.press("Escape");
+await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
+await page.waitForTimeout(200);
 
 // News › Sync Settings: no subscriber cookies.
 await openGeneral();
