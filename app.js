@@ -56,6 +56,7 @@ import { createPlaybackEngine } from './playback-engine.js';
 import { SPEED_MIN, SPEED_MAX, snapPlaybackSpeed, stepPlaybackSpeed, formatSpeedLabel, speedStepperHtml } from './playback-speed.js';
 import { unionById as syncUnionById, unionStrings as syncUnionStrings, unionByKey as syncUnionByKey, mergeTombstones, effectiveTombstones, tombstoneIdsFor, addTombstone, removeTombstone, computeDirtySections, settledSectionsAfterLoad, writeDirtySections, changedSectionRowIds, resumeCheckDue } from './state-sync.js';
 import { normalizeRecurrence, expandRecurringOccurrences, planNthOccurrenceDate } from './calendar/recurrence.js';
+import { shortTimeRange } from "./calendar/time-label.js";
 import { normalizePlanEvents } from './calendar/model.js';
 import { wirePageGroups, syncPageGroups, openPageGroup, groupForArea, setFlatPageGroups } from './page-groups.js';
 import { VIEW_TOGGLE_SECTIONS, scopeForView, scopesForSection, rowIdForScope, upgradeShadowStore, layerViewsFor, VIEW_LABELS, availableViews, startingView, stepView, swipeStep, viewHasPage, viewForPage, isFlatView, splitViewHash, viewHash, primaryView, cleanViewDisplayPrefs, displayPrefsForView, MIRROR_SCOPES_FIELD, mirrorScopeStamp, resolveBootScopes, ROW_RESET_SECTIONS, applyRowReset, listenHomeScope } from './views.js';
@@ -30639,9 +30640,9 @@ function renderPlanDayView() {
 // Agenda view and the month view's day list.
 function planAgendaRowTemplate(e, key) {
   const timeStr = e.allDay ? "All day" : (e.startTime ? planFormatTime(e.startTime) + (e.endTime ? ` – ${planFormatTime(e.endTime)}` : "") : "");
-  // Start time alone, for the one-line rows of the Bottom-up phone day list
-  // (hidden everywhere else by CSS).
-  const startStr = e.allDay ? "All day" : (e.startTime ? planFormatTime(e.startTime) : "");
+  // The whole range, compact ("1–5p"), for the one-line rows of the Bottom-up
+  // phone day list (Luke, 2026-12-02; hidden everywhere else by CSS).
+  const startStr = e.allDay ? "All day" : (e.startTime ? shortTimeRange(e.startTime, e.endTime) : "");
   const calLabel = e.calendarName ? `<span class="plan-agenda-cal">${escapeHtml(e.calendarName)}</span>` : "";
   return `<div class="plan-agenda-event" data-plan-event-id="${escapeHtml(e.id)}" data-plan-event-date="${escapeHtml(e.date || key)}" data-plan-event-source="${escapeHtml(e.source || "")}" data-plan-event-layer="${escapeHtml(e.layerView || "")}" data-plan-day="${escapeHtml(key)}" tabindex="0" role="button">
     <span class="plan-agenda-dot" style="background:${escapeHtml(e.color || PLAN_COLORS[0])}"></span>

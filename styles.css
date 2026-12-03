@@ -27731,7 +27731,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     display: inline; flex: 0 0 auto;
     font-size: 0.82rem; font-weight: 600; color: var(--muted);
     font-variant-numeric: tabular-nums; white-space: nowrap;
-    min-width: 4.4em; /* titles line up in a column */
+    min-width: 6.6em; /* titles line up in a column; wide enough for "11a–1:30p" (2026-12-02) */
   }
   body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .plan-agenda-title { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist :is(.plan-agenda-event:not(.is-payday) .plan-agenda-time, .plan-event-recur) { display: none; }

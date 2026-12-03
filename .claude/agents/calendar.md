@@ -182,3 +182,5 @@ you notice but don't fix to `ISSUES.md`.
 this domain's data shape, slot ids, tombstone keys or view rules, update write-tools.js and
 its tests (test/assistant-liv-mcp.test.js) in the same PR; then `npm run build:liv-mcp`
 and redeploy the liv-mcp Edge Function. DUET_CONNECTOR_DESIGN.md §5.
+
+**Month view day list shows the whole time range (Luke, 2026-12-02):** each row reads "1–5p", "11a–1:30p", "9:30–10:15a" (a/p written once when both ends share it) via `shortTimeRange` in `calendar/time-label.js`; the column is 6.6em so titles line up.

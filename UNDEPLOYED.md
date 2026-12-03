@@ -9,4 +9,4 @@ empty this list.
 Each entry: what shipped · PR · post-deploy steps.
 
 ---
-
+- **Month view day list shows the whole time range** · PR (claude/month-day-times) · client only (TestFlight / next deploy). Each row above the month reads "1–5p" instead of "1p" (`calendar/time-label.js`). Luke (iPhone): tap a day with a timed event.
