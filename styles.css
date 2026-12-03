@@ -28016,6 +28016,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .rcpt-edit-key { color: var(--muted); font-size: 0.82rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rcpt-edit-val { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .rcpt-edit-val > input, .rcpt-edit-val > select { flex: 1 1 auto; min-width: 0; width: 100%; }
+.rcpt-edit-val > input.live-toggle { flex: 0 0 auto; width: 36px; }
 /* The box is drawn by the wrapper so the link sits inside it, after the text
    (and after the app's clear x, which stays with the text box). */
 .rcpt-edit-store {

@@ -30,6 +30,7 @@ export function receiptForMatching(row) {
     source: d.source || "",
     last4: d.paymentLast4 || "",
     financeTxnId: d.financeTxnId || "",
+    isReturn: Boolean(d.isReturn),
   };
 }
 
@@ -59,7 +60,7 @@ export async function linkReceiptsForScope({ serviceKey, scope, now = Date.now()
     return r?.data?.financeTxnId || !day || day >= since.slice(0, 10);
   });
   if (!recent.some((r) => !r?.data?.financeTxnId)) return { linked: 0, open: 0 };
-  const tRes = await fetch(`${SUPABASE_URL}/rest/v1/finance_transactions?group_id=eq.${enc(scope)}&superseded_by=is.null&amount=lt.0&posted=gte.${enc(since)}&select=id,amount,description,posted,account_id&limit=5000`, { headers });
+  const tRes = await fetch(`${SUPABASE_URL}/rest/v1/finance_transactions?group_id=eq.${enc(scope)}&superseded_by=is.null&amount=neq.0&posted=gte.${enc(since)}&select=id,amount,description,posted,account_id&limit=5000`, { headers });
   if (!tRes.ok) throw new Error(`transactions ${tRes.status}`);
   const txns = ((await tRes.json()) || []).map((t) => ({ id: t.id, amount: Number(t.amount) || 0, description: t.description || "", posted: t.posted, account: t.account_id || "" }));
   const toLink = receiptsToLink(recent, txns);

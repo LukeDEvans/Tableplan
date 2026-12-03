@@ -1070,8 +1070,9 @@ function financeReceiptFits() {
   const list = financeReceiptList();
   const sig = `${list.length}:${list.reduce((n, r) => n + (r.financeTxnId ? 1 : 0), 0)}:${list[0]?.id || ""}:${list[list.length - 1]?.id || ""}`;
   if (financeReceiptFitCache && financeReceiptFitCache.txns === txns && financeReceiptFitCache.sig === sig) return financeReceiptFitCache;
-  const spend = txns.filter((t) => (t.amount || 0) < 0 && !t.isReceiptOnly);
-  const byReceipt = matchReceipts(list, spend);
+  // Charges for purchase receipts, credits for return receipts (receipt-matcher.js).
+  const bank = txns.filter((t) => (t.amount || 0) !== 0 && !t.isReceiptOnly);
+  const byReceipt = matchReceipts(list, bank);
   const byTxn = new Map();
   const byId = new Map(list.map((r) => [r.id, r]));
   for (const [receiptId, fit] of byReceipt) byTxn.set(fit.txn.id, { receipt: byId.get(receiptId), fit });
@@ -1082,7 +1083,8 @@ function financeReceiptFits() {
 // The receipt for a spend transaction: the one linked to it, else the one that
 // fits it. Used to prefill the split editor with categorized portions.
 function financeReceiptForTxn(t) {
-  if (!t || (t.amount || 0) >= 0) return null;
+  // A charge's receipt, or a refund's return receipt (Luke, 2026-12-03).
+  if (!t || !(t.amount || 0)) return null;
   // A receipt's own row: the receipt is the evidence (finance-evidence.js).
   if (t.isReceiptOnly) return financeReceiptList().find((r) => r.id === t.receiptId) || null;
   return financeReceiptFits().byTxn.get(t.id)?.receipt || null;
@@ -1405,14 +1407,15 @@ let financeLabeledReceiptSig = "";
 let financeStaleReceiptRows = [];
 function financeReceiptSig(list) {
   // Items count too: their categories decide the purchase's (Luke, 2026-12-01).
-  return list.map((r) => `${r.id}:${r.total}:${r.tip}:${r.tax || 0}:${r.date}:${r.financeTxnId || ""}:${r.merchant || ""}:${r.unread ? 1 : 0}:${(r.notDuplicateOf || []).length}:${(r.items || []).map((i) => `${i.id}/${i.price}/${i.category || ""}/${i.owedBy || ""}`).join(",")}`).join("|");
+  return list.map((r) => `${r.id}:${r.isReturn ? "R" : ""}${r.total}:${r.tip}:${r.tax || 0}:${r.date}:${r.financeTxnId || ""}:${r.merchant || ""}:${r.unread ? 1 : 0}:${(r.notDuplicateOf || []).length}:${(r.items || []).map((i) => `${i.id}/${i.price}/${i.category || ""}/${i.owedBy || ""}`).join(",")}`).join("|");
 }
 
 // Flattened transactions with resolved labels; cached per live payload +
 // manual-entry list.
 function financeLabeledTxns() {
   const receiptsNow = financeReceiptList();
-  const receiptSig = financeReceiptSig(receiptsNow);
+  // The view is part of it: which receipts become rows depends on the books shown.
+  const receiptSig = `${currentViewKey?.() || ""}#${financeReceiptSig(receiptsNow)}`;
   if (financeLabeledCache && receiptSig === financeLabeledReceiptSig) return financeLabeledCache;
   financeLabeledReceiptSig = receiptSig;
   financeStaleReceiptRows = [];
@@ -1502,7 +1505,13 @@ function financeLabeledTxns() {
   const receiptById = new Map(receiptsNow.map((r) => [r.id, r]));
   for (const r of receiptsNow) if (r.financeTxnId && !isReceiptRowId(r.financeTxnId)) receiptByTxn.set(String(r.financeTxnId), r);
   if (financeLive?.accounts?.length) {
-    const rows = receiptOnlyPurchases(receiptsNow, txns, { duplicates: financeReceiptDuplicates() });
+    // A receipt becomes a row of its own only in its own books: a household
+    // receipt in Household, a personal one in Personal (it can still be matched
+    // to a charge anywhere it's seen). Before 2026-12-03 every household receipt
+    // also showed in Personal, where its charge never is, so it went "no charge".
+    const inPersonal = currentViewKey?.() === "personal";
+    const ownBooks = (r) => (r.view === "personal") === inPersonal;
+    const rows = receiptOnlyPurchases(receiptsNow.filter((r) => r.financeTxnId || ownBooks(r)), txns, { duplicates: financeReceiptDuplicates() });
     for (const [rid, txnId] of rows.sure || []) if (receiptById.has(rid) && !receiptByTxn.has(String(txnId))) receiptByTxn.set(String(txnId), receiptById.get(rid));
     for (const row of rows.waiting) if (receiptById.has(row.receiptId)) receiptByTxn.set(row.id, receiptById.get(row.receiptId));
     if (carryReceiptRowAnnotations(state, receiptsNow, rows.sure)) persist();
@@ -1789,7 +1798,7 @@ function financeReceiptPaidCash(receiptId) {
   updateFinanceMonthActuals();
   persist();
   renderFinancePage();
-  showMailToast("Saved as a cash purchase");
+  showMailToast(row.isReturn ? "Saved as a cash refund" : "Saved as a cash purchase");
 }
 
 // "Not a purchase": the receipt stays a receipt (Shop, Document) but leaves the list.
@@ -1830,9 +1839,17 @@ function deleteManualTxn(id) {
 // branch downstream and so stay out of every total by construction.
 function financeTxnPortions(t) {
   if (t.label === "split" && Array.isArray(t.split)) {
+    // Split amounts are stored as positive magnitudes. On a credit (a refund
+    // split by its return receipt's items, Luke 2026-12-03) the spending
+    // portions come back negative so they net against their categories, the
+    // same way a single-category credit already does below.
+    const credit = (t.amount || 0) > 0;
     return t.split
       .filter((p) => p.label && Number(p.amount) > 0)
-      .map((p) => ({ label: p.label, amount: Number(p.amount) }));
+      .map((p) => {
+        const isIncome = p.label === "income" || p.label.startsWith("income:");
+        return { label: p.label, amount: credit && !isIncome ? -Number(p.amount) : Number(p.amount) };
+      });
   }
   if (!t.label) return [];
   const isIncome = t.label === "income" || t.label.startsWith("income:");
@@ -2578,12 +2595,12 @@ function financeOwedBlockHtml(allTxns) {
     const owes = e.net > 0;
     const open = financeExpanded.has(`owed:${by}`);
     const suggestion = suggestSettlement(e.net, allTxns, state.financeSettlements || []);
-    const itemCount = e.items.filter((i) => i.kind === "owes" || i.kind === "owed").length;
+    const itemCount = e.items.filter((i) => i.kind === "owes" || i.kind === "owed" || i.kind === "returned").length;
     const items = e.items.slice(0, 40).map((it) => `
         <div class="fin-owed-item">
           <span class="fin-owed-date">${it.date ? escapeHtml(new Date(it.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })) : ""}</span>
           <span class="fin-owed-name">${escapeHtml(it.name)}</span>
-          <span class="fin-owed-amt ${it.kind === "owes" || it.kind === "paid-out" ? "is-owes" : "is-owed"}">${it.kind === "owes" || it.kind === "paid-out" ? "+" : "−"}${formatFinMoney(it.amount)}</span>
+          <span class="fin-owed-amt ${it.kind === "owes" || it.kind === "paid-out" ? "is-owes" : "is-owed"}">${it.kind === "owes" || it.kind === "paid-out" ? "+" : "−"}${formatFinMoney(Math.abs(it.amount))}</span>
         </div>`).join("");
     return `
       <div class="fin-truth-row fin-owed-row">
@@ -4778,7 +4795,7 @@ function renderFinancePage() {
     <div class="fin-txn-row fin-txn-row--clickable${t.pending ? " is-pending" : ""}${needsReview ? " is-review" : ""}${t.isReceiptOnly ? " is-receipt-only" : ""}${open ? " is-open" : ""}" data-fin-action="open-txn-detail" data-id="${escapeHtml(t.id)}" ${t.isReceiptOnly ? "" : `data-fin-txn-id="${escapeHtml(t.id)}"`} role="button" tabindex="0" aria-expanded="${open}">
       ${grouped ? "" : `<span class="fin-txn-date">${t.posted ? escapeHtml(new Date(t.posted).toLocaleDateString(undefined, { month: "short", day: "numeric" })) : "—"}</span>`}
       <span class="fin-txn-desc" title="${needsReview ? `${reviewTitle} · ` : ""}${t.isReceiptOnly ? receiptTitle : descTitle}"><span class="fin-txn-name">${escapeHtml(t.isReceiptOnly ? t.displayName : financeTxnRowName(t, receiptFits))}</span></span>
-      ${t.isReceiptOnly && (t.unread || t.stale) ? `<span class="fin-txn-flag fin-txn-flag--pending">${t.unread ? "needs a read" : "no charge"}</span>` : ""}
+      ${t.isReceiptOnly && (t.unread || t.stale) ? `<span class="fin-txn-flag fin-txn-flag--pending">${t.unread ? "needs a read" : t.isReturn ? "no refund" : "no charge"}</span>` : ""}
       ${t.pending ? `<span class="fin-txn-flag fin-txn-flag--pending" title="Pending — the amount may still change">pending</span>` : ""}
       <span class="fin-txn-amt${(t.amount || 0) < 0 ? " is-neg" : ""}">${t.unread ? "—" : formatFinMoney(t.amount || 0)}</span>
     </div>`;
@@ -4925,7 +4942,7 @@ function renderFinancePage() {
       ${note ? `<p class="fin-hint fin-txn-card-note">${escapeHtml(note)}</p>` : ""}
       ${cardItemsHtml(items, t.receiptId, sorting?.info)}
       ${sorting?.approve ? `<div class="fin-txn-card-foot">${sorting.approve}</div>` : ""}
-      ${t.stale ? `<div class="fin-txn-card-foot"><button class="fin-link-btn" type="button" data-fin-action="receipt-paid-cash" data-id="${id}">Paid cash</button><button class="fin-link-btn" type="button" data-fin-action="receipt-not-purchase" data-id="${id}">Not a purchase</button></div>` : ""}
+      ${t.stale ? `<div class="fin-txn-card-foot"><button class="fin-link-btn" type="button" data-fin-action="receipt-paid-cash" data-id="${id}">${t.isReturn ? "Refunded in cash" : "Paid cash"}</button><button class="fin-link-btn" type="button" data-fin-action="receipt-not-purchase" data-id="${id}">${t.isReturn ? "Not a refund" : "Not a purchase"}</button></div>` : ""}
     </div>`;
   };
   const txnDetailHtml = (t) => {
@@ -5029,7 +5046,7 @@ function renderFinancePage() {
       : isSplit ? `
       <div class="fin-txn-card-line fin-txn-card-line--split">
         <span class="fin-txn-card-key">Split</span>
-        <span class="fin-txn-card-splits">${t.split.map((p) => `<span class="fin-txn-card-split">${catLink(p.label, financeTxnLabelShortName(p.label))}<span class="fin-txn-card-split-amt">${formatFinMoney(-Math.abs(p.amount || 0))}</span></span>`).join("")}</span>
+        <span class="fin-txn-card-splits">${t.split.map((p) => `<span class="fin-txn-card-split">${catLink(p.label, financeTxnLabelShortName(p.label))}<span class="fin-txn-card-split-amt">${formatFinMoney(((t.amount || 0) > 0 ? 1 : -1) * Math.abs(p.amount || 0))}</span></span>`).join("")}</span>
       </div>`
       : t.label ? `
       <div class="fin-txn-card-line">
