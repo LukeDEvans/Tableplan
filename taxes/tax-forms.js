@@ -108,7 +108,15 @@ export function recognizeTaxForm({ text = "", subject = "", from = "", filename 
   if (!best || best.score < 3) return null;
   // An email with no attachment text that only announces a form isn't the form.
   if (!body && !filename && ANNOUNCE_ONLY.test(subject)) return null;
-  const year = taxYearIn(all, { now });
+  let year = taxYearIn(all, { now });
+  // A Statement of Property Taxes Payable in 2027 goes with the 2026 return (Form
+  // M1PR uses next year's statement), so it files under the year before the latest
+  // year it names.
+  if (best.form === "MN-PTR") {
+    const thisYear = now.getFullYear();
+    const years = (all.match(/\b20\d{2}\b/g) || []).map(Number).filter((y) => y >= 2000 && y <= thisYear + 1);
+    year = years.length ? Math.max(...years) - 1 : null;
+  }
   return {
     form: best.form,
     label: taxFormLabel(best.form),

@@ -234,3 +234,53 @@ describe("year-round tips", () => {
     expect(nudges({ inputs, compute, today: new Date("2026-10-01T12:00:00") })).toEqual([]);
   });
 });
+
+import { rentersCredit, homesteadRefund, specialRefund } from "../taxes/rules/minnesota-2026.js";
+import { retirementFromW2s } from "../taxes/facts.js";
+describe("Minnesota renter's credit and homestead credit refund (2026)", () => {
+  it("renter's credit: 17% of rent over the income share, less the co-pay, up to the maximum", () => {
+    // HI 40,000 (band 38,540–40,799: 1.9%, 30%, max 2,290); rent 12,000 → 2,040
+    // 2,040 − 760 = 1,280 × 70% = 896
+    expect(rentersCredit({ householdIncome: 40000, rentPaid: 12000 })).toBe(896);
+    expect(rentersCredit({ householdIncome: 79330, rentPaid: 30000 })).toBe(0);   // over the limit
+    expect(rentersCredit({ householdIncome: 5000, rentPaid: 60000 })).toBe(2780); // the maximum
+    // CRP line A: × line 5 ÷ (line 5 + line A)
+    expect(rentersCredit({ householdIncome: 40000, rentPaid: 12000, crpLineA: 10000, line5Income: 40000 })).toBe(717);
+  });
+  it("homestead credit refund: the M1PR worksheet", () => {
+    // HI 100,000 (band 90,710–102,050: 0.021, 0.63, cap 2,110); tax 4,000
+    // 4,000 − 2,100 = 1,900 × 0.63 = 1,197
+    expect(homesteadRefund({ householdIncome: 100000, propertyTax: 4000 })).toBe(1197);
+    expect(homesteadRefund({ householdIncome: 30000, propertyTax: 10000 })).toBe(3600); // cap
+    expect(homesteadRefund({ householdIncome: 147110, propertyTax: 9000 })).toBe(0);    // limit
+    expect(homesteadRefund({ householdIncome: 100000, propertyTax: 2000 })).toBe(0);    // under 2.1%
+  });
+  it("special refund: 60% of the increase over 12% (at least $100), up to $1,000", () => {
+    // 3,000 → 4,000: 1,000 − 360 = 640 × 60% = 384
+    expect(specialRefund({ propertyTax: 4000, priorPropertyTax: 3000 })).toBe(384);
+    expect(specialRefund({ propertyTax: 3300, priorPropertyTax: 3000 })).toBe(0);
+    expect(specialRefund({ propertyTax: 20000, priorPropertyTax: 5000 })).toBe(1000);
+  });
+  it("through the household: rent on the M1, the homestead refund apart", () => {
+    const base = {
+      dependents: [{ name: "C", under17: true }],
+      w2s: [{ owner: "taxpayer", wages: 30000, fedWithheld: 1000, stateWithheld: 900 }, { owner: "spouse", wages: 25000, fedWithheld: 800, stateWithheld: 700 }],
+    };
+    const renting = householdInputs({ ...base, housing: { type: "rent", rentPaid: 18000 } }, { filingStatus: "mfj" }).inputs;
+    const r = computeOne(renting).minnesota.result;
+    // household income 55,000 − 7,420 (one dependent) = 47,580 (band 40,800–47,589: 2%, 30%)
+    // 3,060 − 951.60 = 2,108.40 × 70% = 1,475.88 → 1,476
+    expect(r.value("rentHouseholdIncome")).toBe(47580);
+    expect(r.value("rentersCredit")).toBe(1476);
+    const owning = householdInputs({ ...base, w2s: base.w2s.map((w, i) => (i ? w : { ...w, box12: [{ code: "D", amount: 3000 }, { code: "AA", amount: 1000 }] })), housing: { type: "own", propertyTax: 4000 } }, { filingStatus: "mfj" }).inputs;
+    const o = computeOne(owning).minnesota.result;
+    // 55,000 + 3,000 pre-tax − 7,420 − 4,000 contributions = 46,580 (band 38,580–54,430: 0.020, 0.68)
+    // 4,000 − 931.60 = 3,068.40 × 0.68 = 2,086.51 → 2,087
+    expect(o.value("homeHouseholdIncome")).toBe(46580);
+    expect(o.value("homesteadRefund")).toBe(2087);
+    expect(o.value("rentersCredit")).toBe(0);
+    // The homestead refund isn't part of the M1's refund.
+    expect(o.value("payments")).toBe(1600 + o.value("childCredit"));
+    expect(retirementFromW2s(owning.w2s)).toEqual({ pretax: 3000, roth: 1000 });
+  });
+});

@@ -97,6 +97,15 @@ async function run(browser, { width, height, dark }) {
   await add("interest"); await type("interest.0.payer", "SoFi"); await type("interest.0.amount", 0);
   await type("mn.contributions529", 3000);
   // Interest isn't on the screen yet, so this household is the tested one less $500 of interest.
+  // Home: renting shows the CRP fields; owning shows the property tax fields and the
+  // Homestead Credit Refund line under the estimate.
+  await page.click('[data-tax-home="rent"]'); await page.waitForTimeout(80);
+  check(Boolean(await page.$('[data-tax-path="housing.rentPaid"]')), "Rent shows the CRP rent field");
+  await page.click('[data-tax-home="own"]'); await page.waitForTimeout(80);
+  await type("housing.propertyTax", 4000);
+  check(/Homestead Credit Refund ≈ \$[\d,]+, filed apart by August 16/.test(await page.textContent(".tax-estimate")), "Own shows the Homestead Credit Refund estimate");
+  await page.click('[data-tax-home="none"]'); await page.waitForTimeout(80);
+  await type("mn.contributions529", 3000);
   const big = (await page.textContent(".tax-big")).trim();
   check(/back$/.test(big), `estimate shows a refund (${big})`);
   const cells = await page.$$eval(".tax-compare-cell", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));

@@ -11,13 +11,15 @@
 // Used by the client (prompt-free: parse + merge) and bundled into
 // supabase/functions/tax-read (prompt + parse) — keep it dependency-free.
 
-export const READ_KINDS = Object.freeze(["W-2", "1099-INT", "1099-DIV", "1098", "return"]);
+export const READ_KINDS = Object.freeze(["W-2", "1099-INT", "1099-DIV", "1098", "MN-CRP", "MN-PTR", "return"]);
 
 const FORM_FIELDS = {
   "W-2": `{"employer": "...", "employeeName": "first and last name as printed", "wages": 0, "fedWithheld": 0, "ssWages": 0, "medicareWages": 0, "medicareWithheld": 0, "dependentCareBenefits": 0, "state": "MN", "stateWages": 0, "stateWithheld": 0, "box12": [{"code": "DD", "amount": 0}]}  (wages = box 1, fedWithheld = box 2, ssWages = box 3, medicareWages = box 5, medicareWithheld = box 6, dependentCareBenefits = box 10, state = box 15, stateWages = box 16, stateWithheld = box 17)`,
   "1099-INT": `{"payer": "...", "recipientName": "...", "amount": 0, "usBondInterest": 0, "withheld": 0, "taxExempt": 0}  (amount = box 1, usBondInterest = box 3, withheld = box 4, taxExempt = box 8)`,
   "1099-DIV": `{"payer": "...", "recipientName": "...", "ordinary": 0, "qualified": 0, "capGainDist": 0, "withheld": 0}  (ordinary = box 1a, qualified = box 1b, capGainDist = box 2a, withheld = box 4)`,
   "1098": `{"lender": "...", "borrowerName": "...", "mortgageInterest": 0, "balance": 0, "points": 0, "realEstateTax": 0}  (mortgageInterest = box 1, balance = box 2 outstanding principal, points = box 6, realEstateTax = box 10 when it says property tax; else 0)`,
+  "MN-CRP": `{"landlord": "...", "renterName": "...", "rentYear": 2026, "rentPaid": 0, "lineA": 0}  (Minnesota Certificate of Rent Paid: rentPaid = line 3, the rent paid for occupancy; lineA = line A if filled in, else 0)`,
+  "MN-PTR": `{"payableYear": 2027, "propertyTax": 0, "priorYearTax": 0}  (Minnesota Statement of Property Taxes Payable: payableYear = the year the taxes are payable; propertyTax = line 1, property tax to use for your homestead credit refund, for that year; priorYearTax = the same line for the previous year's column if shown, else 0)`,
   "return": `{"taxYear": 2025, "filingStatus": "mfj|mfs|single|hoh|qss", "taxpayerFirstName": "...", "spouseFirstName": "..." or null, "dependents": [{"firstName": "...", "relationship": "...", "childTaxCredit": true}], "employers": ["..."], "payers": [{"form": "1099-INT|1099-DIV|1099-R|1099-B|SSA-1099", "name": "..."}], "lines": {"wages": 0, "taxableInterest": 0, "ordinaryDividends": 0, "qualifiedDividends": 0, "capitalGain": 0, "agi": 0, "deduction": 0, "itemized": false, "taxableIncome": 0, "totalTax": 0, "withholding": 0, "refund": 0, "owed": 0}, "itemizedDetail": {"mortgageInterest": 0, "realEstateTax": 0, "charity": 0, "medical": 0} or null, "minnesota": {"taxableIncome": 0, "tax": 0, "subtraction529": 0, "refund": 0, "owed": 0} or null, "estimatedPayments": 0, "appliedToNextYear": 0}`,
 };
 
@@ -70,6 +72,12 @@ export function parseReading(kind, reply) {
     reading = { payer: text(r.payer), recipientName: text(r.recipientName), ordinary: money(r.ordinary), qualified: money(r.qualified), capGainDist: money(r.capGainDist), withheld: money(r.withheld) };
   } else if (kind === "1098") {
     reading = { lender: text(r.lender), borrowerName: text(r.borrowerName), mortgageInterest: money(r.mortgageInterest), balance: money(r.balance), points: money(r.points), realEstateTax: money(r.realEstateTax) };
+  } else if (kind === "MN-CRP") {
+    const y = Number(r.rentYear);
+    reading = { landlord: text(r.landlord), renterName: text(r.renterName), rentYear: Number.isInteger(y) ? y : null, rentPaid: money(r.rentPaid), lineA: money(r.lineA) };
+  } else if (kind === "MN-PTR") {
+    const y = Number(r.payableYear);
+    reading = { payableYear: Number.isInteger(y) ? y : null, propertyTax: money(r.propertyTax), priorYearTax: money(r.priorYearTax) };
   } else if (kind === "return") {
     const year = Number(r.taxYear);
     const L = r.lines || {};
@@ -113,12 +121,22 @@ export function readingToFacts(facts = {}, kind, { reading, confidence }, { docI
     f[key] = list;
   };
   if (kind === "W-2") {
-    upsert("w2s", { owner: ownerFor(reading.employeeName, f), employer: reading.employer, wages: reading.wages, fedWithheld: reading.fedWithheld, stateWithheld: reading.state && reading.state !== "MN" ? 0 : reading.stateWithheld, medicareWages: reading.medicareWages, medicareWithheld: reading.medicareWithheld, dependentCareBenefits: reading.dependentCareBenefits || undefined });
+    upsert("w2s", { owner: ownerFor(reading.employeeName, f), employer: reading.employer, wages: reading.wages, fedWithheld: reading.fedWithheld, stateWithheld: reading.state && reading.state !== "MN" ? 0 : reading.stateWithheld, medicareWages: reading.medicareWages, medicareWithheld: reading.medicareWithheld, dependentCareBenefits: reading.dependentCareBenefits || undefined, box12: reading.box12 || [] });
   } else if (kind === "1099-INT") {
     upsert("interest", { owner: ownerFor(reading.recipientName, f), payer: reading.payer, amount: reading.amount, withheld: reading.withheld, taxExempt: reading.taxExempt });
     if (reading.usBondInterest) f.mn = { ...(f.mn || {}), usBondInterest: Math.round(((f.mn?.usBondInterest || 0) + reading.usBondInterest) * 100) / 100 };
   } else if (kind === "1099-DIV") {
     upsert("dividends", { owner: ownerFor(reading.recipientName, f), payer: reading.payer, ordinary: reading.ordinary, qualified: reading.qualified, capGainDist: reading.capGainDist, withheld: reading.withheld });
+  } else if (kind === "MN-CRP") {
+    // Several CRPs in a year (a move) add up; one per Document file.
+    const crps = { ...(f.crps || {}), [docId || `crp-${Object.keys(f.crps || {}).length}`]: { landlord: reading.landlord, rentPaid: reading.rentPaid, lineA: reading.lineA, ...mark } };
+    f.crps = crps;
+    const total = Object.values(crps).reduce((s, c) => s + (Number(c.rentPaid) || 0), 0);
+    const lineA = Object.values(crps).reduce((s, c) => s + (Number(c.lineA) || 0), 0);
+    if (!f.housing?.rentTyped) f.housing = { ...(f.housing || {}), type: f.housing?.type === "own" ? "own" : "rent", rentPaid: Math.round(total * 100) / 100, crpLineA: Math.round(lineA * 100) / 100 };
+  } else if (kind === "MN-PTR") {
+    if (!f.housing?.taxTyped) f.housing = { ...(f.housing || {}), type: f.housing?.type === "rent" ? "rent" : "own", propertyTax: reading.propertyTax, ...(reading.priorYearTax ? { priorPropertyTax: reading.priorYearTax } : {}) };
+    f.readPTR = { ...mark, payableYear: reading.payableYear };
   } else if (kind === "1098") {
     // Mortgage interest is one number in the facts; a lender's 1098 sets it unless typed.
     const typed = f.itemized?.mortgageInterestTyped;
