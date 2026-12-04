@@ -158,3 +158,35 @@ describe("refundable child credit and unknowns", () => {
     expect(r.value("notCovered")).toContain("selfEmployment");
   });
 });
+
+import { householdInputs, setPath, getPath, openQuestions, minnesotaFlags } from "../taxes/facts.js";
+
+describe("household facts", () => {
+  const saved = {
+    dependents: [{ name: "Child", under17: true, daycare: true }],
+    w2s: [{ owner: "taxpayer", wages: "90000", fedWithheld: 9000, stateWithheld: 4500 }, { owner: "spouse", wages: 60000, fedWithheld: 5000, stateWithheld: 3000 }],
+    interest: [{ amount: 500 }],
+    itemized: { mortgageInterest: 9000, realEstateTax: 3500 },
+  };
+  it("fills from Finance only what nobody entered, and says so", () => {
+    const { inputs, sources } = householdInputs(saved, { financeTotals: { donation: 1500, childcare: 12000, 529: 3000 }, filingStatus: "mfj" });
+    expect(inputs.itemized.charityCash).toBe(1500);
+    expect(inputs.dependentCareExpenses).toBe(12000);
+    expect(inputs.mn.contributions529).toBe(3000);
+    expect(sources["itemized.charityCash"]).toBe("finance");
+    expect(sources["itemized.mortgageInterest"]).toBe("entered");
+    const typed = householdInputs({ ...saved, itemized: { ...saved.itemized, charityCash: 800 } }, { financeTotals: { donation: 1500 } });
+    expect(typed.inputs.itemized.charityCash).toBe(800);
+  });
+  it("gives the same answer as the worked example", () => {
+    const { inputs } = householdInputs(saved, { financeTotals: { donation: 1500, childcare: 12000, 529: 3000 }, filingStatus: "mfj" });
+    expect(computeOne(inputs).total).toBe(2717);
+  });
+  it("paths, questions, Minnesota flags", () => {
+    const x = setPath({}, "w2s.0.wages", 5);
+    expect(x).toEqual({ w2s: [{ wages: 5 }] });
+    expect(getPath(x, "w2s.0.wages")).toBe(5);
+    expect(openQuestions({}).map((q) => q.id)).toEqual(["w2s", "spouseW2", "dependents"]);
+    expect(minnesotaFlags(householdInputs(saved).inputs)).toEqual({ marriageCredit: true });
+  });
+});

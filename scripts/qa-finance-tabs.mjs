@@ -117,7 +117,7 @@ async function run(browser, { width, height, dark }) {
   // Transactions header
   check(!(await page.$(".fin-txns-head, [data-fin-card='txns'] h3")), "no Transactions title");
   const heights = await page.$$eval(".fin-txn-tools > *", (els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
-  check(heights.length === 4 && heights.every((h) => h === heights[0]), `search, add, filter, bell all ${heights[0]}px (${heights.join(",")})`);
+  check(heights.length === 5 && heights.every((h) => h === heights[0]), `taxes, search, add, filter, bell all ${heights[0]}px (${heights.join(",")})`);
   check(!(await page.$(".fin-txn-sort")), "no sort dropdown beside the search");
   check(!(await page.$(".fin-txn-label-pill")), "no category chips on rows");
   check(!(await page.$(".fin-txn-list .fin-txn-dot")), "no red dots on rows");

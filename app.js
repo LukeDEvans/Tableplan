@@ -2064,6 +2064,9 @@ const { inventoryItemList, renderInventoryPage, saveInventoryBox, saveInventoryI
 // invalidateFinanceLabeled. The sync/hydration machinery stays in app.js (not moved).
 const _finance = createFinanceModule({
   state, elements, persist, createId, escapeHtml, showMailToast, recordDeletion, callNetlifyFunction, trackUsage,
+  // Taxes (taxes/taxes-ui.js): the button on Transactions and its estimate line.
+  openTaxes: () => openTaxesScreen(),
+  taxesButtonText: () => taxesUi?.buttonText?.() || "",
   dateKeyFromDate, setPageNotifCount, setWeekToolsMode, closeWeekJumpMenu, getCurrentProfileMember,
   renderContextSettingsDialog, openContextSettingsDialog, prepareScanImage, fileToDataUrl,
   getActiveAppArea: () => activeAppArea,
@@ -10003,6 +10006,7 @@ function showFinanceApp(event) {
   setPageTitle("Finance");
   setPageHash("finance");
   onEnterFinancePage(); // finance render + link-status kick
+  preloadTaxes(); // the Taxes button's estimate (one read per session)
   fileTaxInbox(); // tax forms from email → Document › Taxes (best-effort, throttled)
   closePageTitleMenu();
   closeAppMenu();
@@ -19684,6 +19688,63 @@ async function fileTaxScan(images, { plain = "", camera = false, taxForm = null 
   } catch (err) {
     showMailToast(`Couldn't file the tax form: ${err?.message || "error"}`);
   }
+}
+
+// ── Taxes screen (taxes/taxes-ui.js; TAX_DESIGN.md step 5) ─────────────────────
+// The household's tax_years row (scope = the household, one row per year), loaded
+// lazily: once when Finance opens, and when the Taxes screen opens. No polling.
+let taxesUi = null;
+let taxesUiPromise = null;
+let taxDocsCache = { at: 0, files: null };
+function canUseTaxes() {
+  return !localDevMode && !!authSession?.user?.id && !!userGroup?.id;
+}
+async function taxesModule() {
+  if (taxesUi) return taxesUi;
+  taxesUiPromise ||= (async () => {
+    const [{ createTaxesModule }, { taxFormFromTags }] = await Promise.all([import("./taxes/taxes-ui.js"), import("./taxes/tax-forms.js")]);
+    const scope = () => userGroup?.id || "";
+    const store = {
+      async load(year) {
+        if (!canUseTaxes()) return null;
+        const rows = await fetchSupabaseJson(`tax_years?scope=eq.${encodeURIComponent(scope())}&year=eq.${Number(year)}&select=filing_status,facts,allocation,dismissed`);
+        return rows[0] || null;
+      },
+      async save(year, row) {
+        if (!canUseTaxes()) return;
+        await writeSupabaseJson("tax_years?on_conflict=scope,year", {
+          prefer: "resolution=merge-duplicates,return=minimal",
+          body: [{ scope: scope(), year: Number(year), filing_status: row.filing_status || "undecided", facts: row.facts || {}, allocation: row.allocation || {}, dismissed: row.dismissed || [], updated_at: new Date().toISOString() }],
+        });
+      },
+    };
+    // Tax forms filed in Document (their tags say form and year), read once a minute at most.
+    const taxDocs = async (year) => {
+      if (!canFileScanDocuments()) return [];
+      if (!taxDocsCache.files || Date.now() - taxDocsCache.at > 60000) {
+        const library = await everydayDocumentsLibrary();
+        taxDocsCache = { at: Date.now(), files: await library.files(userGroup.id) };
+      }
+      return taxDocsCache.files.map((f) => ({ f, t: taxFormFromTags(f.tags) })).filter((x) => x.t && x.t.year === year)
+        .map(({ f, t }) => ({ form: t.form, issuer: String(f.name || "").split(" · ")[1] || "", year }));
+    };
+    taxesUi = createTaxesModule({
+      escapeHtml, toast: (m) => showMailToast(m), store, taxDocs,
+      financeTotals: (year) => _finance.financeTaxTotals?.(year) || {},
+      onChanged: () => { const b = document.querySelector(".fin-taxes-btn"); if (b && taxesUi) b.textContent = taxesUi.buttonText(); },
+    });
+    return taxesUi;
+  })().catch((e) => { taxesUiPromise = null; throw e; });
+  return taxesUiPromise;
+}
+async function openTaxesScreen() {
+  try { (await taxesModule()).openTaxes(); } catch (e) { showMailToast(`Couldn't open Taxes: ${e?.message || "error"}`); }
+}
+let taxesPreloaded = false;
+function preloadTaxes() {
+  if (taxesPreloaded || !canUseTaxes()) return;
+  taxesPreloaded = true;
+  taxesModule().then((m) => m.preload()).catch(() => { taxesPreloaded = false; });
 }
 
 // Tax forms that came by email (netlify/functions/_tax-inbox.js): the sweep noted

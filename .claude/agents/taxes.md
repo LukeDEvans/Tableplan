@@ -39,3 +39,7 @@ Marijane review and submit. Liv never e-files itself.
 - `taxes/rules/federal-2026.js`, `taxes/rules/minnesota-2026.js` — one dictionary per year and jurisdiction; every amount in `P` with its source. What isn't computed yet goes in `notCovered`, never silently zero.
 - `taxes/return.js` — household → joint and separate returns (split by `owner` and `allocation`), both compared.
 - Tests: `test/taxes-engine.test.js` — worked examples with the arithmetic in comments. A new year copies the rule files, updates `P`, and adds that year's worked examples.
+- `taxes/facts.js` — pure: saved facts + Finance tax-tag totals → engine inputs (typed values win; Finance-filled ones say "from Finance"), open questions, Minnesota flags.
+- `taxes/taxes-ui.js` — the Taxes window (`createTaxesModule`): filing choice (Jointly · Separately · Not sure yet · Other), estimate with joint vs separate side by side, still-needs, not-worked-out list, IP PIN tip, tax-forms checklist, "Your numbers". Saves debounced; only the estimate redraws while typing.
+- Data: `tax_years` table (scope = household, year; filing_status, facts, allocation, dismissed; RLS `doc_can_access` + MFA; migration 2026-12-04-tax-years). Amounts and answers only — never SSNs.
+- Finance › Transactions toolbar: Taxes button (estimate in its label) + square magnifier that opens/closes search (`financeSearchOpen` in finance-ui.js). app.js glue: `taxesModule`, `openTaxesScreen`, `preloadTaxes` (once per session when Finance opens). QA: `npm run qa:taxes`.
