@@ -81,6 +81,6 @@ jobs:
             flag="--no-verify-jwt"
             for v in $VERIFY_JWT; do [ "$f" = "$v" ] && flag=""; done
             echo "::group::$f ${flag:-(verify JWT)}"
-            supabase functions deploy "$f" --project-ref "$PROJECT_REF" $flag
+            supabase functions deploy "$f" --project-ref "$PROJECT_REF" $flag --yes
             echo "::endgroup::"
           done
