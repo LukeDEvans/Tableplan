@@ -10,6 +10,7 @@ const GMAIL_BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
 const SWEEP_MIN_INTERVAL_MS = 30_000;   // at most one sweep per user per 30s
 const SWEEP_STALE_MS = 5 * 60_000;      // an in-progress lock older than this is treated as dead
 const { userGroupQuery } = require("./_group-lookup.js");
+const TaxInbox = require("./_tax-inbox.js");
 const { authUserFetch } = require("./_auth-user.js");
 const { scanBookingFromEmailText } = require("../../booking-scan");
 const { claudeCall } = require("./_claude");
@@ -591,6 +592,8 @@ async function runInboxSweep(tokens, serviceKey, userId, { anthropicKey, preClai
     // Mail AI → "Inbox triage suggestions" (default ON: only an explicit false
     // disables it). Gates the per-email triage call and the booking scan.
     const triageOn = inboxTriageEnabled(mailAi);
+    // Mail AI → "Tax forms to Document" (default ON; no AI involved).
+    const taxDocsOn = TaxInbox.taxDocumentsEnabled(mailAi);
     const newsEnabled = NewsLinks.enabledNewsLinkSources(mailAi).length > 0;
     // News mail is ALWAYS filed to Apps/AI trash (Luke, 2026-09-27), regardless
     // of test mode, so the label is needed whenever a news paper is enabled.
@@ -767,13 +770,20 @@ async function runInboxSweep(tokens, serviceKey, userId, { anthropicKey, preClai
         }
       }
 
+      // Tax forms by email (TAX_DESIGN.md §2 #4): noted for the app to file; no AI call.
+      let taxItems = [];
+      if (taxDocsOn) {
+        try { taxItems = await TaxInbox.taxItemsForMessage({ messageId, payload: msg.payload, ...emailMeta }); }
+        catch (e) { console.error("[tax-inbox] check failed:", e.message); }
+      }
+
       let ideas = [];
       if (triageOn) {
         try {
           ideas = await triageEmail(anthropicKey, { ...emailMeta, bodyText });
         } catch (e) {
           console.error("Triage failed for message", messageId, e.message);
-          return { suggestions: [], retry: true, receipt };
+          return { suggestions: [], retry: true, receipt, taxItems };
         }
       }
 
@@ -808,7 +818,7 @@ async function runInboxSweep(tokens, serviceKey, userId, { anthropicKey, preClai
         }
         out.push(suggestion);
       }
-      return { suggestions: out, receipt };
+      return { suggestions: out, receipt, taxItems };
     }));
 
     // News cards from the whole batch → ONE row write (re-read fresh), then file
@@ -834,6 +844,13 @@ async function runInboxSweep(tokens, serviceKey, userId, { anthropicKey, preClai
     const doneIds = fresh.filter((_, i) => !perMessage[i].retry);
     await MailJobs.markDone(serviceKey, doneIds);
     disposed = perMessage.filter((r) => r.disposed).length;
+
+    // Tax-form attachments → taxinbox_<userId> (one write per sweep).
+    const taxItems = perMessage.flatMap((r) => r.taxItems || []);
+    if (taxItems.length) {
+      try { await TaxInbox.addTaxItems(serviceKey, userId, taxItems); console.log(`[tax-inbox] noted ${taxItems.length} tax form(s)`); }
+      catch (e) { console.error("[tax-inbox] save failed:", e.message); }
+    }
 
     // Receipts → finance section (unchanged).
     const receipts = perMessage.map((r) => r.receipt).filter(Boolean);

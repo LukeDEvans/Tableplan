@@ -110,6 +110,7 @@ import { buildIndex as buildSearchIndex, toSearchDocsForViews, search as searchI
 import { searchParts, searchResultsHtml } from './liv-search.js';
 import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet } from './utilities-ui.js';
 import { SCAN_DESTINATIONS, suggestDestination, recognizedText, scanDocumentName } from './scan-route.js';
+import { recognizeTaxForm, isFiledReturn, taxDocumentName, taxDocumentTags, taxFolderName } from './taxes/tax-forms.js';
 import { normalizeCards, walletApps } from './wallet-model.js';
 import { createSongRecognizer, shazamKitAdapter, addToHistory as addSongToHistory } from './song-recognizer.js';
 import { createOperationTracker } from './async-operation.js';
@@ -9880,6 +9881,7 @@ async function showDocumentsApp(event) {
   event?.stopPropagation();
   if (!isPageEnabled("documents") || !elements.documentsMainPage) { showHomeApp(); return; }
   activeAppArea = "documents";
+  fileTaxInbox(); // tax forms from email → Document › Taxes (best-effort, throttled)
   hideAllPages();
   elements.documentsMainPage.hidden = false;
   elements.weekLabel.closest(".week-tools").hidden = true;
@@ -10001,6 +10003,7 @@ function showFinanceApp(event) {
   setPageTitle("Finance");
   setPageHash("finance");
   onEnterFinancePage(); // finance render + link-status kick
+  fileTaxInbox(); // tax forms from email → Document › Taxes (best-effort, throttled)
   closePageTitleMenu();
   closeAppMenu();
 }
@@ -10217,6 +10220,7 @@ function showShopApp(event) {
 function showMailApp(event, hashParams) {
   event?.stopPropagation();
   activeAppArea = "mail";
+  fileTaxInbox(); // tax forms from email → Document › Taxes (best-effort, throttled)
   hideAllPages();
   elements.mailMainPage.hidden = false;
   elements.mailMainPage.classList.remove("is-contacts-mode");
@@ -19549,15 +19553,27 @@ async function routeScan(files, { text = null, camera = false } = {}) {
   const plain = recognizedText(raw);
   const destinations = SCAN_DESTINATIONS.filter((d) => d.id !== "document" || canFileScanDocuments());
   let suggested = suggestDestination(plain).id;
+  // A tax form (TAX_DESIGN.md §2 #4): "Tax form" is offered first and files itself into
+  // Household › Taxes <year>. A filed return (1040 / M1) holds the family's SSNs, so it
+  // goes through the past-return import into the Safe instead; here it's just a Document.
+  const taxForm = canFileScanDocuments() ? recognizeTaxForm({ text: plain }) : null;
+  if (taxForm && !isFiledReturn(taxForm)) {
+    destinations.unshift({ id: "tax", label: "Tax form" });
+    suggested = "tax";
+  } else if (taxForm) {
+    suggested = "document";
+  }
   if (!destinations.some((d) => d.id === suggested)) suggested = "receipt";
   openScanDestinationSheet({
     files: images, destinations, suggested,
-    onPick: (dest, sheet) => runScanDestination(dest, images, { raw, plain, camera, sheet }),
+    onPick: (dest, sheet) => runScanDestination(dest, images, { raw, plain, camera, sheet, taxForm }),
   });
 }
 
-function runScanDestination(dest, images, { raw, plain, camera, sheet }) {
-  if (dest === "receipt") {
+function runScanDestination(dest, images, { raw, plain, camera, sheet, taxForm = null }) {
+  if (dest === "tax") {
+    fileTaxScan(images, { plain, camera, taxForm: taxForm || recognizeTaxForm({ text: plain }) });
+  } else if (dest === "receipt") {
     scanReceiptFromHeader(images, { ocrPages: ocrPagesFromNative(Array.isArray(raw) ? raw : null), camera });
   } else if (dest === "recipe") {
     openRecipeScanWithFiles(images);
@@ -19646,8 +19662,86 @@ async function everydayDocumentsLibrary() {
   });
 }
 
+// Scan → Tax form: filed at once into Household › Document › Taxes <year> with the
+// form, year and issuer in its name and tags; one toast with Undo (Luke, 2026-12-04).
+async function fileTaxScan(images, { plain = "", camera = false, taxForm = null } = {}) {
+  if (!canFileScanDocuments()) return;
+  const found = taxForm || { form: "tax", year: new Date().getFullYear() - (new Date().getMonth() <= 3 ? 1 : 0), issuer: "" };
+  try {
+    const library = await everydayDocumentsLibrary();
+    const scope = userGroup.id;
+    const folderId = await library.folderNamed(scope, taxFolderName(found.year));
+    const ids = [];
+    await fileScanToDocuments(library, scope, {
+      images, camera, name: taxDocumentName(found), folderId, text: plain, tags: taxDocumentTags(found), onAdded: (id) => ids.push(id),
+    });
+    if (activeAppArea === "documents") documentsUi?.reload?.();
+    showMailToast(`Filed in ${taxFolderName(found.year)}${found.label ? ` · ${found.label}` : ""}`, async () => {
+      for (const id of ids) { try { await library.trash(scope, id); } catch { /* already gone */ } }
+      if (activeAppArea === "documents") documentsUi?.reload?.();
+      showMailToast("Removed from Taxes");
+    }, { durationMs: 8000 });
+  } catch (err) {
+    showMailToast(`Couldn't file the tax form: ${err?.message || "error"}`);
+  }
+}
+
+// Tax forms that came by email (netlify/functions/_tax-inbox.js): the sweep noted
+// them; here each attachment is fetched and filed into Household › Document ›
+// Taxes <year>, then dropped from the list. Runs when Document, Mail or Finance
+// opens, at most once every 10 minutes per device; one toast with Undo for the batch.
+let taxInboxRunning = false;
+let taxInboxLastRun = 0;
+async function fileTaxInbox({ force = false } = {}) {
+  if (taxInboxRunning || !canFileScanDocuments() || (!force && Date.now() - taxInboxLastRun < 10 * 60 * 1000)) return 0;
+  taxInboxRunning = true;
+  taxInboxLastRun = Date.now();
+  try {
+    const listed = await callGmailApi({ action: "taxInbox" });
+    const items = Array.isArray(listed?.items) ? listed.items.slice(0, 20) : [];
+    if (!items.length) return 0;
+    const [{ MIME_TYPES, makeThumb }] = await Promise.all([import("./documents/common.js")]);
+    const library = await everydayDocumentsLibrary();
+    const scope = userGroup.id;
+    const filedIds = [];
+    const doneIds = [];
+    for (const it of items) {
+      const got = await callGmailApi({ action: "attachment", messageId: it.messageId, attachmentId: it.attachmentId });
+      if (!got?.data) { if (got === null && /too large/i.test(lastGmailApiError || "")) doneIds.push(it.id); continue; }
+      const b64 = String(got.data).replace(/-/g, "+").replace(/_/g, "/");
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      let mime = String(it.mimeType || "").toLowerCase();
+      if (!MIME_TYPES.includes(mime)) mime = /\.pdf$/i.test(it.filename) ? "application/pdf" : /\.png$/i.test(it.filename) ? "image/png" : /\.jpe?g$/i.test(it.filename) ? "image/jpeg" : mime;
+      if (!MIME_TYPES.includes(mime)) { doneIds.push(it.id); continue; }
+      const found = { form: it.form, year: it.year, issuer: it.issuer };
+      const folderId = await library.folderNamed(scope, taxFolderName(found.year));
+      const thumb = /^image\//.test(mime) ? await makeThumb(new Blob([bytes], { type: mime })).catch(() => null) : null;
+      const id = await library.addFile(scope, {
+        content: bytes, thumb, folderId,
+        meta: { name: taxDocumentName(found), mime, pages: 1, tags: taxDocumentTags(found) },
+        source: { mail: { messageId: it.messageId } },
+      });
+      filedIds.push(id);
+      doneIds.push(it.id);
+    }
+    if (doneIds.length) await callGmailApi({ action: "taxInboxDone", ids: doneIds });
+    if (filedIds.length) {
+      if (activeAppArea === "documents") documentsUi?.reload?.();
+      showMailToast(filedIds.length > 1 ? `${filedIds.length} tax forms from email filed in Taxes` : "A tax form from email was filed in Taxes", async () => {
+        for (const id of filedIds) { try { await library.trash(scope, id); } catch { /* already gone */ } }
+        if (activeAppArea === "documents") documentsUi?.reload?.();
+      }, { durationMs: 8000 });
+    }
+    return filedIds.length;
+  } catch {
+    return 0; // best-effort; the list stays for next time
+  } finally {
+    taxInboxRunning = false;
+  }
+}
+
 // Pages from the document camera become one PDF; photos are kept one per document.
-async function fileScanToDocuments(library, scope, { images, camera, name, folderId, text }) {
+async function fileScanToDocuments(library, scope, { images, camera, name, folderId, text, tags = ["scan"], onAdded = null }) {
   const [{ receiptDocuments }, { MIME_TYPES, makeThumb, SCAN_TEXT_MAX }] = await Promise.all([import("./documents/outbox.js"), import("./documents/common.js")]);
   const pages = await Promise.all(images.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), type: f.type })));
   const docs = receiptDocuments({ pages, camera }).filter((d) => MIME_TYPES.includes(d.mime));
@@ -19655,10 +19749,11 @@ async function fileScanToDocuments(library, scope, { images, camera, name, folde
   const base = String(name || "").trim() || scanDocumentName(text);
   for (const [i, d] of docs.entries()) {
     const thumb = await makeThumb(new Blob([d.first.bytes], { type: d.first.type })).catch(() => null);
-    await library.addFile(scope, {
+    const id = await library.addFile(scope, {
       content: d.content, thumb, folderId, text: i === 0 && text ? String(text).slice(0, SCAN_TEXT_MAX) : null,
-      meta: { name: docs.length > 1 ? `${base} (${i + 1})` : base, mime: d.mime, pages: d.pages, tags: ["scan"] },
+      meta: { name: docs.length > 1 ? `${base} (${i + 1})` : base, mime: d.mime, pages: d.pages, tags },
     });
+    onAdded?.(id);
   }
   return docs.length;
 }
@@ -19964,6 +20059,12 @@ const MAIL_AI_FEATURES = [
     defaultOn: true,
     label: "Receipt extraction for Finance",
     desc: "Order-confirmation emails are itemized, each item assigned a budget category, and matched to the bank transaction so a mixed purchase (groceries + diapers + household) can be split accurately in one tap."
+  },
+  {
+    key: "taxDocuments",
+    defaultOn: true,
+    label: "Tax forms to Document",
+    desc: "An email with a W-2, 1099, 1098 or other tax form attached is filed into Household › Document › Taxes <year> the next time the app opens, named by form, issuer and year. Read from the subject, sender and file name only; no AI."
   },
   {
     key: "nytCookingDigest",
