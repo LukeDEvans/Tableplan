@@ -164,11 +164,13 @@
             </button>
             <div class="app-menu utilities-menu" id="utilitiesMenu" hidden>
               <div class="utilities-grid" id="utilitiesGrid" role="menu" aria-label="Tools"></div>
-              <div class="utilities-settings-wrap" id="utilitiesSettingsWrap" hidden>
-                <p class="utilities-settings-title" id="utilitiesSettingsTitle"></p>
+              <div class="utilities-settings-wrap" id="utilitiesSettingsWrap" data-settings-view hidden>
+                <div class="utilities-settings-head">
+                  <button type="button" class="utilities-settings-back" data-tools-back aria-label="Back to tools">‹</button>
+                  <p class="utilities-settings-title" id="utilitiesSettingsTitle"></p>
+                </div>
                 <div class="utilities-settings" id="appMenu">
                   <button type="button" id="menuUserBtn">User Profile</button>
-                  <button type="button" id="generalSettingsMenuBtn">Settings</button>
                   <button type="button" id="menuAutoRulesBtn">Auto-Fill Rules</button>
                   <button type="button" id="menuInventoryRoomsBtn">Default Rooms</button>
                   <button type="button" id="menuGroceryItemsBtn">Grocery Items</button>
@@ -195,6 +197,7 @@
                   <button type="button" id="menuScoresBtn" hidden>Scores</button>
                   <button type="button" id="menuContactsImportBtn">Import contacts…</button>
                   <button type="button" id="menuContactsExportBtn">Export contacts…</button>
+                  <button type="button" id="generalSettingsMenuBtn">All settings</button>
                 </div>
               </div>
             </div>

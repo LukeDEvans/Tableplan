@@ -351,6 +351,7 @@ async function run(browser, { width, height, dark }) {
 
   // Gear menu
   await page.click("#utilitiesBtn");
+  await page.click('[data-util="settings"]');
   const gear = await page.$$eval("#appMenu button:not([hidden])", (els) => els.map((e) => e.textContent.trim()));
   check(gear.includes("Bank Link") && gear.includes("Alerts"), `gear menu: ${gear.join(", ")}`);
   await page.click("#menuFinanceBankLinkBtn");
@@ -360,6 +361,7 @@ async function run(browser, { width, height, dark }) {
   await shot(page, "finance-banklink", tag);
   await page.click("#finSettingsOverlay .fin-review-close");
   await page.click("#utilitiesBtn");
+  await page.click('[data-util="settings"]');
   await page.click("#menuFinanceAlertsBtn");
   await page.waitForTimeout(300);
   check(await page.$$eval("#finSettingsOverlay .fin-alert-pref", (e) => e.length) > 0, "Alerts window lists the alert switches");

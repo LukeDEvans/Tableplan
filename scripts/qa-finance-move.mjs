@@ -83,6 +83,7 @@ try {
     await page.waitForTimeout(700);
     await page.click("#utilitiesBtn");
     await page.waitForTimeout(150);
+    await page.click('[data-util="settings"]');
     const item = await page.$("#menuFinancePersonalBtn:not([hidden])");
     if (item) await item.click(); else await page.click("#utilitiesBtn");
     await page.waitForTimeout(400);

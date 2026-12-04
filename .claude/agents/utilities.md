@@ -26,8 +26,12 @@ the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.
   The tools button is tap only.
 - **Tools open as a grid**, tiles three to a row (changed from four, 2026-12-03, for thumb reach): an icon with a small label under it.
   Chat with Liv is no longer in the list.
-- **Shazam's tile uses Apple's official Shazam icon** (`SHAZAM_ICON_SVG`, from the pack Luke
-  downloaded) — never redraw or recolour it; the other tiles keep Liv's own icons.
+- **Icons are the buttons** (no square tiles), 50px, theme accent. **Shazam** uses Apple's
+  one-colour Shazam icon (`SHAZAM_ICON_SVG`, from the pack Luke downloaded) in the theme's
+  accent — don't redraw its shape.
+- **Settings holds the page's settings**: on a page with its own, the Settings icon swaps the
+  panel to that list (‹ back, page's items, then All settings); otherwise it opens Settings.
+  The back arrow uses `data-tools-back` — `data-settings-back` belongs to the Settings dialog.
 
 ## Decisions (Luke, 2026-11-19 — follow, don't reopen)
 - **A dropdown** from the corner button, a **plain one-line list** in the app-menu style:

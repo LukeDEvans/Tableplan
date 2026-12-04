@@ -215,7 +215,18 @@ No database migration: every new key sits in an existing section.
 
 - The tools grid has **three tiles per row** (was four), and the panel is narrower, so a
   right thumb doesn't reach as far. Eight tiles on the phone make three rows.
-- **Shazam's tile shows Shazam's own icon** (later that night): Apple's official artwork
-  ("Shazam Main Logo Icon" › Coloured › SVG), downloaded by Luke, unaltered apart from
-  trimming to the icon's square. Apple allows apps using ShazamKit to show the Shazam
-  icon. `SHAZAM_ICON_SVG` in utilities-ui.js; the Shazam sheet keeps Liv's wave mark.
+- **Shazam's tile shows Shazam's own icon**: Apple's official artwork from the
+  "Shazam Main Logo Icon" pack Luke downloaded; see §15 for the colour.
+
+## 15. Icons as buttons; Settings holds the page's settings (Luke, 2026-12-03, late)
+
+- **No square tiles**: each icon *is* the button, drawn at the old tile's size (50px) in
+  the theme's accent, with its small label under it.
+- **Shazam** uses Apple's one-colour Shazam icon ("Shazam Main Logo Icon" › Black › SVG,
+  shape unaltered) filled with the theme's accent like the other tools — Luke's choice
+  over Shazam's blue (`SHAZAM_ICON_SVG`).
+- **The page's settings moved inside Settings.** On a page with its own settings, the
+  Settings icon swaps the panel to that list (‹ back arrow and the page's name at the
+  top, the page's items, then **All settings** at the bottom). On a page with none,
+  Settings opens Settings directly. Reopening the panel always starts at the icons.
+
