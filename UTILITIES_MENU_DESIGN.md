@@ -210,3 +210,10 @@ No database migration: every new key sits in an existing section.
   (Scan, Camera, Shazam, Calculator, Clock, Wallet, Profile, Settings): two full rows on
   the phone, six tiles on a laptop (no Camera or Shazam). Chat with Liv left the list.
 - Client only: no database or server change. Reaches the iPhone by TestFlight.
+
+## 14. Three to a row (Luke, 2026-12-03 evening)
+
+- The tools grid has **three tiles per row** (was four), and the panel is narrower, so a
+  right thumb doesn't reach as far. Eight tiles on the phone make three rows.
+- Shazam keeps Liv's own wave icon: the real Shazam logo is Apple's trademark artwork,
+  which the app doesn't copy (§12).

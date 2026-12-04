@@ -1547,22 +1547,22 @@ h3 {
   .auth-profile-btn:hover { background: var(--accent-dark); }
 }
 
-/* Tools panel (UTILITIES_MENU_DESIGN.md §13, Luke 2026-12-03): tool tiles four
-   to a row — an icon with a small label under it — then the page's own settings
+/* Tools panel (UTILITIES_MENU_DESIGN.md §13, Luke 2026-12-03): tool tiles three
+   to a row (narrow, so a right thumb reaches every tile) — an icon with a small label under it — then the page's own settings
    (the old Settings menu) under a small heading. Anchored right. */
 .app-menu.utilities-menu {
   left: auto;
   right: 0;
   z-index: 60;
   display: block;
-  width: min(312px, calc(100vw - 28px));
+  width: min(252px, calc(100vw - 28px));
   min-width: 0;
   padding: 12px 10px 10px;
 }
 .app-menu.utilities-menu[hidden] { display: none; }
 .utilities-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px 4px;
 }
 .app-menu .utility-tile {
