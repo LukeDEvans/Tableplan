@@ -45,6 +45,23 @@ export const OTHER_STATUSES = Object.freeze([
 ]);
 
 // → { inputs, sources } — inputs in the federal dictionary's shape (taxes/return.js).
+// Form 8949 / Schedule D: each sales row's gain is proceeds − basis + the wash sale
+// loss disallowed (column g); short-term A/B/C, long-term D/E/F. Typed totals
+// (capitalGains.shortTerm / longTerm) are added to what Liv read.
+export function capitalGainsFrom(f = {}) {
+  let st = 0; let lt = 0; let marketDiscount = 0;
+  for (const doc of f.sales || []) for (const r of doc.rows || []) {
+    const gain = (num(r.proceeds) || 0) - (num(r.basis) || 0) + (num(r.washSale) || 0);
+    if (["D", "E", "F"].includes(r.category)) lt += gain; else st += gain;
+    marketDiscount += num(r.marketDiscount) || 0;
+  }
+  st += num(f.capitalGains?.shortTerm) || 0;
+  lt += num(f.capitalGains?.longTerm) || 0;
+  const co = f.capitalLossCarryover || {};
+  const r2 = (n) => Math.round(n * 100) / 100;
+  return { shortTerm: r2(st), longTerm: r2(lt), carryoverShort: num(co.shortTerm) || 0, carryoverLong: num(co.longTerm) || 0, marketDiscount: r2(marketDiscount) };
+}
+
 export function householdInputs(saved = {}, { financeTotals = {}, filingStatus = "undecided" } = {}) {
   const f = saved || {};
   const sources = {};
@@ -80,12 +97,20 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       medical: pick("itemized.medical", f.itemized?.medical, financeTotals.medical),
       stateIncomeTax: null,
     },
+    capitalGains: (() => { const c = capitalGainsFrom(f); return { shortTerm: c.shortTerm, longTerm: c.longTerm, carryoverShort: c.carryoverShort, carryoverLong: c.carryoverLong }; })(),
+    retirement: (f.retirement || []).map((r) => ({
+      owner: r.owner || "taxpayer", payer: r.payer || "", gross: num(r.gross) || 0, taxable: has(r.taxable) ? num(r.taxable) : null,
+      taxableNotDetermined: Boolean(r.taxableNotDetermined), withheld: num(r.withheld) || 0, code: r.code || "", ira: Boolean(r.ira),
+      stateWithheld: num(r.stateWithheld) || 0,
+    })),
+    foreignTaxPaid: [...(f.interest || []), ...(f.dividends || [])].reduce((s, x) => s + (num(x.foreignTax) || 0), 0),
     dependentCareExpenses: anyDaycare ? pick("dependentCareExpenses", f.dependentCareExpenses, financeTotals.childcare) : 0,
     estimatedPayments: num(f.estimatedPayments) || 0,
     mn: {
       contributions529: pick("mn.contributions529", f.mn?.contributions529, financeTotals["529"]),
       mnEstimatedPayments: num(f.mn?.mnEstimatedPayments) || 0,
-      usBondInterest: num(f.mn?.usBondInterest) || 0,
+      usBondInterest: (num(f.mn?.usBondInterest) || 0) + (f.interest || []).reduce((s, i) => s + (num(i.usBondInterest) || 0), 0),
+      otherWithholding: (f.retirement || []).reduce((s, r) => s + (num(r.stateWithheld) || 0), 0),
       housing: (() => {
         const h = f.housing || {};
         const type = ["rent", "own"].includes(h.type) ? h.type : "none";
@@ -94,12 +119,19 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
           type, rentPaid: num(h.rentPaid) || 0, crpLineA: num(h.crpLineA) || 0,
           propertyTax: num(h.propertyTax) || 0, priorPropertyTax: num(h.priorPropertyTax) || 0,
           nontaxableIncome: num(h.nontaxableIncome) || 0, disabled: Boolean(h.disabled),
-          pretaxRetirement: pretax, retirementContributions: pretax + roth + (num(h.iraContributions) || 0),
+          pretaxRetirement: pretax,
+          retirementContributions: pretax + roth + (has(h.iraContributions) ? num(h.iraContributions) : (f.iraAccounts || []).reduce((s, a) => s + (num(a.traditional) || 0) + (num(a.roth) || 0), 0)),
         };
       })(),
     },
   };
-  if (financeTotals.business > 0) inputs.unsupported = { selfEmployment: true };
+  const unsupported = {};
+  if (financeTotals.business > 0) unsupported.selfEmployment = true;
+  // A traditional IRA contribution may be deductible (it depends on workplace plan
+  // coverage and income); Liv doesn't work that out yet.
+  if ((f.iraAccounts || []).some((a) => (num(a.traditional) || 0) > 0)) unsupported.iraDeductionCheck = true;
+  if (capitalGainsFrom(f).marketDiscount > 0) unsupported.marketDiscount = true;
+  if (Object.keys(unsupported).length) inputs.unsupported = unsupported;
   return { inputs, sources };
 }
 
@@ -136,7 +168,12 @@ export const NOT_COVERED_TEXT = Object.freeze({
   rental: "Rental income", k1: "Schedule K-1 income", foreign: "Foreign income or taxes",
   eitcClaim: "Earned income credit", eitcCheck: "Earned income credit — Liv doesn't check it yet",
   educationCredits: "Education credits", premiumTaxCredit: "Marketplace health insurance credit",
-  amtCheck: "Alternative minimum tax check", itemizedLimit37: "Itemized deduction limit in the top bracket",
+  amtCheck: "Alternative minimum tax check",
+  form1116: "Foreign tax over $300 ($600 joint) — needs Form 1116",
+  retirementTaxableNotDetermined: "A 1099-R whose taxable amount wasn't determined — Liv used the full amount",
+  rothEarlyDistribution: "An early Roth distribution (code J) — Form 8606",
+  iraDeductionCheck: "Traditional IRA contribution — whether it's deductible",
+  marketDiscount: "Accrued market discount on a bond sale (ordinary income)", itemizedLimit37: "Itemized deduction limit in the top bracket",
   dependentCareBenefitsOverLimit: "Dependent care benefits over the tax-free limit",
   mnDeductionLimit: "Minnesota's deduction limit at higher incomes", mnExemptionLimit: "Minnesota's dependent exemption limit",
   mnSocialSecuritySubtraction: "Minnesota's Social Security subtraction", mnItemized: "Minnesota itemized deductions",

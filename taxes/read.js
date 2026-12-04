@@ -11,16 +11,26 @@
 // Used by the client (prompt-free: parse + merge) and bundled into
 // supabase/functions/tax-read (prompt + parse) — keep it dependency-free.
 
-export const READ_KINDS = Object.freeze(["W-2", "1099-INT", "1099-DIV", "1098", "MN-CRP", "MN-PTR", "return"]);
+export const READ_KINDS = Object.freeze(["W-2", "1099-INT", "1099-DIV", "1099-composite", "1099-B", "1099-R", "5498", "1098", "MN-CRP", "MN-PTR", "return"]);
 
+// Form 8949 boxes: A/B/C short-term (basis reported / not reported / no 1099-B),
+// D/E/F long-term likewise. Most brokers' 1099-B summaries group sales this way.
+export const SALE_CATEGORIES = Object.freeze(["A", "B", "C", "D", "E", "F"]);
+export const isLongTerm = (c) => c === "D" || c === "E" || c === "F";
+
+const SALES = `"sales": [{"category": "A|B|C|D|E|F", "proceeds": 0, "basis": 0, "washSale": 0, "marketDiscount": 0}]`;
 const FORM_FIELDS = {
   "W-2": `{"employer": "...", "employeeName": "first and last name as printed", "wages": 0, "fedWithheld": 0, "ssWages": 0, "medicareWages": 0, "medicareWithheld": 0, "dependentCareBenefits": 0, "state": "MN", "stateWages": 0, "stateWithheld": 0, "box12": [{"code": "DD", "amount": 0}]}  (wages = box 1, fedWithheld = box 2, ssWages = box 3, medicareWages = box 5, medicareWithheld = box 6, dependentCareBenefits = box 10, state = box 15, stateWages = box 16, stateWithheld = box 17)`,
   "1099-INT": `{"payer": "...", "recipientName": "...", "amount": 0, "usBondInterest": 0, "withheld": 0, "taxExempt": 0}  (amount = box 1, usBondInterest = box 3, withheld = box 4, taxExempt = box 8)`,
   "1099-DIV": `{"payer": "...", "recipientName": "...", "ordinary": 0, "qualified": 0, "capGainDist": 0, "withheld": 0}  (ordinary = box 1a, qualified = box 1b, capGainDist = box 2a, withheld = box 4)`,
+  "1099-composite": `{"payer": "...", "recipientName": "...", "interest": {"amount": 0, "usBondInterest": 0, "withheld": 0, "taxExempt": 0, "foreignTax": 0}, "dividends": {"ordinary": 0, "qualified": 0, "capGainDist": 0, "section199A": 0, "withheld": 0, "foreignTax": 0, "foreignCountry": "..."}, ${SALES}, "withheld": 0}  (a broker's consolidated 1099. interest = 1099-INT boxes 1, 3, 4, 8, 6; dividends = 1099-DIV boxes 1a, 1b, 2a, 5, 4, 7, 8. sales = the 1099-B summary, one row per Form 8949 category: A short-term basis reported, B short-term basis not reported, D long-term basis reported, E long-term basis not reported, C/F when no 1099-B; proceeds, cost basis, wash sale loss disallowed (box 1g), accrued market discount (box 1f). Leave a section with zeros when the document doesn't have it.)`,
+  "1099-B": `{"payer": "...", "recipientName": "...", ${SALES}, "withheld": 0}  (one row per Form 8949 category summarizing the sales: A/B short-term basis reported/not reported, D/E long-term basis reported/not reported; washSale = box 1g, marketDiscount = box 1f)`,
+  "1099-R": `{"payer": "...", "recipientName": "...", "gross": 0, "taxable": 0, "taxableNotDetermined": false, "withheld": 0, "distributionCode": "7", "iraSepSimple": false, "stateWithheld": 0, "state": "MN"}  (gross = box 1, taxable = box 2a, taxableNotDetermined = box 2b first checkbox, withheld = box 4, distributionCode = box 7 code(s), iraSepSimple = the IRA/SEP/SIMPLE box, stateWithheld = box 14, state = box 15)`,
+  "5498": `{"trustee": "...", "participantName": "...", "iraContributions": 0, "rothContributions": 0, "rolloverContributions": 0, "rothConversion": 0, "taxYear": 2026}  (iraContributions = box 1, rolloverContributions = box 2, rothConversion = box 3, rothContributions = box 10; taxYear = the year the contributions are for)`,
   "1098": `{"lender": "...", "borrowerName": "...", "mortgageInterest": 0, "balance": 0, "points": 0, "realEstateTax": 0}  (mortgageInterest = box 1, balance = box 2 outstanding principal, points = box 6, realEstateTax = box 10 when it says property tax; else 0)`,
   "MN-CRP": `{"landlord": "...", "renterName": "...", "rentYear": 2026, "rentPaid": 0, "lineA": 0}  (Minnesota Certificate of Rent Paid: rentPaid = line 3, the rent paid for occupancy; lineA = line A if filled in, else 0)`,
   "MN-PTR": `{"payableYear": 2027, "propertyTax": 0, "priorYearTax": 0}  (Minnesota Statement of Property Taxes Payable: payableYear = the year the taxes are payable; propertyTax = line 1, property tax to use for your homestead credit refund, for that year; priorYearTax = the same line for the previous year's column if shown, else 0)`,
-  "return": `{"taxYear": 2025, "filingStatus": "mfj|mfs|single|hoh|qss", "taxpayerFirstName": "...", "spouseFirstName": "..." or null, "dependents": [{"firstName": "...", "relationship": "...", "childTaxCredit": true}], "employers": ["..."], "payers": [{"form": "1099-INT|1099-DIV|1099-R|1099-B|SSA-1099", "name": "..."}], "lines": {"wages": 0, "taxableInterest": 0, "ordinaryDividends": 0, "qualifiedDividends": 0, "capitalGain": 0, "agi": 0, "deduction": 0, "itemized": false, "taxableIncome": 0, "totalTax": 0, "withholding": 0, "refund": 0, "owed": 0}, "itemizedDetail": {"mortgageInterest": 0, "realEstateTax": 0, "charity": 0, "medical": 0} or null, "minnesota": {"taxableIncome": 0, "tax": 0, "subtraction529": 0, "refund": 0, "owed": 0} or null, "estimatedPayments": 0, "appliedToNextYear": 0}`,
+  "return": `{"taxYear": 2025, "filingStatus": "mfj|mfs|single|hoh|qss", "taxpayerFirstName": "...", "spouseFirstName": "..." or null, "dependents": [{"firstName": "...", "relationship": "...", "childTaxCredit": true}], "employers": ["..."], "payers": [{"form": "1099-INT|1099-DIV|1099-R|1099-B|SSA-1099", "name": "..."}], "lines": {"wages": 0, "taxableInterest": 0, "ordinaryDividends": 0, "qualifiedDividends": 0, "capitalGain": 0, "agi": 0, "deduction": 0, "itemized": false, "taxableIncome": 0, "totalTax": 0, "withholding": 0, "refund": 0, "owed": 0}, "itemizedDetail": {"mortgageInterest": 0, "realEstateTax": 0, "charity": 0, "medical": 0} or null, "minnesota": {"taxableIncome": 0, "tax": 0, "subtraction529": 0, "refund": 0, "owed": 0} or null, "estimatedPayments": 0, "appliedToNextYear": 0, "capitalLossCarryover": {"shortTerm": 0, "longTerm": 0}}  (capitalLossCarryover = the Capital Loss Carryover Worksheet's amounts carried to next year, as positive numbers; 0 when there's none)`,
 };
 
 // The system prompt for one reading. `kind` is a READ_KINDS value.
@@ -70,6 +80,27 @@ export function parseReading(kind, reply) {
     reading = { payer: text(r.payer), recipientName: text(r.recipientName), amount: money(r.amount), usBondInterest: money(r.usBondInterest), withheld: money(r.withheld), taxExempt: money(r.taxExempt) };
   } else if (kind === "1099-DIV") {
     reading = { payer: text(r.payer), recipientName: text(r.recipientName), ordinary: money(r.ordinary), qualified: money(r.qualified), capGainDist: money(r.capGainDist), withheld: money(r.withheld) };
+  } else if (kind === "1099-composite" || kind === "1099-B") {
+    const sales = (Array.isArray(r.sales) ? r.sales : []).slice(0, 12).map((x) => ({
+      category: SALE_CATEGORIES.includes(String(x?.category || "").toUpperCase()) ? String(x.category).toUpperCase() : "",
+      proceeds: money(x?.proceeds), basis: money(x?.basis), washSale: money(x?.washSale), marketDiscount: money(x?.marketDiscount),
+    })).filter((x) => x.category && (x.proceeds || x.basis));
+    reading = { payer: text(r.payer), recipientName: text(r.recipientName), sales, withheld: money(r.withheld) };
+    if (kind === "1099-composite") {
+      const i = r.interest || {}; const d = r.dividends || {};
+      reading.interest = { amount: money(i.amount), usBondInterest: money(i.usBondInterest), withheld: money(i.withheld), taxExempt: money(i.taxExempt), foreignTax: money(i.foreignTax) };
+      reading.dividends = { ordinary: money(d.ordinary), qualified: money(d.qualified), capGainDist: money(d.capGainDist), section199A: money(d.section199A), withheld: money(d.withheld), foreignTax: money(d.foreignTax), foreignCountry: text(d.foreignCountry, 40) };
+    }
+  } else if (kind === "1099-R") {
+    reading = {
+      payer: text(r.payer), recipientName: text(r.recipientName), gross: money(r.gross), taxable: money(r.taxable),
+      taxableNotDetermined: r.taxableNotDetermined === true, withheld: money(r.withheld),
+      distributionCode: text(r.distributionCode, 4).toUpperCase().replace(/[^0-9A-Z]/g, ""), iraSepSimple: r.iraSepSimple === true,
+      stateWithheld: money(r.stateWithheld), state: text(r.state, 2).toUpperCase(),
+    };
+  } else if (kind === "5498") {
+    const y = Number(r.taxYear);
+    reading = { trustee: text(r.trustee), participantName: text(r.participantName), iraContributions: money(r.iraContributions), rothContributions: money(r.rothContributions), rolloverContributions: money(r.rolloverContributions), rothConversion: money(r.rothConversion), taxYear: Number.isInteger(y) ? y : null };
   } else if (kind === "1098") {
     reading = { lender: text(r.lender), borrowerName: text(r.borrowerName), mortgageInterest: money(r.mortgageInterest), balance: money(r.balance), points: money(r.points), realEstateTax: money(r.realEstateTax) };
   } else if (kind === "MN-CRP") {
@@ -93,6 +124,7 @@ export function parseReading(kind, reply) {
       itemizedDetail: r.itemizedDetail && typeof r.itemizedDetail === "object" ? { mortgageInterest: money(r.itemizedDetail.mortgageInterest), realEstateTax: money(r.itemizedDetail.realEstateTax), charity: money(r.itemizedDetail.charity), medical: money(r.itemizedDetail.medical) } : null,
       minnesota: r.minnesota && typeof r.minnesota === "object" ? { taxableIncome: money(r.minnesota.taxableIncome), tax: money(r.minnesota.tax), subtraction529: money(r.minnesota.subtraction529), refund: money(r.minnesota.refund), owed: money(r.minnesota.owed) } : null,
       estimatedPayments: money(r.estimatedPayments), appliedToNextYear: money(r.appliedToNextYear),
+      capitalLossCarryover: { shortTerm: Math.abs(money(r.capitalLossCarryover?.shortTerm)), longTerm: Math.abs(money(r.capitalLossCarryover?.longTerm)) },
     };
   } else return null;
   return { reading, confidence, notes };
@@ -123,10 +155,21 @@ export function readingToFacts(facts = {}, kind, { reading, confidence }, { docI
   if (kind === "W-2") {
     upsert("w2s", { owner: ownerFor(reading.employeeName, f), employer: reading.employer, wages: reading.wages, fedWithheld: reading.fedWithheld, stateWithheld: reading.state && reading.state !== "MN" ? 0 : reading.stateWithheld, medicareWages: reading.medicareWages, medicareWithheld: reading.medicareWithheld, dependentCareBenefits: reading.dependentCareBenefits || undefined, box12: reading.box12 || [] });
   } else if (kind === "1099-INT") {
-    upsert("interest", { owner: ownerFor(reading.recipientName, f), payer: reading.payer, amount: reading.amount, withheld: reading.withheld, taxExempt: reading.taxExempt });
-    if (reading.usBondInterest) f.mn = { ...(f.mn || {}), usBondInterest: Math.round(((f.mn?.usBondInterest || 0) + reading.usBondInterest) * 100) / 100 };
+    upsert("interest", { owner: ownerFor(reading.recipientName, f), payer: reading.payer, amount: reading.amount, withheld: reading.withheld, taxExempt: reading.taxExempt, usBondInterest: reading.usBondInterest });
   } else if (kind === "1099-DIV") {
     upsert("dividends", { owner: ownerFor(reading.recipientName, f), payer: reading.payer, ordinary: reading.ordinary, qualified: reading.qualified, capGainDist: reading.capGainDist, withheld: reading.withheld });
+  } else if (kind === "1099-composite" || kind === "1099-B") {
+    const owner = ownerFor(reading.recipientName, f);
+    if (kind === "1099-composite") {
+      const i = reading.interest; const d = reading.dividends;
+      if (i.amount || i.taxExempt || i.withheld) upsert("interest", { owner, payer: reading.payer, amount: i.amount, withheld: i.withheld, taxExempt: i.taxExempt, foreignTax: i.foreignTax, usBondInterest: i.usBondInterest });
+      if (d.ordinary || d.capGainDist || d.withheld) upsert("dividends", { owner, payer: reading.payer, ordinary: d.ordinary, qualified: d.qualified, capGainDist: d.capGainDist, withheld: d.withheld, foreignTax: d.foreignTax });
+    }
+    if (reading.sales.length) upsert("sales", { owner, payer: reading.payer, rows: reading.sales, withheld: reading.withheld });
+  } else if (kind === "1099-R") {
+    upsert("retirement", { owner: ownerFor(reading.recipientName, f), payer: reading.payer, gross: reading.gross, taxable: reading.taxable, taxableNotDetermined: reading.taxableNotDetermined, withheld: reading.withheld, code: reading.distributionCode, ira: reading.iraSepSimple, stateWithheld: reading.state && reading.state !== "MN" ? 0 : reading.stateWithheld });
+  } else if (kind === "5498") {
+    upsert("iraAccounts", { owner: ownerFor(reading.participantName, f), trustee: reading.trustee, traditional: reading.iraContributions, roth: reading.rothContributions, rollover: reading.rolloverContributions, conversion: reading.rothConversion, forYear: reading.taxYear });
   } else if (kind === "MN-CRP") {
     // Several CRPs in a year (a move) add up; one per Document file.
     const crps = { ...(f.crps || {}), [docId || `crp-${Object.keys(f.crps || {}).length}`]: { landlord: reading.landlord, rentPaid: reading.rentPaid, lineA: reading.lineA, ...mark } };
@@ -152,6 +195,8 @@ export function pastReturnToFacts(nextYearFacts = {}, { reading }) {
   const f = { ...nextYearFacts };
   if (!f.taxpayer?.name && reading.taxpayerFirstName) f.taxpayer = { ...(f.taxpayer || {}), name: reading.taxpayerFirstName };
   if (!f.spouse?.name && reading.spouseFirstName) f.spouse = { ...(f.spouse || {}), name: reading.spouseFirstName };
+  const co = reading.capitalLossCarryover || {};
+  if ((co.shortTerm || co.longTerm) && !f.capitalLossCarryover?.typed) f.capitalLossCarryover = { shortTerm: co.shortTerm || 0, longTerm: co.longTerm || 0, fromReturn: true };
   if (!(f.dependents || []).length && reading.dependents.length) {
     f.dependents = reading.dependents.map((d) => ({ name: d.firstName, under17: d.childTaxCredit, fromReturn: true }));
   }

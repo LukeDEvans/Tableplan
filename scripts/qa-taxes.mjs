@@ -105,6 +105,9 @@ async function run(browser, { width, height, dark }) {
   await type("housing.propertyTax", 4000);
   check(/Homestead Credit Refund ≈ \$[\d,]+, filed apart by August 16/.test(await page.textContent(".tax-estimate")), "Own shows the Homestead Credit Refund estimate");
   await page.click('[data-tax-home="none"]'); await page.waitForTimeout(80);
+  // Investments: a 1099-R card and a loss carryover show on the screen.
+  await add("retirement"); await type("retirement.0.payer", "Vanguard"); await type("retirement.0.gross", 0);
+  check(Boolean(await page.$('[data-tax-path="capitalLossCarryover.shortTerm"]')) && Boolean(await page.$('[data-tax-path="retirement.0.code"]')), "investment and retirement fields on the screen");
   await type("mn.contributions529", 3000);
   const big = (await page.textContent(".tax-big")).trim();
   check(/back$/.test(big), `estimate shows a refund (${big})`);
