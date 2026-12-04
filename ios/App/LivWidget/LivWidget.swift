@@ -442,9 +442,54 @@ struct LivCalendarWidget: Widget {
     }
 }
 
+// MARK: - Lock Screen sailboat (Luke, 2026-12-04)
+
+// A plain Lock Screen circle with the sailboat logo; a tap opens Liv's landing
+// page (liv-widget://home → app.js openFromWidget → showHomeApp). The image is the
+// logo's silhouette (home-logo.png's alpha, strokes thickened so they read at
+// Lock Screen size), drawn as a template so iOS tints it like the clock.
+struct LogoEntry: TimelineEntry {
+    let date: Date
+}
+
+struct LogoProvider: TimelineProvider {
+    func placeholder(in context: Context) -> LogoEntry { LogoEntry(date: Date()) }
+    func getSnapshot(in context: Context, completion: @escaping (LogoEntry) -> Void) { completion(LogoEntry(date: Date())) }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<LogoEntry>) -> Void) {
+        completion(Timeline(entries: [LogoEntry(date: Date())], policy: .never))
+    }
+}
+
+struct LivLogoView: View {
+    var body: some View {
+        Image("LivLogo")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .padding(3)
+            .widgetAccentable()
+            .widgetURL(URL(string: "liv-widget://home"))
+    }
+}
+
+struct LivLogoWidget: Widget {
+    let kind = "LivLogo"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: LogoProvider()) { _ in
+            LivLogoView()
+                .containerBackground(for: .widget) { Color.clear }
+        }
+        .configurationDisplayName("Liv")
+        .description("The sailboat. Tap to open Liv.")
+        .supportedFamilies([.accessoryCircular])
+    }
+}
+
 @main
 struct LivWidgetBundle: WidgetBundle {
     var body: some Widget {
         LivCalendarWidget()
+        LivLogoWidget()
     }
 }

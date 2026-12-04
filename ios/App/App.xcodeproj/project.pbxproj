@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		9B1D6E212F20000100C0FFEE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9B1D6E202F20000100C0FFEE /* Assets.xcassets */; };
 		9B1D6E012F20000100C0FFEE /* LivWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E072F20000100C0FFEE /* LivWidget.swift */; };
 		9B1D6E022F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E0A2F20000100C0FFEE /* WidgetSnapshotStore.swift */; };
 		9B1D6E032F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E0A2F20000100C0FFEE /* WidgetSnapshotStore.swift */; };
@@ -84,6 +85,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		9B1D6E202F20000100C0FFEE /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		9B1D6E072F20000100C0FFEE /* LivWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivWidget.swift; sourceTree = "<group>"; };
 		9B1D6E082F20000100C0FFEE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		9B1D6E092F20000100C0FFEE /* LivWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LivWidget.entitlements; sourceTree = "<group>"; };
@@ -268,6 +270,7 @@
 				9B1D6E072F20000100C0FFEE /* LivWidget.swift */,
 				9B1D6E082F20000100C0FFEE /* Info.plist */,
 				9B1D6E092F20000100C0FFEE /* LivWidget.entitlements */,
+				9B1D6E202F20000100C0FFEE /* Assets.xcassets */,
 			);
 			path = LivWidget;
 			sourceTree = "<group>";
@@ -402,6 +405,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9B1D6E212F20000100C0FFEE /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

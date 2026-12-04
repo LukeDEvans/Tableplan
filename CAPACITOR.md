@@ -231,6 +231,7 @@ inline. Long-press → Edit Widget picks the view (Personal / Household / Busine
   App/Info.plist) → `SceneDelegate` → `LivWidgetInbox` → the plugin's `widgetOpen` event
   or `takePendingOpen()` → app.js `openFromWidget` switches view, opens the Calendar on
   that day and, for an event the Calendar edits, the event.
+- **Lock Screen sailboat (Luke, 2026-12-04):** a second widget in the same extension, `LivLogo` (accessory circular only): the sailboat's silhouette (`LivWidget/Assets.xcassets/LivLogo` — `home-logo.png`'s alpha with the strokes thickened, drawn as a template so iOS tints it) and `liv-widget://home`, which opens the landing page. No data, never refreshes.
 - **Refresh:** iOS decides; the timeline also redraws at each event's start and end and
   at midnight, so "next up" moves along without the app.
 
