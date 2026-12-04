@@ -28332,3 +28332,6 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .tax-foot { margin: 12px 0 0; font-size: 0.75rem; color: var(--muted, var(--ink)); }
 .tax-file { display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .tax-reading { font-weight: 700; }
+.tax-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tax-link { border: none; background: none; padding: 4px 0; color: var(--accent); font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
+.tax-tips .tax-tip { padding: 6px 0; }

@@ -50,12 +50,14 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     w2s: (f.w2s || []).map((w) => ({
       owner: w.owner || "taxpayer", wages: num(w.wages) || 0, fedWithheld: num(w.fedWithheld) || 0,
       stateWithheld: num(w.stateWithheld) || 0, employer: w.employer || "",
+      ...(has(w.medicareWages) ? { medicareWages: num(w.medicareWages) } : {}), ...(has(w.medicareWithheld) ? { medicareWithheld: num(w.medicareWithheld) } : {}),
       ...(has(w.dependentCareBenefits) ? { dependentCareBenefits: num(w.dependentCareBenefits) } : {}),
     })),
-    interest: (f.interest || []).map((i) => ({ owner: i.owner || "taxpayer", amount: num(i.amount) || 0, payer: i.payer || "" })),
-    dividends: (f.dividends || []).map((d) => ({ owner: d.owner || "taxpayer", ordinary: num(d.ordinary) || 0, qualified: num(d.qualified) || 0, payer: d.payer || "" })),
+    interest: (f.interest || []).map((i) => ({ owner: i.owner || "taxpayer", amount: num(i.amount) || 0, withheld: num(i.withheld) || 0, taxExempt: num(i.taxExempt) || 0, payer: i.payer || "" })),
+    dividends: (f.dividends || []).map((d) => ({ owner: d.owner || "taxpayer", ordinary: num(d.ordinary) || 0, qualified: num(d.qualified) || 0, capGainDist: num(d.capGainDist) || 0, withheld: num(d.withheld) || 0, payer: d.payer || "" })),
     itemized: {
       mortgageInterest: pick("itemized.mortgageInterest", f.itemized?.mortgageInterest, null),
+      mortgageBalance: num(f.itemized?.mortgageBalance) || 0,
       realEstateTax: pick("itemized.realEstateTax", f.itemized?.realEstateTax, null),
       charityCash: pick("itemized.charityCash", f.itemized?.charityCash, financeTotals.donation),
       medical: pick("itemized.medical", f.itemized?.medical, financeTotals.medical),
@@ -66,6 +68,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     mn: {
       contributions529: pick("mn.contributions529", f.mn?.contributions529, financeTotals["529"]),
       mnEstimatedPayments: num(f.mn?.mnEstimatedPayments) || 0,
+      usBondInterest: num(f.mn?.usBondInterest) || 0,
     },
   };
   if (financeTotals.business > 0) inputs.unsupported = { selfEmployment: true };
@@ -115,12 +118,10 @@ export const NOT_COVERED_TEXT = Object.freeze({
   dependentCare: "Minnesota dependent care credit", k12: "Minnesota K-12 education credit", rentersCredit: "Minnesota renter's credit",
 });
 
-// The Minnesota credits a two-earner couple with a child in daycare usually has,
-// flagged until they're built.
+// Minnesota credits that may apply but aren't computed yet (the marriage credit and the
+// 529 credit are computed in taxes/rules/minnesota-2026.js).
 export function minnesotaFlags(inputs) {
   const out = {};
-  const earners = new Set((inputs.w2s || []).filter((w) => w.wages > 0).map((w) => w.owner || "taxpayer"));
-  if (earners.size >= 2) out.marriageCredit = true;
   // Minnesota's dependent care credit is gone well before $90,000 of income
   // (phase-out starts at $65,610 in 2026).
   const wages = (inputs.w2s || []).reduce((s, w) => s + (w.wages || 0), 0);

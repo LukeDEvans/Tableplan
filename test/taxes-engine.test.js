@@ -4,7 +4,7 @@
 import { describe, it, expect } from "vitest";
 import { evaluate, UNKNOWN, taxTableIncome, bracketTax } from "../taxes/engine.js";
 import { dictionary as fed, ordinaryTax, qdcgTax, P } from "../taxes/rules/federal-2026.js";
-import { minnesotaTax } from "../taxes/rules/minnesota-2026.js";
+import { minnesotaTax, marriageCredit, credit529Max } from "../taxes/rules/minnesota-2026.js";
 import { computeOne, computeReturns, splitInputs } from "../taxes/return.js";
 
 describe("engine", () => {
@@ -100,15 +100,20 @@ describe("a joint return, end to end", () => {
     expect(r.federal.lines["11"]).toBe(150500);
   });
   it("Minnesota", () => {
-    // 150,500 − 3,000 (529) − 30,600 − 5,300 = 111,600
-    expect(m("taxableIncome")).toBe(111600);
-    expect(m("tax")).toBe(6883);
+    // 529: the credit ($250 after the joint phase-out) beats the $3,000 subtraction:
+    //   subtraction: taxable 111,600 → 6,883 − marriage 260 = 6,623
+    //   credit:      taxable 114,600 → 7,087 − marriage 260 − 250 = 6,577
+    expect(m("use529Credit")).toBe(true);
+    expect(m("taxableIncome")).toBe(114600);
+    expect(m("tax")).toBe(7087);
+    expect(m("marriageCredit")).toBe(260);
+    expect(m("credit529")).toBe(250);
     expect(m("childCredit")).toBe(0);
-    expect(m("refund")).toBe(617);
-    expect(r.minnesota.notCovered).toEqual(expect.arrayContaining(["mn529CreditCheck", "mnCharitableSubtraction"]));
+    expect(m("refund")).toBe(923);
+    expect(r.minnesota.notCovered).toEqual(expect.arrayContaining(["mnCharitableSubtraction"]));
   });
   it("totals both", () => {
-    expect(r.total).toBe(2717);
+    expect(r.total).toBe(3023);
     expect(r.missing).toEqual([]);
   });
 });
@@ -125,16 +130,17 @@ describe("joint vs separate", () => {
   });
   it("compares both and picks the better", () => {
     const r = computeReturns(household);
-    expect(r.joint.total).toBe(2717);
-    // Separate (worked by hand): federal 279 + 67, Minnesota 198 + 412
+    expect(r.joint.total).toBe(3023);
+    // Separate (worked by hand): federal 279 + 67; Minnesota, each taking the 529
+    // credit ($500 each, below the phase-out): 596 + 810. No marriage credit apart.
     expect(r.separate.taxpayer.federal.result.value("incomeTax")).toBe(10921);
     expect(r.separate.taxpayer.federal.result.value("refund")).toBe(279);
     expect(r.separate.spouse.federal.result.value("refund")).toBe(67);
-    expect(r.separate.taxpayer.minnesota.result.value("refund")).toBe(198);
-    expect(r.separate.spouse.minnesota.result.value("refund")).toBe(412);
-    expect(r.separate.total).toBe(956);
+    expect(r.separate.taxpayer.minnesota.result.value("refund")).toBe(596);
+    expect(r.separate.spouse.minnesota.result.value("refund")).toBe(810);
+    expect(r.separate.total).toBe(1752);
     expect(r.better).toBe("mfj");
-    expect(r.difference).toBe(1761);
+    expect(r.difference).toBe(1271);
   });
   it("keeps the household's choice when it's made", () => {
     expect(computeReturns(household, { status: "mfs" }).chosenStatus).toBe("mfs");
@@ -180,13 +186,51 @@ describe("household facts", () => {
   });
   it("gives the same answer as the worked example", () => {
     const { inputs } = householdInputs(saved, { financeTotals: { donation: 1500, childcare: 12000, 529: 3000 }, filingStatus: "mfj" });
-    expect(computeOne(inputs).total).toBe(2717);
+    expect(computeOne(inputs).total).toBe(3023);
   });
   it("paths, questions, Minnesota flags", () => {
     const x = setPath({}, "w2s.0.wages", 5);
     expect(x).toEqual({ w2s: [{ wages: 5 }] });
     expect(getPath(x, "w2s.0.wages")).toBe(5);
     expect(openQuestions({}).map((q) => q.id)).toEqual(["w2s", "spouseW2", "dependents"]);
-    expect(minnesotaFlags(householdInputs(saved).inputs)).toEqual({ marriageCredit: true });
+    expect(minnesotaFlags(householdInputs(saved).inputs)).toEqual({});
+  });
+});
+
+describe("Minnesota credits (2026)", () => {
+  it("marriage credit matches the Department of Revenue's worked example", () => {
+    // marriage-credit-computation-steps-ty2026: lesser earner 47,000–48,000, joint
+    // taxable 159,000–169,000 → Tax C 10,445.85 − (1,722.70 + 8,714.30) = 8.85 → 9
+    expect(marriageCredit(47200, 160000)).toBe(9);
+    expect(marriageCredit(30000, 160000)).toBe(0);  // lesser earner under $31,000
+    expect(marriageCredit(60000, 40000)).toBe(0);   // joint taxable under $49,000
+    expect(marriageCredit(60000, 111600)).toBe(260);
+    expect(marriageCredit(200000, 2000000)).toBeLessThanOrEqual(1894);
+  });
+  it("529 credit phase-out (2026 thresholds)", () => {
+    expect(credit529Max(90000, "mfj")).toBe(500);
+    expect(credit529Max(150500, "mfj")).toBe(250);   // joint floor until $177,140
+    expect(credit529Max(187140, "mfj")).toBe(150);   // 1% over $177,140
+    expect(credit529Max(110000, "single")).toBeCloseTo(268.2, 5); // 2% over $98,410
+    expect(credit529Max(130000, "single")).toBe(0);
+  });
+});
+
+import { nudges } from "../taxes/nudges.js";
+describe("year-round tips", () => {
+  const { inputs } = householdInputs({ dependents: [{ name: "C", under17: true }], w2s: [{ owner: "taxpayer", wages: 90000, fedWithheld: 9000, stateWithheld: 4500 }, { owner: "spouse", wages: 60000, fedWithheld: 5000, stateWithheld: 3000 }] }, { filingStatus: "mfj" });
+  const compute = (inp) => computeOne({ ...inp, filingStatus: "mfj" }).total;
+  it("December: the 529 when it saves real money", () => {
+    const t = nudges({ inputs, compute, today: new Date("2026-12-04T12:00:00"), filingStatus: "mfj" });
+    expect(t.map((x) => x.id)).toEqual(["529-december"]);
+    expect(t[0].text).toMatch(/\$3,000 more into a 529 by December 31 would lower your Minnesota tax by about \$/);
+  });
+  it("mid-year: owing a lot", () => {
+    const owe = { ...inputs, w2s: inputs.w2s.map((w) => ({ ...w, fedWithheld: 0 })) };
+    const t = nudges({ inputs: owe, compute, today: new Date("2026-07-01T12:00:00") });
+    expect(t[0].id).toBe("withholding-midyear");
+  });
+  it("nothing when nothing's worth saying", () => {
+    expect(nudges({ inputs, compute, today: new Date("2026-10-01T12:00:00") })).toEqual([]);
   });
 });

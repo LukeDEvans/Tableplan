@@ -91,6 +91,10 @@ async function run(browser, { width, height, dark }) {
   await page.waitForTimeout(80);
   await type("dependentCareExpenses", 12000);
   await type("itemized.mortgageInterest", 9000); await type("itemized.realEstateTax", 3500); await type("itemized.charityCash", 1500);
+  // December: with nothing in the 529 yet, the year-end tip shows; it goes once the 529 is full.
+  const tipBefore = await page.textContent(".tax-tips").catch(() => "");
+  check(/into a 529 by December 31/.test(tipBefore || "") === (new Date().getMonth() === 11), `December 529 tip ${new Date().getMonth() === 11 ? "shown" : "not shown outside December"}`);
+  await add("interest"); await type("interest.0.payer", "SoFi"); await type("interest.0.amount", 0);
   await type("mn.contributions529", 3000);
   // Interest isn't on the screen yet, so this household is the tested one less $500 of interest.
   const big = (await page.textContent(".tax-big")).trim();
@@ -99,6 +103,7 @@ async function run(browser, { width, height, dark }) {
   check(cells.length === 2 && /Jointly/.test(cells[0]) && /Separately/.test(cells[1]), `joint and separate side by side (${cells.join(" | ")})`);
   check(/jointly is \$[\d,]+ better/.test(await page.textContent(".tax-estimate")), "says which is better");
   const focusKept = await page.evaluate(() => document.activeElement?.dataset?.taxPath);
+  check(!(await page.$(".tax-tips")) || !/into a 529/.test(await page.textContent(".tax-tips")), "the 529 tip goes once it's full");
   check(focusKept === "mn.contributions529", `typing keeps focus in the box (${focusKept})`);
   const noSide = await page.evaluate(() => { const d = document.querySelector(".taxes-dialog"); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1; });
   check(noSide, "no sideways scroll");

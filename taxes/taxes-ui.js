@@ -29,13 +29,14 @@ import { expectedDocuments, checklist } from "./checklist.js";
 import { taxFormLabel } from "./tax-forms.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
 import { maskText, hasUnmasked } from "./mask.js";
+import { nudges } from "./nudges.js";
 
 export const currentTaxYear = (at = new Date()) => (at.getMonth() <= 3 ? at.getFullYear() - 1 : at.getFullYear());
 const money = (n) => `$${Math.round(Math.abs(Number(n) || 0)).toLocaleString("en-US")}`;
 const outcome = (n) => (n === UNKNOWN ? "—" : n >= 0 ? `${money(n)} back` : `${money(n)} owed`);
 
 export function createTaxesModule(deps) {
-  const { escapeHtml: esc, toast, store, financeTotals, taxDocs, onChanged, readDoc, textOf, readForm, keepInSafe } = deps;
+  const { escapeHtml: esc, toast, store, financeTotals, taxDocs, onChanged, readDoc, textOf, readForm, keepInSafe, me, members } = deps;
   let reading = "";          // status line while Liv reads
   let imported = null;       // { reading, file } after a past-return import
   const year = currentTaxYear();
@@ -66,7 +67,12 @@ export function createTaxesModule(deps) {
       result = computeReturns({ ...inputs, filingStatus: "mfj" }, { status, allocation: row.allocation || {} });
     }
     lastEstimate = result.chosen?.total ?? UNKNOWN;
-    return { result, sources, totals };
+    const statusFor = status === "undecided" ? (result.chosenStatus || "mfj") : status;
+    const compute = (inp) => {
+      const r = statusFor === "mfs" ? computeReturns({ ...inp, filingStatus: "mfj" }, { status: "mfs", allocation: row.allocation || {} }).chosen : computeOne({ ...inp, filingStatus: statusFor });
+      return r?.total === UNKNOWN ? null : r?.total;
+    };
+    return { result, sources, totals, inputs, compute, statusFor };
   }
 
   function buttonText() {
@@ -178,6 +184,21 @@ export function createTaxesModule(deps) {
       ${married && !w2s.some((w) => w.owner === "spouse") ? check("spouseNoW2", "My spouse had no W-2") : ""}
     </section>
     <section class="tax-section">
+      <h3 class="tax-h">Interest and dividends</h3>
+      ${(f.interest || []).map((x, i) => `<div class="tax-card">
+        <div class="tax-card-head">${field(`interest.${i}.payer`, "Bank (1099-INT)", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="interest.${i}" aria-label="Remove">×</button></div>
+        ${x.liv ? `<em class="tax-src">${x.confidence === "high" ? "Read by Liv" : "Read by Liv — check it"}</em>` : ""}
+        ${field(`interest.${i}.amount`, "Interest (box 1)")}
+      </div>`).join("")}
+      ${(f.dividends || []).map((x, i) => `<div class="tax-card">
+        <div class="tax-card-head">${field(`dividends.${i}.payer`, "Brokerage (1099-DIV)", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="dividends.${i}" aria-label="Remove">×</button></div>
+        ${x.liv ? `<em class="tax-src">${x.confidence === "high" ? "Read by Liv" : "Read by Liv — check it"}</em>` : ""}
+        ${field(`dividends.${i}.ordinary`, "Ordinary dividends (box 1a)")}
+        ${field(`dividends.${i}.qualified`, "Qualified dividends (box 1b)")}
+      </div>`).join("")}
+      <div class="tax-two"><button type="button" class="secondary-btn tax-add" data-tax-add="interest">Add interest</button><button type="button" class="secondary-btn tax-add" data-tax-add="dividends">Add dividends</button></div>
+    </section>
+    <section class="tax-section">
       <h3 class="tax-h">Dependents</h3>
       ${deps.map((d, i) => `<div class="tax-card">
         <div class="tax-card-head">${field(`dependents.${i}.name`, "Name", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="dependents.${i}" aria-label="Remove">×</button></div>
@@ -216,11 +237,38 @@ export function createTaxesModule(deps) {
     return `<section class="tax-section tax-tip"><p>Get an IRS Identity Protection PIN for each of you: without it, no one else can e-file a return with your Social Security number. <a href="https://www.irs.gov/ippin" target="_blank" rel="noopener">irs.gov/ippin</a></p><button type="button" class="tax-x" data-tax-dismiss="ippin" aria-label="Done">×</button></section>`;
   }
 
+  function tipsHtml(est) {
+    const off = row.dismissed || [];
+    if (off.includes("tips") || !(row.facts?.w2s || []).length) return "";
+    const list = nudges({ inputs: est.inputs, compute: est.compute, today: new Date(), filingStatus: est.statusFor })
+      .filter((t) => !off.includes(`tip:${t.id}:${year}`));
+    if (!list.length) return "";
+    return `<section class="tax-section tax-tips">
+      <h3 class="tax-h">Worth doing</h3>
+      ${list.map((t) => `<div class="tax-tip"><p>${esc(t.text)}</p><button type="button" class="tax-x" data-tax-dismiss="tip:${esc(t.id)}:${year}" aria-label="Hide this">×</button></div>`).join("")}
+      <button type="button" class="tax-link" data-tax-dismiss="tips">Turn off tips</button>
+    </section>`;
+  }
+
+  // Each person checks their own part (Luke, 2026-12-04: Marijane reviews her W-2s and details).
+  function reviewHtml() {
+    const who = me?.();
+    const people = (members?.() || []).filter((m) => m?.id);
+    if (!who?.id || people.length < 2 || !(row.facts?.w2s || []).length) return "";
+    const reviews = row.facts?.reviews || {};
+    const mine = reviews[who.id];
+    return `<section class="tax-section">
+      <h3 class="tax-h">Checked by</h3>
+      <ul class="tax-list">${people.map((p) => `<li class="tax-row"><span>${esc(p.name || "Someone")}</span><span class="tax-row-end">${reviews[p.id] ? `✓ ${esc(new Date(reviews[p.id].at).toLocaleDateString("en-US", { month: "short", day: "numeric" }))}` : "not yet"}</span></li>`).join("")}</ul>
+      <button type="button" class="${mine ? "secondary-btn" : "primary-btn"} tax-add" data-tax-review>${mine ? "Mark my part unchecked" : "I've checked my part"}</button>
+    </section>`;
+  }
+
   function render() {
     if (!dialog) return;
     const est = estimate();
     financeCache = est.totals;
-    dialog.querySelector(".tax-body").innerHTML = `${filingHtml()}${estimateHtml(est)}${ipPinHtml()}${waitingHtml()}${numbersHtml(est)}
+    dialog.querySelector(".tax-body").innerHTML = `${filingHtml()}${estimateHtml(est)}${tipsHtml(est)}${reviewHtml()}${ipPinHtml()}${waitingHtml()}${numbersHtml(est)}
       <p class="tax-foot">An estimate from what's here, for ${year}. Liv prepares returns; it isn't tax advice.</p>`;
     onChanged?.();
   }
@@ -231,11 +279,16 @@ export function createTaxesModule(deps) {
     if (!el) return;
     const est = estimate();
     el.outerHTML = estimateHtml(est);
+    // Tips follow the numbers too (they sit right under the estimate, no inputs inside).
+    dialog.querySelector(".tax-tips")?.remove();
+    dialog.querySelector(".tax-estimate")?.insertAdjacentHTML("afterend", tipsHtml(est));
     onChanged?.();
   }
 
   function update(path, value, { full = false } = {}) {
     row = { ...row, facts: setPath(row.facts || {}, path, value) };
+    // A typed mortgage amount isn't replaced by a later 1098 reading.
+    if (path === "itemized.mortgageInterest") row = { ...row, facts: setPath(row.facts, "itemized.mortgageInterestTyped", value != null && value !== "") };
     scheduleSave();
     full ? render() : renderEstimate();
   }
@@ -261,7 +314,7 @@ export function createTaxesModule(deps) {
     const add = t.closest("[data-tax-add]")?.dataset.taxAdd;
     if (add) {
       const list = [...(row.facts?.[add] || [])];
-      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : { name: "", under17: true });
+      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : { owner: "taxpayer" });
       row = { ...row, facts: { ...(row.facts || {}), [add]: list } };
       scheduleSave(); render(); return;
     }
@@ -271,6 +324,14 @@ export function createTaxesModule(deps) {
       const list = [...(row.facts?.[key] || [])];
       list.splice(Number(idx), 1);
       row = { ...row, facts: { ...(row.facts || {}), [key]: list } };
+      scheduleSave(); render(); return;
+    }
+    if (t.closest("[data-tax-review]")) {
+      const who = me?.();
+      if (!who?.id) return;
+      const reviews = { ...(row.facts?.reviews || {}) };
+      if (reviews[who.id]) delete reviews[who.id]; else reviews[who.id] = { at: new Date().toISOString(), name: who.name || "" };
+      row = { ...row, facts: { ...(row.facts || {}), reviews } };
       scheduleSave(); render(); return;
     }
     if (t.closest("[data-tax-safe]") && imported?.file) { const f = imported.file; imported = null; dialog.close(); keepInSafe?.([f]); return; }
