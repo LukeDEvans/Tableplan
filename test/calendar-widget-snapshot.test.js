@@ -55,5 +55,6 @@ describe("calendar widget snapshot", () => {
     expect(parseWidgetUrl("liv-widget://open?view=household&date=2026-12-03&event=abc")).toEqual({ view: "household", date: "2026-12-03", event: "abc" });
     expect(parseWidgetUrl("liv-widget://open?date=bad")).toEqual({ view: "", date: "", event: "" });
     expect(parseWidgetUrl("https://example.com")).toBeNull();
+    expect(parseWidgetUrl("liv-widget://home")).toEqual({ home: true, view: "", date: "", event: "" });
   });
 });

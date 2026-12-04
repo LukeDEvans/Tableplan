@@ -3812,6 +3812,7 @@ async function openFromWidget(url) {
   // Wait (bounded, local only) for sign-in and the first load on a cold start.
   for (let i = 0; i < 60 && !(sharedStorageReady || localDevMode); i++) await new Promise((r) => setTimeout(r, 300));
   if (!(sharedStorageReady || localDevMode)) return;
+  if (target.home) { showHomeApp(); return; } // the Lock Screen sailboat
   if (target.view && target.view !== currentViewKey() && currentViewList().includes(target.view)) {
     applyView(target.view, { keepPage: true });
   }
