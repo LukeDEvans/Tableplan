@@ -63,6 +63,17 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   `aiSettings.voice.overrides.assistant` (household). Spoken replies go through
   `speakAsLiv` in app.js and fall back to the device voice on any failure. Luke
   won't pay ElevenLabs; a Fish Audio voice may be added later as a second option.
+- **Emily reading articles (Luke, 2026-12-03):** `azure-tts` modes — `file` (short
+  text, Liv's replies), `stream` (an article: the saved `full.mp3`, or a signed GET
+  URL that streams Azure audio as it's made; nothing is spent until it plays) and
+  `prepare` (make a saved article's file ahead; refused past `PREPARE_CEILING` of the
+  month's 500K, counted in `azure_tts_usage`). Audio lives in the public
+  **`voice-audio`** bucket (NOT `article-audio`, whose nightly sweep would delete it);
+  parked text in the private `tts-jobs` bucket. In the iPhone app an Emily article
+  plays on LiveTtsPlugin's AVPlayer as an `audio` item (JS session kind
+  `articleAudio`, `startListenNativeArticleAudio`), so it keeps reading locked; the
+  lookahead queues the next articles the same way. The top 3 saved articles are
+  prepared when the list shows (`prepareEmilyArticles`).
 - **`app.js`:** the Listen sections of `activeAppArea === "media"` other than the
   music tab — `showMediaApp`, `renderMediaAllList` (the queue), podcasts, radio,
   Books, the mini-player / Now Playing. The top search bar is shared with the
