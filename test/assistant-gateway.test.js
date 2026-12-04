@@ -1,0 +1,318 @@
+// The model gateway (assistant-gateway.js) and the liv-assistant Edge Function.
+// The function's real index.ts is bundled and run against fake Supabase, Claude
+// and home-server endpoints, so routing, the budget, the usage log and both
+// stream formats are exercised end to end — no tokens spent.
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
+import { build } from "esbuild";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { bundleLivAssistant } from "../scripts/build-liv-assistant.mjs";
+import {
+  MODELS, autoTier, routeModel, lastUserText, toolRoundsSinceUser, budgetLevel, turnCost,
+  anthropicRequest, openaiMessages, openaiRequest, createTurn, createSseParser, anthropicEvents, openaiEvents,
+  emptyUsage, TONES, SYSTEM_PROMPT,
+} from "../assistant-gateway.js";
+import { toolSpecsForRequest } from "../assistant-tools.js";
+
+const URL_BASE = "https://noyocjcltrenwdovqrql.supabase.co";
+const LUKE = "11111111-1111-4111-8111-111111111111";
+const MJ = "22222222-2222-4222-8222-222222222222";
+const G = "7aa1feaf-4c11-4b20-a1b4-234082e90c97";
+const ORIGIN = "capacitor://localhost";
+
+const user = (text) => ({ role: "user", content: text });
+
+describe("routing", () => {
+  it("sends quick actions to Haiku and harder asks to Sonnet", () => {
+    expect(autoTier([user("add milk to the list")])).toBe("haiku");
+    expect(autoTier([user("what's MJ working Friday?")])).toBe("haiku");
+    expect(autoTier([user("plan next week's dinners around MJ's shifts")])).toBe("sonnet");
+    expect(autoTier([user("can you compare these two recipes")])).toBe("sonnet");
+    expect(autoTier([user("x".repeat(300))])).toBe("sonnet");
+  });
+  it("reads past the CURRENT CONTEXT snapshot and past tool results", () => {
+    const ctx = user("CURRENT CONTEXT:\nOVERVIEW plan explain compare\n\n---\n\nadd eggs");
+    expect(lastUserText([ctx])).toBe("add eggs");
+    expect(autoTier([ctx])).toBe("haiku");
+    const msgs = [ctx, { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "add_grocery_item", input: {} }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] }];
+    expect(lastUserText(msgs)).toBe("add eggs");
+    expect(toolRoundsSinceUser(msgs)).toBe(1);
+  });
+  it("moves a tool chain two rounds deep up to Sonnet", () => {
+    const round = (n) => [{ role: "assistant", content: [{ type: "tool_use", id: `t${n}`, name: "list_tasks", input: {} }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: `t${n}`, content: "ok" }] }];
+    expect(autoTier([user("tidy my tasks"), ...round(1)])).toBe("haiku");
+    expect(autoTier([user("tidy my tasks"), ...round(1), ...round(2)])).toBe("sonnet");
+  });
+  it("honours the override only for the owner, and the cap beats it", () => {
+    const msgs = [user("add milk")];
+    expect(routeModel({ messages: msgs, override: "opus", overrideAllowed: false }).model).toBe(MODELS.haiku);
+    expect(routeModel({ messages: msgs, override: "opus", overrideAllowed: true })).toEqual({ model: MODELS.opus, reason: "override" });
+    expect(routeModel({ messages: [user("plan my week")], level: "capped" })).toEqual({ model: MODELS.haiku, reason: "budget" });
+    expect(routeModel({ messages: msgs, override: "opus", overrideAllowed: true, level: "capped" }).model).toBe(MODELS.haiku);
+    const local = { tier: "local", provider: "openai", id: "qwen", url: "http://x", price: {} };
+    expect(routeModel({ messages: msgs, override: "local", overrideAllowed: true, level: "capped", local }).model).toBe(local);
+    expect(routeModel({ messages: msgs, override: "local", overrideAllowed: true, local: null }).model).toBe(MODELS.haiku);
+  });
+});
+
+describe("budget and cost", () => {
+  it("levels: ok < $10 ≤ warn < $15 ≤ capped < $30 ≤ stopped", () => {
+    expect(budgetLevel(0)).toBe("ok");
+    expect(budgetLevel(9.99)).toBe("ok");
+    expect(budgetLevel(10)).toBe("warn");
+    expect(budgetLevel(15)).toBe("capped");
+    expect(budgetLevel(30)).toBe("stopped");
+  });
+  it("prices a turn from its token counts", () => {
+    // 8K cached + 6K fresh in, 300 out on Sonnet 5.5
+    expect(turnCost(MODELS.sonnet, { input: 6000, cacheRead: 8000, output: 300 })).toBeCloseTo(0.0158, 6);
+    expect(turnCost(MODELS.haiku, { input: 6000, cacheRead: 8000, output: 300 })).toBeCloseTo(0.00083, 6);
+  });
+});
+
+describe("requests", () => {
+  const tools = toolSpecsForRequest({});
+  it("Claude: cache breakpoints on the last tool and the fixed prompt; tone after them", () => {
+    const r = anthropicRequest({ model: MODELS.haiku, tools, messages: [user("hi")], tone: "dry" });
+    expect(r.model).toBe("claude-haiku-5-5");
+    expect(r.system[0]).toEqual({ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } });
+    expect(r.system[1]).toEqual({ type: "text", text: TONES.dry });
+    expect(r.tools.at(-1).cache_control).toEqual({ type: "ephemeral" });
+    expect(r.tools.slice(0, -1).some((t) => t.cache_control)).toBe(false);
+  });
+  it("an unknown tone falls back to warm and chatty (decision 17)", () => {
+    expect(anthropicRequest({ model: MODELS.haiku, messages: [user("hi")], tone: "pirate" }).system[1].text).toBe(TONES.chatty);
+  });
+  it("OpenAI format: tools become functions; tool turns become tool_calls / tool messages", () => {
+    const msgs = [
+      user("add eggs"),
+      { role: "assistant", content: [{ type: "text", text: "On it." }, { type: "tool_use", id: "t1", name: "add_grocery_item", input: { item: "eggs" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "Added eggs." }] },
+    ];
+    expect(openaiMessages(msgs, "SYS")).toEqual([
+      { role: "system", content: "SYS" },
+      { role: "user", content: "add eggs" },
+      { role: "assistant", content: "On it.", tool_calls: [{ id: "t1", type: "function", function: { name: "add_grocery_item", arguments: "{\"item\":\"eggs\"}" } }] },
+      { role: "tool", tool_call_id: "t1", content: "Added eggs." },
+    ]);
+    const r = openaiRequest({ model: { id: "qwen" }, tools, messages: msgs });
+    expect(r.tools[0]).toEqual({ type: "function", function: { name: tools[0].name, description: tools[0].description, parameters: tools[0].input_schema } });
+    expect(r.stream_options).toEqual({ include_usage: true });
+  });
+});
+
+// ── Fake upstream streams ─────────────────────────────────────────────────────
+const sse = (objs) => objs.map((o) => `data: ${JSON.stringify(o)}\n\n`).join("");
+const CLAUDE_TEXT = sse([
+  { type: "message_start", message: { usage: { input_tokens: 6000, cache_read_input_tokens: 8000, cache_creation_input_tokens: 0, output_tokens: 1 } } },
+  { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+  { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Tikka " } },
+  { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "masala tonight!" } },
+  { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 300 } },
+  { type: "message_stop" },
+]);
+const CLAUDE_TOOL = sse([
+  { type: "message_start", message: { usage: { input_tokens: 100, output_tokens: 1 } } },
+  { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+  { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Adding it." } },
+  { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "tu_1", name: "add_grocery_item" } },
+  { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: "{\"item\":" } },
+  { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: "\"milk\"}" } },
+  { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 40 } },
+  { type: "message_stop" },
+]);
+const LOCAL_TOOL = sse([
+  { choices: [{ delta: { role: "assistant", content: "" } }] },
+  { choices: [{ delta: { tool_calls: [{ index: 0, id: "call_a", type: "function", function: { name: "add_grocery_item", arguments: "" } }] } }] },
+  { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: "{\"item\":\"milk\"}" } }] } }] },
+  { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+  { choices: [], usage: { prompt_tokens: 900, completion_tokens: 20 } },
+]) + "data: [DONE]\n\n";
+
+function collect(text, adapterEvents) {
+  const out = [];
+  const usage = emptyUsage();
+  const turn = createTurn((e) => out.push(e));
+  // Feed in awkward slices to prove the parser joins split lines.
+  const feed = createSseParser((ev) => { for (const e of adapterEvents(ev, usage)) turn.push(e); });
+  for (let i = 0; i < text.length; i += 7) feed(text.slice(i, i + 7));
+  turn.finish();
+  return { out, usage };
+}
+
+describe("streams → the client's events", () => {
+  it("Claude text streams as it arrives, then done", () => {
+    const { out, usage } = collect(CLAUDE_TEXT, anthropicEvents);
+    expect(out).toEqual([{ type: "text", text: "Tikka " }, { type: "text", text: "masala tonight!" }, { type: "done", stop_reason: "end_turn" }]);
+    expect(usage).toEqual({ input: 6000, cacheRead: 8000, cacheWrite: 0, output: 300 });
+  });
+  it("Claude tool calls go out once, with the preamble", () => {
+    const { out } = collect(CLAUDE_TOOL, anthropicEvents);
+    expect(out).toEqual([
+      { type: "text", text: "Adding it." },
+      { type: "tool_calls", calls: [{ tool_use_id: "tu_1", name: "add_grocery_item", input: { item: "milk" } }], preamble: "Adding it." },
+      { type: "done", stop_reason: "tool_use" },
+    ]);
+  });
+  it("an OpenAI-compatible stream gives the same events", () => {
+    const { out, usage } = collect(LOCAL_TOOL, openaiEvents);
+    expect(out).toEqual([
+      { type: "tool_calls", calls: [{ tool_use_id: "call_a", name: "add_grocery_item", input: { item: "milk" } }], preamble: null },
+      { type: "done", stop_reason: "tool_use" },
+    ]);
+    expect(usage).toEqual({ input: 900, cacheRead: 0, cacheWrite: 0, output: 20 });
+  });
+});
+
+// ── The Edge Function end to end ───────────────────────────────────────────────
+let handle, realFetch, env, spend, owners, usageRows, upstreamCalls, claudeBody, flags;
+
+function fakeFetch() {
+  const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+  return async (url, init = {}) => {
+    const u = new URL(url);
+    const auth = (init.headers || {}).authorization || (init.headers || {}).Authorization || "";
+    if (u.pathname === "/auth/v1/user") {
+      if (auth === "Bearer luke") return json({ id: LUKE });
+      if (auth === "Bearer mj") return json({ id: MJ });
+      return json({}, 401);
+    }
+    if (u.pathname === "/rest/v1/live_group_members") return json([{ group_id: G }]);
+    if (u.pathname === "/rest/v1/tableplan_states") return json([flags]);
+    if (u.pathname === "/rest/v1/live_app_owners") return json(owners.includes(u.searchParams.get("user_id").replace("eq.", "")) ? [{ user_id: LUKE }] : []);
+    if (u.pathname === "/rest/v1/rpc/assistant_month_spend") return spend === "fail" ? json({}, 500) : json(spend);
+    if (u.pathname === "/rest/v1/assistant_usage") { usageRows.push(JSON.parse(init.body)); return new Response(null, { status: 201 }); }
+    if (u.host === "api.anthropic.com") {
+      const b = JSON.parse(init.body);
+      upstreamCalls.push({ host: "anthropic", body: b, key: init.headers["x-api-key"] });
+      return new Response(b.messages.at(-1).content.includes?.("milk") ? CLAUDE_TOOL : (claudeBody || CLAUDE_TEXT), { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    if (u.host === "home.local") {
+      upstreamCalls.push({ host: "local", body: JSON.parse(init.body) });
+      return new Response(LOCAL_TOOL, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    return json({ message: `unexpected ${url}` }, 500);
+  };
+}
+
+async function post(body, { token = "luke" } = {}) {
+  const res = await handle(new Request("https://fn/liv-assistant", {
+    method: "POST", headers: { origin: ORIGIN, authorization: token ? `Bearer ${token}` : "", "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+  const text = await res.text();
+  const events = res.headers.get("content-type")?.includes("event-stream")
+    ? text.split("\n\n").filter(Boolean).map((l) => JSON.parse(l.replace(/^data: /, "")))
+    : null;
+  return { res, events, json: events ? null : JSON.parse(text || "{}") };
+}
+
+beforeAll(async () => {
+  realFetch = globalThis.fetch;
+  globalThis.Deno = { env: { get: (k) => env[k] } };
+  const out = await build({ entryPoints: [fileURLToPath(new URL("../supabase/functions/liv-assistant/index.ts", import.meta.url))], bundle: true, format: "esm", write: false, platform: "neutral", logLevel: "silent" });
+  ({ handle } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`));
+});
+afterAll(() => { globalThis.fetch = realFetch; delete globalThis.Deno; });
+beforeEach(() => {
+  env = { SUPABASE_URL: URL_BASE, SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "svc", ANTHROPIC_API_KEY: "sk-test" };
+  spend = 1.25; owners = [LUKE]; usageRows = []; upstreamCalls = []; claudeBody = null;
+  flags = { mail: false, finance: false };
+  globalThis.fetch = fakeFetch();
+});
+
+describe("liv-assistant", () => {
+  it("is off (503) until the Anthropic key is set, so the client falls back", async () => {
+    delete env.ANTHROPIC_API_KEY;
+    expect((await post({ messages: [user("hi")] })).res.status).toBe(503);
+    env.ANTHROPIC_API_KEY = "sk-test"; env.LIV_ASSISTANT_DISABLED = "1";
+    expect((await post({ messages: [user("hi")] })).res.status).toBe(503);
+  });
+  it("refuses a caller who isn't signed in", async () => {
+    expect((await post({ messages: [user("hi")] }, { token: "" })).res.status).toBe(401);
+    expect((await post({ messages: [user("hi")] }, { token: "stranger" })).res.status).toBe(401);
+  });
+  it("streams a reply in the old event shape, says which model, and logs tokens + cost (no content)", async () => {
+    const { res, events } = await post({ messages: [user("what's for dinner?")] });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
+    expect(events).toEqual([
+      { type: "meta", model: "claude-haiku-5-5", tier: "haiku", reason: "auto" },
+      { type: "text", text: "Tikka " }, { type: "text", text: "masala tonight!" },
+      { type: "done", stop_reason: "end_turn" },
+    ]);
+    expect(upstreamCalls[0].key).toBe("sk-test");
+    expect(upstreamCalls[0].body.system[1].text).toBe(TONES.chatty);
+    expect(usageRows).toEqual([{
+      user_id: LUKE, provider: "anthropic", model: "claude-haiku-5-5", tier: "haiku", reason: "auto",
+      input_tokens: 6000, output_tokens: 300, cache_read_tokens: 8000, cache_write_tokens: 0, cost_usd: turnCost(MODELS.haiku, { input: 6000, cacheRead: 8000, output: 300 }),
+    }]);
+    expect(JSON.stringify(usageRows)).not.toMatch(/dinner|tikka/i);
+  });
+  it("passes tool calls through for the client to run", async () => {
+    const { events } = await post({ messages: [user("add milk")] });
+    expect(events.find((e) => e.type === "tool_calls").calls).toEqual([{ tool_use_id: "tu_1", name: "add_grocery_item", input: { item: "milk" } }]);
+  });
+  it("offers Mail / Finance tools only when the household switched them on", async () => {
+    await post({ messages: [user("hi")] });
+    const names = (call) => call.body.tools.map((t) => t.name);
+    const off = names(upstreamCalls[0]);
+    flags = { mail: true, finance: true };
+    await post({ messages: [user("hi")] });
+    const on = names(upstreamCalls[1]);
+    expect(on.length).toBeGreaterThan(off.length);
+    expect(off).not.toContain("search_mail");
+    expect(on).toContain("search_mail");
+  });
+  it("routes a planning ask to Sonnet", async () => {
+    const { events } = await post({ messages: [user("plan next week's dinners around MJ's shifts")] });
+    expect(events[0]).toMatchObject({ model: "claude-sonnet-5-5", tier: "sonnet" });
+  });
+  it("lets only the owner pick the model", async () => {
+    expect((await post({ messages: [user("hi")], model: "opus" })).events[0]).toMatchObject({ tier: "opus", reason: "override" });
+    expect((await post({ messages: [user("hi")], model: "opus" }, { token: "mj" })).events[0]).toMatchObject({ tier: "haiku", reason: "auto" });
+  });
+  it("warns at $10, drops to Haiku at $15, pauses at the $30 runaway guard", async () => {
+    spend = 11;
+    let r = await post({ messages: [user("plan my week")] });
+    expect(r.events[0].tier).toBe("sonnet");
+    expect(r.events[1]).toMatchObject({ type: "notice", level: "warn" });
+    spend = 15.5;
+    r = await post({ messages: [user("plan my week")], model: "opus" });
+    expect(r.events[0]).toMatchObject({ tier: "haiku", reason: "budget" });
+    expect(r.events[1]).toMatchObject({ type: "notice", level: "capped" });
+    spend = 31;
+    r = await post({ messages: [user("hi")] });
+    expect(r.res.status).toBe(429);
+    expect(r.json.code).toBe("BUDGET");
+  });
+  it("keeps answering if the spend lookup fails", async () => {
+    spend = "fail";
+    expect((await post({ messages: [user("hi")] })).res.status).toBe(200);
+  });
+  it("runs the home-server model on the owner's override, at $0, even past the guard", async () => {
+    env.LIV_LOCAL_MODEL_URL = "http://home.local/v1"; env.LIV_LOCAL_MODEL = "qwen3-32b";
+    spend = 31;
+    const { events } = await post({ messages: [user("add milk")], model: "local" });
+    expect(upstreamCalls[0].host).toBe("local");
+    expect(upstreamCalls[0].body.model).toBe("qwen3-32b");
+    expect(events[0]).toMatchObject({ tier: "local", model: "qwen3-32b" });
+    expect(events.find((e) => e.type === "tool_calls").calls[0].input).toEqual({ item: "milk" });
+    expect(usageRows[0]).toMatchObject({ provider: "openai", cost_usd: 0, input_tokens: 900 });
+  });
+  it("rejects empty or oversized conversations", async () => {
+    expect((await post({ messages: [] })).res.status).toBe(400);
+    expect((await post({ messages: [user("x".repeat(500_000))] })).res.status).toBe(413);
+  });
+});
+
+describe("the bundle", () => {
+  it("is up to date with assistant-gateway.js and assistant-tools.js", async () => {
+    const committed = readFileSync(new URL("../supabase/functions/liv-assistant/gateway.bundle.js", import.meta.url), "utf8");
+    expect(committed).toBe(await bundleLivAssistant());
+  });
+  it("needs nothing Deno lacks (no node:, no DOM)", () => {
+    const text = readFileSync(new URL("../supabase/functions/liv-assistant/gateway.bundle.js", import.meta.url), "utf8");
+    expect(text).not.toMatch(/from\s+["']node:|require\(|document\.|window\.|localStorage/);
+  });
+});

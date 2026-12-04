@@ -40,6 +40,7 @@
     "qa:finance-evidence": "node scripts/qa-finance-evidence.mjs",
     "build:finance-nightly": "node scripts/build-finance-nightly.mjs",
     "build:liv-mcp": "node scripts/build-liv-mcp.mjs",
+    "build:liv-assistant": "node scripts/build-liv-assistant.mjs",
     "qa:calendar-month": "node scripts/qa-calendar-month.mjs",
     "qa:meal-context": "node scripts/qa-meal-context.mjs",
     "qa:watch-search": "node scripts/qa-watch-search.mjs",

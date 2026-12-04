@@ -13,10 +13,10 @@
 //   gate:   "mail" | "finance" — only offered when Luke has opted that domain
 //           in (both are OFF by default; see assistantAccess below)
 
-// The model the chat assistant runs on. One place to change it; the function
-// also honours the ASSISTANT_CHAT_MODEL env var so it can be switched on
-// Netlify without a code change.
-export const ASSISTANT_CHAT_MODEL = "claude-sonnet-4-6";
+// The model the old Netlify chat function (the fallback) runs on; it also honours
+// the ASSISTANT_CHAT_MODEL env var. The model gateway (assistant-gateway.js)
+// picks its own per request.
+export const ASSISTANT_CHAT_MODEL = "claude-sonnet-5-5";
 
 const BASE_TOOLS = [
   {

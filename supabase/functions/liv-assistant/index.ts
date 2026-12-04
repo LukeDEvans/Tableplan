@@ -1,0 +1,219 @@
+// liv-assistant — Liv's chat assistant behind the model gateway
+// (AI_ASSISTANT_DESIGN.md build step 1; Luke, 2026-12-03). Supabase Edge Function
+// (Deno). Replaces netlify/functions/chat.js, which stays as the client's fallback
+// until this has run for a while.
+//
+//   signed-in app (Chat with Liv / hold to talk)
+//     → THIS function: checks the session, reads the Mail/Finance opt-in flags,
+//       checks the month's spend, picks a model (assistant-gateway.js routeModel)
+//     → Claude, or the home server's OpenAI-compatible model when configured
+//     → the same SSE events chat.js sent (text / tool_calls / done / error), plus
+//       `meta` (which model answered) and `notice` (budget warnings)
+//     → one row per model call in assistant_usage (tokens + cost, never content).
+//
+// The client still runs the tools and the multi-turn loop, exactly as before.
+// Why Supabase, not Netlify: changes deploy without Netlify credits.
+//
+// Secrets: ANTHROPIC_API_KEY (required), LIV_ASSISTANT_DISABLED=1 to switch it off,
+//          LIV_LOCAL_MODEL_URL + LIV_LOCAL_MODEL (+ LIV_LOCAL_MODEL_KEY) for the
+//          home server (used only on the owner's override until it passes the evals).
+// Provided by Supabase: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY.
+
+import {
+  routeModel, budgetLevel, budgetNotice, BUDGET, localModel, providerFor, turnCost, emptyUsage,
+  createTurn, createSseParser, toolSpecsForRequest, assistantAccess, TONES, DEFAULT_TONE,
+} from "./gateway.bundle.js";
+
+const ALLOWED_ORIGINS = [
+  /^https:\/\/effervescent-malabi-e0af55\.netlify\.app$/,
+  /^https:\/\/[a-z0-9-]+--effervescent-malabi-e0af55\.netlify\.app$/,
+  /^capacitor:\/\/localhost$/,
+  /^http:\/\/localhost:4174$/,
+  /^http:\/\/127\.0\.0\.1:4174$/,
+];
+const MAX_MESSAGES = 60;
+const MAX_BODY_CHARS = 400_000;
+const MODEL_TIMEOUT_MS = 90_000;
+
+const env = (k: string) => ((globalThis as any).Deno?.env.get(k) || "").trim();
+
+function cors(origin: string | null): Record<string, string> {
+  const ok = origin && ALLOWED_ORIGINS.some((re) => re.test(origin));
+  return {
+    ...(ok ? { "access-control-allow-origin": origin! } : {}),
+    "access-control-allow-headers": "authorization, content-type, apikey, x-client-info",
+    "access-control-allow-methods": "POST, OPTIONS",
+    vary: "origin",
+  };
+}
+function reply(status: number, body: unknown, origin: string | null) {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...cors(origin) } });
+}
+
+function svcHeaders() {
+  const k = env("SUPABASE_SERVICE_ROLE_KEY");
+  return { apikey: k, authorization: `Bearer ${k}`, "content-type": "application/json" };
+}
+
+async function signedInUser(auth: string): Promise<string | null> {
+  if (!/^Bearer\s+\S+/i.test(auth)) return null;
+  try {
+    const res = await fetch(`${env("SUPABASE_URL")}/auth/v1/user`, { headers: { apikey: env("SUPABASE_ANON_KEY"), authorization: auth } });
+    if (!res.ok) return null;
+    const u = await res.json();
+    return typeof u?.id === "string" ? u.id : null;
+  } catch { return null; }
+}
+
+// The Mail / Finance opt-in flags from the household config row (two JSON paths
+// only, as chat.js did). Any failure → both off (fail closed).
+async function loadAccess(userId: string) {
+  const off = { mail: false, finance: false };
+  try {
+    const base = `${env("SUPABASE_URL")}/rest/v1`;
+    const g = await fetch(`${base}/live_group_members?user_id=eq.${encodeURIComponent(userId)}&select=group_id&order=joined_at.asc,group_id.asc&limit=1`, { headers: svcHeaders() });
+    if (!g.ok) return off;
+    const groupId = (await g.json())?.[0]?.group_id;
+    if (!groupId) return off;
+    const c = await fetch(
+      `${base}/tableplan_states?id=eq.${encodeURIComponent(groupId + ":config")}` +
+      `&select=mail:state->mailAiSettings->assistantMailRead,finance:state->aiSettings->assistantFinanceRead`,
+      { headers: svcHeaders() },
+    );
+    if (!c.ok) return off;
+    const row = (await c.json())?.[0] || {};
+    return { mail: row.mail === true, finance: row.finance === true };
+  } catch { return off; }
+}
+
+// Only the app owner may pick the model by hand (decision 8). Fails closed.
+async function isOwner(userId: string): Promise<boolean> {
+  try {
+    const r = await fetch(`${env("SUPABASE_URL")}/rest/v1/live_app_owners?user_id=eq.${encodeURIComponent(userId)}&select=user_id`, { headers: svcHeaders() });
+    return r.ok && ((await r.json()) as unknown[]).length > 0;
+  } catch { return false; }
+}
+
+// This month's spend across every Liv user. Fails OPEN to "unknown" (null): a
+// usage-table hiccup shouldn't take the assistant down; the Anthropic console's
+// own spend limit is the backstop.
+async function monthSpend(): Promise<number | null> {
+  try {
+    const r = await fetch(`${env("SUPABASE_URL")}/rest/v1/rpc/assistant_month_spend`, { method: "POST", headers: svcHeaders(), body: "{}" });
+    if (!r.ok) return null;
+    const v = Number(await r.json());
+    return Number.isFinite(v) ? v : null;
+  } catch { return null; }
+}
+
+async function logUsage(row: Record<string, unknown>) {
+  try {
+    await fetch(`${env("SUPABASE_URL")}/rest/v1/assistant_usage`, {
+      method: "POST", headers: { ...svcHeaders(), prefer: "return=minimal" }, body: JSON.stringify(row),
+    });
+  } catch { /* the log is best-effort; never fail a reply over it */ }
+}
+
+export async function handle(req: Request): Promise<Response> {
+  const origin = req.headers.get("origin");
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
+  if (req.method !== "POST") return reply(405, { code: "INVALID", error: "Method not allowed." }, origin);
+  if (env("LIV_ASSISTANT_DISABLED") === "1" || !env("ANTHROPIC_API_KEY")) {
+    return reply(503, { code: "UNAVAILABLE", error: "Liv's assistant isn't set up yet." }, origin);
+  }
+  const userId = await signedInUser(req.headers.get("authorization") || "");
+  if (!userId) return reply(401, { code: "INVALID", error: "Not signed in." }, origin);
+
+  const raw = await req.text();
+  if (raw.length > MAX_BODY_CHARS) return reply(413, { code: "INVALID", error: "Conversation too long." }, origin);
+  let body: Record<string, unknown>;
+  try { body = JSON.parse(raw); } catch { return reply(400, { code: "INVALID", error: "Invalid JSON." }, origin); }
+  const messages = Array.isArray(body.messages) ? (body.messages as unknown[]).slice(-MAX_MESSAGES) : [];
+  if (!messages.length) return reply(400, { code: "INVALID", error: "messages array required." }, origin);
+  const tone = typeof body.tone === "string" && body.tone in TONES ? body.tone : DEFAULT_TONE;
+  const override = typeof body.model === "string" ? body.model : "";
+
+  const [access, spend, owner] = await Promise.all([
+    loadAccess(userId), monthSpend(), override ? isOwner(userId) : Promise.resolve(false),
+  ]);
+  const level = spend == null ? "ok" : budgetLevel(spend);
+  const local = localModel({ url: env("LIV_LOCAL_MODEL_URL"), model: env("LIV_LOCAL_MODEL") });
+  if (level === "stopped" && !(owner && override === "local" && local)) {
+    return reply(429, { code: "BUDGET", error: budgetNotice("stopped", spend) }, origin);
+  }
+  const { model, reason } = routeModel({ messages: messages as any[], override, overrideAllowed: owner, level, local });
+  const adapter = providerFor(model);
+  const tools = toolSpecsForRequest(assistantAccess(access));
+  const payload = adapter.request({ model, tools, messages, tone });
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), MODEL_TIMEOUT_MS);
+  let upstream: Response;
+  try {
+    upstream = model.provider === "openai"
+      ? await fetch(`${model.url.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST", signal: ctrl.signal,
+        headers: { "content-type": "application/json", ...(env("LIV_LOCAL_MODEL_KEY") ? { authorization: `Bearer ${env("LIV_LOCAL_MODEL_KEY")}` } : {}) },
+        body: JSON.stringify(payload),
+      })
+      : await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST", signal: ctrl.signal,
+        headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+  } catch (e) {
+    clearTimeout(timer);
+    return reply(502, { code: "MODEL", error: (e as Error)?.name === "AbortError" ? "The model took too long." : "Couldn't reach the model." }, origin);
+  }
+  if (!upstream.ok || !upstream.body) {
+    clearTimeout(timer);
+    const err = await upstream.json().catch(() => ({}));
+    console.error("[liv-assistant] model error", upstream.status, model.id, (err as any)?.error?.type || "");
+    return reply(502, { code: "MODEL", error: (err as any)?.error?.message || `Model error ${upstream.status}` }, origin);
+  }
+
+  const enc = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      let open = true;
+      const send = (obj: unknown) => { if (open) { try { controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`)); } catch { open = false; } } };
+      const usage = emptyUsage();
+      const turn = createTurn(send);
+      const notice = spend == null ? null : budgetNotice(level, spend);
+      send({ type: "meta", model: model.id, tier: model.tier, reason });
+      if (notice) send({ type: "notice", level, text: notice });
+      const feed = createSseParser((ev: unknown) => { for (const e of adapter.events(ev, usage)) turn.push(e); });
+      try {
+        const reader = upstream.body!.getReader();
+        const dec = new TextDecoder();
+        while (!turn.finished) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          feed(dec.decode(value, { stream: true }));
+        }
+        turn.finish(); // OpenAI-style streams end without an explicit stop event
+      } catch (e) {
+        turn.push({ type: "error", message: (e as Error)?.name === "AbortError" ? "The model took too long." : "The reply was cut off." });
+      } finally {
+        clearTimeout(timer);
+      }
+      await logUsage({
+        user_id: userId, provider: model.provider, model: model.id, tier: model.tier, reason,
+        input_tokens: usage.input, output_tokens: usage.output,
+        cache_read_tokens: usage.cacheRead, cache_write_tokens: usage.cacheWrite,
+        cost_usd: turnCost(model, usage),
+      });
+      open = false;
+      controller.close();
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache", "x-accel-buffering": "no", ...cors(origin) },
+  });
+}
+
+export { BUDGET };
+
+if (typeof (globalThis as any).Deno !== "undefined" && typeof (globalThis as any).Deno.serve === "function") (globalThis as any).Deno.serve(handle);
