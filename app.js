@@ -19770,6 +19770,9 @@ async function taxesModule() {
     taxesUi = createTaxesModule({
       escapeHtml, toast: (m) => showMailToast(m), store, taxDocs,
       textOf, readForm, ...(canUseTaxes() ? { readDoc, keepInSafe } : {}),
+      // Who's checking: each person marks their own part reviewed (TAX_DESIGN.md §2 #5).
+      me: () => { const id = authSession?.user?.id; return id ? householdMemberList().find((m) => m.id === id) || { id, name: "" } : null; },
+      members: () => householdMemberList(),
       financeTotals: (year) => _finance.financeTaxTotals?.(year) || {},
       onChanged: () => { const b = document.querySelector(".fin-taxes-btn"); if (b && taxesUi) b.textContent = taxesUi.buttonText(); },
     });

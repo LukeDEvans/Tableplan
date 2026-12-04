@@ -72,6 +72,7 @@ export function computeOne(inputs) {
       agi: v("agi"), ssBenefits: v("ssBenefits"), itemizing: v("itemizing"), earnedIncome: v("earnedIncome"),
       dependents: deps.length, qualifyingChildrenMN: deps.filter((d) => d.mnChild ?? d.qualifyingChild).length,
       charityCash: inputs.itemized?.charityCash || 0,
+      earnedBySpouse: (inputs.w2s || []).reduce((m, w) => { const o = w.owner === "spouse" ? "spouse" : "taxpayer"; m[o] += Number(w.wages) || 0; return m; }, { taxpayer: 0, spouse: 0 }),
     } : undefined,
   };
   const mn = evaluate(MN.dictionary, mnInputs);
