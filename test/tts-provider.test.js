@@ -40,3 +40,23 @@ describe("Kokoro provider — Phase 0 seam only", () => {
     expect(await p.synthesize({ text: "x" })).toEqual({ urls: ["k.mp3"], timings: null });
   });
 });
+
+describe("Azure provider", async () => {
+  const { createAzureProvider, AZURE_MODEL } = await import("../tts-provider.js");
+  it("bakes speed into the audio (part of the cache identity) and has no timings", () => {
+    const p = createAzureProvider({ synth: async () => ({ urls: ["u"] }) });
+    expect(p.capabilities()).toMatchObject({ speedInAudio: true, wordTimings: false, model: AZURE_MODEL, configured: true });
+  });
+  it("passes the request through and normalizes the result", async () => {
+    let seen = null;
+    const p = createAzureProvider({ synth: async (req) => { seen = req; return { urls: ["a", "b"], cached: true }; } });
+    const r = await p.synthesize({ text: "Hi", refId: "x", providerVoiceId: "en-IE-EmilyNeural", cacheKey: "k", speed: 1.1 });
+    expect(seen).toEqual({ text: "Hi", refId: "x", providerVoiceId: "en-IE-EmilyNeural", cacheKey: "k", speed: 1.1 });
+    expect(r).toEqual({ urls: ["a", "b"], timings: null, cached: true });
+  });
+  it("throws a typed error (never falls back)", async () => {
+    const p = createAzureProvider({ synth: async () => ({ code: "AZURE_QUOTA", error: "used up" }) });
+    await expect(p.synthesize({ text: "Hi" })).rejects.toMatchObject({ code: "AZURE_QUOTA" });
+    await expect(createAzureProvider().synthesize({ text: "Hi" })).rejects.toThrow(/not configured/);
+  });
+});
