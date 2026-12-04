@@ -1,0 +1,126 @@
+// taxes/return.js — PURE: one household's federal + Minnesota returns, joint and
+// separate (TAX_DESIGN.md §2 #5–#6).
+//
+// Inputs are one set of household facts in the federal dictionary's shape, where each
+// W-2 / 1099 / payment carries `owner: "taxpayer" | "spouse" | "joint"` (default
+// "taxpayer"). For separate returns the shared items split by `allocation`:
+//   { dependents: { [index]: "taxpayer" | "spouse" }, shares: { itemized: 0.5, … } }
+// (Luke, 2026-12-04: Liv asks how shared items split — who claims Sophia, the
+// mortgage interest, the 529 — and changes stay possible until filing.)
+//
+// computeReturns(household, { status, allocation }) →
+//   { joint, separate, chosen, difference }  each return: { federal, minnesota, total }
+
+import { evaluate, UNKNOWN, round2 } from "./engine.js";
+import * as Fed from "./rules/federal-2026.js";
+import * as MN from "./rules/minnesota-2026.js";
+
+const ARRAYS = ["w2s", "interest", "dividends", "retirement", "socialSecurity"];
+
+function whose(item, who, share) {
+  const o = item?.owner || "taxpayer";
+  if (o === who) return 1;
+  if (o === "joint") return share;
+  return 0;
+}
+
+const scale = (obj, k) => Object.fromEntries(Object.entries(obj || {}).map(([key, v]) => [key, typeof v === "number" ? round2(v * k) : v]));
+
+// One spouse's facts for a married-filing-separately return.
+export function splitInputs(h, who, allocation = {}) {
+  const shares = allocation.shares || {};
+  const share = (k) => (who === "taxpayer" ? (shares[k] ?? 0.5) : 1 - (shares[k] ?? 0.5));
+  const out = { ...h, filingStatus: "mfs" };
+  for (const k of ARRAYS) {
+    out[k] = (h[k] || []).map((x) => { const f = whose(x, who, share(k)); return f ? (f === 1 ? x : scale(x, f)) : null; }).filter(Boolean);
+  }
+  out.taxpayer = who === "taxpayer" ? h.taxpayer : h.spouse;
+  out.spouse = who === "taxpayer" ? h.spouse : h.taxpayer;
+  // Relabel so "taxpayer" means the person filing (the dependent-care earned-income test).
+  out.w2s = out.w2s.map((w) => ({ ...w, owner: "taxpayer" }));
+  const dep = allocation.dependents || {};
+  out.dependents = (h.dependents || []).filter((_, i) => (dep[i] || "taxpayer") === who);
+  out.capitalGains = scale(h.capitalGains, share("capitalGains"));
+  out.itemized = { ...scale(h.itemized, share("itemized")), stateIncomeTax: h.itemized?.stateIncomeTax == null ? null : round2(h.itemized.stateIncomeTax * share("itemized")) };
+  out.adjustments = scale(h.adjustments, share("adjustments"));
+  out.newDeductions = scale(h.newDeductions, share("newDeductions"));
+  out.estimatedPayments = round2((h.estimatedPayments || 0) * share("estimatedPayments"));
+  out.dependentCareExpenses = who === (allocation.dependentCare || "taxpayer") ? h.dependentCareExpenses || 0 : 0;
+  out.unemployment = round2((h.unemployment || 0) * share("unemployment"));
+  out.otherIncome = round2((h.otherIncome || 0) * share("otherIncome"));
+  out.taxableStateRefund = round2((h.taxableStateRefund || 0) * share("taxableStateRefund"));
+  out.mn = { ...(h.mn || {}), contributions529: round2((h.mn?.contributions529 || 0) * share("contributions529")), mnEstimatedPayments: round2((h.mn?.mnEstimatedPayments || 0) * share("mnEstimatedPayments")) };
+  return out;
+}
+
+// One return (one filer or a joint couple): federal, then Minnesota from it.
+export function computeOne(inputs) {
+  const fed = evaluate(Fed.dictionary, inputs);
+  const v = (id) => fed.value(id);
+  const fedReady = v("refund") !== UNKNOWN;
+  const deps = inputs.dependents || [];
+  const mnInputs = {
+    filingStatus: inputs.filingStatus,
+    taxpayer: inputs.taxpayer,
+    spouse: inputs.spouse,
+    mnWithholding: (inputs.w2s || []).reduce((s, w) => s + (Number(w.stateWithheld) || 0), 0) + (inputs.mn?.otherWithholding || 0),
+    mnEstimatedPayments: inputs.mn?.mnEstimatedPayments || 0,
+    contributions529: inputs.mn?.contributions529 || 0,
+    usBondInterest: inputs.mn?.usBondInterest || 0,
+    mnUnsupported: inputs.mn?.unsupported || {},
+    fromFederal: fedReady ? {
+      agi: v("agi"), ssBenefits: v("ssBenefits"), itemizing: v("itemizing"), earnedIncome: v("earnedIncome"),
+      dependents: deps.length, qualifyingChildrenMN: deps.filter((d) => d.mnChild ?? d.qualifyingChild).length,
+      charityCash: inputs.itemized?.charityCash || 0,
+    } : undefined,
+  };
+  const mn = evaluate(MN.dictionary, mnInputs);
+  const net = (r) => (r.value("refund") === UNKNOWN ? UNKNOWN : round2(r.value("refund") - r.value("owed")));
+  const fedNet = net(fed);
+  const mnNet = net(mn);
+  return {
+    federal: { result: fed, net: fedNet, lines: lines(fed, Fed.LINES), notCovered: fed.known("notCovered") ? fed.value("notCovered") : [] },
+    minnesota: { result: mn, net: mnNet, lines: lines(mn, MN.LINES), notCovered: mn.known("notCovered") ? mn.value("notCovered") : [] },
+    // Positive: money back; negative: owed.
+    total: fedNet === UNKNOWN || mnNet === UNKNOWN ? UNKNOWN : round2(fedNet + mnNet),
+    missing: [...new Set([...fed.missing(), ...mn.missing().filter((m) => m !== "fromFederal")])],
+  };
+}
+
+const lines = (r, map) => Object.fromEntries(Object.entries(map).map(([line, id]) => [line, r.value(id)]));
+
+// Separate returns: if one spouse itemizes, both must. Each spouse's natural choice
+// is tried first; when they disagree, both-itemize and both-standard are compared.
+export function computeSeparate(h, allocation = {}) {
+  const t = splitInputs(h, "taxpayer", allocation);
+  const s = splitInputs(h, "spouse", allocation);
+  const run = (extra) => {
+    const a = computeOne({ ...t, ...extra });
+    const b = computeOne({ ...s, ...extra });
+    const total = a.total === UNKNOWN || b.total === UNKNOWN ? UNKNOWN : round2(a.total + b.total);
+    return { taxpayer: a, spouse: b, total };
+  };
+  const natural = run({});
+  const ti = natural.taxpayer.federal.result.value("itemizing");
+  const si = natural.spouse.federal.result.value("itemizing");
+  if (ti === si) return { ...natural, bothItemize: ti === true };
+  const item = { ...run({ forceItemize: true }), bothItemize: true };
+  const std = { ...run({ forceStandard: true }), bothItemize: false };
+  if (item.total === UNKNOWN || std.total === UNKNOWN) return item;
+  return item.total >= std.total ? item : std;
+}
+
+// The household both ways (TAX_DESIGN.md §2 #6: always compare).
+// status: "mfj" | "mfs" | "undecided" (single/hoh households have one return).
+export function computeReturns(h, { status = "undecided", allocation = {} } = {}) {
+  if (h.filingStatus && !["mfj", "mfs"].includes(h.filingStatus)) {
+    const one = computeOne(h);
+    return { joint: null, separate: null, chosen: one, chosenStatus: h.filingStatus, difference: null };
+  }
+  const joint = computeOne({ ...h, filingStatus: "mfj" });
+  const separate = computeSeparate(h, allocation);
+  const diff = joint.total === UNKNOWN || separate.total === UNKNOWN ? UNKNOWN : round2(joint.total - separate.total);
+  const better = diff === UNKNOWN ? null : diff >= 0 ? "mfj" : "mfs";
+  const pick = status === "mfj" || status === "mfs" ? status : better;
+  return { joint, separate, chosen: pick === "mfs" ? separate : joint, chosenStatus: pick, better, difference: diff };
+}

@@ -1,0 +1,370 @@
+// taxes/rules/federal-2026.js — PURE: the 2026 federal return (Form 1040) as facts.
+//
+// Law: the Internal Revenue Code as amended by P.L. 119-21 (the 2025 reconciliation
+// act, "OBBB"); amounts from Rev. Proc. 2025-32 (Oct 9, 2025) unless noted. Every
+// amount lives in P below, so the yearly update changes numbers here and tests, not
+// the engine.
+//
+// Covered and tested (TAX_DESIGN.md "well tested"): wages, interest, dividends,
+// capital gains/losses (net, with the $3,000 limit), retirement distributions, Social
+// Security, unemployment, other income, HSA / student-loan / educator adjustments,
+// standard vs itemized deductions (medical, SALT cap, mortgage interest, charity),
+// the senior / tips / overtime / car-loan deductions, ordinary and capital-gains tax,
+// child and other-dependent credits (with the refundable part), child and dependent
+// care credit, net investment income tax, Additional Medicare Tax, withholding and
+// estimated payments.
+//
+// Not covered yet → listed in `notCovered` when the inputs need them (never silently
+// zero): self-employment (Schedule C/SE), EITC, education credits, premium tax
+// credit, AMT, rental / K-1 income, foreign items, a dependent's own return.
+
+import { bracketTax, taxTableIncome, sum, clamp0, dollars, round2 } from "../engine.js";
+
+export const TAX_YEAR = 2026;
+
+export const P = Object.freeze({
+  brackets: {
+    // Rev. Proc. 2025-32 §4.01 (upper edges; rates 10/12/22/24/32/35/37 %).
+    single: [[12400, 0.10], [50400, 0.12], [105700, 0.22], [201775, 0.24], [256225, 0.32], [640600, 0.35], [Infinity, 0.37]],
+    mfj: [[24800, 0.10], [100800, 0.12], [211400, 0.22], [403550, 0.24], [512450, 0.32], [768700, 0.35], [Infinity, 0.37]],
+    mfs: [[12400, 0.10], [50400, 0.12], [105700, 0.22], [201775, 0.24], [256225, 0.32], [384350, 0.35], [Infinity, 0.37]],
+    hoh: [[17700, 0.10], [67450, 0.12], [105700, 0.22], [201750, 0.24], [256200, 0.32], [640600, 0.35], [Infinity, 0.37]],
+  },
+  // Maximum 0% and 15% capital-gains amounts (§4.03).
+  capGains: { single: [49450, 545500], mfj: [98900, 613700], mfs: [49450, 306850], hoh: [66200, 579600] },
+  standard: { single: 16100, mfj: 32200, mfs: 16100, hoh: 24150 },
+  // Additional standard deduction, 65 or older / blind, per condition.
+  additionalStandard: { married: 1650, unmarried: 2050 },
+  // §70103: $6,000 per person 65+, phased out at 6% of MAGI over $75,000 ($150,000 joint); not with MFS.
+  senior: { amount: 6000, threshold: { single: 75000, hoh: 75000, mfj: 150000 }, rate: 0.06 },
+  // §70201 / §70202: tips up to $25,000; overtime premium up to $12,500 ($25,000 joint);
+  // both reduced $100 per $1,000 of MAGI over $150,000 ($300,000 joint); not with MFS.
+  tips: { cap: 25000, threshold: { single: 150000, hoh: 150000, mfj: 300000 }, per1000: 100 },
+  overtime: { cap: { single: 12500, hoh: 12500, mfj: 25000 }, threshold: { single: 150000, hoh: 150000, mfj: 300000 }, per1000: 100 },
+  // §70203: qualified passenger-vehicle loan interest up to $10,000, reduced $200 per $1,000 over $100,000 ($200,000 joint).
+  carLoan: { cap: 10000, threshold: { single: 100000, hoh: 100000, mfs: 100000, mfj: 200000 }, per1000: 200 },
+  // §70120: SALT cap $40,400 for 2026 ($20,200 MFS), less 30% of MAGI over $505,000 ($252,500), not below $10,000 ($5,000).
+  salt: { cap: 40400, threshold: 505000, floor: 10000, rate: 0.30, mfsFactor: 0.5 },
+  // §70424 / §70425 (from 2026): charitable deduction for non-itemizers $1,000 ($2,000 joint);
+  // itemized charity counts only above 0.5% of AGI.
+  charityNonItemizer: { single: 1000, hoh: 1000, mfs: 1000, mfj: 2000 },
+  charityFloorRate: 0.005,
+  medicalFloorRate: 0.075,
+  mortgageDebtLimit: { mfs: 375000, other: 750000 },
+  capitalLossLimit: { mfs: 1500, other: 3000 },
+  // §24: $2,200 per qualifying child; $1,700 refundable; $500 other dependents;
+  // phase-out $50 per $1,000 (or part) over $400,000 joint / $200,000 others.
+  ctc: { perChild: 2200, refundablePerChild: 1700, otherDependent: 500, threshold: { mfj: 400000, other: 200000 }, per1000: 50, earnedFloor: 2500, earnedRate: 0.15 },
+  // §21 as amended by §70405 (from 2026): 50% less 1 point per $2,000 of AGI over $15,000
+  // (not below 35%), then less 1 point per $2,000 ($4,000 joint) over $75,000 ($150,000 joint), not below 20%.
+  // Expense limit $3,000 / $6,000 for two or more, less excluded employer benefits (W-2 box 10).
+  dependentCare: { limitOne: 3000, limitTwo: 6000, top: 0.50, mid: 0.35, low: 0.20, firstThreshold: 15000, step: 2000, secondThreshold: { mfj: 150000, other: 75000 }, secondStep: { mfj: 4000, other: 2000 }, benefitExclusion: { mfs: 3750, other: 7500 } },
+  // Not inflation-adjusted.
+  niit: { rate: 0.038, threshold: { mfj: 250000, qss: 250000, mfs: 125000, single: 200000, hoh: 200000 } },
+  addlMedicare: { rate: 0.009, threshold: { mfj: 250000, mfs: 125000, single: 200000, hoh: 200000 }, regularRate: 0.0145 },
+  socialSecurity: { base1: { mfj: 32000, other: 25000, mfsTogether: 0 }, base2: { mfj: 44000, other: 34000, mfsTogether: 0 } },
+  educatorMax: 300,
+  studentLoanMax: 2500,
+});
+
+// Filing status → the key the tables use (qualifying surviving spouse uses joint tables).
+const fs = (status) => (status === "qss" ? "mfj" : status);
+const married = (status) => status === "mfj" || status === "mfs" || status === "qss";
+const byStatus = (table, status, fallback = "other") => table[fs(status)] ?? table[fallback];
+
+// Ordinary tax: the Tax Table under $100,000, the brackets above.
+export function ordinaryTax(taxable, status) {
+  const x = clamp0(taxable);
+  const table = P.brackets[fs(status)];
+  if (x < 100000) return dollars(bracketTax(taxTableIncome(x), table));
+  return round2(bracketTax(x, table));
+}
+
+// Qualified Dividends and Capital Gain Tax Worksheet (Form 1040 instructions).
+export function qdcgTax(taxable, preferential, status) {
+  const ti = clamp0(taxable);
+  const pref = Math.min(clamp0(preferential), ti);
+  if (pref <= 0) return ordinaryTax(ti, status);
+  const [zeroTop, fifteenTop] = P.capGains[fs(status)];
+  const ordinaryPart = ti - pref;
+  const atZero = Math.min(ti, zeroTop) - Math.min(ordinaryPart, zeroTop);
+  const room15 = Math.min(ti, fifteenTop) - ordinaryPart - atZero;
+  const at15 = Math.max(0, Math.min(pref - atZero, room15));
+  const at20 = pref - atZero - at15;
+  const tax = ordinaryTax(ordinaryPart, status) + at15 * 0.15 + at20 * 0.20;
+  return round2(Math.min(tax, ordinaryTax(ti, status)));
+}
+
+// Phase-out "per $1,000 or part" (CTC) and "per $1,000" (tips, overtime, car loan).
+const per1000Ceil = (over) => Math.ceil(clamp0(over) / 1000);
+const per1000 = (over) => clamp0(over) / 1000;
+
+const W = (extra = {}) => ({ writable: true, ...extra });
+
+// ---- the dictionary --------------------------------------------------------------------
+
+export const dictionary = {
+  // Writable facts — what Liv reads from documents and past returns, or asks.
+  filingStatus: W(),
+  taxpayer: W({ default: { age65: false, blind: false, ssn: true } }),
+  spouse: W({ default: { age65: false, blind: false, ssn: true } }),
+  dependents: W({ default: [] }),          // [{ name, qualifyingChild (under 17 at year end, SSN), other }]
+  w2s: W({ default: [] }),                 // [{ owner, wages, fedWithheld, medicareWages, medicareWithheld, stateWages, stateWithheld, dependentCareBenefits }]
+  interest: W({ default: [] }),            // 1099-INT [{ amount, taxExempt, withheld }]
+  dividends: W({ default: [] }),           // 1099-DIV [{ ordinary, qualified, capGainDist, withheld }]
+  capitalGains: W({ default: { shortTerm: 0, longTerm: 0, carryoverShort: 0, carryoverLong: 0 } }),
+  retirement: W({ default: [] }),          // 1099-R [{ gross, taxable, withheld, ira }]
+  socialSecurity: W({ default: [] }),      // SSA-1099 [{ benefits, withheld }]
+  unemployment: W({ default: 0 }),
+  taxableStateRefund: W({ default: 0 }),   // 1099-G box 2, only the taxable part
+  otherIncome: W({ default: 0 }),
+  livedApartAllYear: W({ default: false }),// MFS: Social Security base amounts
+  adjustments: W({ default: { hsa: 0, studentLoanInterest: 0, educator: 0, ira: 0 } }),
+  newDeductions: W({ default: { qualifiedTips: 0, qualifiedOvertime: 0, carLoanInterest: 0 } }),
+  itemized: W({ default: { medical: 0, stateIncomeTax: null, realEstateTax: 0, personalPropertyTax: 0, mortgageInterest: 0, mortgagePoints: 0, mortgageBalance: 0, charityCash: 0, charityNonCash: 0 } }),
+  forceItemize: W({ default: false }),     // MFS when the spouse itemizes
+  forceStandard: W({ default: false }),    // MFS when neither spouse itemizes
+  dependentCareExpenses: W({ default: 0 }),
+  estimatedPayments: W({ default: 0 }),
+  // Things this rule set doesn't compute yet; any nonzero value lands in notCovered.
+  unsupported: W({ default: {} }),         // { selfEmployment, rental, k1, foreign, eitcClaim, educationCredits, premiumTaxCredit }
+
+  // Income (Form 1040 lines 1–9)
+  wages: { compute: (g) => round2(sum(g("w2s"), (w) => w.wages)) },                       // line 1z
+  taxExemptInterest: { compute: (g) => round2(sum(g("interest"), (i) => i.taxExempt)) },  // 2a
+  taxableInterest: { compute: (g) => round2(sum(g("interest"), (i) => i.amount)) },       // 2b
+  qualifiedDividends: { compute: (g) => round2(sum(g("dividends"), (d) => d.qualified)) },// 3a
+  ordinaryDividends: { compute: (g) => round2(sum(g("dividends"), (d) => d.ordinary)) },  // 3b
+  iraTaxable: { compute: (g) => round2(sum(g("retirement").filter((r) => r.ira), (r) => r.taxable ?? r.gross)) },     // 4b
+  pensionTaxable: { compute: (g) => round2(sum(g("retirement").filter((r) => !r.ira), (r) => r.taxable ?? r.gross)) },// 5b
+  netShortTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.shortTerm || 0) - clamp0(c.carryoverShort)); } },
+  netLongTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.longTerm || 0) - clamp0(c.carryoverLong) + sum(g("dividends"), (d) => d.capGainDist)); } },
+  capitalGainLine: {                                                                          // 7 (Schedule D line 16 / 21)
+    compute: (g) => {
+      const net = g("netShortTerm") + g("netLongTerm");
+      const limit = g("filingStatus") === "mfs" ? P.capitalLossLimit.mfs : P.capitalLossLimit.other;
+      return round2(net < 0 ? -Math.min(-net, limit) : net);
+    },
+  },
+  // Preferential income for the worksheet: qualified dividends + the smaller of net LTCG and net gain.
+  preferentialIncome: { compute: (g) => round2(g("qualifiedDividends") + clamp0(Math.min(g("netLongTerm"), g("netShortTerm") + g("netLongTerm")))) },
+  schedule1Income: { compute: (g) => round2(g("unemployment") + g("taxableStateRefund") + g("otherIncome")) },          // 8
+  incomeBeforeSS: { compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("schedule1Income")) },
+  ssBenefits: { compute: (g) => round2(sum(g("socialSecurity"), (s) => s.benefits)) },     // 6a
+  adjustmentsTotal: {                                                                       // 10 (Schedule 1 part II)
+    compute: (g) => {
+      const a = g("adjustments");
+      return round2(clamp0(a.hsa) + Math.min(clamp0(a.studentLoanInterest), P.studentLoanMax) + Math.min(clamp0(a.educator), g("filingStatus") === "mfj" ? P.educatorMax * 2 : P.educatorMax) + clamp0(a.ira));
+    },
+  },
+  ssTaxable: {                                                                              // 6b — Social Security Benefits Worksheet
+    compute: (g) => {
+      const b = g("ssBenefits");
+      if (b <= 0) return 0;
+      const status = g("filingStatus");
+      const key = status === "mfj" || status === "qss" ? "mfj" : status === "mfs" && !g("livedApartAllYear") ? "mfsTogether" : "other";
+      const provisional = g("incomeBeforeSS") - g("adjustmentsTotal") + g("taxExemptInterest") + b / 2; // worksheet line 8
+      const base1 = P.socialSecurity.base1[key];
+      if (provisional <= base1) return 0;
+      const l10 = provisional - base1;
+      const l11 = P.socialSecurity.base2[key] - base1;
+      const l12 = clamp0(l10 - l11);
+      const l15 = Math.min(Math.min(l10, l11) / 2, b / 2);
+      return round2(Math.min(l15 + l12 * 0.85, b * 0.85));
+    },
+  },
+  totalIncome: { compute: (g) => round2(g("incomeBeforeSS") + g("ssTaxable")) },          // 9
+  agi: { compute: (g) => round2(g("totalIncome") - g("adjustmentsTotal")) },              // 11
+  magi: { compute: (g) => g("agi") },  // + excluded foreign income etc. (not covered)
+
+  // Deductions (lines 12–14)
+  standardDeduction: {
+    compute: (g) => {
+      const status = g("filingStatus");
+      const t = g("taxpayer"); const s = g("spouse");
+      const per = married(status) ? P.additionalStandard.married : P.additionalStandard.unmarried;
+      let n = (t.age65 ? 1 : 0) + (t.blind ? 1 : 0);
+      if (status === "mfj" || status === "qss") n += (s.age65 ? 1 : 0) + (s.blind ? 1 : 0);
+      return P.standard[fs(status)] + n * per;
+    },
+  },
+  saltDeduction: {
+    compute: (g) => {
+      const it = g("itemized");
+      const stateTax = it.stateIncomeTax ?? sum(g("w2s"), (w) => w.stateWithheld);
+      const paid = clamp0(stateTax) + clamp0(it.realEstateTax) + clamp0(it.personalPropertyTax);
+      const f = g("filingStatus") === "mfs" ? P.salt.mfsFactor : 1;
+      const cap = Math.max(P.salt.floor * f, P.salt.cap * f - P.salt.rate * clamp0(g("magi") - P.salt.threshold * f));
+      return round2(Math.min(paid, cap));
+    },
+  },
+  mortgageInterestDeduction: {
+    compute: (g) => {
+      const it = g("itemized");
+      const interest = clamp0(it.mortgageInterest) + clamp0(it.mortgagePoints);
+      const limit = g("filingStatus") === "mfs" ? P.mortgageDebtLimit.mfs : P.mortgageDebtLimit.other;
+      const bal = clamp0(it.mortgageBalance);
+      return round2(bal > limit ? interest * (limit / bal) : interest);
+    },
+  },
+  itemizedDeductions: {                                                                     // Schedule A line 17
+    compute: (g) => {
+      const it = g("itemized");
+      const agi = g("agi");
+      const medical = clamp0(clamp0(it.medical) - P.medicalFloorRate * agi);
+      const charity = clamp0(clamp0(it.charityCash) + clamp0(it.charityNonCash) - P.charityFloorRate * agi);
+      return round2(medical + g("saltDeduction") + g("mortgageInterestDeduction") + charity);
+    },
+  },
+  itemizing: { compute: (g) => Boolean(g("forceItemize")) || (!g("forceStandard") && g("itemizedDeductions") > g("standardDeduction")) },
+  deduction: { compute: (g) => (g("itemizing") ? g("itemizedDeductions") : g("standardDeduction")) },        // 12
+  // Charity for people who don't itemize (from 2026), cash gifts only.
+  nonItemizerCharity: {
+    compute: (g) => (g("itemizing") ? 0 : Math.min(clamp0(g("itemized").charityCash), byStatus(P.charityNonItemizer, g("filingStatus"), "single"))),
+  },
+  seniorDeduction: {
+    compute: (g) => {
+      const status = g("filingStatus");
+      if (status === "mfs") return 0;
+      const t = g("taxpayer"); const s = g("spouse");
+      const people = (t.age65 ? 1 : 0) + ((status === "mfj" || status === "qss") && s.age65 ? 1 : 0);
+      if (!people) return 0;
+      const th = P.senior.threshold[fs(status)] ?? P.senior.threshold.single;
+      return round2(people * clamp0(P.senior.amount - P.senior.rate * clamp0(g("magi") - th)));
+    },
+  },
+  tipsDeduction: {
+    compute: (g) => {
+      const status = g("filingStatus");
+      if (status === "mfs") return 0;
+      const th = P.tips.threshold[fs(status)] ?? P.tips.threshold.single;
+      return round2(clamp0(Math.min(clamp0(g("newDeductions").qualifiedTips), P.tips.cap) - P.tips.per1000 * Math.floor(per1000(g("magi") - th))));
+    },
+  },
+  overtimeDeduction: {
+    compute: (g) => {
+      const status = g("filingStatus");
+      if (status === "mfs") return 0;
+      const k = fs(status);
+      const cap = P.overtime.cap[k] ?? P.overtime.cap.single;
+      const th = P.overtime.threshold[k] ?? P.overtime.threshold.single;
+      return round2(clamp0(Math.min(clamp0(g("newDeductions").qualifiedOvertime), cap) - P.overtime.per1000 * Math.floor(per1000(g("magi") - th))));
+    },
+  },
+  carLoanDeduction: {
+    compute: (g) => {
+      const th = P.carLoan.threshold[fs(g("filingStatus"))] ?? P.carLoan.threshold.single;
+      return round2(clamp0(Math.min(clamp0(g("newDeductions").carLoanInterest), P.carLoan.cap) - P.carLoan.per1000 * Math.ceil(per1000(g("magi") - th))));
+    },
+  },
+  schedule1A: { compute: (g) => round2(g("seniorDeduction") + g("tipsDeduction") + g("overtimeDeduction") + g("carLoanDeduction")) },                       // 13b
+  taxableIncome: { compute: (g) => round2(clamp0(g("agi") - g("deduction") - g("nonItemizerCharity") - g("schedule1A"))) },                                 // 15
+
+  // Tax and credits (lines 16–24)
+  incomeTax: { compute: (g) => qdcgTax(g("taxableIncome"), g("preferentialIncome"), g("filingStatus")) },                                                    // 16
+  qualifyingChildren: { compute: (g) => g("dependents").filter((d) => d.qualifyingChild).length },
+  otherDependents: { compute: (g) => g("dependents").filter((d) => !d.qualifyingChild).length },
+  earnedIncome: { compute: (g) => g("wages") },
+  childCreditBeforeLimit: {
+    compute: (g) => {
+      const status = g("filingStatus");
+      const t = g("taxpayer"); const s = g("spouse");
+      const hasSsn = t.ssn !== false || ((status === "mfj") && s.ssn !== false);
+      const kids = hasSsn ? g("qualifyingChildren") : 0;
+      const full = kids * P.ctc.perChild + g("otherDependents") * P.ctc.otherDependent;
+      const th = status === "mfj" || status === "qss" ? P.ctc.threshold.mfj : P.ctc.threshold.other;
+      return clamp0(full - P.ctc.per1000 * per1000Ceil(g("magi") - th));
+    },
+  },
+  dependentCareCredit: {                                                                    // Form 2441 → Schedule 3 line 2
+    compute: (g) => {
+      const status = g("filingStatus");
+      const people = g("dependents").filter((d) => d.careQualifying).length;
+      if (!people || status === "mfs" && !g("livedApartAllYear")) return 0;
+      const benefits = sum(g("w2s"), (w) => w.dependentCareBenefits);
+      const excluded = Math.min(clamp0(benefits), status === "mfs" ? P.dependentCare.benefitExclusion.mfs : P.dependentCare.benefitExclusion.other);
+      const limit = clamp0((people >= 2 ? P.dependentCare.limitTwo : P.dependentCare.limitOne) - excluded);
+      const earners = g("w2s").reduce((m, w) => { m[w.owner || "taxpayer"] = (m[w.owner || "taxpayer"] || 0) + (Number(w.wages) || 0); return m; }, {});
+      const lowestEarned = status === "mfj" ? Math.min(earners.taxpayer || 0, earners.spouse || 0) : (earners.taxpayer || 0);
+      // Form 2441 line 3: the smaller of expenses, the limit less excluded benefits, and earned income.
+      const expenses = Math.min(clamp0(g("dependentCareExpenses")), limit, lowestEarned);
+      const agi = g("agi");
+      const D = P.dependentCare;
+      let rate = Math.max(D.mid, D.top - Math.ceil(clamp0(agi - D.firstThreshold) / D.step) / 100);
+      const k = status === "mfj" ? "mfj" : "other";
+      if (agi > D.secondThreshold[k]) rate = Math.max(D.low, D.mid - Math.ceil((agi - D.secondThreshold[k]) / D.secondStep[k]) / 100);
+      return round2(clamp0(expenses) * rate);
+    },
+  },
+  nonrefundableCredits: {
+    compute: (g) => {
+      const tax = g("incomeTax");
+      const care = Math.min(g("dependentCareCredit"), tax);
+      const ctc = Math.min(g("childCreditBeforeLimit"), tax - care);
+      return round2(care + ctc);
+    },
+  },
+  childCreditUsed: { compute: (g) => round2(clamp0(g("nonrefundableCredits") - Math.min(g("dependentCareCredit"), g("incomeTax")))) },
+  additionalChildCredit: {                                                                  // Schedule 8812 → line 28
+    compute: (g) => {
+      const unused = clamp0(g("childCreditBeforeLimit") - g("childCreditUsed"));
+      if (!unused) return 0;
+      const kids = g("qualifyingChildren");
+      const byEarned = clamp0(g("earnedIncome") - P.ctc.earnedFloor) * P.ctc.earnedRate;
+      return dollars(Math.min(unused, kids * P.ctc.refundablePerChild, byEarned));
+    },
+  },
+  niit: {                                                                                   // Form 8960
+    compute: (g) => {
+      const status = g("filingStatus");
+      const nii = clamp0(g("taxableInterest") + g("ordinaryDividends") + clamp0(g("capitalGainLine")));
+      const over = clamp0(g("magi") - P.niit.threshold[status] );
+      return round2(Math.min(nii, over) * P.niit.rate);
+    },
+  },
+  additionalMedicare: {                                                                     // Form 8959 part I
+    compute: (g) => {
+      const status = g("filingStatus");
+      const medWages = sum(g("w2s"), (w) => w.medicareWages ?? w.wages);
+      return round2(clamp0(medWages - P.addlMedicare.threshold[fs(status)]) * P.addlMedicare.rate);
+    },
+  },
+  additionalMedicareWithheld: {                                                             // Form 8959 part V
+    compute: (g) => round2(sum(g("w2s").filter((w) => w.medicareWithheld != null), (w) => clamp0(w.medicareWithheld - P.addlMedicare.regularRate * (w.medicareWages ?? w.wages)))),
+  },
+  otherTaxes: { compute: (g) => round2(g("niit") + g("additionalMedicare")) },           // 23
+  totalTax: { compute: (g) => round2(clamp0(g("incomeTax") - g("nonrefundableCredits")) + g("otherTaxes")) }, // 24
+
+  // Payments (lines 25–33)
+  withholding: {
+    compute: (g) => round2(
+      sum(g("w2s"), (w) => w.fedWithheld) + sum(g("interest"), (i) => i.withheld) + sum(g("dividends"), (d) => d.withheld)
+      + sum(g("retirement"), (r) => r.withheld) + sum(g("socialSecurity"), (s) => s.withheld) + g("additionalMedicareWithheld")),
+  },
+  totalPayments: { compute: (g) => round2(g("withholding") + g("estimatedPayments") + g("additionalChildCredit")) },
+  refund: { compute: (g) => round2(clamp0(g("totalPayments") - g("totalTax"))) },        // 34
+  owed: { compute: (g) => round2(clamp0(g("totalTax") - g("totalPayments"))) },          // 37
+
+  notCovered: {
+    compute: (g) => {
+      const u = g("unsupported") || {};
+      const out = Object.entries(u).filter(([, v]) => v).map(([k]) => k);
+      if (g("agi") > 500000) out.push("amtCheck");
+      // EITC (2026 maximum $8,231 with three children) reaches about $70,000 of income.
+      if (g("earnedIncome") > 0 && g("agi") < 70000 && !out.includes("eitcClaim")) out.push("eitcCheck");
+      if (g("w2s").some((w) => (w.dependentCareBenefits || 0) > (g("filingStatus") === "mfs" ? P.dependentCare.benefitExclusion.mfs : P.dependentCare.benefitExclusion.other))) out.push("dependentCareBenefitsOverLimit");
+      if (g("taxableIncome") > P.brackets.mfj[5][0] && g("itemizing")) out.push("itemizedLimit37");
+      return out;
+    },
+  },
+};
+
+// The same household as both joint and separate returns (TAX_DESIGN.md §2 #6), from one
+// set of facts: `split(inputs, who)` gives each spouse's own inputs.
+export const LINES = Object.freeze({
+  "1z": "wages", "2a": "taxExemptInterest", "2b": "taxableInterest", "3a": "qualifiedDividends", "3b": "ordinaryDividends",
+  "4b": "iraTaxable", "5b": "pensionTaxable", "6a": "ssBenefits", "6b": "ssTaxable", "7": "capitalGainLine", "8": "schedule1Income",
+  "9": "totalIncome", "10": "adjustmentsTotal", "11": "agi", "12": "deduction", "13b": "schedule1A", "15": "taxableIncome",
+  "16": "incomeTax", "23": "otherTaxes", "24": "totalTax", "25d": "withholding", "28": "additionalChildCredit",
+  "33": "totalPayments", "34": "refund", "37": "owed",
+});
