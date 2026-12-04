@@ -462,10 +462,17 @@ struct LogoProvider: TimelineProvider {
 
 struct LivLogoView: View {
     var body: some View {
-        Image("LivLogo")
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
+        // The Lock Screen draws accessory widgets by brightness, not transparency,
+        // so the PNG alone showed as a pale square (its see-through pixels were
+        // white; Luke, 2026-12-04). Fill white through the logo's shape instead,
+        // and the PNG's clear pixels are black too, so either way only the boat shows.
+        Rectangle()
+            .fill(Color.white)
+            .mask {
+                Image("LivLogo")
+                    .resizable()
+                    .scaledToFit()
+            }
             .padding(3)
             .widgetAccentable()
             .widgetURL(URL(string: "liv-widget://home"))
