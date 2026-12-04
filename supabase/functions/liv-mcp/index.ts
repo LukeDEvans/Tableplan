@@ -129,6 +129,19 @@ function makeDb(s: ReturnType<typeof svc>, who: { keyId: string; userId: string 
     unmarkUndone: (id: string) => s.send("PATCH", `assistant_changes?id=eq.${enc(id)}`, { undone_at: null }, "return=minimal"),
     row: (id: string, keys: string[]) => s.rpc("assistant_state_read", { p_row: id, p_paths: keys }),
     health: (userId: string) => s.rpc("assistant_health", { p_user: userId }),
+    // Liv's improvement log (AI_ASSISTANT_DESIGN.md); the tools check for the admin.
+    improvements({ status, kind, limit }: { status: string; kind: string; limit: number }) {
+      const filters = [status === "all" ? "" : `&status=eq.${status === "done" ? "done" : "open"}`, kind ? `&kind=eq.${enc(kind)}` : ""].join("");
+      return s.get(`assistant_improvements?select=id,created_at,source,kind,summary,detail,priority,status,done_note${filters}&order=priority.asc,created_at.asc&limit=${Math.min(100, Math.max(1, limit))}`);
+    },
+    async addImprovement(row: Record<string, unknown>) {
+      const rows = await s.send("POST", "assistant_improvements?select=id", row);
+      return rows?.[0] || null;
+    },
+    async closeImprovement(id: string, { status, note, at }: { status: string; note: string; at: string }) {
+      const rows = await s.send("PATCH", `assistant_improvements?id=eq.${enc(id)}&status=eq.open&select=id,summary`, { status, done_note: note, done_at: at });
+      return rows?.[0] || null;
+    },
     async recipes(ids: string[] | null) {
       if (ids && !ids.length) return [];
       const filter = ids ? `&id=in.(${ids.map((i) => `"${String(i).replace(/["\\]/g, "")}"`).join(",")})` : "";

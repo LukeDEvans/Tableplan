@@ -34,7 +34,7 @@ const SIGNED_IN = {
 // Tue 2026-11-17, 10:00 in Minneapolis. The prep week starts Fri 2026-11-13.
 const NOW = new Date("2026-11-17T16:00:00Z");
 
-let handle, realFetch, db, keys, readsOf, limited, health, healthCalls, changes, writes;
+let handle, realFetch, db, keys, readsOf, limited, health, healthCalls, changes, writes, improvements;
 const realDate = Date;
 
 function install() {
@@ -94,6 +94,19 @@ function install() {
       const who = SIGNED_IN[String(init.headers?.authorization || "").replace("Bearer ", "")];
       return who ? json(who) : json({ msg: "bad jwt" }, 401);
     }
+    if (u.pathname === "/rest/v1/assistant_improvements") {
+      const method = init.method || "GET";
+      if (method === "POST") { const row = { id: `${String(improvements.length + 1).padStart(8, "0")}-0000-4000-8000-000000000000`, created_at: "2026-11-17T15:00:00Z", status: "open", priority: 2, done_note: null, ...JSON.parse(init.body) }; improvements.push(row); return json([{ id: row.id }]); }
+      if (method === "PATCH") {
+        const id = u.searchParams.get("id").replace("eq.", "");
+        const r = improvements.find((x) => x.id === id && (u.searchParams.get("status") !== "eq.open" || x.status === "open"));
+        if (r) Object.assign(r, JSON.parse(init.body));
+        return json(r ? [{ id: r.id, summary: r.summary }] : []);
+      }
+      const st = u.searchParams.get("status")?.replace("eq.", "");
+      const kd = u.searchParams.get("kind")?.replace("eq.", "");
+      return json(improvements.filter((x) => (!st || x.status === st) && (!kd || x.kind === kd)).sort((a, b) => a.priority - b.priority));
+    }
     if (u.pathname === "/rest/v1/assistant_changes") {
       const method = init.method || "GET";
       if (method === "POST") { const row = { id: `c${changes.length + 1}`.padEnd(8, "0") + "-0000-4000-8000-000000000000", created_at: new Date().toISOString(), undone_at: null, ...JSON.parse(init.body) }; changes.unshift(row); return json([{ id: row.id }]); }
@@ -125,6 +138,7 @@ beforeEach(() => {
   limited = false;
   changes = [];
   writes = [];
+  improvements = [];
   readsOf = [];
   healthCalls = [];
   health = {
@@ -670,5 +684,47 @@ describe("search", () => {
 
   it("asks for words when the query is empty", async () => {
     expect((await call("search", { query: "  " })).text).toMatch(/Give some words/);
+  });
+});
+
+describe("the improvement log (AI_ASSISTANT_DESIGN.md)", () => {
+  const ID = "00000001-0000-4000-8000-000000000000";
+  beforeEach(() => {
+    keys[KEY_ID].scopes = ["read", "write"];
+    improvements.push(
+      { id: ID, created_at: "2026-12-03T05:00:00Z", source: "auto", kind: "instructions", summary: "Liv called MJ Work shifts Luke's", detail: "Events on MJ Work belong to Marijane.", priority: 1, status: "open", done_note: null },
+      { id: "00000002-0000-4000-8000-000000000000", created_at: "2026-12-03T05:01:00Z", source: "asked", kind: "feature", summary: "Recipe search should handle typos", detail: null, priority: 3, status: "open", done_note: null },
+    );
+  });
+  it("lists open entries for Luke, highest priority first", async () => {
+    const { text } = await call("list_improvements");
+    expect(text).toContain("Improvement log — open (2)");
+    expect(text.indexOf("MJ Work")).toBeLessThan(text.indexOf("typos"));
+    expect(text).toContain(`[${ID}] instructions · high`);
+    expect(text).toContain("noticed by Liv");
+    expect(text).toContain("asked for");
+  });
+  it("is Luke's only", async () => {
+    keys[MJ_KEY_ID].scopes = ["read", "write"];
+    expect((await call("list_improvements", {}, { key: `${MJ_KEY_ID}.${SECRET}` })).text).toBe("The improvement log is for Luke only.");
+    expect((await call("mark_improvement_done", { id: ID, note: "x" }, { key: `${MJ_KEY_ID}.${SECRET}` })).text).toBe("The improvement log is for Luke only.");
+    expect(improvements[0].status).toBe("open");
+  });
+  it("marks an entry done with a note, once; needs a write key", async () => {
+    keys[KEY_ID].scopes = ["read"];
+    expect((await call("mark_improvement_done", { id: ID, note: "PR #372" })).body.result.isError).toBe(true);
+    keys[KEY_ID].scopes = ["read", "write"];
+    expect((await call("mark_improvement_done", { id: ID, note: "" })).text).toBe("Say what was done in note.");
+    expect((await call("mark_improvement_done", { id: ID, note: "Fixed in PR #372" })).text).toBe("Marked done: Liv called MJ Work shifts Luke's");
+    expect(improvements[0]).toMatchObject({ status: "done", done_note: "Fixed in PR #372" });
+    expect((await call("mark_improvement_done", { id: ID, note: "again" })).text).toBe("No open entry with that id.");
+    expect((await call("list_improvements")).text).not.toContain("MJ Work");
+    expect((await call("list_improvements", { status: "done" })).text).toContain("Done: Fixed in PR #372");
+    expect(changes).toEqual([]); // not the person's data: nothing in the undo log
+  });
+  it("lets a coding assistant add an entry", async () => {
+    const { text } = await call("log_improvement", { kind: "bug", summary: "Undo bubble overlaps the input on small phones", priority: 1 });
+    expect(text).toMatch(/^Added to the improvement log \[/);
+    expect(improvements.at(-1)).toMatchObject({ kind: "bug", source: "assistant", priority: 1, reporter: LUKE });
   });
 });

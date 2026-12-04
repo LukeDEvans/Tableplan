@@ -19040,6 +19040,16 @@ body.has-mini-player .app-shell { padding-bottom: max(0px, calc(var(--mini-playe
   gap: 16px;
 }
 .ai-settings-row > div { flex: 1; }
+/* Settings › Assistant › Improvement log (owner only) */
+.liv-improve-section { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-subtle, #e5e7eb); }
+.liv-improve-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.liv-improve-row { padding: 10px; border-radius: 10px; background: var(--surface-muted, var(--surface)); border: 1px solid var(--border-subtle, #e5e7eb); }
+.liv-improve-row.is-closed { opacity: 0.65; }
+.liv-improve-meta { font-size: 0.75rem; color: var(--muted, var(--ink)); }
+.liv-improve-summary { font-weight: 600; margin-top: 2px; }
+.liv-improve-detail { font-size: 0.82rem; margin-top: 4px; color: var(--muted, var(--ink)); overflow-wrap: anywhere; }
+.liv-improve-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+.liv-improve-closed-head { margin: 8px 0 0; }
 
 /* Toggle switch */
 /* Legacy .toggle-switch markup, restyled to render identically to the house
