@@ -246,6 +246,10 @@ per-notification unbounded reads.
   runaway pause) read from `assistant_usage` (tokens + cost per call, never content).
   `netlify/functions/chat.js` is the fallback while the gateway beds in. Change the
   gateway or the tool registry → `npm run build:liv-assistant` (a test checks the bundle).
+- **Improvement log (2026-12-03):** the `log_improvement` tool (access `"log"`: no undo,
+  no confirmation) adds a row to `assistant_improvements` when something went wrong or
+  the person asks; the owner sees it in Settings › Assistant, and coding sessions read
+  and close entries through liv-mcp (`list_improvements`, `mark_improvement_done`).
 - Keys server-side only (`ANTHROPIC_API_KEY`). Prompt caching on the tools/system block.
 - Confirmation-first for outward or destructive actions; the model suggests, the
   user confirms. Context is passed as a `CURRENT CONTEXT` snapshot, not DB access.

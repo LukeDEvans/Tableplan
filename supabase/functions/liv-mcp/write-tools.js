@@ -548,6 +548,16 @@ export const WRITE_TOOLS = [
   { name: "add_trip", title: "Add trip", annotations: WRITE,
     description: "Add a trip to Explore (the household's shared trips).",
     inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: { type: "string" }, destination: { type: "string" }, start_date: dateP("YYYY-MM-DD."), end_date: dateP("YYYY-MM-DD."), status: { type: "string", enum: ["idea", "planning", "booked"] }, notes: { type: "string" } } } },
+  { name: "mark_improvement_done", title: "Mark improvement done", annotations: WRITE,
+    description: "Close an entry in Liv's improvement log (id from list_improvements) once its fix is merged — or dismiss it if it isn't worth doing. Say what was done in note (e.g. the PR). Luke only. Entries can't be deleted here.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["id", "note"], properties: {
+      id: { type: "string" }, note: { type: "string", description: "What was done, e.g. \"Fixed in PR #372\"." },
+      status: { type: "string", enum: ["done", "dismissed"], description: "Default done." } } } },
+  { name: "log_improvement", title: "Add to improvement log", annotations: WRITE,
+    description: "Add an entry to Liv's improvement log — something to fix or build later that you noticed while working with Liv. Luke only.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["kind", "summary"], properties: {
+      kind: { type: "string", enum: ["bug", "feature", "instructions", "eval"] }, summary: { type: "string", description: "One line." },
+      detail: { type: "string" }, priority: { type: "integer", minimum: 1, maximum: 3, description: "1 high – 3 low; default 2." } } } },
   { name: "list_recent_changes", title: "Recent changes", annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     description: "The last changes made through this connector, newest first, with ids for undo_change.",
     inputSchema: { type: "object", additionalProperties: false, properties: { limit: { type: "integer", minimum: 1, maximum: 30 } } } },
@@ -590,6 +600,25 @@ export async function runWriteTool(name, db, ctx, args, env) {
     const rows = await db.changes(Math.min(30, Math.max(1, Number(args.limit) || 10)));
     if (!rows?.length) return "No changes made through this connector yet.";
     return ["Recent changes (newest first):", ...rows.map((r) => `  - [${r.id}] ${r.created_at.slice(0, 16).replace("T", " ")} UTC · ${r.summary}${r.undone_at ? " (undone)" : r.undo ? "" : " (can't be undone)"}`)].join("\n");
+  }
+  if (name === "mark_improvement_done" || name === "log_improvement") {
+    // The improvement log isn't the person's data: no undo record (AI_ASSISTANT_DESIGN.md).
+    if (ctx.role !== "admin") return "The improvement log is for Luke only.";
+    if (name === "log_improvement") {
+      const kind = ["bug", "feature", "instructions", "eval"].includes(args.kind) ? args.kind : null;
+      const summary = clean(args.summary, 300);
+      if (!kind || summary.length < 3) return "Give a kind and a one-line summary.";
+      const priority = [1, 2, 3].includes(Number(args.priority)) ? Number(args.priority) : 2;
+      const row = await db.addImprovement({ kind, summary, detail: clean(args.detail, 2000) || null, priority, source: "assistant", reporter: ctx.userId });
+      return row?.id ? `Added to the improvement log [${row.id}]: ${summary}` : "Couldn't add it.";
+    }
+    const id = String(args.id || "");
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return "That isn't an improvement id (see list_improvements).";
+    const note = clean(args.note, 1000);
+    if (!note) return "Say what was done in note.";
+    const status = args.status === "dismissed" ? "dismissed" : "done";
+    const row = await db.closeImprovement(id, { status, note, at: env.now.toISOString() });
+    return row ? `Marked ${status}: ${row.summary}` : "No open entry with that id.";
   }
   if (name === "undo_change") {
     // No id: the latest change that can still be undone (not an undo itself).
