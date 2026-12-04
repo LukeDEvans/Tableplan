@@ -954,6 +954,15 @@ export async function mountDocumentPage(root, deps) {
     reload() { if (visible && !inSafe && ui.scope && ui.view === "library") load(); },
     // Opens the Safe directly (#documents/safe).
     openSafe: () => openSafe(),
+    // Opens the Safe and keeps these files there once it's unlocked (Taxes: past returns).
+    async openSafeWith(files) {
+      if (!safe) {
+        safeLoading ||= import("./ui.js").then((m) => m.mountDocuments(safeBox(), { ...deps, everyday: library }));
+        safe = await safeLoading;
+      }
+      safe.queueAdd(ui.scope, files);
+      await openSafe();
+    },
     hide() {
       visible = false;
       closeAddMenu();

@@ -19726,10 +19726,50 @@ async function taxesModule() {
         taxDocsCache = { at: Date.now(), files: await library.files(userGroup.id) };
       }
       return taxDocsCache.files.map((f) => ({ f, t: taxFormFromTags(f.tags) })).filter((x) => x.t && x.t.year === year)
-        .map(({ f, t }) => ({ form: t.form, issuer: String(f.name || "").split(" · ")[1] || "", year }));
+        .map(({ f, t }) => ({ id: f.id, form: t.form, issuer: String(f.name || "").split(" · ")[1] || "", year }));
+    };
+    // Reading a form (TAX_DESIGN.md steps 2 and 6): the words come off the PDF's text
+    // layer, or the phone's text recognition for a photo or scanned PDF; nothing is
+    // sent until taxes-ui masks it.
+    const textOf = async ({ bytes, mime }) => {
+      const recognize = async (blobs) => {
+        const t = recognizedText(await recognizeScanText(blobs));
+        if (!t || t.replace(/\s+/g, "").length < 20) throw new Error(isNativeApp() ? "no text could be read from it" : "open Taxes on your phone to read a scanned form");
+        return t;
+      };
+      if (/pdf/i.test(mime || "")) {
+        const { pdfText, pdfPageImages } = await import("./taxes/pdf-text.js");
+        const got = await pdfText(bytes);
+        if (!got.scanned) return got.text;
+        return recognize(await pdfPageImages(bytes));
+      }
+      return recognize([new Blob([bytes], { type: mime || "image/jpeg" })]);
+    };
+    const readForm = async (kind, text) => {
+      const res = await fetch(`${supabaseBaseUrl()}/functions/v1/tax-read`, {
+        method: "POST",
+        headers: { "content-type": "application/json", apikey: supabaseConfig().anonKey, authorization: `Bearer ${authSession?.access_token || ""}` },
+        body: JSON.stringify({ kind, text }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `reading failed (${res.status})`);
+      return data;
+    };
+    const readDoc = async (id) => {
+      const library = await everydayDocumentsLibrary();
+      const { bytes, mime } = await library.open(userGroup.id, id);
+      return { bytes, mime };
+    };
+    const keepInSafe = async (files) => {
+      try {
+        await showDocumentsApp();
+        if (!documentsUi?.openSafeWith) throw new Error("Document isn't ready.");
+        await documentsUi.openSafeWith(files);
+      } catch (e) { showMailToast(`Couldn't open the Safe: ${e?.message || "error"}`); }
     };
     taxesUi = createTaxesModule({
       escapeHtml, toast: (m) => showMailToast(m), store, taxDocs,
+      textOf, readForm, ...(canUseTaxes() ? { readDoc, keepInSafe } : {}),
       financeTotals: (year) => _finance.financeTaxTotals?.(year) || {},
       onChanged: () => { const b = document.querySelector(".fin-taxes-btn"); if (b && taxesUi) b.textContent = taxesUi.buttonText(); },
     });

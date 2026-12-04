@@ -14,20 +14,30 @@
 //
 // createTaxesModule(deps) → { openTaxes, buttonText, preload }
 // deps: { escapeHtml, toast, store: { load(year), save(year, row) }, financeTotals(year),
-//         taxDocs(year) → Promise<[{ form, issuer }]>, onChanged() }
+//         taxDocs(year) → Promise<[{ id, form, issuer }]>, onChanged(),
+//         readDoc(id) → { bytes, mime }, textOf({ bytes, mime }) → text (on the device),
+//         readForm(kind, maskedText) → { reading, confidence, notes }, keepInSafe([File]) }
+//
+// Reading (steps 2 and 6): forms already filed in Document › Taxes <year> are read
+// when the window opens (a few at a time; each once), and a past return can be
+// imported. Text is read on the device and masked before it goes to tax-read.
 
 import { computeReturns, computeOne } from "./return.js";
 import { UNKNOWN } from "./engine.js";
 import { householdInputs, openQuestions, setPath, getPath, NOT_COVERED_TEXT, FILING_CHOICES, OTHER_STATUSES, minnesotaFlags } from "./facts.js";
 import { expectedDocuments, checklist } from "./checklist.js";
 import { taxFormLabel } from "./tax-forms.js";
+import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
+import { maskText, hasUnmasked } from "./mask.js";
 
 export const currentTaxYear = (at = new Date()) => (at.getMonth() <= 3 ? at.getFullYear() - 1 : at.getFullYear());
 const money = (n) => `$${Math.round(Math.abs(Number(n) || 0)).toLocaleString("en-US")}`;
 const outcome = (n) => (n === UNKNOWN ? "—" : n >= 0 ? `${money(n)} back` : `${money(n)} owed`);
 
 export function createTaxesModule(deps) {
-  const { escapeHtml: esc, toast, store, financeTotals, taxDocs, onChanged } = deps;
+  const { escapeHtml: esc, toast, store, financeTotals, taxDocs, onChanged, readDoc, textOf, readForm, keepInSafe } = deps;
+  let reading = "";          // status line while Liv reads
+  let imported = null;       // { reading, file } after a past-return import
   const year = currentTaxYear();
   let row = null;            // { filing_status, facts, allocation, dismissed }
   let lastEstimate = null;   // for the button
@@ -111,6 +121,8 @@ export function createTaxesModule(deps) {
         : `<p class="tax-big">${esc(outcome(c?.total ?? UNKNOWN))}</p>
            <div class="tax-split"><span>Federal <b>${esc(outcome(fedNet))}</b></span><span>Minnesota <b>${esc(outcome(mnNet))}</b></span></div>`}
       ${compare}
+      ${reading ? `<p class="tax-note tax-reading">${esc(reading)}</p>` : ""}
+      ${lastYearFacts?.facts?.filedReturn ? (() => { const r = lastYearFacts.facts.filedReturn; const L = r.lines || {}; return `<p class="tax-note">Last year (${esc(String(r.taxYear || year - 1))}): income ${esc(money(L.agi))} · federal ${esc(L.refund ? `${money(L.refund)} back` : L.owed ? `${money(L.owed)} owed` : "even")}${r.minnesota ? ` · Minnesota ${esc(r.minnesota.refund ? `${money(r.minnesota.refund)} back` : r.minnesota.owed ? `${money(r.minnesota.owed)} owed` : "even")}` : ""}</p>`; })() : ""}
       ${q.length ? `<div class="tax-needs"><span class="tax-needs-h">Liv still needs</span><ul>${q.map((x) => `<li>${esc(x.text)}</li>`).join("")}</ul></div>` : ""}
       ${notCovered.length ? `<details class="tax-not-covered"><summary>Not worked out yet (${notCovered.length})</summary><ul>${notCovered.map((k) => `<li>${esc(NOT_COVERED_TEXT[k] || k)}</li>`).join("")}</ul><p class="tax-note">These would change the estimate when they apply. Liv lists them instead of leaving them out.</p></details>` : ""}
     </section>`;
@@ -120,7 +132,7 @@ export function createTaxesModule(deps) {
     const lastFacts = lastYearFacts?.facts || {};
     const expected = expectedDocuments({
       lastYearDocs: docs.last,
-      fromReturn: (lastFacts.w2s || []).map((w) => ({ form: "W-2", issuer: w.employer || "" })),
+      fromReturn: [...expectedFromReturn(lastFacts.filedReturn), ...(lastFacts.w2s || []).map((w) => ({ form: "W-2", issuer: w.employer || "" }))],
       dismissed: row.dismissed || [],
     });
     const today = new Date().toISOString().slice(0, 10);
@@ -154,6 +166,7 @@ export function createTaxesModule(deps) {
       <h3 class="tax-h">W-2s</h3>
       ${w2s.map((w, i) => `<div class="tax-card">
         <div class="tax-card-head"><select data-tax-path="w2s.${i}.owner">${owners.map(([id, l]) => `<option value="${id}"${(w.owner || "taxpayer") === id ? " selected" : ""}>${l}</option>`).join("")}</select>
+          ${w.liv ? `<em class="tax-src">${w.confidence === "high" ? "Read by Liv" : "Read by Liv — check it"}</em>` : ""}
           <button type="button" class="tax-x" data-tax-remove="w2s.${i}" aria-label="Remove this W-2">×</button></div>
         ${field(`w2s.${i}.employer`, "Employer", { type: "text" })}
         ${field(`w2s.${i}.wages`, "Wages (box 1)")}
@@ -184,6 +197,12 @@ export function createTaxesModule(deps) {
       ${field("mn.contributions529", "529 contributions", { sources })}
       ${field("estimatedPayments", "Federal estimated payments")}
       ${field("mn.mnEstimatedPayments", "Minnesota estimated payments")}
+    </section>
+    <section class="tax-section">
+      <h3 class="tax-h">Past returns</h3>
+      ${imported ? `<div class="tax-card"><p class="tax-note"><b>${esc(String(imported.reading.taxYear || "Past"))} return read.</b> Income ${esc(money(imported.reading.lines.agi))}; federal ${esc(imported.reading.lines.refund ? `${money(imported.reading.lines.refund)} back` : `${money(imported.reading.lines.owed)} owed`)}. Liv will expect forms from ${esc(String(expectedFromReturn(imported.reading).length))} payers.</p>
+        ${keepInSafe ? `<button type="button" class="secondary-btn tax-add" data-tax-safe>Keep the PDF in the Safe</button>` : ""}</div>` : ""}
+      <label class="secondary-btn tax-add tax-file">Import a past return<input type="file" accept="application/pdf,image/*" data-tax-import hidden></label>
     </section>
     <section class="tax-section">
       <h3 class="tax-h">About you</h3>
@@ -254,11 +273,74 @@ export function createTaxesModule(deps) {
       row = { ...row, facts: { ...(row.facts || {}), [key]: list } };
       scheduleSave(); render(); return;
     }
+    if (t.closest("[data-tax-safe]") && imported?.file) { const f = imported.file; imported = null; dialog.close(); keepInSafe?.([f]); return; }
     const dismiss = t.closest("[data-tax-dismiss]")?.dataset.taxDismiss;
     if (dismiss) {
       row = { ...row, dismissed: [...new Set([...(row.dismissed || []), dismiss])] };
       scheduleSave(); render();
     }
+  }
+
+  // Text on the device → masked → tax-read. Refuses to send anything still SSN-shaped.
+  async function readText(kind, text) {
+    const { text: masked } = maskText(text);
+    if (hasUnmasked(masked)) throw new Error("an ID number couldn't be hidden");
+    return readForm(kind, masked);
+  }
+
+  // Forms already filed for this year that Liv hasn't read: a few per opening, each once.
+  async function autoRead() {
+    if (!readDoc || !textOf || !readForm) return;
+    const done = new Set(row.facts?.readDocs || []);
+    const today = new Date().toISOString().slice(0, 10);
+    const todo = docs.now.filter((d) => d.id && READ_KINDS.includes(d.form) && !done.has(d.id) && row.facts?.readTries?.[d.id] !== today).slice(0, 5);
+    if (!todo.length) return;
+    let ok = 0;
+    for (const [i, d] of todo.entries()) {
+      reading = `Liv is reading ${todo.length > 1 ? `${i + 1} of ${todo.length} forms` : `your ${d.form}`}…`;
+      renderEstimate();
+      try {
+        const text = await textOf(await readDoc(d.id));
+        const out = await readText(d.form, text);
+        row = { ...row, facts: { ...readingToFacts(row.facts || {}, d.form, out, { docId: d.id }), readDocs: [...done, d.id] } };
+        done.add(d.id);
+        ok++;
+      } catch (e) {
+        // Couldn't read this one now (no text on a laptop, offline): try next time,
+        // but never more than once a day for the same file.
+        row = { ...row, facts: { ...(row.facts || {}), readTries: { ...(row.facts?.readTries || {}), [d.id]: new Date().toISOString().slice(0, 10) } } };
+        if (todo.length === 1) toast?.(`Liv couldn't read the ${d.form}: ${e?.message || "error"}`);
+      }
+    }
+    reading = "";
+    scheduleSave();
+    render();
+    if (ok) toast?.(ok === 1 ? "Liv read a tax form into your numbers. Check it." : `Liv read ${ok} tax forms into your numbers. Check them.`);
+  }
+
+  async function importPastReturn(file) {
+    if (!textOf || !readForm) return;
+    reading = "Liv is reading the return…";
+    renderEstimate();
+    try {
+      const text = await textOf({ bytes: new Uint8Array(await file.arrayBuffer()), mime: file.type || (/\.pdf$/i.test(file.name) ? "application/pdf" : "") });
+      const out = await readText("return", text);
+      const y = out.reading.taxYear;
+      if (y && y < year) {
+        const prior = (await store.load(y).catch(() => null)) || { filing_status: out.reading.filingStatus || "undecided", facts: {}, allocation: {}, dismissed: [] };
+        const summary = pastReturnSummary(out);
+        await store.save(y, { ...prior, filing_status: prior.filing_status === "undecided" && out.reading.filingStatus ? out.reading.filingStatus : prior.filing_status, facts: { ...(prior.facts || {}), ...summary } });
+        if (y === year - 1) lastYearFacts = { ...(prior || {}), facts: { ...(prior.facts || {}), ...summary } };
+      }
+      row = { ...row, facts: pastReturnToFacts(row.facts || {}, out) };
+      if (row.filing_status === "undecided" && (out.reading.filingStatus === "single" || out.reading.filingStatus === "hoh")) row = { ...row, filing_status: out.reading.filingStatus };
+      imported = { reading: out.reading, file };
+      scheduleSave();
+    } catch (e) {
+      toast?.(`Liv couldn't read that return: ${e?.message || "error"}`);
+    }
+    reading = "";
+    render();
   }
 
   async function openTaxes() {
@@ -268,7 +350,10 @@ export function createTaxesModule(deps) {
       dialog.setAttribute("aria-label", `Taxes ${year}`);
       dialog.innerHTML = `<header class="tax-top"><h2>Taxes ${year}</h2><button type="button" class="icon-btn tax-close" aria-label="Close">✕</button></header><div class="tax-body"><p class="tax-note">Loading…</p></div>`;
       dialog.addEventListener("input", (e) => { if (!e.target.matches?.("select, input[type=checkbox]")) onInput(e); });
-      dialog.addEventListener("change", (e) => { if (e.target.matches?.("select, input[type=checkbox]")) onInput(e); });
+      dialog.addEventListener("change", (e) => {
+        if (e.target.matches?.("[data-tax-import]")) { const f = e.target.files?.[0]; e.target.value = ""; if (f) importPastReturn(f); return; }
+        if (e.target.matches?.("select, input[type=checkbox]")) onInput(e);
+      });
       dialog.addEventListener("click", onClick);
       dialog.addEventListener("close", () => { clearTimeout(saveTimer); if (row) store.save(year, row).catch(() => {}); onChanged?.(); });
       document.body.appendChild(dialog);
@@ -282,6 +367,7 @@ export function createTaxesModule(deps) {
       docs = { now: now || [], last: last || [] };
       lastYearFacts = prior;
       render();
+      autoRead();
     } catch { /* the checklist waits for next time */ }
   }
 

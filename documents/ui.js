@@ -277,6 +277,8 @@ export async function mountDocuments(root, deps) {
     library.purgeExpired(scope).catch(() => {});
     await refresh(my);
     if (my !== gen) return;
+    // Files handed over before the Safe was open (Taxes' past-return import): added now.
+    if (pendingAdd.length && pendingAdd[0].scope === scope) { const files = pendingAdd.splice(0).map((p) => p.file); addFiles(files); }
     await checkBanners(my);
     if (my !== gen) return;
     draw();
@@ -849,6 +851,7 @@ export async function mountDocuments(root, deps) {
   // Tracked: leaving the page or the app going to the background mid-upload doesn't
   // cut the batch off; it finishes, then the store closes.
   const addFiles = (fileList) => track(() => addFilesNow(fileList));
+  let pendingAdd = []; // [{ scope, file }] waiting for the Safe to open
   async function addFilesNow(fileList) {
     const files = [...fileList];
     if (!files.length) return;
@@ -1290,6 +1293,8 @@ export async function mountDocuments(root, deps) {
   document.addEventListener("visibilitychange", onVisibility);
 
   return {
+    // Keep these files in the Safe of `scope` once it's open (after Face ID).
+    queueAdd(scope, files) { pendingAdd = [...files].map((file) => ({ scope, file })); },
     async show(scope, { kind = "household", title = "Documents" } = {}) {
       visible = true;
       if (scope !== ui.scope) {
