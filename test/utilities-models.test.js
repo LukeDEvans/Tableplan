@@ -159,11 +159,12 @@ describe("utilities menu", () => {
       expect(html).toContain(`<span class="utility-tile-label">${it.label}</span>`);
     }
   });
-  it("shows Shazam's official icon on the Shazam tile only", () => {
+  it("shows Shazam's official one-colour icon, in the theme's colour, on the Shazam tile only", () => {
     const html = utilityTilesHtml(visibleUtilityItems({ camera: true, shazam: true }));
-    expect((html.match(/is-brand/g) || []).length).toBe(1);
+    expect((html.match(/is-shazam/g) || []).length).toBe(1);
     expect(html).toContain(SHAZAM_ICON_SVG);
-    expect(SHAZAM_ICON_SVG).toContain('viewBox="50 50 100 100"');
+    expect(SHAZAM_ICON_SVG).toContain('viewBox="49 50 100 100"');
+    expect(SHAZAM_ICON_SVG).toContain('fill="currentColor"');
     expect(SHAZAM_ICON_SVG).not.toMatch(/<script|on\w+=/i);
   });
 });

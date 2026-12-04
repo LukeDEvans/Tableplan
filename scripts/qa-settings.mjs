@@ -217,7 +217,7 @@ const menuFor = async (p) => {
   await visit(p);
   await page.evaluate(() => document.getElementById("utilitiesBtn")?.click());
   await page.waitForTimeout(100);
-  const items = await page.evaluate(() => [...document.querySelectorAll("#appMenu > button")].filter((b) => !b.hidden).map((b) => b.textContent.trim()).filter((t) => !["User Profile", "Settings"].includes(t)));
+  const items = await page.evaluate(() => [...document.querySelectorAll("#appMenu > button")].filter((b) => !b.hidden).map((b) => b.textContent.trim()).filter((t) => !["User Profile", "Settings", "All settings"].includes(t)));
   await page.evaluate(() => document.getElementById("utilitiesBtn")?.click());
   return items;
 };

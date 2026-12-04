@@ -19344,7 +19344,15 @@ function bindUtilitiesMenuButton() {
     closeOtherMenus: () => closeFloatingMenus(),
     actions: {
       profile: () => elements.menuUserBtn.click(),
-      settings: () => elements.generalSettingsMenuBtn.click(),
+      // Settings holds the page's own settings (Luke, 2026-12-03): with any for this
+      // page the panel shows them, then "All settings"; with none it opens Settings.
+      settings: ({ showSettings } = {}) => {
+        const pageItems = [...elements.appMenu.querySelectorAll(":scope > button")]
+          .filter((b) => !b.hidden && b !== elements.generalSettingsMenuBtn && b !== elements.menuUserBtn);
+        if (pageItems.length && showSettings?.()) return "stay";
+        elements.generalSettingsMenuBtn.click();
+        return undefined;
+      },
       // Scan opens the scanner straight away (Luke, 2026-11-20); with no document
       // camera (the laptop, the web) it opens the photo picker instead.
       scan: () => (nativeDocumentScanner() ? openScanCamera() : elements.receiptScannerPhotoInput.click()),
@@ -19854,9 +19862,6 @@ function closeAppMenu() {
 function refreshToolsSettingsList() {
   updateSettingsMenuOptions();
   elements.menuUserBtn.hidden = true;
-  elements.generalSettingsMenuBtn.hidden = true;
-  const any = [...elements.appMenu.querySelectorAll(":scope > button")].some((b) => !b.hidden);
-  if (elements.utilitiesSettingsWrap) elements.utilitiesSettingsWrap.hidden = !any;
   if (elements.utilitiesSettingsTitle) {
     const page = elements.pageTitleText?.textContent?.trim();
     elements.utilitiesSettingsTitle.textContent = page && !elements.pageTitleWrap?.hidden ? page : "This page";
