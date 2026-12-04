@@ -28330,3 +28330,5 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .tax-check { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 0.85rem; }
 .tax-add { width: 100%; }
 .tax-foot { margin: 12px 0 0; font-size: 0.75rem; color: var(--muted, var(--ink)); }
+.tax-file { display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.tax-reading { font-weight: 700; }

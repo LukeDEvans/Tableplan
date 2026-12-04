@@ -6,6 +6,8 @@
 //     separate side by side, "Liv still needs", the IP PIN tip
 //   - the worked example (two W-2s, one child in daycare, mortgage, property tax)
 //     gives the tested numbers; the Finance button shows the estimate after closing
+//   - a past return (a PDF) is read on the device, its SSNs masked before sending,
+//     and the reading shows
 //   - fits 390 / 360 px with no sideways scroll, light and dark, no page errors
 // Usage: node scripts/qa-taxes.mjs [url] [screenshotDir]   (needs `npm run dev:local`)
 import { chromium } from "playwright";
@@ -23,6 +25,27 @@ async function launch() {
 let failures = 0;
 const check = (ok, msg) => { console.log(`  ${ok ? "✓" : "✗"} ${msg}`); if (!ok) failures++; };
 const shot = async (page, name, tag) => { if (OUT) await page.screenshot({ path: `${OUT}/${name}-${tag}.png` }); };
+
+
+// A one-page text PDF, written by hand (no PDF library in the repo).
+function textPdf(lines) {
+  const esc = (t) => t.replace(/[\\()]/g, (c) => `\\${c}`);
+  const stream = `BT /F1 11 Tf 50 750 Td 14 TL ${lines.map((l) => `(${esc(l)}) '`).join(" ")} ET`;
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let out = "%PDF-1.4\n";
+  const offs = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(out, "latin1");
+}
 
 async function run(browser, { width, height, dark }) {
   const tag = `${width}${dark ? "-dark" : ""}`;
@@ -80,6 +103,21 @@ async function run(browser, { width, height, dark }) {
   const noSide = await page.evaluate(() => { const d = document.querySelector(".taxes-dialog"); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1; });
   check(noSide, "no sideways scroll");
   await shot(page, "taxes-window", tag);
+
+  // Past-return import: the PDF's text is read on the device, the SSN is masked
+  // before the request, and the reading comes back into the screen.
+  let sent = "";
+  await page.route("**/functions/v1/tax-read", async (route) => {
+    sent = route.request().postData() || "";
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ confidence: "high", notes: "", reading: { taxYear: 2025, filingStatus: "mfj", taxpayerFirstName: "Luke", spouseFirstName: "Marijane", dependents: [], employers: ["Acme Corp", "Hennepin Healthcare"], payers: [{ form: "1099-INT", name: "SoFi" }], lines: { wages: 147000, taxableInterest: 480, ordinaryDividends: 0, qualifiedDividends: 0, capitalGain: 0, agi: 147480, deduction: 31500, taxableIncome: 115980, totalTax: 12100, withholding: 14000, refund: 1900, owed: 0 }, itemized: false, itemizedDetail: null, minnesota: { taxableIncome: 110000, tax: 6700, subtraction529: 3000, refund: 600, owed: 0 }, estimatedPayments: 0, appliedToNextYear: 0 } }) });
+  });
+  await page.setInputFiles("[data-tax-import]", { name: "2025 return.pdf", mimeType: "application/pdf", buffer: textPdf(["Form 1040 U.S. Individual Income Tax Return 2025", "Your social security number 123-45-6789", "Spouse 987-65-4321", "1a Wages 147,000", "11 Adjusted gross income 147,480", "34 Refund 1,900"]) });
+  await page.waitForSelector(".tax-section .tax-card .tax-note b", { timeout: 15000 }).catch(() => null);
+  const body = JSON.parse(sent || "{}");
+  check(body.kind === "return" && /Adjusted gross income 147,480/.test(body.text || ""), "the return's text was read on the device and sent");
+  check(!/123-45-6789|987-65-4321/.test(sent) && /SSN-1/.test(sent) && /SSN-2/.test(sent), "SSNs masked before sending");
+  const card = await page.textContent(".tax-section .tax-card:has(b)").catch(() => "");
+  check(/2025 return read/.test(card) && /\$147,480/.test(card) && /3 payers/.test(card), `the reading shows (${(card || "").replace(/\s+/g, " ").trim().slice(0, 90)})`);
   await page.click(".tax-close");
   await page.waitForTimeout(200);
   const btn = (await page.textContent(".fin-taxes-btn")).trim();

@@ -259,3 +259,6 @@ Byte uploads to R2 must use `bytesUploadFetch` (documents/storage.js), which pre
 decodes a Uint8Array body as text, so a binary PUT through the patched `fetch`
 arrives changed and fails the signed length. `createDocumentsStorage` does this by
 default; pass `putFetch` only in tests.
+
+## Hand-offs from other pages
+- `openSafeWith(files)` (documents/page.js) opens the Safe and, once it's unlocked, adds the files (ui.js `queueAdd`) — used by Taxes to keep an imported past return in the Safe (TAX_DESIGN.md).

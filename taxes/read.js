@@ -1,0 +1,157 @@
+// taxes/read.js — PURE: reading a tax form or a past return into facts
+// (TAX_DESIGN.md §2 #2 and #9; step 2 and 6).
+//
+// The text comes from the device (a PDF's text layer, or the phone's own text
+// recognition for a scan) and is masked (taxes/mask.js) before it leaves: the model
+// sees amounts and names, never SSNs or account numbers. The tax-read Supabase
+// function sends it to Claude with the prompt below and returns JSON; parseReading()
+// checks every value before anything is saved, and readingToFacts() merges it into
+// the year's facts, marking each value "read by Liv" for review.
+//
+// Used by the client (prompt-free: parse + merge) and bundled into
+// supabase/functions/tax-read (prompt + parse) — keep it dependency-free.
+
+export const READ_KINDS = Object.freeze(["W-2", "1099-INT", "1099-DIV", "1098", "return"]);
+
+const FORM_FIELDS = {
+  "W-2": `{"employer": "...", "employeeName": "first and last name as printed", "wages": 0, "fedWithheld": 0, "ssWages": 0, "medicareWages": 0, "medicareWithheld": 0, "dependentCareBenefits": 0, "state": "MN", "stateWages": 0, "stateWithheld": 0, "box12": [{"code": "DD", "amount": 0}]}  (wages = box 1, fedWithheld = box 2, ssWages = box 3, medicareWages = box 5, medicareWithheld = box 6, dependentCareBenefits = box 10, state = box 15, stateWages = box 16, stateWithheld = box 17)`,
+  "1099-INT": `{"payer": "...", "recipientName": "...", "amount": 0, "usBondInterest": 0, "withheld": 0, "taxExempt": 0}  (amount = box 1, usBondInterest = box 3, withheld = box 4, taxExempt = box 8)`,
+  "1099-DIV": `{"payer": "...", "recipientName": "...", "ordinary": 0, "qualified": 0, "capGainDist": 0, "withheld": 0}  (ordinary = box 1a, qualified = box 1b, capGainDist = box 2a, withheld = box 4)`,
+  "1098": `{"lender": "...", "borrowerName": "...", "mortgageInterest": 0, "balance": 0, "points": 0, "realEstateTax": 0}  (mortgageInterest = box 1, balance = box 2 outstanding principal, points = box 6, realEstateTax = box 10 when it says property tax; else 0)`,
+  "return": `{"taxYear": 2025, "filingStatus": "mfj|mfs|single|hoh|qss", "taxpayerFirstName": "...", "spouseFirstName": "..." or null, "dependents": [{"firstName": "...", "relationship": "...", "childTaxCredit": true}], "employers": ["..."], "payers": [{"form": "1099-INT|1099-DIV|1099-R|1099-B|SSA-1099", "name": "..."}], "lines": {"wages": 0, "taxableInterest": 0, "ordinaryDividends": 0, "qualifiedDividends": 0, "capitalGain": 0, "agi": 0, "deduction": 0, "itemized": false, "taxableIncome": 0, "totalTax": 0, "withholding": 0, "refund": 0, "owed": 0}, "itemizedDetail": {"mortgageInterest": 0, "realEstateTax": 0, "charity": 0, "medical": 0} or null, "minnesota": {"taxableIncome": 0, "tax": 0, "subtraction529": 0, "refund": 0, "owed": 0} or null, "estimatedPayments": 0, "appliedToNextYear": 0}`,
+};
+
+// The system prompt for one reading. `kind` is a READ_KINDS value.
+export function readPrompt(kind) {
+  if (!FORM_FIELDS[kind]) throw new Error(`tax-read: unknown kind ${kind}`);
+  const what = kind === "return"
+    ? "a filed US individual income tax return (Form 1040 and schedules, possibly with the Minnesota M1 and schedules)"
+    : `a tax form ${kind}`;
+  return [
+    `You read ${what} for a household's tax app. The text was read from a PDF or a photo, so columns may be out of order; use the box labels and numbers.`,
+    "Identification numbers were replaced with placeholders like SSN-1 or ACCOUNT-1; leave them out entirely.",
+    'Reply with ONLY valid JSON, no markdown: {"reading": {...}, "confidence": "high|medium|low", "notes": "short note about anything unclear, or empty"}',
+    `Shape: ${FORM_FIELDS[kind]}`,
+    "Amounts are plain numbers in dollars (no $ or commas). Use 0 when a box is blank. Use null for a name you can't find. Never guess an amount you can't see; mark confidence low instead.",
+  ].join("\n");
+}
+
+const MONEY_MAX = 50_000_000;
+const money = (v) => {
+  const n = typeof v === "string" ? Number(v.replace(/[$,\s]/g, "")) : Number(v);
+  return Number.isFinite(n) && Math.abs(n) <= MONEY_MAX ? Math.round(n * 100) / 100 : 0;
+};
+const text = (v, max = 80) => (typeof v === "string" ? v.replace(/\b(?:SSN|ROUTING|ACCOUNT)-\d+\b/g, "").replace(/\s+/g, " ").trim().slice(0, max) : "");
+const STATUSES = new Set(["mfj", "mfs", "single", "hoh", "qss"]);
+
+// The model's reply → { reading, confidence, notes } with every value checked, or null.
+export function parseReading(kind, reply) {
+  const m = String(reply || "").match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  let j;
+  try { j = JSON.parse(m[0]); } catch { return null; }
+  const r = j?.reading;
+  if (!r || typeof r !== "object") return null;
+  const confidence = ["high", "medium", "low"].includes(j.confidence) ? j.confidence : "low";
+  const notes = text(j.notes, 300);
+  let reading;
+  if (kind === "W-2") {
+    reading = {
+      employer: text(r.employer), employeeName: text(r.employeeName),
+      wages: money(r.wages), fedWithheld: money(r.fedWithheld), ssWages: money(r.ssWages),
+      medicareWages: money(r.medicareWages), medicareWithheld: money(r.medicareWithheld),
+      dependentCareBenefits: money(r.dependentCareBenefits), state: text(r.state, 2).toUpperCase(),
+      stateWages: money(r.stateWages), stateWithheld: money(r.stateWithheld),
+      box12: (Array.isArray(r.box12) ? r.box12 : []).slice(0, 8).map((b) => ({ code: text(b?.code, 2).toUpperCase(), amount: money(b?.amount) })).filter((b) => /^[A-Z]{1,2}$/.test(b.code)),
+    };
+  } else if (kind === "1099-INT") {
+    reading = { payer: text(r.payer), recipientName: text(r.recipientName), amount: money(r.amount), usBondInterest: money(r.usBondInterest), withheld: money(r.withheld), taxExempt: money(r.taxExempt) };
+  } else if (kind === "1099-DIV") {
+    reading = { payer: text(r.payer), recipientName: text(r.recipientName), ordinary: money(r.ordinary), qualified: money(r.qualified), capGainDist: money(r.capGainDist), withheld: money(r.withheld) };
+  } else if (kind === "1098") {
+    reading = { lender: text(r.lender), borrowerName: text(r.borrowerName), mortgageInterest: money(r.mortgageInterest), balance: money(r.balance), points: money(r.points), realEstateTax: money(r.realEstateTax) };
+  } else if (kind === "return") {
+    const year = Number(r.taxYear);
+    const L = r.lines || {};
+    reading = {
+      taxYear: Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : null,
+      filingStatus: STATUSES.has(r.filingStatus) ? r.filingStatus : null,
+      taxpayerFirstName: text(r.taxpayerFirstName, 40), spouseFirstName: text(r.spouseFirstName, 40),
+      dependents: (Array.isArray(r.dependents) ? r.dependents : []).slice(0, 12).map((d) => ({ firstName: text(d?.firstName, 40), relationship: text(d?.relationship, 30), childTaxCredit: d?.childTaxCredit === true })).filter((d) => d.firstName),
+      employers: (Array.isArray(r.employers) ? r.employers : []).map((e) => text(e)).filter(Boolean).slice(0, 10),
+      payers: (Array.isArray(r.payers) ? r.payers : []).map((p) => ({ form: text(p?.form, 10), name: text(p?.name) })).filter((p) => p.name && /^(1099-(INT|DIV|R|B|G|NEC)|SSA-1099)$/.test(p.form)).slice(0, 20),
+      lines: Object.fromEntries(["wages", "taxableInterest", "ordinaryDividends", "qualifiedDividends", "capitalGain", "agi", "deduction", "taxableIncome", "totalTax", "withholding", "refund", "owed"].map((k) => [k, money(L[k])])),
+      itemized: L.itemized === true,
+      itemizedDetail: r.itemizedDetail && typeof r.itemizedDetail === "object" ? { mortgageInterest: money(r.itemizedDetail.mortgageInterest), realEstateTax: money(r.itemizedDetail.realEstateTax), charity: money(r.itemizedDetail.charity), medical: money(r.itemizedDetail.medical) } : null,
+      minnesota: r.minnesota && typeof r.minnesota === "object" ? { taxableIncome: money(r.minnesota.taxableIncome), tax: money(r.minnesota.tax), subtraction529: money(r.minnesota.subtraction529), refund: money(r.minnesota.refund), owed: money(r.minnesota.owed) } : null,
+      estimatedPayments: money(r.estimatedPayments), appliedToNextYear: money(r.appliedToNextYear),
+    };
+  } else return null;
+  return { reading, confidence, notes };
+}
+
+// Whose form is it? Match the printed name to the first names on file.
+export function ownerFor(name, facts = {}) {
+  const n = String(name || "").toLowerCase();
+  const first = (x) => String(x || "").trim().toLowerCase().split(/\s+/)[0];
+  const t = first(facts.taxpayer?.name);
+  const s = first(facts.spouse?.name);
+  if (s && n.split(/\s+/).includes(s) && !(t && n.split(/\s+/).includes(t))) return "spouse";
+  return "taxpayer";
+}
+
+// Merge one reading of a filed document into the year's facts. Each item carries
+// `doc` (the Document file id) so a re-read replaces it instead of adding a copy, and
+// `liv: true` + confidence so the screen can say "read by Liv — check it".
+export function readingToFacts(facts = {}, kind, { reading, confidence }, { docId } = {}) {
+  const f = { ...facts };
+  const mark = { doc: docId || "", liv: true, confidence };
+  const upsert = (key, item) => {
+    const list = [...(f[key] || [])];
+    const i = docId ? list.findIndex((x) => x.doc === docId) : -1;
+    if (i >= 0) list[i] = { ...list[i], ...item, ...mark, edited: undefined }; else list.push({ ...item, ...mark });
+    f[key] = list;
+  };
+  if (kind === "W-2") {
+    upsert("w2s", { owner: ownerFor(reading.employeeName, f), employer: reading.employer, wages: reading.wages, fedWithheld: reading.fedWithheld, stateWithheld: reading.state && reading.state !== "MN" ? 0 : reading.stateWithheld, medicareWages: reading.medicareWages, medicareWithheld: reading.medicareWithheld, dependentCareBenefits: reading.dependentCareBenefits || undefined });
+  } else if (kind === "1099-INT") {
+    upsert("interest", { owner: ownerFor(reading.recipientName, f), payer: reading.payer, amount: reading.amount, withheld: reading.withheld, taxExempt: reading.taxExempt });
+    if (reading.usBondInterest) f.mn = { ...(f.mn || {}), usBondInterest: Math.round(((f.mn?.usBondInterest || 0) + reading.usBondInterest) * 100) / 100 };
+  } else if (kind === "1099-DIV") {
+    upsert("dividends", { owner: ownerFor(reading.recipientName, f), payer: reading.payer, ordinary: reading.ordinary, qualified: reading.qualified, capGainDist: reading.capGainDist, withheld: reading.withheld });
+  } else if (kind === "1098") {
+    // Mortgage interest is one number in the facts; a lender's 1098 sets it unless typed.
+    const typed = f.itemized?.mortgageInterestTyped;
+    if (!typed) f.itemized = { ...(f.itemized || {}), mortgageInterest: reading.mortgageInterest, mortgageBalance: reading.balance, ...(reading.realEstateTax ? { realEstateTax: reading.realEstateTax } : {}) };
+    f.read1098 = { ...mark, lender: reading.lender };
+  }
+  return f;
+}
+
+// A past return → what it tells next year: the people, who to expect forms from,
+// and a summary kept for the year-over-year check. Doesn't overwrite typed answers.
+export function pastReturnToFacts(nextYearFacts = {}, { reading }) {
+  const f = { ...nextYearFacts };
+  if (!f.taxpayer?.name && reading.taxpayerFirstName) f.taxpayer = { ...(f.taxpayer || {}), name: reading.taxpayerFirstName };
+  if (!f.spouse?.name && reading.spouseFirstName) f.spouse = { ...(f.spouse || {}), name: reading.spouseFirstName };
+  if (!(f.dependents || []).length && reading.dependents.length) {
+    f.dependents = reading.dependents.map((d) => ({ name: d.firstName, under17: d.childTaxCredit, fromReturn: true }));
+  }
+  return f;
+}
+
+// The summary row for the return's own year (kept for comparisons and the checklist).
+export function pastReturnSummary({ reading, confidence }, { docId } = {}) {
+  return {
+    filedReturn: { ...reading, confidence, doc: docId || "" },
+    w2s: reading.employers.map((employer) => ({ employer, fromReturn: true })),
+  };
+}
+
+// Expected forms for next year from a past return's employers and payers.
+export function expectedFromReturn(reading) {
+  return [
+    ...(reading?.employers || []).map((e) => ({ form: "W-2", issuer: e })),
+    ...(reading?.payers || []).map((p) => ({ form: p.form === "SSA-1099" ? "1099-SSA" : p.form, issuer: p.name })),
+  ];
+}
