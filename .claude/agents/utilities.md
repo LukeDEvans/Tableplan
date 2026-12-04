@@ -24,7 +24,7 @@ the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.
 - **The Liv button** (Luke's drawing, traced to a theme-coloured vector) replaces Settings'
   corner: **tap = Chat with Liv, hold = talk**; the speech marks pulse while listening.
   The tools button is tap only.
-- **Tools open as a grid**, tiles four to a row: an icon with a small label under it.
+- **Tools open as a grid**, tiles three to a row (changed from four, 2026-12-03, for thumb reach): an icon with a small label under it.
   Chat with Liv is no longer in the list.
 
 ## Decisions (Luke, 2026-11-19 — follow, don't reopen)
