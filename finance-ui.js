@@ -303,7 +303,7 @@ export function parseFinAmount(str) {
 // (payday dots / bill display); state-sync calls invalidateFinanceLabeled.
 // ══════════════════════════════════════════════════════════════════════════
 export function createFinanceModule(deps) {
-  const { state, elements, persist, createId, escapeHtml, showMailToast, recordDeletion, callNetlifyFunction, trackUsage, dateKeyFromDate, setPageNotifCount, setWeekToolsMode, closeWeekJumpMenu, getCurrentProfileMember, renderContextSettingsDialog, openContextSettingsDialog, prepareScanImage, fileToDataUrl, getActiveAppArea, getSupabaseClient, getAuthSession, getContextSettingsKind, getFinanceStoreGroupId, getFinanceScope, canMoveFinanceAccounts, reloadFinanceAfterMove, openHouseholdFinance, fetchSupabaseJson, writeSupabaseJson, canUseFinanceStore, receiptsForFinance, importFinanceInboxReceipts, linkReceiptToFinanceTxn, setReceiptLineCategories, setReceiptLineReturnedIn, clearReceiptReturnedIn, openReceiptDetail, viewReceiptSource, queueReceiptFile, onFinanceCountChanged, memberName, currentViewKey, householdMemberList } = deps;
+  const { state, elements, persist, createId, escapeHtml, showMailToast, recordDeletion, callNetlifyFunction, trackUsage, dateKeyFromDate, setPageNotifCount, setWeekToolsMode, closeWeekJumpMenu, getCurrentProfileMember, renderContextSettingsDialog, openContextSettingsDialog, prepareScanImage, fileToDataUrl, getActiveAppArea, getSupabaseClient, getAuthSession, getContextSettingsKind, getFinanceStoreGroupId, getFinanceScope, canMoveFinanceAccounts, reloadFinanceAfterMove, openHouseholdFinance, fetchSupabaseJson, writeSupabaseJson, canUseFinanceStore, receiptsForFinance, importFinanceInboxReceipts, linkReceiptToFinanceTxn, setReceiptLineCategories, setReceiptLineReturnedIn, clearReceiptReturnedIn, openReceiptDetail, viewReceiptSource, queueReceiptFile, onFinanceCountChanged, memberName, currentViewKey, householdMemberList, openTaxes, taxesButtonText } = deps;
 
 // Download the viewed month's transactions as CSV (real app — blob download is
 // fine here; this is not an artifact/sandbox).
@@ -2277,6 +2277,11 @@ function financeReviewGroups() {
   return financeUnlabeledByMerchant(financeDeckWindow(financeLabeledTxns()));
 }
 
+// Taxes (TAX_DESIGN.md §2 #8, Luke 2026-12-04): search became a square magnifier
+// button; the space it freed holds the Taxes button. The box opens on a tap and stays
+// while it has text.
+const FIN_SEARCH_SVG = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><line x1="16" y1="16" x2="20.5" y2="20.5"/></svg>`;
+let financeSearchOpen = false;
 const FIN_FILTER_SVG = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5h17l-6.5 7.5V19l-4 1.8v-8.3Z"/></svg>`;
 
 function finFilterDateLabel(ymd) {
@@ -5261,7 +5266,10 @@ function renderFinancePage() {
   const txnsCard = showOnboard ? "" : `
     <div class="fin-txns" data-fin-card="txns">
       <div class="fin-txn-tools${financeToolsTucked ? " is-tucked" : ""}" data-fin-tools>
-        <input type="search" class="fin-item-name fin-txn-search" placeholder="Search" value="${escapeHtml(f.q)}" data-fin-edit="txn-filter-q" aria-label="Search transactions" />
+        ${financeSearchOpen || f.q
+          ? `<input type="search" class="fin-item-name fin-txn-search" placeholder="Search" value="${escapeHtml(f.q)}" data-fin-edit="txn-filter-q" aria-label="Search transactions" />`
+          : (typeof openTaxes === "function" ? `<button class="secondary-btn fin-taxes-btn" type="button" data-fin-action="open-taxes" aria-label="Taxes">${escapeHtml(taxesButtonText?.() || `Taxes ${new Date().getFullYear() - (new Date().getMonth() <= 3 ? 1 : 0)}`)}</button>` : `<span class="fin-taxes-spacer"></span>`)}
+        <button class="icon-btn fin-head-btn${financeSearchOpen || f.q ? " is-active" : ""}" type="button" data-fin-action="txn-search-toggle" aria-label="${financeSearchOpen || f.q ? "Close search" : "Search transactions"}" title="Search">${FIN_SEARCH_SVG}</button>
         <button class="icon-btn fin-head-btn" type="button" data-fin-action="manual-txn-open" aria-label="Add transaction" title="Add a transaction"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
         <button class="icon-btn fin-head-btn${filterActive ? " is-active" : ""}" type="button" data-fin-action="txn-filter-open" aria-label="${filterActive ? "Filter and sort (on)" : "Filter and sort"}" title="Filter and sort">${FIN_FILTER_SVG}${filterActive ? `<span class="fin-head-btn-dot" aria-hidden="true"></span>` : ""}</button>
         ${notifBell}
@@ -6338,6 +6346,19 @@ function onFinanceGridClick(e) {
     return;
   }
   if (action === "close-txn-detail") { financeDetailTxnId = null; financeRenamingTxnId = null; financeRenameDraft = null; renderFinancePage(); return; }
+  if (action === "open-taxes") { openTaxes?.(); return; }
+  if (action === "txn-search-toggle") {
+    const f = financeTxnFilter;
+    if (financeSearchOpen || f.q) {
+      financeSearchOpen = false;
+      if (f.q) { f.q = ""; }
+    } else {
+      financeSearchOpen = true;
+    }
+    renderFinancePage();
+    if (financeSearchOpen) requestAnimationFrame(() => document.querySelector(".fin-txn-tools .fin-txn-search")?.focus());
+    return;
+  }
   if (action === "txn-filter-open") { openFinanceTxnFilter(); return; }
   if (action === "manual-txn-open") { openManualTxnForm(null); return; }
   if (action === "manual-txn-edit") {
@@ -6949,5 +6970,10 @@ function refreshFinanceSettingsIfOpen() {
   function getFinanceViewMonth() { return financeViewMonth; }
   function getFinanceLinkStatus() { return financeLinkStatus; }
 
-  return { financeAccountChoices, financeRememberItemCategories, openFinanceSettingsPanel, financePersonalAccountsAvailable, financeGroceryPace, financeMonthGlance, financePaydays, financeReturnReminders: () => returnReminderInstances(financeReceiptList()), financeReceiptInfo, financeToCategorizeCount, financeTripSpend, financeTagTrip, onFinanceScopeChanged, financeAssistantTxns, purgeLocalFinanceTxnStore, financeExportTransactions, checkFinanceLinkStatus, financeAlertPref, financeCurrentMonthKey, financePaydaysInRange, formatFinMoney, invalidateFinanceLabeled, jumpToFinanceMonth, navigateFinanceMonth, onFinanceGridChange, onFinanceGridClick, refreshFinanceLive, refreshFinanceSettingsIfOpen, renderFinanceAccountsPanel, renderFinanceMonthMenu, renderFinancePage, showFinAcctMenu, onEnterFinancePage, refreshFinanceInboxReceipts, resetFinanceViewMonth, getFinanceViewMonth, getFinanceLinkStatus };
+  // This year's tax-tagged totals for the Taxes screen (childcare, donations, 529, medical).
+  function financeTaxTotals(year) {
+    const txns = financeLabeledTxns().map((t) => ({ ...t, name: t.displayName || t.description || "" }));
+    return taxYearSummary(txns, { year, picked: state.financeTxnTax || {}, categoryNameOf: (t) => { const l = t.label === "split" ? (t.split?.[0]?.label || "") : (t.label || ""); return l.startsWith("cat:") ? financeTxnLabelName(l) : ""; } }).totals;
+  }
+  return { financeTaxTotals, financeAccountChoices, financeRememberItemCategories, openFinanceSettingsPanel, financePersonalAccountsAvailable, financeGroceryPace, financeMonthGlance, financePaydays, financeReturnReminders: () => returnReminderInstances(financeReceiptList()), financeReceiptInfo, financeToCategorizeCount, financeTripSpend, financeTagTrip, onFinanceScopeChanged, financeAssistantTxns, purgeLocalFinanceTxnStore, financeExportTransactions, checkFinanceLinkStatus, financeAlertPref, financeCurrentMonthKey, financePaydaysInRange, formatFinMoney, invalidateFinanceLabeled, jumpToFinanceMonth, navigateFinanceMonth, onFinanceGridChange, onFinanceGridClick, refreshFinanceLive, refreshFinanceSettingsIfOpen, renderFinanceAccountsPanel, renderFinanceMonthMenu, renderFinancePage, showFinAcctMenu, onEnterFinancePage, refreshFinanceInboxReceipts, resetFinanceViewMonth, getFinanceViewMonth, getFinanceLinkStatus };
 }

@@ -1,0 +1,289 @@
+// taxes/taxes-ui.js — the Taxes screen (TAX_DESIGN.md §2 #5–#8; step 5).
+//
+// Opens from the Taxes button on Finance › Transactions. One window:
+//   • How you're filing — Jointly · Separately · Not sure yet (· Other)
+//   • The estimate — refund or owed, federal and Minnesota, and joint vs separate
+//     side by side (always both; Luke 2026-12-04)
+//   • What Liv still needs, and what it doesn't work out yet (behind an (i))
+//   • Still waiting on — the tax forms this year should bring (taxes/checklist.js)
+//   • Your numbers — W-2s, dependents, mortgage, property tax, gifts, 529, daycare;
+//     values Liv took from Finance say so and can be typed over
+//
+// Data: the household's tax_years row (scope, year) through deps.store; nothing in
+// tableplan_states. Saves are debounced; nothing polls.
+//
+// createTaxesModule(deps) → { openTaxes, buttonText, preload }
+// deps: { escapeHtml, toast, store: { load(year), save(year, row) }, financeTotals(year),
+//         taxDocs(year) → Promise<[{ form, issuer }]>, onChanged() }
+
+import { computeReturns, computeOne } from "./return.js";
+import { UNKNOWN } from "./engine.js";
+import { householdInputs, openQuestions, setPath, getPath, NOT_COVERED_TEXT, FILING_CHOICES, OTHER_STATUSES, minnesotaFlags } from "./facts.js";
+import { expectedDocuments, checklist } from "./checklist.js";
+import { taxFormLabel } from "./tax-forms.js";
+
+export const currentTaxYear = (at = new Date()) => (at.getMonth() <= 3 ? at.getFullYear() - 1 : at.getFullYear());
+const money = (n) => `$${Math.round(Math.abs(Number(n) || 0)).toLocaleString("en-US")}`;
+const outcome = (n) => (n === UNKNOWN ? "—" : n >= 0 ? `${money(n)} back` : `${money(n)} owed`);
+
+export function createTaxesModule(deps) {
+  const { escapeHtml: esc, toast, store, financeTotals, taxDocs, onChanged } = deps;
+  const year = currentTaxYear();
+  let row = null;            // { filing_status, facts, allocation, dismissed }
+  let lastEstimate = null;   // for the button
+  let dialog = null;
+  let saveTimer = 0;
+  let docs = { now: [], last: [] };
+  let lastYearFacts = null;
+
+  async function load() {
+    try { row = (await store.load(year)) || null; } catch { row = null; }
+    row ||= { filing_status: "undecided", facts: {}, allocation: {}, dismissed: [] };
+    return row;
+  }
+
+  // The returns for what's known now.
+  function estimate() {
+    const totals = (() => { try { return financeTotals(year) || {}; } catch { return {}; } })();
+    const status = row.filing_status;
+    const { inputs, sources } = householdInputs(row.facts, { financeTotals: totals, filingStatus: status === "undecided" ? "mfj" : status });
+    inputs.mn.unsupported = minnesotaFlags(inputs);
+    let result;
+    if (status === "single" || status === "hoh") {
+      const one = computeOne({ ...inputs, filingStatus: status });
+      result = { chosen: one, chosenStatus: status, joint: null, separate: null };
+    } else {
+      result = computeReturns({ ...inputs, filingStatus: "mfj" }, { status, allocation: row.allocation || {} });
+    }
+    lastEstimate = result.chosen?.total ?? UNKNOWN;
+    return { result, sources, totals };
+  }
+
+  function buttonText() {
+    if (!row) return `Taxes ${year}`;
+    if (!(row.facts?.w2s || []).length || lastEstimate === null || lastEstimate === UNKNOWN) return `Taxes ${year}`;
+    return `Taxes ${year} · ≈ ${outcome(lastEstimate)}`;
+  }
+
+  async function preload() {
+    await load();
+    estimate();
+    onChanged?.();
+  }
+
+  function scheduleSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      try { await store.save(year, row); } catch (e) { toast?.(`Couldn't save: ${e?.message || "error"}`); }
+    }, 700);
+  }
+
+  // ---- rendering -------------------------------------------------------------------
+
+  function filingHtml() {
+    const s = row.filing_status;
+    const btn = (c) => `<button type="button" class="tax-seg-btn${s === c.id ? " is-on" : ""}" data-tax-status="${c.id}">${esc(c.label)}</button>`;
+    const other = OTHER_STATUSES.some((o) => o.id === s);
+    return `<section class="tax-section">
+      <h3 class="tax-h">How you're filing</h3>
+      <div class="tax-seg" role="group" aria-label="Filing status">${FILING_CHOICES.map(btn).join("")}<button type="button" class="tax-seg-btn${other ? " is-on" : ""}" data-tax-status="other">${other ? esc(OTHER_STATUSES.find((o) => o.id === s).label) : "Other"}</button></div>
+      ${other || s === "other" ? `<div class="tax-seg tax-seg-sub">${OTHER_STATUSES.map(btn).join("")}</div>` : ""}
+    </section>`;
+  }
+
+  function estimateHtml({ result }) {
+    const c = result.chosen;
+    const q = openQuestions(row.facts, { filingStatus: row.filing_status, married: !["single", "hoh"].includes(row.filing_status) });
+    const fedNet = c?.federal?.net ?? UNKNOWN;
+    const mnNet = c?.minnesota?.net ?? UNKNOWN;
+    const compare = result.joint && result.separate && result.difference !== UNKNOWN ? `
+      <div class="tax-compare">
+        <div class="tax-compare-cell${result.better === "mfj" ? " is-better" : ""}"><span>Jointly</span><b>${esc(outcome(result.joint.total))}</b></div>
+        <div class="tax-compare-cell${result.better === "mfs" ? " is-better" : ""}"><span>Separately</span><b>${esc(outcome(result.separate.total))}</b></div>
+      </div>
+      <p class="tax-note">${result.difference === 0 ? "Both come out the same." : `Filing ${result.better === "mfj" ? "jointly" : "separately"} is ${esc(money(result.difference))} better.`}</p>` : "";
+    const notCovered = [...new Set([...(c?.federal?.notCovered || []), ...(c?.minnesota?.notCovered || [])])];
+    const label = row.filing_status === "undecided" && result.better ? (result.better === "mfj" ? " (jointly)" : " (separately)") : "";
+    return `<section class="tax-section tax-estimate">
+      <h3 class="tax-h">Estimate${esc(label)}</h3>
+      ${q.length && !(row.facts?.w2s || []).length
+        ? `<p class="tax-big tax-big-empty">Add your W-2s below to see an estimate.</p>`
+        : `<p class="tax-big">${esc(outcome(c?.total ?? UNKNOWN))}</p>
+           <div class="tax-split"><span>Federal <b>${esc(outcome(fedNet))}</b></span><span>Minnesota <b>${esc(outcome(mnNet))}</b></span></div>`}
+      ${compare}
+      ${q.length ? `<div class="tax-needs"><span class="tax-needs-h">Liv still needs</span><ul>${q.map((x) => `<li>${esc(x.text)}</li>`).join("")}</ul></div>` : ""}
+      ${notCovered.length ? `<details class="tax-not-covered"><summary>Not worked out yet (${notCovered.length})</summary><ul>${notCovered.map((k) => `<li>${esc(NOT_COVERED_TEXT[k] || k)}</li>`).join("")}</ul><p class="tax-note">These would change the estimate when they apply. Liv lists them instead of leaving them out.</p></details>` : ""}
+    </section>`;
+  }
+
+  function waitingHtml() {
+    const lastFacts = lastYearFacts?.facts || {};
+    const expected = expectedDocuments({
+      lastYearDocs: docs.last,
+      fromReturn: (lastFacts.w2s || []).map((w) => ({ form: "W-2", issuer: w.employer || "" })),
+      dismissed: row.dismissed || [],
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    const list = checklist(expected, docs.now, { taxYear: year, today });
+    if (!expected.length && !docs.now.length) return `<section class="tax-section"><h3 class="tax-h">Tax forms</h3><p class="tax-note">Scan or email any W-2, 1099 or 1098 and Liv files it in Document › Taxes ${year}. Next year Liv will know what to expect from this year's forms.</p></section>`;
+    return `<section class="tax-section">
+      <h3 class="tax-h">Tax forms</h3>
+      ${list.waiting.length ? `<ul class="tax-list">${list.waiting.map((w) => `<li class="tax-row${w.late ? " is-late" : ""}"><span>${esc(taxFormLabel(w.form))}${w.issuer ? ` · ${esc(w.issuer)}` : ""}</span><span class="tax-row-end">${w.maybe ? "maybe" : w.late ? "late" : `by ${esc(w.by.slice(5).replace("-", "/"))}`}<button type="button" class="tax-x" data-tax-dismiss="${esc(w.key)}" aria-label="Not this year">×</button></span></li>`).join("")}</ul>` : ""}
+      ${list.arrived.length + list.extra.length ? `<ul class="tax-list is-done">${[...list.arrived.map((a) => a.file), ...list.extra].map((f) => `<li class="tax-row"><span>✓ ${esc(taxFormLabel(f.form))}${f.issuer ? ` · ${esc(f.issuer)}` : ""}</span></li>`).join("")}</ul>` : ""}
+    </section>`;
+  }
+
+  const field = (path, label, { sources = {}, type = "money" } = {}) => {
+    const v = getPath(row.facts, path);
+    const fromFinance = sources[path] === "finance";
+    return `<label class="tax-field"><span>${esc(label)}${fromFinance ? ` <em class="tax-src">from Finance</em>` : ""}</span>
+      <input type="${type === "text" ? "text" : "number"}" inputmode="${type === "text" ? "text" : "decimal"}" data-tax-path="${esc(path)}" value="${v == null ? "" : esc(String(v))}" placeholder="${fromFinance ? esc(String(sourcesValue(path))) : ""}"></label>`;
+  };
+  let financeCache = {};
+  const sourcesValue = (path) => ({ "itemized.charityCash": financeCache.donation, "itemized.medical": financeCache.medical, dependentCareExpenses: financeCache.childcare, "mn.contributions529": financeCache["529"] }[path] ?? "");
+
+  const check = (path, label) => `<label class="tax-check"><input type="checkbox" class="live-toggle" data-tax-path="${esc(path)}"${getPath(row.facts, path) ? " checked" : ""}><span>${esc(label)}</span></label>`;
+
+  function numbersHtml({ sources }) {
+    const f = row.facts || {};
+    const married = !["single", "hoh"].includes(row.filing_status);
+    const owners = married ? [["taxpayer", "You"], ["spouse", "Spouse"]] : [["taxpayer", "You"]];
+    const w2s = f.w2s || [];
+    const deps = f.dependents || [];
+    return `<section class="tax-section">
+      <h3 class="tax-h">W-2s</h3>
+      ${w2s.map((w, i) => `<div class="tax-card">
+        <div class="tax-card-head"><select data-tax-path="w2s.${i}.owner">${owners.map(([id, l]) => `<option value="${id}"${(w.owner || "taxpayer") === id ? " selected" : ""}>${l}</option>`).join("")}</select>
+          <button type="button" class="tax-x" data-tax-remove="w2s.${i}" aria-label="Remove this W-2">×</button></div>
+        ${field(`w2s.${i}.employer`, "Employer", { type: "text" })}
+        ${field(`w2s.${i}.wages`, "Wages (box 1)")}
+        ${field(`w2s.${i}.fedWithheld`, "Federal tax withheld (box 2)")}
+        ${field(`w2s.${i}.stateWithheld`, "Minnesota tax withheld (box 17)")}
+        ${field(`w2s.${i}.dependentCareBenefits`, "Dependent care benefits (box 10)")}
+      </div>`).join("")}
+      <button type="button" class="secondary-btn tax-add" data-tax-add="w2s">Add a W-2</button>
+      ${married && !w2s.some((w) => w.owner === "spouse") ? check("spouseNoW2", "My spouse had no W-2") : ""}
+    </section>
+    <section class="tax-section">
+      <h3 class="tax-h">Dependents</h3>
+      ${deps.map((d, i) => `<div class="tax-card">
+        <div class="tax-card-head">${field(`dependents.${i}.name`, "Name", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="dependents.${i}" aria-label="Remove">×</button></div>
+        ${check(`dependents.${i}.under17`, "Under 17 at the end of the year")}
+        ${check(`dependents.${i}.daycare`, "Paid for daycare or childcare")}
+      </div>`).join("")}
+      <button type="button" class="secondary-btn tax-add" data-tax-add="dependents">Add a dependent</button>
+      ${!deps.length ? check("dependentsConfirmed", "No dependents this year") : ""}
+    </section>
+    <section class="tax-section">
+      <h3 class="tax-h">Home, gifts and savings</h3>
+      ${field("itemized.mortgageInterest", "Mortgage interest (1098 box 1)", { sources })}
+      ${field("itemized.realEstateTax", "Property tax paid", { sources })}
+      ${field("itemized.charityCash", "Charitable gifts", { sources })}
+      ${field("itemized.medical", "Medical costs not covered by insurance", { sources })}
+      ${deps.some((d) => d.daycare) ? field("dependentCareExpenses", "Daycare and childcare paid", { sources }) : ""}
+      ${field("mn.contributions529", "529 contributions", { sources })}
+      ${field("estimatedPayments", "Federal estimated payments")}
+      ${field("mn.mnEstimatedPayments", "Minnesota estimated payments")}
+    </section>
+    <section class="tax-section">
+      <h3 class="tax-h">About you</h3>
+      ${check("taxpayer.age65", "I'm 65 or older")}
+      ${married ? check("spouse.age65", "My spouse is 65 or older") : ""}
+    </section>`;
+  }
+
+  function ipPinHtml() {
+    if ((row.dismissed || []).includes("ippin")) return "";
+    return `<section class="tax-section tax-tip"><p>Get an IRS Identity Protection PIN for each of you: without it, no one else can e-file a return with your Social Security number. <a href="https://www.irs.gov/ippin" target="_blank" rel="noopener">irs.gov/ippin</a></p><button type="button" class="tax-x" data-tax-dismiss="ippin" aria-label="Done">×</button></section>`;
+  }
+
+  function render() {
+    if (!dialog) return;
+    const est = estimate();
+    financeCache = est.totals;
+    dialog.querySelector(".tax-body").innerHTML = `${filingHtml()}${estimateHtml(est)}${ipPinHtml()}${waitingHtml()}${numbersHtml(est)}
+      <p class="tax-foot">An estimate from what's here, for ${year}. Liv prepares returns; it isn't tax advice.</p>`;
+    onChanged?.();
+  }
+
+  // Only the estimate redraws while typing, so the box being typed in keeps its focus.
+  function renderEstimate() {
+    const el = dialog?.querySelector(".tax-estimate");
+    if (!el) return;
+    const est = estimate();
+    el.outerHTML = estimateHtml(est);
+    onChanged?.();
+  }
+
+  function update(path, value, { full = false } = {}) {
+    row = { ...row, facts: setPath(row.facts || {}, path, value) };
+    scheduleSave();
+    full ? render() : renderEstimate();
+  }
+
+  function onInput(e) {
+    const el = e.target.closest?.("[data-tax-path]");
+    if (!el) return;
+    const path = el.dataset.taxPath;
+    if (el.type === "checkbox") return update(path, el.checked, { full: true });
+    if (el.tagName === "SELECT") return update(path, el.value, { full: true });
+    const v = el.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value;
+    update(path, v);
+  }
+
+  function onClick(e) {
+    const t = e.target;
+    if (t.closest(".tax-close")) { dialog.close(); return; }
+    const status = t.closest("[data-tax-status]")?.dataset.taxStatus;
+    if (status) {
+      row = { ...row, filing_status: status === "other" ? (OTHER_STATUSES.some((o) => o.id === row.filing_status) ? row.filing_status : "single") : status };
+      scheduleSave(); render(); return;
+    }
+    const add = t.closest("[data-tax-add]")?.dataset.taxAdd;
+    if (add) {
+      const list = [...(row.facts?.[add] || [])];
+      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : { name: "", under17: true });
+      row = { ...row, facts: { ...(row.facts || {}), [add]: list } };
+      scheduleSave(); render(); return;
+    }
+    const remove = t.closest("[data-tax-remove]")?.dataset.taxRemove;
+    if (remove) {
+      const [key, idx] = remove.split(".");
+      const list = [...(row.facts?.[key] || [])];
+      list.splice(Number(idx), 1);
+      row = { ...row, facts: { ...(row.facts || {}), [key]: list } };
+      scheduleSave(); render(); return;
+    }
+    const dismiss = t.closest("[data-tax-dismiss]")?.dataset.taxDismiss;
+    if (dismiss) {
+      row = { ...row, dismissed: [...new Set([...(row.dismissed || []), dismiss])] };
+      scheduleSave(); render();
+    }
+  }
+
+  async function openTaxes() {
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.className = "taxes-dialog settings-window";
+      dialog.setAttribute("aria-label", `Taxes ${year}`);
+      dialog.innerHTML = `<header class="tax-top"><h2>Taxes ${year}</h2><button type="button" class="icon-btn tax-close" aria-label="Close">✕</button></header><div class="tax-body"><p class="tax-note">Loading…</p></div>`;
+      dialog.addEventListener("input", (e) => { if (!e.target.matches?.("select, input[type=checkbox]")) onInput(e); });
+      dialog.addEventListener("change", (e) => { if (e.target.matches?.("select, input[type=checkbox]")) onInput(e); });
+      dialog.addEventListener("click", onClick);
+      dialog.addEventListener("close", () => { clearTimeout(saveTimer); if (row) store.save(year, row).catch(() => {}); onChanged?.(); });
+      document.body.appendChild(dialog);
+    }
+    dialog.showModal();
+    await load();
+    render();
+    // The forms already filed and last year's, for the checklist (one read each).
+    try {
+      const [now, last, prior] = await Promise.all([taxDocs(year), taxDocs(year - 1), store.load(year - 1).catch(() => null)]);
+      docs = { now: now || [], last: last || [] };
+      lastYearFacts = prior;
+      render();
+    } catch { /* the checklist waits for next time */ }
+  }
+
+  return { openTaxes, buttonText, preload, year };
+}

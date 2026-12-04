@@ -1,0 +1,129 @@
+// taxes/facts.js — PURE: a household's saved tax facts + what Liv already knows →
+// the engine's inputs (TAX_DESIGN.md §3 "Facts").
+//
+// Saved facts live in the tax_years row for (scope, year) — amounts and answers only,
+// never SSNs (those stay in the Safe; TAX_DESIGN.md §2 #9). Finance's tax tags fill in
+// what nobody typed: childcare spending, donations, 529 contributions, medical. A
+// value someone entered always wins over one Liv worked out, and every filled value
+// records where it came from so the Taxes screen can say "from Finance".
+//
+// saved facts shape:
+//   { taxpayer: { name, age65, blind }, spouse: { … },
+//     dependents: [{ name, under17, under18, daycare }],
+//     w2s: [{ owner, employer, wages, fedWithheld, stateWithheld }],
+//     interest: [{ owner, payer, amount }], dividends: [{ owner, payer, ordinary, qualified }],
+//     itemized: { mortgageInterest, realEstateTax, charityCash, medical },
+//     dependentCareExpenses, estimatedPayments, mn: { contributions529, mnEstimatedPayments } }
+
+const num = (v) => (v === "" || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
+const has = (v) => num(v) !== null;
+
+export const FILING_CHOICES = Object.freeze([
+  { id: "mfj", label: "Jointly" },
+  { id: "mfs", label: "Separately" },
+  { id: "undecided", label: "Not sure yet" },
+]);
+export const OTHER_STATUSES = Object.freeze([
+  { id: "single", label: "Single" },
+  { id: "hoh", label: "Head of household" },
+]);
+
+// → { inputs, sources } — inputs in the federal dictionary's shape (taxes/return.js).
+export function householdInputs(saved = {}, { financeTotals = {}, filingStatus = "undecided" } = {}) {
+  const f = saved || {};
+  const sources = {};
+  const pick = (path, entered, fromFinance) => {
+    if (has(entered)) { sources[path] = "entered"; return num(entered); }
+    if (has(fromFinance) && Number(fromFinance) > 0) { sources[path] = "finance"; return Math.round(Number(fromFinance) * 100) / 100; }
+    return 0;
+  };
+  const deps = (f.dependents || []).filter((d) => d && (d.name || d.under17 !== undefined));
+  const anyDaycare = deps.some((d) => d.daycare);
+  const inputs = {
+    filingStatus: filingStatus === "undecided" ? undefined : filingStatus,
+    taxpayer: { age65: Boolean(f.taxpayer?.age65), blind: Boolean(f.taxpayer?.blind), ssn: true },
+    spouse: { age65: Boolean(f.spouse?.age65), blind: Boolean(f.spouse?.blind), ssn: true },
+    dependents: deps.map((d) => ({
+      name: d.name || "", qualifyingChild: Boolean(d.under17), mnChild: Boolean(d.under18 ?? d.under17),
+      careQualifying: Boolean(d.daycare), other: !d.under17,
+    })),
+    w2s: (f.w2s || []).map((w) => ({
+      owner: w.owner || "taxpayer", wages: num(w.wages) || 0, fedWithheld: num(w.fedWithheld) || 0,
+      stateWithheld: num(w.stateWithheld) || 0, employer: w.employer || "",
+      ...(has(w.dependentCareBenefits) ? { dependentCareBenefits: num(w.dependentCareBenefits) } : {}),
+    })),
+    interest: (f.interest || []).map((i) => ({ owner: i.owner || "taxpayer", amount: num(i.amount) || 0, payer: i.payer || "" })),
+    dividends: (f.dividends || []).map((d) => ({ owner: d.owner || "taxpayer", ordinary: num(d.ordinary) || 0, qualified: num(d.qualified) || 0, payer: d.payer || "" })),
+    itemized: {
+      mortgageInterest: pick("itemized.mortgageInterest", f.itemized?.mortgageInterest, null),
+      realEstateTax: pick("itemized.realEstateTax", f.itemized?.realEstateTax, null),
+      charityCash: pick("itemized.charityCash", f.itemized?.charityCash, financeTotals.donation),
+      medical: pick("itemized.medical", f.itemized?.medical, financeTotals.medical),
+      stateIncomeTax: null,
+    },
+    dependentCareExpenses: anyDaycare ? pick("dependentCareExpenses", f.dependentCareExpenses, financeTotals.childcare) : 0,
+    estimatedPayments: num(f.estimatedPayments) || 0,
+    mn: {
+      contributions529: pick("mn.contributions529", f.mn?.contributions529, financeTotals["529"]),
+      mnEstimatedPayments: num(f.mn?.mnEstimatedPayments) || 0,
+    },
+  };
+  if (financeTotals.business > 0) inputs.unsupported = { selfEmployment: true };
+  return { inputs, sources };
+}
+
+// What the screen should ask first: the facts every return needs and nobody gave.
+export function openQuestions(saved = {}, { filingStatus = "undecided", married = true } = {}) {
+  const q = [];
+  if (!(saved.w2s || []).length) q.push({ id: "w2s", text: "Wages and withholding from your W-2s" });
+  if (married && filingStatus !== "single" && filingStatus !== "hoh" && !(saved.w2s || []).some((w) => w.owner === "spouse") && !saved.spouseNoW2) q.push({ id: "spouseW2", text: "Your spouse's W-2 (or that they had none)" });
+  if (!saved.dependentsConfirmed && !(saved.dependents || []).length) q.push({ id: "dependents", text: "Who you're claiming as dependents" });
+  return q;
+}
+
+// Set a value at "a.b.0.c" on a copy (the screen's inputs carry their path).
+export function setPath(obj, path, value) {
+  const keys = String(path).split(".");
+  const root = Array.isArray(obj) ? [...obj] : { ...(obj || {}) };
+  let cur = root;
+  for (let i = 0; i < keys.length - 1; i++) {
+    const k = /^\d+$/.test(keys[i]) ? Number(keys[i]) : keys[i];
+    const nextIsIndex = /^\d+$/.test(keys[i + 1]);
+    const child = cur[k];
+    cur[k] = Array.isArray(child) ? [...child] : child && typeof child === "object" ? { ...child } : nextIsIndex ? [] : {};
+    cur = cur[k];
+  }
+  const last = /^\d+$/.test(keys.at(-1)) ? Number(keys.at(-1)) : keys.at(-1);
+  cur[last] = value;
+  return root;
+}
+export const getPath = (obj, path) => String(path).split(".").reduce((o, k) => (o == null ? undefined : o[/^\d+$/.test(k) ? Number(k) : k]), obj);
+
+// Plain words for the engine's notCovered keys (shown behind the screen's (i)).
+export const NOT_COVERED_TEXT = Object.freeze({
+  selfEmployment: "Business or self-employment income (Schedule C/SE)",
+  rental: "Rental income", k1: "Schedule K-1 income", foreign: "Foreign income or taxes",
+  eitcClaim: "Earned income credit", eitcCheck: "Earned income credit — Liv doesn't check it yet",
+  educationCredits: "Education credits", premiumTaxCredit: "Marketplace health insurance credit",
+  amtCheck: "Alternative minimum tax check", itemizedLimit37: "Itemized deduction limit in the top bracket",
+  dependentCareBenefitsOverLimit: "Dependent care benefits over the tax-free limit",
+  mnDeductionLimit: "Minnesota's deduction limit at higher incomes", mnExemptionLimit: "Minnesota's dependent exemption limit",
+  mnSocialSecuritySubtraction: "Minnesota's Social Security subtraction", mnItemized: "Minnesota itemized deductions",
+  mnCharitableSubtraction: "Minnesota's charitable subtraction for people who don't itemize",
+  mn529CreditCheck: "Minnesota 529 credit — it may beat the subtraction Liv used",
+  marriageCredit: "Minnesota marriage credit", workingFamilyCredit: "Minnesota working family credit",
+  dependentCare: "Minnesota dependent care credit", k12: "Minnesota K-12 education credit", rentersCredit: "Minnesota renter's credit",
+});
+
+// The Minnesota credits a two-earner couple with a child in daycare usually has,
+// flagged until they're built.
+export function minnesotaFlags(inputs) {
+  const out = {};
+  const earners = new Set((inputs.w2s || []).filter((w) => w.wages > 0).map((w) => w.owner || "taxpayer"));
+  if (earners.size >= 2) out.marriageCredit = true;
+  // Minnesota's dependent care credit is gone well before $90,000 of income
+  // (phase-out starts at $65,610 in 2026).
+  const wages = (inputs.w2s || []).reduce((s, w) => s + (w.wages || 0), 0);
+  if ((inputs.dependentCareExpenses || 0) > 0 && wages < 90000) out.dependentCare = true;
+  return out;
+}
