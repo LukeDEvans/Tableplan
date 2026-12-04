@@ -1,0 +1,86 @@
+# Deploys Supabase Edge Functions from the repo (Luke, 2026-12-04), so no function
+# is ever deployed by pasting its code through a chat.
+#
+# Runs when:
+#   - the Claude auto-merge workflow merges a PR that changed supabase/functions/<name>/
+#     (it dispatches this with those names — merges made with GITHUB_TOKEN don't fire
+#     push events), or
+#   - someone pushes such a change to main directly, or
+#   - by hand: Actions › Supabase functions › Run workflow, with names or "all".
+#
+# Needs the repo secret SUPABASE_ACCESS_TOKEN (a Supabase token limited to Edge
+# Functions). JWT checking per function matches what's live: only liv-assistant
+# checks the Supabase JWT at the gateway; the rest check sign-in (or their own keys)
+# themselves. A new function that should check JWTs goes in VERIFY_JWT below.
+name: Supabase functions
+
+on:
+  push:
+    branches: [main]
+    paths: ["supabase/functions/**"]
+  workflow_dispatch:
+    inputs:
+      functions:
+        description: 'Function names, space- or comma-separated, or "all"'
+        required: true
+        default: "all"
+
+concurrency:
+  group: supabase-functions
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PROJECT_REF: noyocjcltrenwdovqrql
+  VERIFY_JWT: "liv-assistant spike-podcast-upcoming"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Which functions
+        id: which
+        env:
+          INPUT: ${{ github.event.inputs.functions }}
+        run: |
+          set -euo pipefail
+          all=$(find supabase/functions -mindepth 1 -maxdepth 1 -type d -not -name '_*' -printf '%f\n' | sort)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            want=$(echo "$INPUT" | tr ',' ' ')
+            [ "$want" = "all" ] && want="$all"
+          else
+            want=$(git diff --name-only HEAD^ HEAD -- supabase/functions | cut -d/ -f3 | sort -u)
+          fi
+          list=""
+          for f in $want; do
+            if echo "$all" | grep -qx "$f"; then list="$list $f"; else echo "::warning::No function folder named '$f' — skipped."; fi
+          done
+          echo "list=${list# }" >> "$GITHUB_OUTPUT"
+          echo "Deploying: ${list:-nothing}"
+
+      - uses: supabase/setup-cli@v1
+        if: steps.which.outputs.list != ''
+        with:
+          version: latest
+
+      - name: Deploy
+        if: steps.which.outputs.list != ''
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          LIST: ${{ steps.which.outputs.list }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_ACCESS_TOKEN}" ]; then echo "::error::Add the SUPABASE_ACCESS_TOKEN repo secret."; exit 1; fi
+          for f in $LIST; do
+            flag="--no-verify-jwt"
+            for v in $VERIFY_JWT; do [ "$f" = "$v" ] && flag=""; done
+            echo "::group::$f ${flag:-(verify JWT)}"
+            supabase functions deploy "$f" --project-ref "$PROJECT_REF" $flag
+            echo "::endgroup::"
+          done
