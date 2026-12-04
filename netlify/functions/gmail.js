@@ -11,6 +11,7 @@ const { loadMailAiRow, dismissPendingRecipe } = require("./_recipe-digest");
 const NewsLinks = require("./_news-links");
 const NewsStore = require("./_news-store");
 const { saveArticleToMediaSection } = require("./_news-articles");
+const TaxInbox = require("./_tax-inbox.js");
 
 // Domains that send travel booking confirmations, used by listBookingEmails
 const TRAVEL_SENDERS = [
@@ -81,6 +82,15 @@ exports.handler = async (event) => {
   // Recipes collected by the recipe-digest Mail AI features (NYT Cooking,
   // Bon Appétit) — the Meal Plan page's notification bell reads this list
   // directly instead of waiting for a digest email.
+  // Tax forms the sweep noted (TAX_DESIGN.md §2 #4); the app files them, then drops them.
+  if (action === "taxInbox") {
+    return json(200, { items: await TaxInbox.listTaxItems(serviceKey, userId) });
+  }
+  if (action === "taxInboxDone") {
+    const ids = Array.isArray(body.ids) ? body.ids.slice(0, 100) : [];
+    return json(200, { items: await TaxInbox.removeTaxItems(serviceKey, userId, ids) });
+  }
+
   if (action === "pendingRecipes") {
     const row = await loadMailAiRow(serviceKey, userId);
     return json(200, { recipes: row.recipesPending || [] });
