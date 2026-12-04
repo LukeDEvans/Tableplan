@@ -133,16 +133,11 @@ body[data-palette="halloween"][data-theme="dark"] {
 }
 body[data-palette="halloween"][data-theme="dark"] { background: #0e0c0b; }
 
-/* Halloween extras: the home logo goes all orange (a deeper orange on the light
-   cream so it still stands out), and the bottom dock turns from navy to a
-   purple-black with an orange edge in both modes. Dock text stays light on dark.
+/* Halloween extras: the bottom dock turns from navy to a purple-black with an
+   orange edge in both modes (the all-orange home logo is in "Landing logo in the
+   theme's colours"). Dock text stays light on dark.
    Purple (--purple, also --window-border) outlines windows and buttons; orange
    stays the accent for fills, links and highlights. */
-body[data-palette="halloween"] .home-logo { content: url("./home-logo-halloween-light.png"); }
-body[data-palette="halloween"][data-theme="dark"] .home-logo { content: url("./home-logo-halloween-dark.png"); }
-/* A view's own logo (view-logo.js) stays itself in every theme. */
-body[data-palette] .home-logo.is-custom,
-body[data-palette][data-theme] .home-logo.is-custom { content: normal; }
 body[data-palette="halloween"] .bottom-dock {
   --dock-bg1: #2d2140;
   --dock-bg2: #141210;
@@ -2060,6 +2055,51 @@ body:has(#homeMainPage:not([hidden])) .topbar :is(button, input, .app-menu) {
   max-height: clamp(82px, 15vw, 132px);
   object-fit: contain;
 }
+
+/* ── Landing logo in the theme's colours (Luke, 2026-12-03) ─────────────────
+   Classic shows home-logo.png as drawn. Any other theme hides the picture (kept
+   for its size and alt text) and lays three masks over it — the sail, the waves
+   and the cloud — each filled with a theme colour. A view's own uploaded logo
+   (.is-custom, view-logo.js) is never tinted. A theme with no line below falls
+   back to its tokens; every listed colour reaches 3:1 on the page
+   (test/theme-home-logo.test.js). Halloween stays all orange (Luke, 2026-10). */
+.home-logo-art { position: relative; display: block; line-height: 0; }
+.home-logo-tint { display: none; position: absolute; inset: 0; pointer-events: none; }
+.home-logo-tint > i {
+  position: absolute;
+  inset: 0;
+  -webkit-mask: var(--logo-mask) center / contain no-repeat;
+  mask: var(--logo-mask) center / contain no-repeat;
+}
+.home-logo-tint > .tint-sail { --logo-mask: url("./home-logo-sail.png"); background: var(--logo-sail, var(--accent)); }
+.home-logo-tint > .tint-waves { --logo-mask: url("./home-logo-waves.png"); background: var(--logo-waves, var(--window-border)); }
+.home-logo-tint > .tint-cloud { --logo-mask: url("./home-logo-cloud.png"); background: var(--logo-cloud, var(--muted)); }
+body[data-palette] .home-logo-art > img:not(.is-custom) { opacity: 0; }
+body[data-palette] .home-logo-art > img:not(.is-custom) + .home-logo-tint { display: block; }
+body[data-palette="halloween"] { --logo-sail: #c45200; --logo-waves: #c45200; --logo-cloud: #c45200; }
+body[data-palette="halloween"][data-theme="dark"] { --logo-sail: #ff8a1f; --logo-waves: #ff8a1f; --logo-cloud: #ff8a1f; }
+body[data-palette="thanksgiving"] { --logo-sail: #b4470a; --logo-waves: #3f6b21; --logo-cloud: #ac2411; }
+body[data-palette="thanksgiving"][data-theme="dark"] { --logo-sail: #ecb206; --logo-waves: #f08a3c; --logo-cloud: #a8bf5a; }
+body[data-palette="christmas"] { --logo-sail: #226f54; --logo-waves: #da2c38; --logo-cloud: #a87f00; }
+body[data-palette="christmas"][data-theme="dark"] { --logo-sail: #ffd23f; --logo-waves: #a9dcb0; --logo-cloud: #fdf8ea; }
+body[data-palette="household"] { --logo-sail: #24395e; --logo-waves: #46637f; --logo-cloud: #b0646e; }
+body[data-palette="household"][data-theme="dark"] { --logo-sail: #9fbad6; --logo-waves: #e8b4b8; --logo-cloud: #a9c4a6; }
+body[data-palette="urbangreens"] { --logo-sail: #3d7517; --logo-waves: #1f1f1f; --logo-cloud: #7e7e7e; }
+body[data-palette="urbangreens"][data-theme="dark"] { --logo-sail: #78bb34; --logo-waves: #a3a3a3; --logo-cloud: #ffffff; }
+body[data-palette="vikings"] { --logo-sail: #4f2683; --logo-waves: #9a7400; --logo-cloud: #8a6cc0; }
+body[data-palette="vikings"][data-theme="dark"] { --logo-sail: #ffc62f; --logo-waves: #a989e6; --logo-cloud: #ffffff; }
+body[data-palette="wolves"] { --logo-sail: #236192; --logo-waves: #0c2340; --logo-cloud: #4f8a1a; }
+body[data-palette="wolves"][data-theme="dark"] { --logo-sail: #78be20; --logo-waves: #6fa8d6; --logo-cloud: #9ea2a2; }
+body[data-palette="wild"] { --logo-sail: #154734; --logo-waves: #a6192e; --logo-cloud: #9a7300; }
+body[data-palette="wild"][data-theme="dark"] { --logo-sail: #eaaa00; --logo-waves: #ddcba4; --logo-cloud: #e8697a; }
+body[data-palette="twins"] { --logo-sail: #002b5c; --logo-waves: #d31145; --logo-cloud: #8a6d3b; }
+body[data-palette="twins"][data-theme="dark"] { --logo-sail: #d6b77c; --logo-waves: #7fa7d9; --logo-cloud: #ff7b97; }
+body[data-palette="gophers"] { --logo-sail: #7a0019; --logo-waves: #9a7000; --logo-cloud: #b0485a; }
+body[data-palette="gophers"][data-theme="dark"] { --logo-sail: #ffcc33; --logo-waves: #e0707f; --logo-cloud: #f7efe6; }
+body[data-palette="ajax"] { --logo-sail: #d2122e; --logo-waves: #141414; --logo-cloud: #8a8a8a; }
+body[data-palette="ajax"][data-theme="dark"] { --logo-sail: #ff5266; --logo-waves: #f5f5f5; --logo-cloud: #9a9a9a; }
+body[data-palette="mnufc"] { --logo-sail: #1f6d96; --logo-waves: #231f20; --logo-cloud: #6f7377; }
+body[data-palette="mnufc"][data-theme="dark"] { --logo-sail: #8cd2f4; --logo-waves: #e4e5e6; --logo-cloud: #9a9c9e; }
 
 /* ── Alternate "hero" layout (saved for later) ────────────────────────────────
    Add class "home-layout-hero" to <section id="homeMainPage" class="home-page">
@@ -25667,7 +25707,8 @@ body[data-theme="dark"] .scores-mine-dialog { --scores-live: #ff7a66; }
   background: var(--surface-strong);
   overflow: hidden;
 }
-.display-logo-preview img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.display-logo-preview .home-logo-art { width: 100%; height: 100%; }
+.display-logo-preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .display-logo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .display-logo-actions [data-display-logo-remove] { color: var(--muted); }
 #displayLogoStatus:empty { display: none; }

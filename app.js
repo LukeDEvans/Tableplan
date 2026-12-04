@@ -9451,6 +9451,10 @@ function migrateLegacyAutoRuleTarget(rule) {
 
 
 // ── View logos (view-logo.js, Luke 2026-11-04) ──────────────────────────────
+// The sailboat in the theme's colours (Luke, 2026-12-03): three masks laid over
+// the picture, each filled from --logo-sail / --logo-waves / --logo-cloud
+// (styles.css "Landing logo in the theme's colours"). Classic keeps the PNG.
+const HOME_LOGO_TINT = '<span class="home-logo-tint" aria-hidden="true"><i class="tint-sail"></i><i class="tint-waves"></i><i class="tint-cloud"></i></span>';
 // Each view's landing logo: the person's own picture, or the sailboat. Kept on
 // functions (not module lets) — render() can run early in boot.
 function viewLogoUrl(view = currentViewKey()) {
@@ -20200,7 +20204,7 @@ function displaySettingsTemplate() {
         <div class="display-logo-row">
           <!-- The logo is the button (Luke, 2026-11-29): tap it to pick a picture. -->
           <button type="button" class="display-logo-preview display-logo-btn${logo ? " is-custom" : ""}" data-display-logo-pick aria-label="${logo ? "Change the logo" : "Upload a logo"}">
-            <img src="${logo ? escapeHtml(logo) : "./home-logo.png"}" alt="" />
+            <span class="home-logo-art"><img src="${logo ? escapeHtml(logo) : "./home-logo.png"}" alt=""${logo ? ' class="is-custom"' : ""} />${logo ? "" : HOME_LOGO_TINT}</span>
             <span class="display-logo-edit" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
           </button>
           <div class="display-logo-actions">

@@ -80,6 +80,9 @@ so flag changes to them (CLAUDE.md "Shared infrastructure — flag, don't silent
 - **(2026-11-29) Display:** the logo itself is the upload button (bold outline, pencil
   badge; "Use the sailboat" when custom); **Your teams** (ranking + game-day switches) is
   its own window (`display-teams`, back to Display).
+- **(2026-12-03) Landing logo in the theme's colours:** outside Classic the sailboat's
+  sail, waves and cloud are masks filled from `--logo-*` per theme (THEMES_DESIGN.md);
+  uploaded view logos stay as they are. Display's logo preview shows the tinted sailboat too.
 - **(2026-11-30) Two layouts, both permanent:** Display › **Layout** is a Top-down |
   Bottom-up picker (`displayPrefs.controls` = `"top"` | `"bottom"`; Top-down is the
   default). Luke keeps improving Bottom-up but must always be able to go back, so
