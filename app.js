@@ -102,7 +102,7 @@ import { collectDiagnostics, formatDiagnostics, createErrorLog } from './diagnos
 import { describeCapabilities } from './platform-capabilities.js';
 import { projectToday } from './today-projection.js';
 import { buildAgentContext } from './ai-context.js';
-import { toolAllowed, requiresConfirmation, isReadTool } from './assistant-tools.js';
+import { toolAllowed, requiresConfirmation, isReadTool, isLogTool } from './assistant-tools.js';
 import { normalizeDateRange, formatCalendarRange, formatTaskList, findContacts, formatContacts, summarizeTransactions, formatWeather, formatMailSearch, formatMailThread, addDaysKey, daysUntilAnnual, weekdayLabel } from './assistant-queries.js';
 import { captureBefore, captureAfter, canUndo, buildUndo } from './assistant-undo.js';
 import { computeSuggestions, pruneDismissed } from './assistant-suggestions.js';
@@ -20900,6 +20900,59 @@ function infoRowText(id, label, text, { cls = "mail-ai-feature-label" } = {}) {
 }
 // A section heading with its (i) beside the title and the write-up below it.
 // `tag`/`cls` keep each window's own heading style; no text → a plain heading.
+// Liv's improvement log in Settings › Assistant (AI_ASSISTANT_DESIGN.md; owner
+// only — row security returns nothing to anyone else). Read once per opening.
+const IMPROVE_KIND_LABEL = { bug: "Bug", feature: "Feature", instructions: "Liv's instructions", eval: "Test case" };
+async function loadImprovementLog() {
+  const box = document.getElementById("livImproveList");
+  if (!box) return;
+  let rows = [];
+  try {
+    const res = await fetch(`${supabaseBaseUrl()}/rest/v1/assistant_improvements?select=id,created_at,source,kind,summary,detail,priority,status,done_note&order=status.desc,priority.asc,created_at.desc&limit=100`, { headers: supabaseHeaders() });
+    if (!res.ok) throw new Error(String(res.status));
+    rows = await res.json();
+  } catch {
+    box.innerHTML = `<p class="muted-label">Couldn't load the log.</p>`;
+    return;
+  }
+  const open = rows.filter((r) => r.status === "open");
+  const closed = rows.filter((r) => r.status !== "open").slice(0, 20);
+  const item = (r) => `
+    <div class="liv-improve-row${r.status !== "open" ? " is-closed" : ""}" data-id="${escapeHtml(r.id)}">
+      <div class="liv-improve-meta">${escapeHtml(IMPROVE_KIND_LABEL[r.kind] || r.kind)} · ${escapeHtml(String(r.created_at || "").slice(0, 10))}${r.source === "asked" ? " · asked" : r.source === "assistant" ? " · coding assistant" : ""}${r.status !== "open" ? ` · ${escapeHtml(r.status)}` : ""}</div>
+      <div class="liv-improve-summary">${escapeHtml(r.summary)}</div>
+      ${r.detail ? `<div class="liv-improve-detail">${escapeHtml(r.detail)}</div>` : ""}
+      ${r.done_note ? `<div class="liv-improve-detail">${escapeHtml(r.done_note)}</div>` : ""}
+      ${r.status === "open" ? `<div class="liv-improve-actions">
+        <select class="liv-improve-priority" aria-label="Priority">
+          ${[[1, "High"], [2, "Normal"], [3, "Low"]].map(([v, l]) => `<option value="${v}"${Number(r.priority) === v ? " selected" : ""}>${l}</option>`).join("")}
+        </select>
+        <button type="button" class="secondary-btn liv-improve-delete">Delete</button>
+      </div>` : ""}
+    </div>`;
+  box.innerHTML = open.length || closed.length
+    ? `${open.length ? open.map(item).join("") : `<p class="muted-label">Nothing open.</p>`}${closed.length ? `<p class="muted-label liv-improve-closed-head">Done recently</p>${closed.map(item).join("")}` : ""}`
+    : `<p class="muted-label">Nothing yet. Liv adds to this when something goes wrong, or when you ask her to note something.</p>`;
+  box.querySelectorAll(".liv-improve-row").forEach((row) => {
+    const id = row.dataset.id;
+    row.querySelector(".liv-improve-priority")?.addEventListener("change", async (e) => {
+      e.target.disabled = true;
+      try {
+        await fetch(`${supabaseBaseUrl()}/rest/v1/assistant_improvements?id=eq.${encodeURIComponent(id)}`, {
+          method: "PATCH", headers: { ...supabaseHeaders(), Prefer: "return=minimal" }, body: JSON.stringify({ priority: Number(e.target.value) }),
+        });
+      } finally { e.target.disabled = false; }
+    });
+    row.querySelector(".liv-improve-delete")?.addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      const res = await fetch(`${supabaseBaseUrl()}/rest/v1/assistant_improvements?id=eq.${encodeURIComponent(id)}`, {
+        method: "DELETE", headers: { ...supabaseHeaders(), Prefer: "return=minimal" },
+      }).catch(() => null);
+      if (res?.ok) row.remove(); else e.target.disabled = false;
+    });
+  });
+}
+
 function infoHeading({ tag = "h3", cls = "", title, id, text, html = false, after = "" }) {
   const heading = `<${tag} class="${cls}">${escapeHtml(title)}</${tag}>`;
   if (!text) return after ? `<div class="info-head">${heading}${after}</div>` : heading;
@@ -21445,7 +21498,12 @@ function renderContextSettingsDialog(kind) {
         </div>
         <p class="muted-label" style="margin:10px 0 0;font-size:0.78rem">Email access: ${mailAccessOn ? "on" : "off"} — change it in Mail → gear → Automation.</p>
       </div>
+      ${isAppOwner() ? `<div class="ai-settings-section liv-improve-section">
+        ${infoHeading({ tag: "h4", title: "Improvement log", id: "livImproveInfo", text: "Problems and ideas Liv noted — on her own when something went wrong, or when someone asked her to. Coding assistants read this list through the Liv connector and mark entries done once fixed. Only you see it. Set a priority, or delete what isn't worth doing." })}
+        <div id="livImproveList" class="liv-improve-list"><p class="muted-label">Loading…</p></div>
+      </div>` : ""}
     `;
+    if (isAppOwner()) loadImprovementLog();
     document.getElementById("assistantSuggestionsToggle")?.addEventListener("change", (e) => {
       if (!state.aiSettings) state.aiSettings = {};
       state.aiSettings.assistantSuggestionsEnabled = e.target.checked;
@@ -46073,6 +46131,11 @@ async function runAssistantToolCall(name, input = {}) {
     const ok = await confirmAssistantAction(describeAssistantRemoval(name, input));
     if (!ok) return "Luke declined — nothing was changed. Don't retry unless he asks.";
   }
+  if (isLogTool(name)) {
+    const resultText = await executeChatTool(name, input);
+    appendChatBubble("tool", resultText.startsWith("Noted") ? `📝 ${resultText}` : `✕ ${resultText}`);
+    return resultText;
+  }
   if (isReadTool(name)) {
     const bubble = appendChatBubble("tool", `🔎 ${describeAssistantRead(name, input)}…`);
     const resultText = await executeChatTool(name, input);
@@ -46534,6 +46597,30 @@ async function executeChatTool(name, input) {
           return `Removed "${removed.title}" from reading list.`;
         }
         return `Unknown list "${list}". Use "watchlist" or "reading".`;
+      }
+
+      case "log_improvement": {
+        // Liv's improvement log (AI_ASSISTANT_DESIGN.md): a row in
+        // assistant_improvements that coding assistants read through liv-mcp.
+        // Row security lets anyone signed in add one; only the app owner reads.
+        const kinds = ["bug", "feature", "instructions", "eval"];
+        const row = {
+          kind: kinds.includes(input.kind) ? input.kind : "feature",
+          source: input.source === "asked" ? "asked" : "auto",
+          summary: String(input.summary || "").replace(/\s+/g, " ").trim().slice(0, 300),
+          detail: String(input.detail || "").trim().slice(0, 2000) || null,
+        };
+        if (row.summary.length < 3) return "Couldn't note that: the summary was empty.";
+        if (!authSession?.access_token) return "Couldn't note that: not signed in.";
+        try {
+          const res = await fetch(`${supabaseBaseUrl()}/rest/v1/assistant_improvements`, {
+            method: "POST",
+            headers: { ...supabaseHeaders(), Prefer: "return=minimal" },
+            body: JSON.stringify(row),
+          });
+          if (!res.ok) return `Couldn't note that (error ${res.status}).`;
+        } catch { return "Couldn't note that: offline."; }
+        return `Noted for improvement: ${row.summary}`;
       }
 
       case "search_recipes": {

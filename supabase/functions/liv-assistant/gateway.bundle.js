@@ -761,6 +761,20 @@ var EXTRA_TOOLS = [
     }
   },
   {
+    name: "log_improvement",
+    description: "Add an entry to Liv's improvement log, which coding assistants read to improve the app and Liv herself. Call it on your own when something clearly went wrong \u2014 a tool you needed doesn't exist, a lookup failed or returned the wrong thing, you misread the data, or the person corrected you \u2014 and whenever the person asks you to note an idea or problem. Describe the problem and the fix in a sentence or two; never paste private details (amounts, messages, addresses) or the conversation. Don't log the same thing twice in a conversation. Tell the person in a few words that you noted it.",
+    input_schema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["bug", "feature", "instructions", "eval"], description: "bug: the app did something wrong \xB7 feature: a missing tool or ability \xB7 instructions: how Liv should behave (her prompt or tool descriptions) \xB7 eval: a test case future models should pass" },
+        summary: { type: "string", description: "One line, under 120 characters: what should change." },
+        detail: { type: "string", description: "A few sentences: what happened, what should have happened, and anything a developer needs to reproduce it. No private details." },
+        source: { type: "string", enum: ["auto", "asked"], description: "auto: you noticed it; asked: the person asked you to note it" }
+      },
+      required: ["kind", "summary", "source"]
+    }
+  },
+  {
     name: "read_mail_thread",
     description: "Read the text of one email conversation found with search_mail. Does not mark it read.",
     input_schema: {
@@ -784,6 +798,9 @@ var TOOL_META = {
   query_transactions: { access: "read", gate: "finance" },
   search_mail: { access: "read", gate: "mail" },
   read_mail_thread: { access: "read", gate: "mail" },
+  // Writes to the improvement log (a server table), never to the person's data —
+  // nothing to undo, so it's neither "read" nor "write" (AI_ASSISTANT_DESIGN.md).
+  log_improvement: { access: "log" },
   // Removals — confirmation-first
   delete_task: { risk: "destructive" },
   delete_event: { risk: "destructive" },
