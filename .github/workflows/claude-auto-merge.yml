@@ -97,9 +97,18 @@ jobs:
             });
             core.info(`Merged PR #${pr.number}.`);
 
+            const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 });
+
+            // Supabase Edge Functions the PR changed: deploy them (supabase-functions.yml).
+            // A merge made with GITHUB_TOKEN doesn't fire that workflow's push trigger.
+            const fnNames = [...new Set(files.map((f) => f.filename.match(/^supabase\/functions\/([^/_][^/]*)\//)?.[1]).filter(Boolean))];
+            if (fnNames.length) {
+              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: "supabase-functions.yml", ref: "main", inputs: { functions: fnNames.join(" ") } });
+              core.info(`Started the Supabase deploy: ${fnNames.join(", ")}.`);
+            }
+
             // TestFlight, unless nothing that reaches the phone changed.
             if (labels.includes("no-testflight")) { core.info("no-testflight label — skipping the build."); return; }
-            const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 });
             const offPhone = /^(.*\.md$|\.claude\/|\.github\/|test\/|scripts\/|netlify\/functions\/|supabase\/|migrations\/|docs\/)/;
             const reachesPhone = files.some((f) => !offPhone.test(f.filename));
             if (!reachesPhone) { core.info("Only docs/tests/server/config changed — no TestFlight build."); return; }
