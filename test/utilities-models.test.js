@@ -6,7 +6,7 @@ import * as clock from "../clock-model.js";
 import { normalizeSong, addToHistory, createSongRecognizer, shazamKitAdapter } from "../song-recognizer.js";
 import { suggestDestination, scanDocumentName, recognizedText } from "../scan-route.js";
 import { searchParts, searchResultsHtml } from "../liv-search.js";
-import { visibleUtilityItems, UTILITY_ITEMS, utilityTilesHtml, utilityIcon } from "../utilities-ui.js";
+import { visibleUtilityItems, UTILITY_ITEMS, utilityTilesHtml, utilityIcon, SHAZAM_ICON_SVG } from "../utilities-ui.js";
 
 const sum = (p) => p.split("").reduce((a, b) => a + Number(b), 0);
 
@@ -158,5 +158,12 @@ describe("utilities menu", () => {
       expect(utilityIcon(it.id)).toMatch(/<svg[^>]*>.+<\/svg>/);
       expect(html).toContain(`<span class="utility-tile-label">${it.label}</span>`);
     }
+  });
+  it("shows Shazam's official icon on the Shazam tile only", () => {
+    const html = utilityTilesHtml(visibleUtilityItems({ camera: true, shazam: true }));
+    expect((html.match(/is-brand/g) || []).length).toBe(1);
+    expect(html).toContain(SHAZAM_ICON_SVG);
+    expect(SHAZAM_ICON_SVG).toContain('viewBox="50 50 100 100"');
+    expect(SHAZAM_ICON_SVG).not.toMatch(/<script|on\w+=/i);
   });
 });

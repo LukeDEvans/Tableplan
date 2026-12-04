@@ -215,5 +215,7 @@ No database migration: every new key sits in an existing section.
 
 - The tools grid has **three tiles per row** (was four), and the panel is narrower, so a
   right thumb doesn't reach as far. Eight tiles on the phone make three rows.
-- Shazam keeps Liv's own wave icon: the real Shazam logo is Apple's trademark artwork,
-  which the app doesn't copy (§12).
+- **Shazam's tile shows Shazam's own icon** (later that night): Apple's official artwork
+  ("Shazam Main Logo Icon" › Coloured › SVG), downloaded by Luke, unaltered apart from
+  trimming to the icon's square. Apple allows apps using ShazamKit to show the Shazam
+  icon. `SHAZAM_ICON_SVG` in utilities-ui.js; the Shazam sheet keeps Liv's wave mark.
