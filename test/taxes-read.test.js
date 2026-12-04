@@ -80,3 +80,20 @@ describe("tax-read function", () => {
     expect(calls.some((u) => u.includes("assistant_usage"))).toBe(true);
   });
 });
+
+import { recognizeTaxForm } from "../taxes/tax-forms.js";
+describe("Minnesota rent and property tax papers", () => {
+  it("a 2027 property tax statement files with the 2026 return", () => {
+    const f = recognizeTaxForm({ text: "Hennepin County Statement of Property Taxes Payable in 2027. Taxes payable 2026: 3,812.00 Taxes payable 2027: 4,105.00" }, { now: new Date("2027-03-20") });
+    expect(f).toMatchObject({ form: "MN-PTR", year: 2026 });
+  });
+  it("reads a CRP and a statement into the home facts", () => {
+    const crp = parseReading("MN-CRP", JSON.stringify({ reading: { landlord: "Uptown Lofts", renterName: "Luke", rentYear: 2026, rentPaid: "18,000", lineA: 0 }, confidence: "high" }));
+    let f = readingToFacts({}, "MN-CRP", crp, { docId: "c1" });
+    f = readingToFacts(f, "MN-CRP", { ...crp, reading: { ...crp.reading, rentPaid: 2000 } }, { docId: "c2" });
+    expect(f.housing).toMatchObject({ type: "rent", rentPaid: 20000 });
+    const ptr = parseReading("MN-PTR", JSON.stringify({ reading: { payableYear: 2027, propertyTax: 4105, priorYearTax: 3812 }, confidence: "high" }));
+    const g = readingToFacts({ housing: { type: "own" } }, "MN-PTR", ptr, { docId: "p1" });
+    expect(g.housing).toMatchObject({ type: "own", propertyTax: 4105, priorPropertyTax: 3812 });
+  });
+});

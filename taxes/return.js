@@ -49,7 +49,9 @@ export function splitInputs(h, who, allocation = {}) {
   out.unemployment = round2((h.unemployment || 0) * share("unemployment"));
   out.otherIncome = round2((h.otherIncome || 0) * share("otherIncome"));
   out.taxableStateRefund = round2((h.taxableStateRefund || 0) * share("taxableStateRefund"));
-  out.mn = { ...(h.mn || {}), contributions529: round2((h.mn?.contributions529 || 0) * share("contributions529")), mnEstimatedPayments: round2((h.mn?.mnEstimatedPayments || 0) * share("mnEstimatedPayments")) };
+  // Rent or the homestead goes on one spouse's return (the one named in allocation.housing).
+  const homeOwner = allocation.housing || "taxpayer";
+  out.mn = { ...(h.mn || {}), housing: who === homeOwner ? h.mn?.housing : { type: "none" }, contributions529: round2((h.mn?.contributions529 || 0) * share("contributions529")), mnEstimatedPayments: round2((h.mn?.mnEstimatedPayments || 0) * share("mnEstimatedPayments")) };
   return out;
 }
 
@@ -68,10 +70,12 @@ export function computeOne(inputs) {
     contributions529: inputs.mn?.contributions529 || 0,
     usBondInterest: inputs.mn?.usBondInterest || 0,
     mnUnsupported: inputs.mn?.unsupported || {},
+    housing: inputs.mn?.housing || { type: "none" },
     fromFederal: fedReady ? {
       agi: v("agi"), ssBenefits: v("ssBenefits"), itemizing: v("itemizing"), earnedIncome: v("earnedIncome"),
       dependents: deps.length, qualifyingChildrenMN: deps.filter((d) => d.mnChild ?? d.qualifyingChild).length,
       charityCash: inputs.itemized?.charityCash || 0,
+      nontaxableSS: Math.max(0, v("ssBenefits") - v("ssTaxable")),
       earnedBySpouse: (inputs.w2s || []).reduce((m, w) => { const o = w.owner === "spouse" ? "spouse" : "taxpayer"; m[o] += Number(w.wages) || 0; return m; }, { taxpayer: 0, spouse: 0 }),
     } : undefined,
   };

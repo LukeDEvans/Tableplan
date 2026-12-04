@@ -10,11 +10,14 @@
 // Covered: brackets and the tax-table rounding, standard deduction (with aged/blind),
 // dependent exemption, the 529 credit or subtraction (whichever saves more), U.S.
 // bond interest subtraction, the marriage credit (Schedule M1MA), the Minnesota
-// child tax credit, withholding and estimated payments.
+// child tax credit, the renter's credit (Schedule M1RENT, refundable on the M1),
+// withholding and estimated payments. Also the homeowner's Homestead Credit Refund
+// (Form M1PR) and its special refund (M1PR-SR), which are filed separately and are
+// reported apart from the M1's refund.
 // Flagged in `notCovered` when they apply (never silently zero): Social Security
 // subtraction, Minnesota itemized deductions, deduction / exemption limits at high
 // income, working family credit, dependent care credit, K-12 credit, charitable
-// subtraction for non-itemizers, renter's credit.
+// subtraction for non-itemizers.
 
 import { clamp0, round2, dollars, bracketTax } from "../engine.js";
 
@@ -45,12 +48,79 @@ export const P = Object.freeze({
   // (2026 thresholds; statute's $78,340 / $141,010 indexed).
   subtraction529: { mfj: 3000, other: 1500 },
   credit529: { rate: 0.5, max: 500, jointFloor: 250, first: 98410, second: 177140, individualRate: 0.02, jointRate: 0.01 },
+  // Household income (290A.03; 2026 M1RENT and M1PR instructions): $5,300 off if you
+  // or your spouse is 65+ or disabled; dependent subtraction by count (5+ = $31,800).
+  household: { age65OrDisabled: 5300, dependents: [0, 7420, 14310, 20670, 26500, 31800], retirementCap: { joint: 15000, other: 7500 } },
+  // 290.0693 renter's credit, tax year 2026 (inflation-adjusted amounts, Dec 2025):
+  // rent constituting property taxes = 17% of rent; the claimant pays `pct` of
+  // household income plus `copay` of the rest; the credit is what remains, up to `max`.
+  // [low, pct, copay, max]; $79,330 and up: none.
+  rentPortion: 0.17,
+  renters: [
+    [0, 0.010, 0.05, 2780], [6820, 0.010, 0.10, 2780], [9060, 0.011, 0.10, 2700], [11320, 0.012, 0.10, 2640],
+    [15880, 0.013, 0.15, 2560], [20410, 0.014, 0.15, 2490], [22670, 0.014, 0.20, 2430], [24920, 0.015, 0.20, 2360],
+    [29470, 0.016, 0.20, 2290], [31740, 0.017, 0.25, 2290], [34000, 0.018, 0.25, 2290], [38540, 0.019, 0.30, 2290],
+    [40800, 0.020, 0.30, 2290], [47590, 0.020, 0.35, 2290], [54390, 0.020, 0.40, 2290], [63470, 0.020, 0.45, 2080],
+    [65720, 0.020, 0.45, 1870], [68000, 0.020, 0.45, 1590], [70280, 0.020, 0.50, 1390], [72530, 0.020, 0.50, 1250],
+    [74810, 0.020, 0.50, 690], [77070, 0.020, 0.50, 270],
+  ],
+  rentersLimit: 79330,
+  // 290A.04 homestead credit refund, 2026 Form M1PR Refund Worksheet (taxes payable
+  // 2027, 2026 household income): [low, decimal, percentage, cap]; $147,110 and up: none.
+  // The worksheet is exact; the M1PR's look-up table rounds to $25 steps of tax, so
+  // the table can differ by a few dollars below $3,500 of tax.
+  homestead: [
+    [0, 0.010, 0.88, 3600], [2260, 0.011, 0.88, 3600], [4500, 0.012, 0.88, 3600], [6810, 0.013, 0.83, 3600],
+    [9090, 0.014, 0.83, 3600], [11340, 0.015, 0.83, 3600], [15880, 0.016, 0.83, 3600], [18130, 0.017, 0.83, 3600],
+    [20420, 0.018, 0.83, 3600], [22680, 0.019, 0.78, 3600], [24930, 0.020, 0.78, 3600], [31770, 0.020, 0.73, 3600],
+    [38580, 0.020, 0.68, 3600], [54430, 0.020, 0.68, 2910], [79370, 0.020, 0.63, 2550], [90710, 0.021, 0.63, 2110],
+    [102050, 0.022, 0.63, 1890], [113400, 0.023, 0.63, 1650], [124740, 0.024, 0.58, 1390], [131550, 0.025, 0.58, 1160],
+    [136110, 0.025, 0.53, 950], [141610, 0.025, 0.53, 710],
+  ],
+  homesteadLimit: 147110,
+  // 290A.04 subd. 2h special refund (M1PR-SR): net tax up more than 12% and at least
+  // $100 from the year before; 60% of the increase over the larger of those, max $1,000.
+  specialRefund: { minRate: 0.12, minIncrease: 100, rate: 0.60, max: 1000 },
+
   // 290.0675 / Schedule M1MA (2026 computation steps): both spouses with earned income,
   // the lesser earner at least $31,000 and joint taxable income at least $49,000.
   // Under $125,000 of lesser earnings the look-up table works on band midpoints
   // ($1,000 bands of earnings; $10,000 bands of taxable income from $49,000).
   marriage: { minLesser: 31000, minJointTaxable: 49000, halfJointStandard: 15300, max: 1894, tableBelow: 125000 },
 });
+
+const band = (table, income) => { let row = null; for (const r of table) if (income >= r[0]) row = r; return row; };
+
+// Schedule M1RENT: household income, rent paid (CRP line 3 total), CRP line A total,
+// and line 5 income (for the line-A fraction).
+export function rentersCredit({ householdIncome, rentPaid, crpLineA = 0, line5Income = 0 }) {
+  const hi = clamp0(householdIncome);
+  if (hi >= P.rentersLimit || !(rentPaid > 0)) return 0;
+  const [, pct, copay, max] = band(P.renters, hi);
+  const rcpt = rentPaid * P.rentPortion;
+  const credit = Math.min(max, clamp0(rcpt - pct * hi) * (1 - copay));
+  const frac = crpLineA > 0 && line5Income > 0 ? Math.round((line5Income / (line5Income + crpLineA)) * 1e5) / 1e5 : 1;
+  return dollars(credit * frac);
+}
+
+// Form M1PR Refund Worksheet: household income (line 13), property tax (line 16).
+export function homesteadRefund({ householdIncome, propertyTax }) {
+  const hi = clamp0(householdIncome);
+  if (hi >= P.homesteadLimit || !(propertyTax > 0)) return 0;
+  const [, decimal, percentage, cap] = band(P.homestead, hi);
+  const over = propertyTax - hi * decimal;
+  if (over <= 0) return 0;
+  return dollars(Math.min(over * percentage, cap));
+}
+
+// Schedule M1PR-SR: this year's and last year's net property tax on the homestead.
+export function specialRefund({ propertyTax, priorPropertyTax }) {
+  const S = P.specialRefund;
+  if (!(priorPropertyTax > 0) || !(propertyTax > 0)) return 0;
+  const increase = propertyTax - priorPropertyTax;
+  if (increase <= priorPropertyTax * S.minRate || increase < S.minIncrease) return 0;
+  return dollars(Math.min(S.max, S.rate * (increase - Math.max(priorPropertyTax * S.minRate, S.minIncrease))));
+}
 
 // Tax on the rate schedules (no table rounding), for the marriage credit's steps.
 const scheduleTax = (x, status) => bracketTax(clamp0(x), P.brackets[status]);
@@ -104,7 +174,9 @@ export const dictionary = {
   mnEstimatedPayments: W({ default: 0 }),
   contributions529: W({ default: 0 }),
   usBondInterest: W({ default: 0 }),
-  mnUnsupported: W({ default: {} }), // { marriageCredit, workingFamilyCredit, dependentCare, k12, rentersCredit, mnItemized }
+  mnUnsupported: W({ default: {} }), // { workingFamilyCredit, dependentCare, k12, mnItemized }
+  // Home (Luke, 2026-12-04): renters claim M1RENT on the M1; owners file M1PR apart.
+  housing: W({ default: { type: "none" } }), // { type: "rent"|"own"|"none", rentPaid, crpLineA, propertyTax, priorPropertyTax, nontaxableIncome, pretaxRetirement, retirementContributions, disabled }
 
   agi: { compute: (g) => round2(g("fromFederal").agi) },                                   // M1 line 1
   subtraction529Max: { compute: (g) => Math.min(clamp0(g("contributions529")), isJoint(g("filingStatus")) ? P.subtraction529.mfj : P.subtraction529.other) },
@@ -158,8 +230,54 @@ export const dictionary = {
       return dollars(clamp0(kids * P.childCredit.perChild - P.childCredit.rate * clamp0(base - th)));
     },
   },
+  // Household income for M1RENT (line 10): M1 line 1 less the 65+/disabled and
+  // dependent subtractions.
+  rentHouseholdIncome: {
+    compute: (g) => {
+      const H = P.household;
+      const t = g("taxpayer"); const s = g("spouse"); const h = g("housing") || {};
+      const older = t.age65 || (isJoint(g("filingStatus")) && s.age65) || h.disabled;
+      const deps = H.dependents[Math.min(g("fromFederal").dependents || 0, 5)];
+      return clamp0(g("agi") - (older ? H.age65OrDisabled : 0) - deps);
+    },
+  },
+  rentersCredit: {                                                                           // M1RENT → M1REF line 4
+    compute: (g) => {
+      const h = g("housing") || {};
+      if (h.type !== "rent") return 0;
+      return rentersCredit({ householdIncome: g("rentHouseholdIncome"), rentPaid: Number(h.rentPaid) || 0, crpLineA: Number(h.crpLineA) || 0, line5Income: g("agi") });
+    },
+  },
+  // Household income for M1PR (line 13): adds nontaxable income (incl. pre-tax
+  // retirement deferrals), then subtracts 65+/disabled, dependents and retirement
+  // contributions (up to $7,500 / $15,000 joint).
+  homeHouseholdIncome: {
+    compute: (g) => {
+      const H = P.household;
+      const h = g("housing") || {};
+      const joint = isJoint(g("filingStatus"));
+      const added = clamp0(h.nontaxableIncome) + clamp0(h.pretaxRetirement) + clamp0(g("fromFederal").nontaxableSS);
+      const t = g("taxpayer"); const s = g("spouse");
+      const older = t.age65 || (joint && s.age65) || h.disabled;
+      const deps = H.dependents[Math.min(g("fromFederal").dependents || 0, 5)];
+      const retire = Math.min(clamp0(h.retirementContributions), joint ? H.retirementCap.joint : H.retirementCap.other);
+      return clamp0(g("agi") + added - (older ? H.age65OrDisabled : 0) - deps - retire);
+    },
+  },
+  homesteadRefund: {                                                                         // Form M1PR line 17 (filed apart)
+    compute: (g) => {
+      const h = g("housing") || {};
+      return h.type === "own" ? homesteadRefund({ householdIncome: g("homeHouseholdIncome"), propertyTax: Number(h.propertyTax) || 0 }) : 0;
+    },
+  },
+  homesteadSpecialRefund: {                                                                  // Schedule M1PR-SR (filed apart)
+    compute: (g) => {
+      const h = g("housing") || {};
+      return h.type === "own" ? specialRefund({ propertyTax: Number(h.propertyTax) || 0, priorPropertyTax: Number(h.priorPropertyTax) || 0 }) : 0;
+    },
+  },
   totalTax: { compute: (g) => round2(g("tax") - g("nonrefundableCredits")) },             // M1 line 17-ish
-  payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("childCredit")) },
+  payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("childCredit") + g("rentersCredit")) },
   refund: { compute: (g) => round2(clamp0(g("payments") - g("totalTax"))) },
   owed: { compute: (g) => round2(clamp0(g("totalTax") - g("payments"))) },
 
@@ -179,4 +297,4 @@ export const dictionary = {
   },
 };
 
-export const LINES = Object.freeze({ "1": "agi", "6": "subtractions", "9": "taxableIncome", "10": "tax", "M1C-1": "marriageCredit", "M1C-7": "credit529", "refund": "refund", "owed": "owed" });
+export const LINES = Object.freeze({ "1": "agi", "6": "subtractions", "9": "taxableIncome", "10": "tax", "M1C-1": "marriageCredit", "M1C-7": "credit529", "M1REF-4": "rentersCredit", "refund": "refund", "owed": "owed", "M1PR-17": "homesteadRefund", "M1PR-SR": "homesteadSpecialRefund" });

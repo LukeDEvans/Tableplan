@@ -13,7 +13,23 @@
 //     w2s: [{ owner, employer, wages, fedWithheld, stateWithheld }],
 //     interest: [{ owner, payer, amount }], dividends: [{ owner, payer, ordinary, qualified }],
 //     itemized: { mortgageInterest, realEstateTax, charityCash, medical },
-//     dependentCareExpenses, estimatedPayments, mn: { contributions529, mnEstimatedPayments } }
+//     dependentCareExpenses, estimatedPayments, mn: { contributions529, mnEstimatedPayments },
+//     housing: { type: "rent"|"own"|"none", rentPaid, crpLineA, propertyTax, priorPropertyTax,
+//                iraContributions, nontaxableIncome, disabled } }
+
+// W-2 box 12 codes for Minnesota household income (M1PR): pre-tax deferrals are added
+// back as nontaxable income; every retirement contribution (pre-tax and Roth) is then
+// subtracted up to the cap.
+const PRETAX_CODES = new Set(["D", "E", "F", "G", "H", "S"]);
+const ROTH_CODES = new Set(["AA", "BB", "EE"]);
+export function retirementFromW2s(w2s = []) {
+  let pretax = 0; let roth = 0;
+  for (const w of w2s) for (const b of w.box12 || []) {
+    const amt = Number(b?.amount) || 0;
+    if (PRETAX_CODES.has(b?.code)) pretax += amt; else if (ROTH_CODES.has(b?.code)) roth += amt;
+  }
+  return { pretax: Math.round(pretax * 100) / 100, roth: Math.round(roth * 100) / 100 };
+}
 
 const num = (v) => (v === "" || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
 const has = (v) => num(v) !== null;
@@ -50,6 +66,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     w2s: (f.w2s || []).map((w) => ({
       owner: w.owner || "taxpayer", wages: num(w.wages) || 0, fedWithheld: num(w.fedWithheld) || 0,
       stateWithheld: num(w.stateWithheld) || 0, employer: w.employer || "",
+      box12: Array.isArray(w.box12) ? w.box12 : [],
       ...(has(w.medicareWages) ? { medicareWages: num(w.medicareWages) } : {}), ...(has(w.medicareWithheld) ? { medicareWithheld: num(w.medicareWithheld) } : {}),
       ...(has(w.dependentCareBenefits) ? { dependentCareBenefits: num(w.dependentCareBenefits) } : {}),
     })),
@@ -69,6 +86,17 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       contributions529: pick("mn.contributions529", f.mn?.contributions529, financeTotals["529"]),
       mnEstimatedPayments: num(f.mn?.mnEstimatedPayments) || 0,
       usBondInterest: num(f.mn?.usBondInterest) || 0,
+      housing: (() => {
+        const h = f.housing || {};
+        const type = ["rent", "own"].includes(h.type) ? h.type : "none";
+        const { pretax, roth } = retirementFromW2s(f.w2s || []);
+        return {
+          type, rentPaid: num(h.rentPaid) || 0, crpLineA: num(h.crpLineA) || 0,
+          propertyTax: num(h.propertyTax) || 0, priorPropertyTax: num(h.priorPropertyTax) || 0,
+          nontaxableIncome: num(h.nontaxableIncome) || 0, disabled: Boolean(h.disabled),
+          pretaxRetirement: pretax, retirementContributions: pretax + roth + (num(h.iraContributions) || 0),
+        };
+      })(),
     },
   };
   if (financeTotals.business > 0) inputs.unsupported = { selfEmployment: true };

@@ -127,6 +127,17 @@ export function createTaxesModule(deps) {
         : `<p class="tax-big">${esc(outcome(c?.total ?? UNKNOWN))}</p>
            <div class="tax-split"><span>Federal <b>${esc(outcome(fedNet))}</b></span><span>Minnesota <b>${esc(outcome(mnNet))}</b></span></div>`}
       ${compare}
+      ${(() => {
+        const mn = c?.minnesota?.result;
+        if (!mn) return "";
+        const rc = mn.value("rentersCredit");
+        const hs = mn.value("homesteadRefund");
+        const sp = mn.value("homesteadSpecialRefund");
+        const parts = [];
+        if (typeof rc === "number" && rc > 0) parts.push(`Renter's credit ${money(rc)} (in the Minnesota number)`);
+        if (row.facts?.housing?.type === "own" && typeof hs === "number") parts.push(`Homestead Credit Refund ≈ ${money(hs + (typeof sp === "number" ? sp : 0))}, filed apart by August 16, ${year + 1}`);
+        return parts.length ? `<p class="tax-note">${parts.map(esc).join(" · ")}</p>` : "";
+      })()}
       ${reading ? `<p class="tax-note tax-reading">${esc(reading)}</p>` : ""}
       ${lastYearFacts?.facts?.filedReturn ? (() => { const r = lastYearFacts.facts.filedReturn; const L = r.lines || {}; return `<p class="tax-note">Last year (${esc(String(r.taxYear || year - 1))}): income ${esc(money(L.agi))} · federal ${esc(L.refund ? `${money(L.refund)} back` : L.owed ? `${money(L.owed)} owed` : "even")}${r.minnesota ? ` · Minnesota ${esc(r.minnesota.refund ? `${money(r.minnesota.refund)} back` : r.minnesota.owed ? `${money(r.minnesota.owed)} owed` : "even")}` : ""}</p>`; })() : ""}
       ${q.length ? `<div class="tax-needs"><span class="tax-needs-h">Liv still needs</span><ul>${q.map((x) => `<li>${esc(x.text)}</li>`).join("")}</ul></div>` : ""}
@@ -182,6 +193,19 @@ export function createTaxesModule(deps) {
       </div>`).join("")}
       <button type="button" class="secondary-btn tax-add" data-tax-add="w2s">Add a W-2</button>
       ${married && !w2s.some((w) => w.owner === "spouse") ? check("spouseNoW2", "My spouse had no W-2") : ""}
+    </section>
+    <section class="tax-section">
+      <h3 class="tax-h">Your home</h3>
+      <div class="tax-seg" role="group" aria-label="Home">${[["rent", "Rent"], ["own", "Own"], ["none", "Neither"]].map(([id, l]) => `<button type="button" class="tax-seg-btn${(f.housing?.type || "none") === id ? " is-on" : ""}" data-tax-home="${id}">${l}</button>`).join("")}</div>
+      ${f.housing?.type === "rent" ? `
+        ${field("housing.rentPaid", "Rent paid in " + year + " (line 3 of your CRPs, added up)")}
+        ${field("housing.crpLineA", "CRP line A, if filled in")}
+        ${Object.keys(f.crps || {}).length ? `<p class="tax-note">From ${Object.keys(f.crps).length} Certificate${Object.keys(f.crps).length > 1 ? "s" : ""} of Rent Paid read by Liv.</p>` : `<p class="tax-note">Your landlord sends a Certificate of Rent Paid (CRP) by January 31. Scan it and Liv fills this in.</p>`}` : ""}
+      ${f.housing?.type === "own" ? `
+        ${field("housing.propertyTax", "Property tax payable in " + (year + 1) + " (statement line 1)")}
+        ${field("housing.priorPropertyTax", "Property tax payable in " + year + " (for the special refund)")}
+        ${field("housing.iraContributions", "IRA contributions (traditional or Roth)")}
+        <p class="tax-note">The ${year + 1} property tax statement comes in March. The Homestead Credit Refund (Form M1PR) is filed apart from your return, by August 16, ${year + 1}.</p>` : ""}
     </section>
     <section class="tax-section">
       <h3 class="tax-h">Interest and dividends</h3>
@@ -288,6 +312,8 @@ export function createTaxesModule(deps) {
   function update(path, value, { full = false } = {}) {
     row = { ...row, facts: setPath(row.facts || {}, path, value) };
     // A typed mortgage amount isn't replaced by a later 1098 reading.
+    if (path === "housing.rentPaid") row = { ...row, facts: setPath(row.facts, "housing.rentTyped", value != null && value !== "") };
+    if (path === "housing.propertyTax") row = { ...row, facts: setPath(row.facts, "housing.taxTyped", value != null && value !== "") };
     if (path === "itemized.mortgageInterest") row = { ...row, facts: setPath(row.facts, "itemized.mortgageInterestTyped", value != null && value !== "") };
     scheduleSave();
     full ? render() : renderEstimate();
@@ -311,6 +337,8 @@ export function createTaxesModule(deps) {
       row = { ...row, filing_status: status === "other" ? (OTHER_STATUSES.some((o) => o.id === row.filing_status) ? row.filing_status : "single") : status };
       scheduleSave(); render(); return;
     }
+    const home = t.closest("[data-tax-home]")?.dataset.taxHome;
+    if (home) { row = { ...row, facts: setPath(row.facts || {}, "housing.type", home) }; scheduleSave(); render(); return; }
     const add = t.closest("[data-tax-add]")?.dataset.taxAdd;
     if (add) {
       const list = [...(row.facts?.[add] || [])];
