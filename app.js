@@ -125,7 +125,7 @@ import { WATCH_SCOPE_TYPES, normalizeWatchScope, allowedProviderIds } from './me
 import { beginTasksWeekSession, stepTasksWeek, endTasksWeekSession, tasksBellState } from './tasks-overlay.js';
 import { createVoiceService } from './voice-service.js';
 import { resolveVoicePrefs, withDeviceArticleVoice, readableNativeVoices } from './voice-prefs.js';
-import { createGoogleProvider, createKokoroProvider, KOKORO_MODEL } from './tts-provider.js';
+import { createGoogleProvider, createKokoroProvider, createAzureProvider, KOKORO_MODEL } from './tts-provider.js';
 import { chunkText as kokoroChunkText, sanitizeKey as kokoroSanitizeKey } from './kokoro-core.mjs';
 import { ttsCacheKey } from './tts-cache-identity.js';
 import { prepareArticleListenText } from './tts-article-text.mjs';
@@ -20043,6 +20043,16 @@ const VOICE_SPIN_SVG = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
 // Write the global default voice/speed, preserving any per-domain overrides the
 // resolver reads (voice-prefs.js). Base on the currently-resolved values so a
 // partial patch ({voiceId} or {speed}) never drops the other field.
+// Liv's voice: the assistant override (household-synced via aiSettings).
+function setAssistantVoicePref(voiceId) {
+  if (!state.aiSettings || typeof state.aiSettings !== "object") state.aiSettings = {};
+  const voice = (state.aiSettings.voice && typeof state.aiSettings.voice === "object") ? state.aiSettings.voice : {};
+  const overrides = (voice.overrides && typeof voice.overrides === "object") ? voice.overrides : {};
+  const prev = (overrides.assistant && typeof overrides.assistant === "object") ? overrides.assistant : {};
+  state.aiSettings.voice = { ...voice, overrides: { ...overrides, assistant: { ...prev, voiceId } } };
+  persist();
+}
+
 function setVoiceDefaultPref(patch) {
   const c = resolveVoicePrefs(state.aiSettings || {}, "article"); // synced values, not this device's override
   if (!state.aiSettings || typeof state.aiSettings !== "object") state.aiSettings = {};
@@ -20078,7 +20088,7 @@ function stopVoicePreview() {
   if (typeof window !== "undefined" && "speechSynthesis" in window && !listenSpeechSynth) { try { window.speechSynthesis.cancel(); } catch { /* noop */ } }
   if (voicePreviewBtn) { resetVoicePreviewBtn(voicePreviewBtn); voicePreviewBtn = null; }
 }
-async function previewVoice(voiceId, btn) {
+async function previewVoice(voiceId, btn, { domain = "article", sample: sampleText = "" } = {}) {
   const toggleOff = voicePreviewBtn === btn;
   stopVoicePreview();           // invalidates any in-flight preview + resets prior button
   if (toggleOff) return;        // a second click on the active control just stops
@@ -20088,7 +20098,7 @@ async function previewVoice(voiceId, btn) {
   btn.classList.add("playing");
   btn.innerHTML = mini ? VOICE_SPIN_SVG : `${VOICE_SPIN_SVG} Preparing…`;
 
-  const sample = "Hi, this is how I sound reading your articles aloud.";
+  const sample = sampleText || "Hi, this is how I sound reading your articles aloud.";
   // On-device voice: speak the sample directly via speechSynthesis (no URL).
   if (getVoiceService().getVoice(voiceId)?.provider === "system" && systemVoiceAvailable()) {
     try {
@@ -20106,7 +20116,7 @@ async function previewVoice(voiceId, btn) {
 
   let urls;
   try {
-    const res = await getVoiceService().synthesize({ text: sample, domain: "article", voiceId });
+    const res = await getVoiceService().synthesize({ text: sample, domain, voiceId });
     urls = res?.urls;
   } catch (e) {
     if (token !== voicePreviewToken) return;
@@ -21137,7 +21147,7 @@ function renderContextSettingsDialog(kind) {
     const curVoice = cur.voice || vs.getVoice("google-neural");
     const curSpeed = cur.speed || 1;
     const priv = vs.getVoices({ provider: "kokoro", availableOnly: true });
-    const cloud = vs.getVoices({ provider: "google", availableOnly: true });
+    const cloud = [...vs.getVoices({ provider: "azure", availableOnly: true }), ...vs.getVoices({ provider: "google", availableOnly: true })];
     const device = systemVoiceAvailable() ? vs.getVoices({ provider: "system", availableOnly: true }) : [];
     // In the native app, list the device's ACTUAL installed voices (Premium/
     // Enhanced ≈ Siri quality) instead of the limited Web Speech "device" entry.
@@ -21211,7 +21221,26 @@ function renderContextSettingsDialog(kind) {
       ? " An on-device voice (your iPhone's own voices) starts instantly, stays on your device, and keeps playing in the background with lock-screen controls."
       : (device.length ? " An on-device voice (your iPhone's own voices) starts instantly and stays on your device, but pauses when you leave the app or lock the screen." : "");
 
-    elements.contextSettingsBody.innerHTML = `
+    // Liv's voice (the assistant's spoken replies) — its own choice, synced for the
+    // household; Emily (Irish English) unless changed (Luke, 2026-12-03).
+    const livVoice = vs.voiceForDomain("assistant")?.voice || null;
+    const livOptions = [...vs.getVoices({ provider: "azure", availableOnly: true }), vs.getVoice("device")].filter(Boolean);
+    const livRow = (v) => `
+      <button class="vpick-voice" type="button" data-liv-voice-id="${escapeHtml(v.id)}" aria-selected="${v.id === livVoice?.id ? "true" : "false"}">
+        <span class="vpick-dot ${v.provider === "system" ? "" : "cloud"}">${escapeHtml(v.provider === "system" ? "A" : initialOf(v))}</span>
+        <span class="vpick-nm">
+          <span class="n">${escapeHtml(v.provider === "system" ? "Apple voice" : nameOf(v))}</span>
+          <span class="s">${escapeHtml(v.provider === "system" ? "On this device" : accentOf(v))}</span>
+        </span>
+        ${v.provider === "system" ? "" : `<span class="vpick-mini" role="button" tabindex="0" data-liv-preview-id="${escapeHtml(v.id)}" aria-label="Preview ${escapeHtml(nameOf(v))}">${VOICE_PLAY_SVG}</span>`}
+        <svg class="vpick-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+      </button>`;
+    const livCard = `
+      <div class="vpick-card">
+        <div class="vpick-head">${infoHeading({ tag: "span", title: "Liv's voice", id: "liv-voice", text: "How Liv answers when you talk to her. Typed chats get a written answer only. Applies to everyone in your household." })}</div>
+        ${livOptions.map(livRow).join("")}
+      </div>`;
+    elements.contextSettingsBody.innerHTML = `${livCard}
       <p class="settings-hint">${nativeMode ? "Your voice choice here applies to this iPhone only. " : ""}One voice for reading your articles aloud. Voices marked <span class="vpick-badge">Private</span> are spoken on your own server — the text never goes to a third party.</p>
       <div class="vpick-card">
         <div class="vpick-head">Voice</div>
@@ -21237,6 +21266,20 @@ function renderContextSettingsDialog(kind) {
       </div>
       <p class="vpick-note">You pick a voice; the app picks the engine. A private voice can take a few extra seconds the first time after a while, as the voice server wakes up.${onDeviceNote}</p>`;
 
+    elements.contextSettingsBody.querySelectorAll("[data-liv-voice-id]").forEach((row) => {
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("[data-liv-preview-id]")) return;
+        setAssistantVoicePref(row.dataset.livVoiceId);
+        stopVoicePreview();
+        renderContextSettingsDialog("voice");
+      });
+    });
+    elements.contextSettingsBody.querySelectorAll("[data-liv-preview-id]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        previewVoice(btn.dataset.livPreviewId, btn, { domain: "assistant", sample: "Hi, I'm Liv. This is how I'll sound when you talk to me." });
+      });
+    });
     // Select a voice (writes the global default, preserving any other voice prefs).
     elements.contextSettingsBody.querySelectorAll(".vpick-voice").forEach((row) => {
       row.addEventListener("click", (e) => {
@@ -42997,6 +43040,28 @@ async function kokoroSynthViaProxy({ text, refId, providerVoiceId, cacheKey, spe
   }
 }
 
+// Azure voices (Emily, Irish English): the session-gated Supabase Edge Function
+// `azure-tts` holds the key and caches audio in Storage. Returns the function's
+// JSON ({ urls } or { code, error }); the provider turns errors into throws.
+const AZURE_CALL_TIMEOUT_MS = 45000;
+async function azureSynth({ text, refId, providerVoiceId, cacheKey, speed }) {
+  const token = authSession?.access_token;
+  if (!token) return { code: "AZURE_INVALID_REQUEST", error: "Sign in to use this voice." };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), AZURE_CALL_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${supabaseBaseUrl()}/functions/v1/azure-tts`, {
+      method: "POST",
+      headers: { apikey: supabaseConfig().anonKey, Authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ text, refId, providerVoiceId, cacheKey, speed }),
+      signal: ctrl.signal,
+    });
+    return await res.json().catch(() => ({ code: "AZURE_UNAVAILABLE", error: `Voice server error (${res.status})` }));
+  } catch (e) {
+    return { code: e?.name === "AbortError" ? "AZURE_TIMEOUT" : "AZURE_UNAVAILABLE", error: "Couldn't reach the voice server." };
+  } finally { clearTimeout(timer); }
+}
+
 let voiceServiceSingleton = null;
 function getVoiceService() {
   if (voiceServiceSingleton) return voiceServiceSingleton;
@@ -43004,6 +43069,7 @@ function getVoiceService() {
     providers: {
       google: createGoogleProvider({ callFn: callNetlifyFunction }),
       kokoro: createKokoroProvider({ synthViaProxy: kokoroSynthViaProxy }), // Phase 1A: session-gated kokoro-tts proxy
+      azure: createAzureProvider({ synth: azureSynth }), // Emily (Irish English) — supabase/functions/azure-tts
     },
     getAiSettings: () => effectiveAiSettings(),
   });
@@ -52138,6 +52204,7 @@ async function startLivTalk({ hold = false } = {}) {
   try {
     const speech = await livSpeechEngine();
     speech.stop();
+    stopLivReplyAudio();
     const perm = await speech.permission();
     if (perm.microphone !== "granted" || perm.speech !== "granted") {
       const asked = await speech.ask();
@@ -52180,12 +52247,52 @@ function speakLivReplyIfTalked(text) {
   if (!livSpeakNextReply) return;
   livSpeakNextReply = false;
   const plain = String(text || "").replace(/\*\*|__|`|#+\s/g, "").replace(/^[-•]\s+/gm, "").replace(/\[(.*?)\]\(.*?\)/g, "$1").trim();
-  if (plain) livSpeechEngine().then((sp) => sp.speak(plain.slice(0, 1200))).catch(() => {});
+  if (plain) speakAsLiv(plain.slice(0, 1200));
+}
+
+// Liv's voice: the household's assistant voice (Emily, Irish English, by default —
+// Luke, 2026-12-03). A cloud voice is synthesized (and cached) through the voice
+// service, then played here; the Apple voice, or any failure, speaks on the device.
+let livReplyAudio = null;
+let livReplyToken = 0;
+async function speakAsLiv(text) {
+  const token = ++livReplyToken;
+  stopLivReplyAudio(false);
+  let voice = null;
+  try { voice = getVoiceService().voiceForDomain("assistant")?.voice || null; } catch { voice = null; }
+  const onDevice = () => { if (token === livReplyToken) livSpeechEngine().then((sp) => sp.speak(text)).catch(() => {}); };
+  if (!voice || voice.provider === "system") { onDevice(); return; }
+  try {
+    const res = await getVoiceService().synthesize({ text, domain: "assistant" });
+    if (token !== livReplyToken) return;
+    const urls = Array.isArray(res?.urls) ? res.urls : [];
+    if (!urls.length) { onDevice(); return; }
+    try { livSpeech?.stop(); } catch { /* nothing speaking */ }
+    try { if (listenSpeechSynth?.native && !listenSpeechSynth.paused) toggleListenPlayPause(); } catch { /* nothing playing */ }
+    let i = 0;
+    const audio = new Audio();
+    livReplyAudio = audio;
+    audio.preload = "auto";
+    audio.addEventListener("ended", () => {
+      if (token !== livReplyToken) return;
+      i += 1;
+      if (i < urls.length) { audio.src = urls[i]; audio.play().catch(() => {}); } else livReplyAudio = null;
+    });
+    audio.src = urls[0];
+    await audio.play();
+  } catch {
+    if (token === livReplyToken) { livReplyAudio = null; onDevice(); }
+  }
+}
+function stopLivReplyAudio(bump = true) {
+  if (bump) livReplyToken += 1;
+  if (livReplyAudio) { try { livReplyAudio.pause(); livReplyAudio.removeAttribute("src"); } catch { /* ignore */ } livReplyAudio = null; }
 }
 
 function stopChatVoice() {
   if (livTalk) cancelLivTalk();
   livSpeech?.stop();
+  stopLivReplyAudio();
 }
 
 function setChatVoiceState(s) {

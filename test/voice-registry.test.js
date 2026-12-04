@@ -55,3 +55,12 @@ describe("on-device (system) voice", () => {
     expect(getVoices({ provider: "system" }).map((v) => v.id)).toContain("device");
   });
 });
+
+describe("Azure voice (Emily, Irish English)", () => {
+  it("maps emily → azure → en-IE-EmilyNeural and is Liv's default", async () => {
+    const { DEFAULT_ASSISTANT_VOICE_ID } = await import("../voice-registry.js");
+    expect(resolveProviderVoice("emily")).toEqual({ provider: "azure", providerVoiceId: "en-IE-EmilyNeural" });
+    expect(DEFAULT_ASSISTANT_VOICE_ID).toBe("emily");
+    expect(getVoice("emily").accent).toBe("Irish");
+  });
+});

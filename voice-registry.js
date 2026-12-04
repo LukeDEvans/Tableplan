@@ -15,6 +15,9 @@ export const VOICES = Object.freeze([
     providerVoiceId: "en-US-Neural2-D", language: "en-US", accent: "American",
     availability: "available" },
 
+  // ── Azure (Microsoft neural, cloud) — Liv's own voice (Luke, 2026-12-03) ──────
+  { id: "emily", displayName: "Emily", provider: "azure", providerVoiceId: "en-IE-EmilyNeural", language: "en-IE", accent: "Irish", availability: "available" },
+
   // ── Kokoro (default target from Phase 1; seam only in Phase 0) ──────────────
   { id: "bella",   displayName: "Bella",   provider: "kokoro", providerVoiceId: "af_bella",   language: "en-US", accent: "American", availability: "available" },
   { id: "nicole",  displayName: "Nicole",  provider: "kokoro", providerVoiceId: "af_nicole",  language: "en-US", accent: "American", availability: "available" },
@@ -38,6 +41,10 @@ const BY_ID = new Map(VOICES.map((v) => [v.id, v]));
 // Default = the working provider's voice, so existing article TTS is byte-for-byte
 // preserved until the user explicitly picks a Kokoro voice in Settings → AI → Voice.
 export const DEFAULT_VOICE_ID = "google-neural";
+
+// Liv's spoken replies default to Emily (Irish English) unless the household picks
+// another voice for the assistant (Luke, 2026-12-03). Articles keep DEFAULT_VOICE_ID.
+export const DEFAULT_ASSISTANT_VOICE_ID = "emily";
 
 export function getVoices({ provider, availableOnly = false } = {}) {
   return VOICES.filter((v) =>

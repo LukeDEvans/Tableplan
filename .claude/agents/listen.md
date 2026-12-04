@@ -52,7 +52,17 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   `tts-cache-identity.js`, `tts-article-text.mjs`, `tts-cache-sweep.mjs`,
   `kokoro-core.mjs` / `kokoro-store.mjs` / `kokoro-server/`, native
   `ios/App/App/LiveTtsPlugin.swift`; server `generate-tts.js`, `kokoro-tts.mjs`,
-  `presynth-*.mjs`, `_presynth-key.mjs`, `tts-cache-cleanup.js`.
+  `presynth-*.mjs`, `_presynth-key.mjs`, `tts-cache-cleanup.js`; Supabase Edge Function
+  `supabase/functions/azure-tts` (Azure neural voices — key in function secrets
+  `AZURE_SPEECH_KEY` / `AZURE_SPEECH_REGION`, Free F0 tier, audio cached in
+  `article-audio` under the client's cache key).
+- **Liv's voice (Luke, 2026-12-03):** the assistant domain has its own default,
+  **Emily** (`en-IE-EmilyNeural`, Irish English, provider `azure`) —
+  `DEFAULT_ASSISTANT_VOICE_ID`; changing the article voice never changes Liv's.
+  Settings › Voice has a "Liv's voice" card (Emily or the Apple voice), stored as
+  `aiSettings.voice.overrides.assistant` (household). Spoken replies go through
+  `speakAsLiv` in app.js and fall back to the device voice on any failure. Luke
+  won't pay ElevenLabs; a Fish Audio voice may be added later as a second option.
 - **`app.js`:** the Listen sections of `activeAppArea === "media"` other than the
   music tab — `showMediaApp`, `renderMediaAllList` (the queue), podcasts, radio,
   Books, the mini-player / Now Playing. The top search bar is shared with the
