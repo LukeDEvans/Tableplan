@@ -46535,7 +46535,8 @@ async function executeChatTool(name, input) {
         const query = String(input.query || "").toLowerCase().trim();
         const tagFilter = String(input.tag || "").toLowerCase().trim();
         const ingredientFilter = String(input.ingredient || "").toLowerCase().trim();
-        const limit = Math.min(30, Math.max(1, Number(input.limit) || 10));
+        const namesOnly = input.names_only === true;
+        const limit = namesOnly ? Math.min(200, Math.max(1, Number(input.limit) || 200)) : Math.min(30, Math.max(1, Number(input.limit) || 10));
         const all = activeRecipes();
         const matches = all.filter((r) => {
           const name = (r.name || "").toLowerCase();
@@ -46551,6 +46552,11 @@ async function executeChatTool(name, input) {
           return true;
         }).slice(0, limit);
         if (!matches.length) return "No recipes found matching those criteria.";
+        if (namesOnly) {
+          // One cheap call to browse everything (meal planning): names, tags, servings.
+          return [`${matches.length} recipe${matches.length !== 1 ? "s" : ""} (names only — use get_recipe for details):`,
+            ...matches.map((r) => `- ${r.name}${r.tags?.length ? ` [${r.tags.join(", ")}]` : ""}${r.servings ? ` · ${r.servings} servings` : ""}`)].join("\n");
+        }
         const lines = [`Found ${matches.length} recipe${matches.length !== 1 ? "s" : ""}:`];
         matches.forEach((r) => {
           const tags = r.tags?.length ? ` [${r.tags.join(", ")}]` : "";
@@ -51899,7 +51905,10 @@ function buildChatContext(section) {
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long", month: "long", day: "numeric", year: "numeric"
   });
-  let ctx = `Today: ${today}\nSection open: ${section || "home"}\n\n`;
+  // Who is talking, so events on someone else's calendar (e.g. "MJ Work") aren't
+  // read as theirs (Luke, 2026-12-03: Liv called Marijane's shifts his).
+  const speaker = (() => { try { return profileDisplayName(); } catch { return ""; } })();
+  let ctx = `Today: ${today}\n${speaker ? `You're talking with: ${speaker}\n` : ""}Section open: ${section || "home"}\n\n`;
   // Every conversation sees every area (not just the open page), so "what's my
   // week look like?" works from anywhere; the open page adds its detail below.
   try {
@@ -51938,7 +51947,7 @@ function buildChatOverviewContext() {
     [...events].sort((a, b) => a.date.localeCompare(b.date) || String(a.startTime || "").localeCompare(String(b.startTime || "")))
       .forEach((e) => {
         if (!byDay.has(e.date)) byDay.set(e.date, []);
-        byDay.get(e.date).push(`${e.allDay || !e.startTime ? "" : `${e.startTime} `}${String(e.title).trim()}`);
+        byDay.get(e.date).push(`${e.allDay || !e.startTime ? "" : `${e.startTime} `}${String(e.title).trim()}${e.calendarName ? ` [${e.calendarName}]` : ""}`);
       });
     lines.push("NEXT 7 DAYS (calendar; use get_calendar_range for other dates):");
     for (const [day, items] of byDay) {

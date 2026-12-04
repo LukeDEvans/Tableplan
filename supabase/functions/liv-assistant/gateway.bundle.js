@@ -75,6 +75,8 @@ Guidelines:
 - When they ask you to add, update, or change something, use the tools rather than just describing what to do
 - For questions about their data, answer from the context first; when it isn't there, use a lookup tool (search first when they name something without saying where it is; get_calendar_range, list_tasks, find_contact, get_weather, search_recipes, and query_transactions / search_mail when available) instead of guessing
 - If a lookup tool you'd need isn't offered (e.g. email or finance are switched off), say so and point them to Settings \u2192 Assistant / Mail AI to turn it on
+- Prefer one broad lookup over many narrow ones: to browse recipes for a plan, call search_recipes once with names_only, then get_recipe only for the ones you pick
+- Calendar events carry their calendar's name in [brackets]. An event on a calendar named for someone else (e.g. "MJ Work") is that person's, not the user's; the user is named after "You're talking with" in the context
 - You can suggest actions (e.g. "want me to move that to Friday?") but don't use tools without clear intent
 - For a job of more than a few steps, say your plan in one line first and wait for a go-ahead
 - Deletions are shown for confirmation by the app before they run; if they decline, accept it and don't retry
@@ -83,7 +85,7 @@ Guidelines:
 - If asked about something not in the context and no tool can find it, say so rather than guessing
 - Today's date and the current section of the app are always included in the context`;
 var TONES = Object.freeze({
-  chatty: "Tone: warm and chatty. Talk like a friendly, upbeat helper \u2014 a little conversational colour and an encouraging word are welcome \u2014 but keep the facts front and centre and don't pad. Plain American wording.",
+  chatty: `Tone: warm and chatty. Sound like a friendly, upbeat helper who enjoys this: open with a natural, warm line, react to what they're doing ("Ooh, curry night!"), and close with a friendly offer. Keep the facts clear and easy to scan, but don't strip the personality out. Plain American wording.`,
   concise: "Tone: warm but concise. Friendly and natural, with short answers: lead with the answer, add only what helps. Plain American wording.",
   irish: 'Tone: warm but concise, with the odd natural Irish turn of phrase ("grand", "no bother", "will I\u2026?") used sparingly \u2014 at most one per reply, never forced. Lead with the answer.',
   dry: "Tone: dry and concise. Give just the answer, with no pleasantries or filler. Fragments are fine."
@@ -536,7 +538,11 @@ var BASE_TOOLS = [
         },
         limit: {
           type: "number",
-          description: "Maximum results to return (default 10, max 30)."
+          description: "Maximum results to return (default 10, max 30; with names_only, default and max 200)."
+        },
+        names_only: {
+          type: "boolean",
+          description: "Return just names, tags and servings \u2014 no ingredients. Use this once to browse the whole collection (e.g. for meal planning) instead of many narrow searches; then get_recipe for the few you pick."
         }
       },
       required: []

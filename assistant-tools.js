@@ -291,7 +291,11 @@ const BASE_TOOLS = [
         },
         limit: {
           type: "number",
-          description: "Maximum results to return (default 10, max 30)."
+          description: "Maximum results to return (default 10, max 30; with names_only, default and max 200)."
+        },
+        names_only: {
+          type: "boolean",
+          description: "Return just names, tags and servings — no ingredients. Use this once to browse the whole collection (e.g. for meal planning) instead of many narrow searches; then get_recipe for the few you pick."
         }
       },
       required: []
