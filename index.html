@@ -290,7 +290,11 @@
         <section class="home-page" id="homeMainPage" aria-label="Live home">
           <div class="home-center">
             <div class="home-hero">
-              <img class="home-logo" src="./home-logo.png" alt="Live" width="1023" height="836" />
+              <!-- The sailboat takes the theme's colours outside Classic (home-logo-tint; Luke 2026-12-03). -->
+              <span class="home-logo-art">
+                <img class="home-logo" src="./home-logo.png" alt="Live" width="1023" height="836" />
+                <span class="home-logo-tint" aria-hidden="true"><i class="tint-sail"></i><i class="tint-waves"></i><i class="tint-cloud"></i></span>
+              </span>
               <div class="view-band" id="homeViewBand" role="group" aria-roledescription="view switcher" aria-label="View" hidden>
                 <span class="view-band-name" aria-live="polite"></span>
               </div>

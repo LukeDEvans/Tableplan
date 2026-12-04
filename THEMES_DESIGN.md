@@ -81,8 +81,15 @@ Decisions (Luke, 2026-10-14):
 - **The mail reading surface stays white in dark mode** and carries the light version of
   the theme's tokens (`.mail-thread-panel` in `styles.css`), so chips and buttons on it
   read on white. The contrast test checks it.
-- Theme extras that aren't tokens (the orange home logo, the dock) sit right under the
-  theme's blocks in `styles.css`.
+- Theme extras that aren't tokens (the dock) sit right under the theme's blocks in
+  `styles.css`.
+- **The landing sailboat takes the theme's colours** (Luke, 2026-12-03). Classic shows
+  `home-logo.png` as drawn; every other theme lays three masks over it
+  (`home-logo-sail.png`, `-waves.png`, `-cloud.png`) filled with `--logo-sail` /
+  `--logo-waves` / `--logo-cloud`, set per theme and mode in styles.css "Landing logo in
+  the theme's colours" (Halloween stays all orange). A new theme needs that line — each
+  colour at least 3:1 on its page (`test/theme-home-logo.test.js`); without one it falls back
+  to accent / window-border / muted. A view's uploaded logo is never tinted.
 - Browser chrome follows the theme through `<meta name="theme-color">`, and the browser tab
   through the favicon. A home-screen web app's icon can't change; only the iPhone app's can.
 - iPhone: `ios/App/App/AppIconPlugin.swift` (`AppIcon` plugin: `get` / `set`), registered in
