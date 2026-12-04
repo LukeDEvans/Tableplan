@@ -24,7 +24,7 @@
 
 import { computeReturns, computeOne } from "./return.js";
 import { UNKNOWN } from "./engine.js";
-import { householdInputs, openQuestions, setPath, getPath, NOT_COVERED_TEXT, FILING_CHOICES, OTHER_STATUSES, minnesotaFlags } from "./facts.js";
+import { householdInputs, capitalGainsFrom, openQuestions, setPath, getPath, NOT_COVERED_TEXT, FILING_CHOICES, OTHER_STATUSES, minnesotaFlags } from "./facts.js";
 import { expectedDocuments, checklist } from "./checklist.js";
 import { taxFormLabel } from "./tax-forms.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
@@ -33,6 +33,7 @@ import { nudges } from "./nudges.js";
 
 export const currentTaxYear = (at = new Date()) => (at.getMonth() <= 3 ? at.getFullYear() - 1 : at.getFullYear());
 const money = (n) => `$${Math.round(Math.abs(Number(n) || 0)).toLocaleString("en-US")}`;
+const signed = (n) => `${n < 0 ? "−" : ""}${money(n)}`;
 const outcome = (n) => (n === UNKNOWN ? "—" : n >= 0 ? `${money(n)} back` : `${money(n)} owed`);
 
 export function createTaxesModule(deps) {
@@ -219,8 +220,38 @@ export function createTaxesModule(deps) {
         ${x.liv ? `<em class="tax-src">${x.confidence === "high" ? "Read by Liv" : "Read by Liv — check it"}</em>` : ""}
         ${field(`dividends.${i}.ordinary`, "Ordinary dividends (box 1a)")}
         ${field(`dividends.${i}.qualified`, "Qualified dividends (box 1b)")}
+        ${field(`dividends.${i}.capGainDist`, "Capital gain distributions (box 2a)")}
+        ${field(`dividends.${i}.foreignTax`, "Foreign tax paid (box 7)")}
       </div>`).join("")}
       <div class="tax-two"><button type="button" class="secondary-btn tax-add" data-tax-add="interest">Add interest</button><button type="button" class="secondary-btn tax-add" data-tax-add="dividends">Add dividends</button></div>
+    </section>
+    <section class="tax-section">
+      <h3 class="tax-h">Sales of stocks and funds</h3>
+      ${(f.sales || []).map((doc) => {
+        const one = capitalGainsFrom({ sales: [doc] });
+        return `<div class="tax-card"><div class="tax-card-head"><span class="tax-card-title">${esc(doc.payer || "Brokerage")}</span>${doc.liv ? `<em class="tax-src">${doc.confidence === "high" ? "Read by Liv" : "Read by Liv — check it"}</em>` : ""}</div>
+          <p class="tax-note">Short-term ${esc(signed(one.shortTerm))} · Long-term ${esc(signed(one.longTerm))} (${(doc.rows || []).length} Form 8949 ${(doc.rows || []).length === 1 ? "group" : "groups"})</p></div>`;
+      }).join("")}
+      ${field("capitalGains.shortTerm", "Other short-term gain or loss")}
+      ${field("capitalGains.longTerm", "Other long-term gain or loss")}
+      ${field("capitalLossCarryover.shortTerm", "Short-term loss carried over from last year")}
+      ${field("capitalLossCarryover.longTerm", "Long-term loss carried over from last year")}
+      ${f.capitalLossCarryover?.fromReturn ? `<p class="tax-note">Carryover from your imported return.</p>` : ""}
+    </section>
+    <section class="tax-section">
+      <h3 class="tax-h">Retirement</h3>
+      ${(f.retirement || []).map((x, i) => `<div class="tax-card">
+        <div class="tax-card-head">${field(`retirement.${i}.payer`, "Payer (1099-R)", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="retirement.${i}" aria-label="Remove">×</button></div>
+        ${x.liv ? `<em class="tax-src">${x.confidence === "high" ? "Read by Liv" : "Read by Liv — check it"}</em>` : ""}
+        ${field(`retirement.${i}.gross`, "Gross distribution (box 1)")}
+        ${field(`retirement.${i}.taxable`, "Taxable amount (box 2a)")}
+        ${field(`retirement.${i}.withheld`, "Federal tax withheld (box 4)")}
+        ${field(`retirement.${i}.code`, "Distribution code (box 7)", { type: "text" })}
+        ${check(`retirement.${i}.ira`, "From an IRA, SEP or SIMPLE")}
+        ${/[GH]/i.test(String(x.code || "")) ? `<p class="tax-note">Direct rollover: not taxed.</p>` : ""}
+      </div>`).join("")}
+      <button type="button" class="secondary-btn tax-add" data-tax-add="retirement">Add a 1099-R</button>
+      ${(f.iraAccounts || []).length ? `<p class="tax-note">IRA contributions for ${year} (5498): ${(f.iraAccounts || []).map((a) => `${esc(a.trustee || "IRA")} — traditional ${esc(money(a.traditional || 0))}, Roth ${esc(money(a.roth || 0))}`).join("; ")}</p>` : ""}
     </section>
     <section class="tax-section">
       <h3 class="tax-h">Dependents</h3>
@@ -314,6 +345,8 @@ export function createTaxesModule(deps) {
     // A typed mortgage amount isn't replaced by a later 1098 reading.
     if (path === "housing.rentPaid") row = { ...row, facts: setPath(row.facts, "housing.rentTyped", value != null && value !== "") };
     if (path === "housing.propertyTax") row = { ...row, facts: setPath(row.facts, "housing.taxTyped", value != null && value !== "") };
+    if (path.startsWith("capitalLossCarryover.")) row = { ...row, facts: setPath(row.facts, "capitalLossCarryover.typed", true) };
+    if (path.startsWith("capitalLossCarryover.") && row.facts.capitalLossCarryover?.fromReturn) row = { ...row, facts: setPath(row.facts, "capitalLossCarryover.fromReturn", false) };
     if (path === "itemized.mortgageInterest") row = { ...row, facts: setPath(row.facts, "itemized.mortgageInterestTyped", value != null && value !== "") };
     scheduleSave();
     full ? render() : renderEstimate();

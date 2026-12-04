@@ -32,7 +32,7 @@ describe("reading a form", () => {
     expect(g.itemized).toMatchObject({ mortgageInterest: 9123, realEstateTax: 3500 });
     const i = readingToFacts(g, "1099-INT", { reading: { payer: "SoFi", recipientName: "Luke", amount: 412, usBondInterest: 50, withheld: 0, taxExempt: 0 }, confidence: "medium" }, { docId: "d3" });
     expect(i.interest[0]).toMatchObject({ payer: "SoFi", amount: 412, owner: "taxpayer" });
-    expect(i.mn.usBondInterest).toBe(50);
+    expect(i.interest[0].usBondInterest).toBe(50);
   });
   it("a past return teaches next year", () => {
     const out = parseReading("return", JSON.stringify({ reading: { taxYear: 2025, filingStatus: "mfj", taxpayerFirstName: "Luke", spouseFirstName: "Marijane", dependents: [{ firstName: "Sophia", relationship: "daughter", childTaxCredit: true }], employers: ["Acme Corp", "Hennepin Healthcare"], payers: [{ form: "1099-INT", name: "SoFi" }, { form: "W-9", name: "x" }], lines: { agi: 148000, refund: 1900, itemized: false } }, confidence: "high" }));
@@ -95,5 +95,56 @@ describe("Minnesota rent and property tax papers", () => {
     const ptr = parseReading("MN-PTR", JSON.stringify({ reading: { payableYear: 2027, propertyTax: 4105, priorYearTax: 3812 }, confidence: "high" }));
     const g = readingToFacts({ housing: { type: "own" } }, "MN-PTR", ptr, { docId: "p1" });
     expect(g.housing).toMatchObject({ type: "own", propertyTax: 4105, priorPropertyTax: 3812 });
+  });
+});
+
+import { capitalGainsFrom, householdInputs as hi } from "../taxes/facts.js";
+import { computeOne as one } from "../taxes/return.js";
+describe("investments", () => {
+  const compositeReply = JSON.stringify({ confidence: "high", reading: {
+    payer: "Fidelity", recipientName: "Luke Evans",
+    interest: { amount: 120, usBondInterest: 80, withheld: 0, taxExempt: 0, foreignTax: 0 },
+    dividends: { ordinary: 2400, qualified: 2000, capGainDist: 300, section199A: 0, withheld: 0, foreignTax: 45, foreignCountry: "Various" },
+    sales: [{ category: "a", proceeds: "5,000", basis: 6000, washSale: 200, marketDiscount: 0 }, { category: "D", proceeds: 12000, basis: 7000, washSale: 0 }, { category: "Z", proceeds: 1, basis: 1 }],
+    withheld: 0 } });
+  it("reads a consolidated 1099 into interest, dividends and sales", () => {
+    const out = parseReading("1099-composite", compositeReply);
+    expect(out.reading.sales.map((x) => x.category)).toEqual(["A", "D"]);
+    const f = readingToFacts({ taxpayer: { name: "Luke" } }, "1099-composite", out, { docId: "f1" });
+    expect(f.interest[0]).toMatchObject({ payer: "Fidelity", amount: 120, usBondInterest: 80 });
+    expect(f.dividends[0]).toMatchObject({ ordinary: 2400, qualified: 2000, capGainDist: 300, foreignTax: 45 });
+    // A: 5,000 − 6,000 + 200 wash sale = −800; D: 12,000 − 7,000 = 5,000
+    expect(capitalGainsFrom(f)).toMatchObject({ shortTerm: -800, longTerm: 5000 });
+  });
+  it("capital gains, the foreign tax credit and Minnesota's bond subtraction flow through", () => {
+    const f = readingToFacts({}, "1099-composite", parseReading("1099-composite", compositeReply), { docId: "f1" });
+    const { inputs } = hi({ ...f, w2s: [{ owner: "taxpayer", wages: 80000, fedWithheld: 8000, stateWithheld: 4000 }] }, { filingStatus: "single" });
+    const r = one(inputs);
+    const v = (id) => r.federal.result.value(id);
+    // line 7: −800 short + (5,000 + 300 distributions) long = 4,500
+    expect(v("capitalGainLine")).toBe(4500);
+    // preferential: 2,000 qualified + min(5,300 long, 4,500 net) = 6,500
+    expect(v("preferentialIncome")).toBe(6500);
+    expect(v("foreignTaxCredit")).toBe(45);
+    expect(r.minnesota.result.value("subtractions")).toBe(80);
+  });
+  it("1099-R: rollovers aren't taxed, early distributions add 10%", () => {
+    const base = { w2s: [{ owner: "taxpayer", wages: 60000, fedWithheld: 6000 }] };
+    const roll = one(hi({ ...base, retirement: [{ gross: 40000, taxable: 0, code: "G", ira: false }] }, { filingStatus: "single" }).inputs).federal.result;
+    expect(roll.value("pensionTaxable")).toBe(0);
+    const early = one(hi({ ...base, retirement: [{ gross: 10000, taxable: 10000, code: "1", ira: true, withheld: 2000 }] }, { filingStatus: "single" }).inputs).federal.result;
+    expect(early.value("iraTaxable")).toBe(10000);
+    expect(early.value("earlyDistributionTax")).toBe(1000);
+    const r1 = parseReading("1099-R", JSON.stringify({ confidence: "high", reading: { payer: "Vanguard", recipientName: "Luke", gross: 10000, taxable: 10000, taxableNotDetermined: false, withheld: 2000, distributionCode: "7", iraSepSimple: true, stateWithheld: 500, state: "MN" } }));
+    const fr = readingToFacts({}, "1099-R", r1, { docId: "r1" });
+    expect(fr.retirement[0]).toMatchObject({ payer: "Vanguard", ira: true, code: "7", stateWithheld: 500 });
+  });
+  it("big foreign tax is flagged, not guessed; a past return's carryover comes forward", () => {
+    const { inputs } = hi({ w2s: [{ wages: 50000 }], dividends: [{ ordinary: 9000, qualified: 9000, foreignTax: 450 }] }, { filingStatus: "single" });
+    const r = one(inputs).federal;
+    expect(r.result.value("foreignTaxCredit")).toBe(0);
+    expect(r.notCovered).toContain("form1116");
+    const ret = parseReading("return", JSON.stringify({ confidence: "high", reading: { taxYear: 2025, filingStatus: "single", lines: {}, capitalLossCarryover: { shortTerm: -1200, longTerm: 0 } } }));
+    expect(pastReturnToFacts({}, ret).capitalLossCarryover).toMatchObject({ shortTerm: 1200, longTerm: 0, fromReturn: true });
   });
 });

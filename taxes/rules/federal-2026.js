@@ -14,9 +14,14 @@
 // care credit, net investment income tax, Additional Medicare Tax, withholding and
 // estimated payments.
 //
+// Also: capital gains from the Form 8949 categories (taxes/facts.js sums them), the
+// foreign tax credit by election without Form 1116 (≤ $300 / $600 joint), and the 10%
+// additional tax on early retirement distributions (1099-R code 1).
+//
 // Not covered yet → listed in `notCovered` when the inputs need them (never silently
 // zero): self-employment (Schedule C/SE), EITC, education credits, premium tax
-// credit, AMT, rental / K-1 income, foreign items, a dependent's own return.
+// credit, AMT, rental / K-1 income, Form 1116, the traditional IRA deduction, a
+// dependent's own return.
 
 import { bracketTax, taxTableIncome, sum, clamp0, dollars, round2 } from "../engine.js";
 
@@ -63,6 +68,11 @@ export const P = Object.freeze({
   niit: { rate: 0.038, threshold: { mfj: 250000, qss: 250000, mfs: 125000, single: 200000, hoh: 200000 } },
   addlMedicare: { rate: 0.009, threshold: { mfj: 250000, mfs: 125000, single: 200000, hoh: 200000 }, regularRate: 0.0145 },
   socialSecurity: { base1: { mfj: 32000, other: 25000, mfsTogether: 0 }, base2: { mfj: 44000, other: 34000, mfsTogether: 0 } },
+  // §904(j): foreign tax credit without Form 1116 when all foreign tax is on 1099
+  // passive income and totals $300 or less ($600 joint).
+  foreignTaxElection: { single: 300, hoh: 300, mfs: 300, mfj: 600 },
+  // §72(t): 10% additional tax on early distributions (1099-R code 1, no known exception).
+  earlyDistributionRate: 0.10,
   educatorMax: 300,
   studentLoanMax: 2500,
 });
@@ -95,6 +105,15 @@ export function qdcgTax(taxable, preferential, status) {
   return round2(Math.min(tax, ordinaryTax(ti, status)));
 }
 
+// A 1099-R's taxable amount: a direct rollover (code G, or H to a Roth) is none; box 2a
+// when given; the gross when box 2a is blank or "not determined" (flagged below).
+function retirementTaxable(r) {
+  const code = String(r.code || "").toUpperCase();
+  if (/[GH]/.test(code)) return 0;
+  if (r.taxable != null && !r.taxableNotDetermined) return Number(r.taxable) || 0;
+  return Number(r.gross) || 0;
+}
+
 // Phase-out "per $1,000 or part" (CTC) and "per $1,000" (tips, overtime, car loan).
 const per1000Ceil = (over) => Math.ceil(clamp0(over) / 1000);
 const per1000 = (over) => clamp0(over) / 1000;
@@ -125,6 +144,7 @@ export const dictionary = {
   forceItemize: W({ default: false }),     // MFS when the spouse itemizes
   forceStandard: W({ default: false }),    // MFS when neither spouse itemizes
   dependentCareExpenses: W({ default: 0 }),
+  foreignTaxPaid: W({ default: 0 }),       // 1099-DIV box 7 + 1099-INT box 6
   estimatedPayments: W({ default: 0 }),
   // Things this rule set doesn't compute yet; any nonzero value lands in notCovered.
   unsupported: W({ default: {} }),         // { selfEmployment, rental, k1, foreign, eitcClaim, educationCredits, premiumTaxCredit }
@@ -135,8 +155,11 @@ export const dictionary = {
   taxableInterest: { compute: (g) => round2(sum(g("interest"), (i) => i.amount)) },       // 2b
   qualifiedDividends: { compute: (g) => round2(sum(g("dividends"), (d) => d.qualified)) },// 3a
   ordinaryDividends: { compute: (g) => round2(sum(g("dividends"), (d) => d.ordinary)) },  // 3b
-  iraTaxable: { compute: (g) => round2(sum(g("retirement").filter((r) => r.ira), (r) => r.taxable ?? r.gross)) },     // 4b
-  pensionTaxable: { compute: (g) => round2(sum(g("retirement").filter((r) => !r.ira), (r) => r.taxable ?? r.gross)) },// 5b
+  iraTaxable: { compute: (g) => round2(sum(g("retirement").filter((r) => r.ira), retirementTaxable)) },     // 4b
+  pensionTaxable: { compute: (g) => round2(sum(g("retirement").filter((r) => !r.ira), retirementTaxable)) },// 5b
+  earlyDistributionTax: {                                                                                  // Schedule 2 line 8 (Form 5329)
+    compute: (g) => round2(sum(g("retirement").filter((r) => String(r.code || "").includes("1")), retirementTaxable) * P.earlyDistributionRate),
+  },
   netShortTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.shortTerm || 0) - clamp0(c.carryoverShort)); } },
   netLongTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.longTerm || 0) - clamp0(c.carryoverLong) + sum(g("dividends"), (d) => d.capGainDist)); } },
   capitalGainLine: {                                                                          // 7 (Schedule D line 16 / 21)
@@ -296,15 +319,23 @@ export const dictionary = {
       return round2(clamp0(expenses) * rate);
     },
   },
+  foreignTaxCredit: {                                                                       // Schedule 3 line 1 (election, no 1116)
+    compute: (g) => {
+      const paid = clamp0(g("foreignTaxPaid"));
+      const limit = P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single;
+      return paid > 0 && paid <= limit ? round2(Math.min(paid, g("incomeTax"))) : 0;
+    },
+  },
   nonrefundableCredits: {
     compute: (g) => {
       const tax = g("incomeTax");
-      const care = Math.min(g("dependentCareCredit"), tax);
-      const ctc = Math.min(g("childCreditBeforeLimit"), tax - care);
-      return round2(care + ctc);
+      const ftc = g("foreignTaxCredit");
+      const care = Math.min(g("dependentCareCredit"), tax - ftc);
+      const ctc = Math.min(g("childCreditBeforeLimit"), tax - ftc - care);
+      return round2(ftc + care + ctc);
     },
   },
-  childCreditUsed: { compute: (g) => round2(clamp0(g("nonrefundableCredits") - Math.min(g("dependentCareCredit"), g("incomeTax")))) },
+  childCreditUsed: { compute: (g) => round2(clamp0(g("nonrefundableCredits") - g("foreignTaxCredit") - Math.min(g("dependentCareCredit"), g("incomeTax") - g("foreignTaxCredit")))) },
   additionalChildCredit: {                                                                  // Schedule 8812 → line 28
     compute: (g) => {
       const unused = clamp0(g("childCreditBeforeLimit") - g("childCreditUsed"));
@@ -332,7 +363,7 @@ export const dictionary = {
   additionalMedicareWithheld: {                                                             // Form 8959 part V
     compute: (g) => round2(sum(g("w2s").filter((w) => w.medicareWithheld != null), (w) => clamp0(w.medicareWithheld - P.addlMedicare.regularRate * (w.medicareWages ?? w.wages)))),
   },
-  otherTaxes: { compute: (g) => round2(g("niit") + g("additionalMedicare")) },           // 23
+  otherTaxes: { compute: (g) => round2(g("niit") + g("additionalMedicare") + g("earlyDistributionTax")) }, // 23
   totalTax: { compute: (g) => round2(clamp0(g("incomeTax") - g("nonrefundableCredits")) + g("otherTaxes")) }, // 24
 
   // Payments (lines 25–33)
@@ -350,6 +381,10 @@ export const dictionary = {
       const u = g("unsupported") || {};
       const out = Object.entries(u).filter(([, v]) => v).map(([k]) => k);
       if (g("agi") > 500000) out.push("amtCheck");
+      const ftcLimit = P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single;
+      if (clamp0(g("foreignTaxPaid")) > ftcLimit) out.push("form1116");
+      if (g("retirement").some((r) => r.taxableNotDetermined && !/[GH]/.test(String(r.code || "").toUpperCase()))) out.push("retirementTaxableNotDetermined");
+      if (g("retirement").some((r) => /[J]/.test(String(r.code || "").toUpperCase()))) out.push("rothEarlyDistribution");
       // EITC (2026 maximum $8,231 with three children) reaches about $70,000 of income.
       if (g("earnedIncome") > 0 && g("agi") < 70000 && !out.includes("eitcClaim")) out.push("eitcCheck");
       if (g("w2s").some((w) => (w.dependentCareBenefits || 0) > (g("filingStatus") === "mfs" ? P.dependentCare.benefitExclusion.mfs : P.dependentCare.benefitExclusion.other))) out.push("dependentCareBenefitsOverLimit");
