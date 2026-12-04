@@ -236,8 +236,17 @@ per-notification unbounded reads.
   timer; no model call). Accepting one sends a prompt or runs one typed tool.
 - Tool results are applied to `state` on the client and synced through the normal
   path (so RLS, merge, and tombstones all still apply).
-- Keys server-side only (`ANTHROPIC_API_KEY`). Default model Haiku 4.5; escalate
-  per task. Prompt caching on the tools/system block.
+- **Model gateway (2026-12-03, AI_ASSISTANT_DESIGN.md):** chat goes through the
+  Supabase Edge Function `liv-assistant` and the pure `assistant-gateway.js` — one
+  neutral wire format (the existing Anthropic-style messages + SSE events), a Claude
+  adapter and an OpenAI-compatible adapter (home server), automatic routing (Haiku for
+  quick actions, Sonnet for planning/writing/long or multi-round asks; Opus and the
+  local model only on the app owner's override), a per-person tone block placed after
+  the cached prompt, and a monthly budget ($15 cap → Haiku only, $10 warning, $30
+  runaway pause) read from `assistant_usage` (tokens + cost per call, never content).
+  `netlify/functions/chat.js` is the fallback while the gateway beds in. Change the
+  gateway or the tool registry → `npm run build:liv-assistant` (a test checks the bundle).
+- Keys server-side only (`ANTHROPIC_API_KEY`). Prompt caching on the tools/system block.
 - Confirmation-first for outward or destructive actions; the model suggests, the
   user confirms. Context is passed as a `CURRENT CONTEXT` snapshot, not DB access.
 - Adding a tool = a typed entry in `assistant-tools.js` + a client applier in

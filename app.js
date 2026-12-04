@@ -45652,6 +45652,33 @@ async function sendChatMessage(text) {
   await runChatTurn();
 }
 
+// The model gateway (supabase/functions/liv-assistant; AI_ASSISTANT_DESIGN.md
+// step 1) answers first. The old Netlify /api/chat stays as the fallback while the
+// gateway beds in: used when the gateway can't be reached or isn't set up yet
+// (503/404) — never after it has started streaming.
+let chatNoticeShown = null;
+async function fetchAssistantTurn(messages, signal) {
+  const token = authSession?.access_token || "";
+  const body = JSON.stringify({ messages });
+  try {
+    const res = await fetch(`${supabaseBaseUrl()}/functions/v1/liv-assistant`, {
+      method: "POST",
+      headers: { apikey: supabaseConfig().anonKey, Authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body,
+      signal
+    });
+    if (res.status !== 503 && res.status !== 404) return res;
+  } catch (e) {
+    if (e?.name === "AbortError") throw e;
+  }
+  return fetch("/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+    body,
+    signal
+  });
+}
+
 async function runChatTurn(depth = 0) {
   if (depth >= 5) {
     appendChatBubble("assistant", "I ran into a loop trying to complete that. Could you rephrase or try a simpler request?");
@@ -45664,16 +45691,8 @@ async function runChatTurn(depth = 0) {
   const thinkingEl = appendChatBubble("thinking", "thinking…");
 
   try {
-    const res = await fetch("/api/chat", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        Authorization: `Bearer ${authSession?.access_token || ""}`
-      },
-      // Only role + content go to the API (turns also carry a local `at` stamp).
-      body: JSON.stringify({ messages: chatMessages.map(({ role, content }) => ({ role, content })) }),
-      signal: chatAbortController.signal
-    });
+    // Only role + content go to the API (turns also carry a local `at` stamp).
+    const res = await fetchAssistantTurn(chatMessages.map(({ role, content }) => ({ role, content })), chatAbortController.signal);
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -45722,6 +45741,13 @@ async function runChatTurn(depth = 0) {
 
           } else if (ev.type === "tool_calls") {
             pendingToolCall = ev;
+
+          } else if (ev.type === "notice") {
+            // Budget warnings from the model gateway — shown once per app session.
+            if (ev.text && chatNoticeShown !== ev.level) {
+              chatNoticeShown = ev.level;
+              appendChatBubble("tool", ev.text);
+            }
 
           } else if (ev.type === "error") {
             if (streamBubble) streamBubble.remove();
