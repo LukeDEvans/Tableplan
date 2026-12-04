@@ -13,7 +13,7 @@ Marijane review and submit. Liv never e-files itself.
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `taxes/*.js`, `netlify/functions/_tax-inbox.js`
+- files: `taxes/*.js`, `taxes/rules/*.js`, `netlify/functions/_tax-inbox.js`
 - state: none yet
 
 ## Decisions (Luke, 2026-12-04 — do not re-litigate)
@@ -35,3 +35,7 @@ Marijane review and submit. Liv never e-files itself.
 - `taxes/mask.js` — pure: reversible identifier masking.
 - `netlify/functions/_tax-inbox.js` — the sweep's tax-form notes and the `taxInbox` / `taxInboxDone` gmail actions.
 - app.js: `fileTaxScan`, `fileTaxInbox` (near the scan → Document code).
+- `taxes/engine.js` — pure fact-graph engine (writable/derived facts, UNKNOWN + missing inputs); knows no tax law. Same idea as the IRS Fact Graph, in plain JS (no JVM/Scala.js toolchain).
+- `taxes/rules/federal-2026.js`, `taxes/rules/minnesota-2026.js` — one dictionary per year and jurisdiction; every amount in `P` with its source. What isn't computed yet goes in `notCovered`, never silently zero.
+- `taxes/return.js` — household → joint and separate returns (split by `owner` and `allocation`), both compared.
+- Tests: `test/taxes-engine.test.js` — worked examples with the arithmetic in comments. A new year copies the rule files, updates `P`, and adds that year's worked examples.
