@@ -76,15 +76,26 @@ export function createAzureProvider({ synth = null } = {}) {
     id: "azure",
     capabilities: () => ({ wordTimings: false, speedInAudio: true, model: AZURE_MODEL, configured: typeof synth === "function" }),
     listVoices: () => [{ providerVoiceId: "en-IE-EmilyNeural", language: "en-IE" }],
-    async synthesize({ text, refId, providerVoiceId, cacheKey, speed } = {}) {
+    // Mode: "file" (made now, saved — short text such as Liv's replies), "stream"
+    // (an article: a signed URL that plays as it is made, or the saved file), or
+    // "prepare" (make an article's file ahead of time; may answer { skipped }).
+    async synthesize({ text, refId, providerVoiceId, cacheKey, speed, mode } = {}) {
       if (typeof synth !== "function") throw new Error("Azure provider is not configured.");
-      const res = await synth({ text, refId, providerVoiceId, cacheKey, speed });
+      const m = mode || azureModeFor(text);
+      const res = await synth({ text, refId, providerVoiceId, cacheKey, speed, mode: m });
+      if (m === "prepare" && res?.skipped) return { urls: [], timings: null, cached: false, skipped: res.skipped };
       if (res?.error || !Array.isArray(res?.urls) || !res.urls.length) {
         const err = new Error(res?.error || "Azure synthesis failed");
         err.code = res?.code;
         throw err;
       }
-      return { urls: res.urls, timings: null, cached: !!res.cached };
+      return { urls: res.urls, timings: null, cached: !!res.cached, streaming: !!res.streaming };
     },
   };
+}
+
+// Short text is made at once; anything article-sized streams.
+export const AZURE_STREAM_MIN_CHARS = 1500;
+export function azureModeFor(text) {
+  return String(text || "").length > AZURE_STREAM_MIN_CHARS ? "stream" : "file";
 }

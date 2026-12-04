@@ -51,12 +51,31 @@ describe("Azure provider", async () => {
     let seen = null;
     const p = createAzureProvider({ synth: async (req) => { seen = req; return { urls: ["a", "b"], cached: true }; } });
     const r = await p.synthesize({ text: "Hi", refId: "x", providerVoiceId: "en-IE-EmilyNeural", cacheKey: "k", speed: 1.1 });
-    expect(seen).toEqual({ text: "Hi", refId: "x", providerVoiceId: "en-IE-EmilyNeural", cacheKey: "k", speed: 1.1 });
-    expect(r).toEqual({ urls: ["a", "b"], timings: null, cached: true });
+    expect(seen).toEqual({ text: "Hi", refId: "x", providerVoiceId: "en-IE-EmilyNeural", cacheKey: "k", speed: 1.1, mode: "file" });
+    expect(r).toEqual({ urls: ["a", "b"], timings: null, cached: true, streaming: false });
   });
   it("throws a typed error (never falls back)", async () => {
     const p = createAzureProvider({ synth: async () => ({ code: "AZURE_QUOTA", error: "used up" }) });
     await expect(p.synthesize({ text: "Hi" })).rejects.toMatchObject({ code: "AZURE_QUOTA" });
     await expect(createAzureProvider().synthesize({ text: "Hi" })).rejects.toThrow(/not configured/);
+  });
+});
+
+describe("Azure provider — modes", async () => {
+  const { createAzureProvider, azureModeFor, AZURE_STREAM_MIN_CHARS } = await import("../tts-provider.js");
+  it("short text is made at once; article-sized text streams", () => {
+    expect(azureModeFor("Hello.")).toBe("file");
+    expect(azureModeFor("x".repeat(AZURE_STREAM_MIN_CHARS + 1))).toBe("stream");
+  });
+  it("an explicit mode wins, and a stream answer is flagged", async () => {
+    let seen = null;
+    const p = createAzureProvider({ synth: async (req) => { seen = req; return { urls: ["s"], streaming: true }; } });
+    const r = await p.synthesize({ text: "Hi", mode: "stream" });
+    expect(seen.mode).toBe("stream");
+    expect(r.streaming).toBe(true);
+  });
+  it("prepare skipped for the allowance is not an error", async () => {
+    const p = createAzureProvider({ synth: async () => ({ skipped: "allowance" }) });
+    await expect(p.synthesize({ text: "Hi", mode: "prepare" })).resolves.toMatchObject({ urls: [], skipped: "allowance" });
   });
 });

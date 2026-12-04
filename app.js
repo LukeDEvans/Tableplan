@@ -1852,6 +1852,10 @@ function addNewsSessionArticle(record) {
 function isSavedArticle(article) {
   return !!article && (state.savedArticles || []).some((a) => a.id === article.id);
 }
+// Is this id an article (saved, or this session's) rather than a podcast episode?
+function isSavedArticleId(id) {
+  return !!id && ((state.savedArticles || []).some((a) => a.id === id) || newsSessionArticles.has(id));
+}
 // The article the reader / Listen should use: the saved one, else this session's copy.
 function readerArticle(id) {
   if (!id) return null;
@@ -40761,6 +40765,13 @@ function nowPlayingSeekFraction(f) {
     if (dur) musicPlaybackProvider.seek(Math.max(0, Math.min(1, f)) * dur);
     return;
   }
+  if (listenSpeechSynth && listenSpeechSynth.native && listenSpeechSynth.kind === "articleAudio") {
+    // Emily's article on the native player: seek within the audio (an unfinished
+    // stream only seeks as far as it has arrived).
+    const tts = nativeTts(); const tot = listenSpeechSynth.audioDur || listenTotalDuration || 0;
+    if (tts && tot) tts.seekTo({ position: Math.max(0, Math.min(1, f)) * tot }).catch(() => {});
+    return;
+  }
   if (listenSpeechSynth && listenSpeechSynth.native && listenSpeechSynth.kind === "speech") {
     // An article the iPhone's voice is reading: the plugin jumps to the sentence there.
     const tts = nativeTts();
@@ -43044,16 +43055,16 @@ async function kokoroSynthViaProxy({ text, refId, providerVoiceId, cacheKey, spe
 // `azure-tts` holds the key and caches audio in Storage. Returns the function's
 // JSON ({ urls } or { code, error }); the provider turns errors into throws.
 const AZURE_CALL_TIMEOUT_MS = 45000;
-async function azureSynth({ text, refId, providerVoiceId, cacheKey, speed }) {
+async function azureSynth({ text, refId, providerVoiceId, cacheKey, speed, mode }) {
   const token = authSession?.access_token;
   if (!token) return { code: "AZURE_INVALID_REQUEST", error: "Sign in to use this voice." };
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), AZURE_CALL_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), mode === "prepare" ? 150000 : AZURE_CALL_TIMEOUT_MS);
   try {
     const res = await fetch(`${supabaseBaseUrl()}/functions/v1/azure-tts`, {
       method: "POST",
       headers: { apikey: supabaseConfig().anonKey, Authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ text, refId, providerVoiceId, cacheKey, speed }),
+      body: JSON.stringify({ text, refId, providerVoiceId, cacheKey, speed, mode }),
       signal: ctrl.signal,
     });
     return await res.json().catch(() => ({ code: "AZURE_UNAVAILABLE", error: `Voice server error (${res.status})` }));
@@ -43282,6 +43293,7 @@ function prefetchNextQueueAudio() {
 const PREFETCH_ARTICLE_COUNT = 6;
 let articleListPrefetchRunning = false;
 function prefetchListenArticles(articles) {
+  if (isAzureArticleVoice()) { prepareEmilyArticles(articles); return; }
   if (articleListPrefetchRunning) return;
   if (listenLoading) return; // never compete with a foreground synth for the box
   if (!isKokoroArticleVoice()) return; // only the free, self-hosted voice
@@ -43318,6 +43330,40 @@ function prefetchListenArticles(articles) {
       await p; // sequential: top article first, and never hammer the box in parallel
     }
   })().finally(() => { articleListPrefetchRunning = false; });
+}
+
+// Emily: make the top few saved articles' audio ahead of time, so play is instant
+// (a saved file) and works offline-ish. Only saved articles, a few at a time,
+// sequential, and the server stops preparing once this month's usage passes its
+// ceiling (azure-tts PREPARE_CEILING) — the rest of the free allowance stays for
+// live reading. Each article is asked about once per session; a hit costs nothing.
+const EMILY_PREPARE_COUNT = 3;
+const emilyPrepareAsked = new Set();
+let emilyPrepareRunning = false;
+let emilyPrepareStopped = false; // the server said the month's allowance is low
+function prepareEmilyArticles(articles) {
+  if (emilyPrepareRunning || emilyPrepareStopped || listenLoading) return;
+  const targets = (articles || [])
+    .filter((a) => a && isSavedArticle(a) && a.id !== listenArticle?.id && !emilyPrepareAsked.has(articleTtsCacheKey(a.id)))
+    .slice(0, EMILY_PREPARE_COUNT);
+  if (!targets.length) return;
+  emilyPrepareRunning = true;
+  (async () => {
+    for (const article of targets) {
+      if (listenLoading || emilyPrepareStopped || !isAzureArticleVoice()) break;
+      emilyPrepareAsked.add(articleTtsCacheKey(article.id));
+      let text = article.text;
+      if (!text) {
+        try { const ac = await getArticleContent(); text = ac ? await ac.loadBody(article.id, { ref: article.bodyRef, fallbackText: null }) : null; } catch { text = null; }
+      }
+      const prepared = text ? prepareArticleListenText({ ...article, text }) : null;
+      if (!prepared) continue;
+      try {
+        const res = await getVoiceService().synthesize({ text: prepared.text, domain: "article", refId: article.id, mode: "prepare" });
+        if (res?.skipped) { emilyPrepareStopped = true; break; }
+      } catch (e) { console.warn("Emily prepare failed:", e?.message); break; }
+    }
+  })().finally(() => { emilyPrepareRunning = false; });
 }
 
 // Synchronously start the next queue article (if it's already prefetched) from
@@ -43417,6 +43463,14 @@ function onListenArticleFinished() {
 let listenSpeechSynth = null; // { article, genId, chunks, idx, charsBefore, charsTotal, charIndex, rate }
 
 function systemVoiceAvailable() { return typeof window !== "undefined" && "speechSynthesis" in window; }
+// True when articles are read by Emily (Azure). In the iPhone app her audio plays
+// on the native player (like a podcast), so it keeps reading with the phone locked.
+function isAzureArticleVoice() {
+  try { return getVoiceService().voiceForDomain("article")?.voice?.provider === "azure"; }
+  catch { return false; }
+}
+function nativeArticleAudioOn() { return !!nativeTts() && isAzureArticleVoice(); }
+
 function isSystemArticleVoice() {
   try { return getVoiceService().voiceForDomain("article")?.voice?.provider === "system"; }
   catch { return false; }
@@ -43449,7 +43503,7 @@ function pickSystemVoice() {
 
 function systemVoiceElapsedSec() {
   const s = listenSpeechSynth; if (!s) return 0;
-  if (s.native && s.kind === "audio") return s.audioPos || 0; // plugin reports seconds
+  if (s.native && (s.kind === "audio" || s.kind === "articleAudio")) return s.audioPos || 0; // plugin reports seconds
   // Native reports an absolute char location; the web chunk path sums chunks.
   const chars = s.native ? (s.charIndex || 0) : (s.charsBefore + (s.charIndex || 0));
   return Math.round(chars / (15 * (s.rate || 1)));
@@ -43572,7 +43626,7 @@ async function wireNativeSession(tts, session) {
       await tts.addListener("ttsState", (e) => {
         if (session.genId !== listenGenId) return;
         session.paused = !(e && e.playing);
-        if (session.kind === "speech") listenSpeaking = !session.paused;
+        if (session.kind === "speech" || session.kind === "articleAudio") listenSpeaking = !session.paused;
         if (session.kind === "audio" && session.paused) saveNativePodcastProgress(session.currentId, session.audioPos, session.audioDur, true);
         updateListenPlayBtn(); updateMiniPlayerPlayBtn(); updatePodcastPlayBtn();
       }),
@@ -43580,8 +43634,9 @@ async function wireNativeSession(tts, session) {
       await tts.addListener("ttsPosition", (e) => {
         if (session.genId !== listenGenId || !e || e.id !== session.currentId) return;
         session.audioPos = e.position || 0;
-        if (e.duration > 0) { session.audioDur = e.duration; listenTotalDuration = e.duration; }
+        if (e.duration > 0 && Number.isFinite(e.duration)) { session.audioDur = e.duration; listenTotalDuration = e.duration; }
         updateMiniPlayerProgress();
+        if (session.kind === "articleAudio") return; // an article: no podcast progress to save
         if (session.episode && openPodcastEpisodeId === session.currentId) updatePodcastProgressUI(session.episode);
         saveNativePodcastProgress(e.id, session.audioPos, session.audioDur, false);
       }),
@@ -43631,6 +43686,52 @@ async function startListenNativeTts(article) {
     queueNativeUpcoming(session);
   } catch (e) {
     if (session.genId === listenGenId) { listenSpeaking = false; teardownSystemVoice(); updateListenPlayBtn(); alert("Couldn't start on-device voice: " + (e && e.message || e)); }
+  }
+}
+
+// An article read by Emily (Azure), as one audio file on the native player. The
+// URL is the saved file or a signed stream that starts within a second or so;
+// either way it plays (and keeps playing locked) like a podcast. JS session kind
+// "articleAudio": article bookkeeping (read marks, the reader, the list advance)
+// with audio transport (seconds, seekBy).
+async function articleAudioItem(article, text) {
+  const prepared = prepareArticleListenText(text ? { ...article, text } : article);
+  if (!prepared) return null;
+  const res = await getVoiceService().synthesize({ text: prepared.text, domain: "article", refId: article.id, mode: "stream" });
+  const url = res?.urls?.[0];
+  if (!url) return null;
+  return { prepared, item: { id: article.id, kind: "audio", url, title: article.title || "Article", subtitle: article.author || article.publication || "", startPosition: 0 } };
+}
+async function startListenNativeArticleAudio(article, myGenId) {
+  const tts = nativeTts();
+  let made = null;
+  try { made = await articleAudioItem(article); } catch (e) { console.warn("Emily article audio failed:", e?.message); }
+  if (myGenId !== listenGenId) return;
+  if (!tts || !made) {
+    listenLoading = false; updateListenPlayBtn();
+    showVoiceToast("Couldn't start Emily just now — try again, or pick another voice in Settings › Voice.");
+    return;
+  }
+  const rate = mediaPlaybackSpeed || 1;
+  teardownSystemVoice();
+  const session = newNativeSession({ kind: "articleAudio", currentId: article.id, article, prepared: made.prepared, rate });
+  listenSpeechSynth = session;
+  listenLoading = false; listenBuffering = false; listenSpeaking = true;
+  listenArticle = article; listenAudio = null;
+  listenTimings = null; listenWordAbsTimes = null; clearWordHighlight();
+  listenChunkDurations = []; listenChunkOffsets = [];
+  // A stream has no length until it's done; estimate (~15 chars/s) until the player knows.
+  listenTotalDuration = Math.max(1, Math.round((made.prepared.text || "").length / (15 * articleVoiceSpeed())));
+  session.audioDur = listenTotalDuration;
+  showMiniPlayerForArticle(article);
+  setListenMediaSession(article);
+  updateListenPlayBtn();
+  await wireNativeSession(tts, session);
+  try {
+    await tts.play({ item: made.item, voiceId: nativeVoiceIdPref(), rate, speechSpeed: articleVoiceSpeed() });
+    queueNativeUpcoming(session);
+  } catch (e) {
+    if (session.genId === listenGenId) { listenSpeaking = false; teardownSystemVoice(); updateListenPlayBtn(); showVoiceToast("Couldn't play Emily: " + String(e?.message || e).slice(0, 80)); }
   }
 }
 
@@ -43725,7 +43826,7 @@ function nativeUpcomingItems(anchorId, listTab, n) {
       const item = byId.get(id);
       if (!item || !mediaItemPlayable(item)) continue; // advanceMediaAllQueue skips these too
       if (item.type === "article") {
-        if (!isSystemArticleVoice()) break; // a non-Apple voice reads it in the web player (JS advance)
+        if (!isSystemArticleVoice() && !nativeArticleAudioOn()) break; // other voices read in the web player (JS advance)
         const a = byArticleId.get(id);
         if (!a) break;
         out.push({ type: "article", article: a });
@@ -43792,10 +43893,20 @@ async function queueNativeUpcoming(session) {
       const a = next.article;
       const text = await nativeLookaheadText(a);
       if (!live()) return;
-      const p = text ? prepareArticleListenText({ ...a, text }) : null;
-      if (!p) break; // keep native order identical to the JS advance order
-      prepared.set(a.id, p);
-      items.push({ id: a.id, kind: "speech", text: p.text, title: a.title || "Article", subtitle: a.author || a.publication || "" });
+      if (text && nativeArticleAudioOn()) {
+        // Emily: a stream URL per article (nothing is made until it plays).
+        let made = null;
+        try { made = await articleAudioItem(a, text); } catch { made = null; }
+        if (!live()) return;
+        if (!made) break;
+        prepared.set(a.id, made.prepared);
+        items.push(made.item);
+      } else {
+        const p = text ? prepareArticleListenText({ ...a, text }) : null;
+        if (!p) break; // keep native order identical to the JS advance order
+        prepared.set(a.id, p);
+        items.push({ id: a.id, kind: "speech", text: p.text, title: a.title || "Article", subtitle: a.author || a.publication || "" });
+      }
     } else {
       const item = await nativePodcastItem(next.episode, next.show);
       if (!live()) return;
@@ -43814,7 +43925,8 @@ async function queueNativeUpcoming(session) {
 // audio load isn't "played".
 function markNativeItemDone(e) {
   if (!e || !e.id || e.failed) return;
-  if (e.kind === "audio") setPodcastEpisodePlayed(e.id, true);
+  if (e.kind === "audio" && isSavedArticleId(e.id)) markArticleRead(e.id); // Emily's article audio
+  else if (e.kind === "audio") setPodcastEpisodePlayed(e.id, true);
   else if (e.kind === "speech") markArticleRead(e.id);
 }
 
@@ -43841,7 +43953,11 @@ function saveNativePodcastProgress(id, position, duration, force) {
 function onNativeTtsItemStart(session, e) {
   if (session.genId !== listenGenId || !e || !e.id) return;
   let article = null, episode = null, show = null;
-  if (e.kind === "audio") {
+  const articleAudio = e.kind === "audio" && isSavedArticleId(e.id);
+  if (articleAudio) {
+    article = readerArticle(e.id);
+    if (!article) return;
+  } else if (e.kind === "audio") {
     ({ episode, show } = findPodcastEpisode(e.id));
     if (!episode) return;
   } else {
@@ -43849,7 +43965,7 @@ function onNativeTtsItemStart(session, e) {
     if (!article) return;
   }
   session.currentId = e.id;
-  session.kind = e.kind === "audio" ? "audio" : "speech";
+  session.kind = articleAudio ? "articleAudio" : e.kind === "audio" ? "audio" : "speech";
   session.paused = false;
   if (mediaAllQueueId && mediaAllQueueId !== e.id && isInMediaQueue(e.id)) { // keep the All-queue cursor in step with what's playing
     // The item it left either finished (already marked, so it's out of the
@@ -43881,6 +43997,11 @@ function onNativeTtsItemStart(session, e) {
     listenArticle = article;
     listenSpeaking = true;
     listenTotalDuration = Math.max(1, Math.round(session.charsTotal / (15 * (session.rate || 1))));
+    if (articleAudio) { // Emily's audio: seconds from the player, length estimated until it knows
+      session.audioPos = e.position || 0;
+      listenTotalDuration = Math.max(1, Math.round(session.charsTotal / (15 * articleVoiceSpeed())));
+      session.audioDur = listenTotalDuration;
+    }
     if (activeAppArea === READER_HOST_AREA && !document.getElementById("articleReaderPanel")?.hidden) showArticleInReader(article.id, "articleList");
     showMiniPlayerForArticle(article);
   }
@@ -43950,7 +44071,7 @@ function speakSystemChunk() {
 function systemVoiceSkip(seconds) {
   const s = listenSpeechSynth;
   if (!s) return;
-  if (s.native && s.kind === "audio") { // a podcast the plugin is playing: real seek
+  if (s.native && (s.kind === "audio" || s.kind === "articleAudio")) { // audio the plugin is playing (a podcast, or Emily): real seek
     const tts = nativeTts();
     if (tts) tts.seekBy({ seconds }).catch(() => {});
     return;
@@ -44011,6 +44132,8 @@ async function startListenTTS(article) {
   // On-device (Web Speech) voice: speak directly, bypassing the whole
   // synth/engine/Storage pipeline. Foreground-only (see startListenSystemVoice).
   if (isSystemArticleVoice()) { await startListenSystemVoice(article); return; }
+  // Emily in the iPhone app: the native player, so locking the phone doesn't stop her.
+  if (nativeArticleAudioOn()) { await startListenNativeArticleAudio(article, myGenId); return; }
 
   let data = null;
   const cacheKey = articleTtsCacheKey(article.id);
@@ -44235,7 +44358,7 @@ function toggleListenPlayPause() {
     try {
       if (s.native) {
         const tts = nativeTts();
-        if (s.paused) { tts && tts.resume(); s.paused = false; if (s.kind === "speech") listenSpeaking = true; }
+        if (s.paused) { tts && tts.resume(); s.paused = false; if (s.kind === "speech" || s.kind === "articleAudio") listenSpeaking = true; }
         else { tts && tts.pause(); s.paused = true; if (s.kind === "audio") saveNativePodcastProgress(s.currentId, s.audioPos, s.audioDur, true); }
         updatePodcastPlayBtn();
       } else if (window.speechSynthesis.paused) { window.speechSynthesis.resume(); setMediaSessionPlaybackState("playing"); }
