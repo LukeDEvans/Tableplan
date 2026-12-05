@@ -27,6 +27,7 @@ import { UNKNOWN } from "./engine.js";
 import { householdInputs, capitalGainsFrom, openQuestions, setPath, getPath, NOT_COVERED_TEXT, FILING_CHOICES, OTHER_STATUSES, minnesotaFlags } from "./facts.js";
 import { expectedDocuments, checklist } from "./checklist.js";
 import { taxFormLabel } from "./tax-forms.js";
+import { payingDuringYear } from "./estimates.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
 import { maskText, hasUnmasked } from "./mask.js";
 import { nudges } from "./nudges.js";
@@ -151,7 +152,53 @@ export function createTaxesModule(deps) {
       ${reading ? `<p class="tax-note tax-reading">${esc(reading)}</p>` : ""}
       ${lastYearFacts?.facts?.filedReturn ? (() => { const r = lastYearFacts.facts.filedReturn; const L = r.lines || {}; return `<p class="tax-note">Last year (${esc(String(r.taxYear || year - 1))}): income ${esc(money(L.agi))} · federal ${esc(L.refund ? `${money(L.refund)} back` : L.owed ? `${money(L.owed)} owed` : "even")}${r.minnesota ? ` · Minnesota ${esc(r.minnesota.refund ? `${money(r.minnesota.refund)} back` : r.minnesota.owed ? `${money(r.minnesota.owed)} owed` : "even")}` : ""}</p>`; })() : ""}
       ${q.length ? `<div class="tax-needs"><span class="tax-needs-h">Liv still needs</span><ul>${q.map((x) => `<li>${esc(x.text)}</li>`).join("")}</ul></div>` : ""}
+      ${payingHtml(c)}
       ${notCovered.length ? `<details class="tax-not-covered"><summary>Not worked out yet (${notCovered.length})</summary><ul>${notCovered.map((k) => `<li>${esc(NOT_COVERED_TEXT[k] || k)}</li>`).join("")}</ul><p class="tax-note">These would change the estimate when they apply. Liv lists them instead of leaving them out.</p></details>` : ""}
+    </section>`;
+  }
+
+  // Form 2210 / M15, next year's estimates and a W-4 check (taxes/estimates.js).
+  function priorYear() {
+    const typed = row.facts?.priorYear || {};
+    const filed = lastYearFacts?.facts?.filedReturn;
+    const pick = (k, fromFiled) => (typed[k] != null && typed[k] !== "" ? Number(typed[k]) : fromFiled ?? null);
+    const p = { federalTax: pick("federalTax", filed?.lines?.totalTax), agi: pick("agi", filed?.lines?.agi), mnTax: pick("mnTax", filed?.minnesota?.tax) };
+    return p.federalTax == null && p.mnTax == null ? null : p;
+  }
+
+  function payingHtml(c) {
+    if (!c?.federal?.result || !(row.facts?.w2s || []).length) return "";
+    const f = row.facts || {};
+    const pay = payingDuringYear(c, {
+      prior: priorYear(), filingStatus: row.filing_status === "undecided" ? "mfj" : row.filing_status, today: new Date(),
+      frequency: f.payFrequency || "biweekly", estimatedFederal: Number(f.estimatedPayments) || 0, estimatedMN: Number(f.mn?.mnEstimatedPayments) || 0, year,
+    });
+    if (!pay) return "";
+    const lines = [];
+    const pen = [pay.federal.penalty ? `federal ${money(pay.federal.penalty)}` : "", pay.minnesota.penalty ? `Minnesota ${money(pay.minnesota.penalty)}` : ""].filter(Boolean);
+    if (pen.length) lines.push(`Underpayment penalty about ${pen.join(", ")} (not in the number above). Paid in time, ${money(pay.federal.required)} federal${pay.minnesota.required ? ` and ${money(pay.minnesota.required)} Minnesota` : ""} would have avoided it.`);
+    const w = pay.w4;
+    if (w) {
+      const say = (amt, form, line) => (Math.abs(amt) < 10 ? "" : amt > 0 ? `add ${money(amt)} per paycheck on ${form} ${line}` : `you could withhold ${money(-amt)} less per paycheck (${form})`);
+      const parts = [say(w.federal ?? 0, "W-4", "line 4(c)"), say(w.minnesota ?? 0, "W-4MN", "line 2")].filter(Boolean);
+      if (parts.length) lines.push(`To come out near even with ${w.paychecks} paycheck${w.paychecks === 1 ? "" : "s"} left: ${parts.join("; ")}.`);
+    }
+    if (pay.federal.penalty || (typeof c.federal.net === "number" && c.federal.net <= -1000)) {
+      const n = pay.next.federal;
+      if (n.each > 0) lines.push(`For ${year + 1}, paying ${money(n.each)} federal on each of ${n.dates.map((d) => d.slice(5).replace("-", "/")).join(", ")} keeps you clear (${n.rate > 1 ? "110%" : "100%"} of this year's tax${pay.next.minnesota.each > 0 ? `; Minnesota ${money(pay.next.minnesota.each)} each` : ""}).`);
+    }
+    return lines.length ? `<div class="tax-paying">${lines.map((l) => `<p class="tax-note">${esc(l)}</p>`).join("")}</div>` : "";
+  }
+
+  // Inputs for the above, with the other numbers (typing doesn't redraw this part).
+  function payingInputsHtml() {
+    const filed = lastYearFacts?.facts?.filedReturn;
+    return `<section class="tax-section">
+      <h3 class="tax-h">Paying during the year</h3>
+      ${select("payFrequency", "Paid", [["weekly", "Weekly"], ["biweekly", "Every two weeks"], ["semimonthly", "Twice a month"], ["monthly", "Monthly"]], "biweekly")}
+      ${filed ? `<p class="tax-note">Last year's numbers come from your ${esc(String(filed.taxYear || year - 1))} return; type to change them.</p>` : ""}
+      <div class="tax-two">${field("priorYear.federalTax", `${year - 1} federal total tax`)}${field("priorYear.mnTax", `${year - 1} Minnesota tax`)}</div>
+      ${field("priorYear.agi", `${year - 1} income (AGI)`)}
     </section>`;
   }
 
@@ -298,6 +345,7 @@ export function createTaxesModule(deps) {
       ${field("estimatedPayments", "Federal estimated payments")}
       ${field("mn.mnEstimatedPayments", "Minnesota estimated payments")}
     </section>
+    ${payingInputsHtml()}
     <section class="tax-section">
       <h3 class="tax-h">Past returns</h3>
       ${imported ? `<div class="tax-card"><p class="tax-note"><b>${esc(String(imported.reading.taxYear || "Past"))} return read.</b> Income ${esc(money(imported.reading.lines.agi))}; federal ${esc(imported.reading.lines.refund ? `${money(imported.reading.lines.refund)} back` : `${money(imported.reading.lines.owed)} owed`)}. Liv will expect forms from ${esc(String(expectedFromReturn(imported.reading).length))} payers.</p>
