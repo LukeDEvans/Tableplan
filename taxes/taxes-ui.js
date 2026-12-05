@@ -35,6 +35,7 @@ import { checkFiledReturn } from "./check-past.js";
 import { carryoversFrom, carryoverLines, carriedIn, anyCarryover, lastYearCarryovers, adoptFromLastYear } from "./carryovers.js";
 import { depreciationFor, CLASS_OPTIONS } from "./depreciation.js";
 import { foreignChecks, foreignLines } from "./foreign.js";
+import { diagnose, readyToFile } from "./diagnostics.js";
 import { deadlines, extensionAdvice, snapshotOf, amendedDifference, checks } from "./filing.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
 import { maskText, hasUnmasked } from "./mask.js";
@@ -285,13 +286,20 @@ export function createTaxesModule(deps) {
     }
     const fg = foreignNow();
     if (fg.fbar.required) parts.push(`<p class="tax-note">FBAR (FinCEN Form 114) is due ${esc(fmt(fg.fbar.due))} too — filed online with FinCEN, separately (extended on its own to ${esc(fmt(fg.fbar.extended))}).</p>`);
-    const list = checks({ facts: row.facts || {}, inputs: est.inputs, one: one?.federal ? one : null, status: est.statusFor, lastYear: lastYearFacts?.facts?.filedReturn || null })
-      .filter((c) => !(row.dismissed || []).includes(`check:${c.id}`));
-    if (list.length) parts.push(`<div class="tax-needs"><span class="tax-needs-h">Worth a second look</span><ul>${list.map((c) => `<li>${esc(c.text)} <button type="button" class="tax-x" data-tax-dismiss="check:${esc(c.id)}" aria-label="Fine as is">×</button></li>`).join("")}</ul></div>`);
+    // The error check (taxes/diagnostics.js): must fix, worth a second look, have ready.
+    const notCovered = [...new Set([...(one?.federal?.notCovered || []), ...(one?.taxpayer?.federal?.notCovered || []), ...(one?.spouse?.federal?.notCovered || [])])];
+    const all = diagnose({ facts: row.facts || {}, inputs: est.inputs, one: ready ? one : null, status: row.filing_status === "undecided" ? "undecided" : est.statusFor, lastYear: lastYearFacts?.facts?.filedReturn || null, waiting: waitingList().list.waiting.map((w) => ({ ...w, form: taxFormLabel(w.form) })), year, notCovered });
+    const shown = all.filter((c) => c.level !== "check" || !(row.dismissed || []).includes(`check:${c.id}`));
+    const group = (level, title, dismiss) => {
+      const items = shown.filter((c) => c.level === level);
+      return items.length ? `<div class="tax-needs tax-diag-${level}"><span class="tax-needs-h">${esc(title)}</span><ul>${items.map((c) => `<li>${esc(c.text)}${c.where ? ` <em class="tax-src">${esc(c.where)}</em>` : ""}${dismiss ? ` <button type="button" class="tax-x" data-tax-dismiss="check:${esc(c.id)}" aria-label="Fine as is">×</button>` : ""}</li>`).join("")}</ul></div>` : "";
+    };
+    parts.push(`<p class="tax-note tax-ready">${readyToFile(all) ? "✓ Nothing stops you from filing." : "Not ready to file yet — fix the items below."}</p>`);
+    parts.push(group("fix", "Fix before filing", false), group("check", "Worth a second look", true), group("note", "Have ready when you file", false));
     return `<section class="tax-section"><h3 class="tax-h">Filing</h3>${parts.join("")}</section>`;
   }
 
-  function waitingHtml() {
+  function waitingList() {
     const lastFacts = lastYearFacts?.facts || {};
     const expected = expectedDocuments({
       lastYearDocs: docs.last,
@@ -299,7 +307,10 @@ export function createTaxesModule(deps) {
       dismissed: row.dismissed || [],
     });
     const today = new Date().toISOString().slice(0, 10);
-    const list = checklist(expected, docs.now, { taxYear: year, today });
+    return { expected, list: checklist(expected, docs.now, { taxYear: year, today }) };
+  }
+  function waitingHtml() {
+    const { expected, list } = waitingList();
     if (!expected.length && !docs.now.length) return `<section class="tax-section"><h3 class="tax-h">Tax forms</h3><p class="tax-note">Scan or email any W-2, 1099 or 1098 and Liv files it in Document › Taxes ${year}. Next year Liv will know what to expect from this year's forms.</p></section>`;
     return `<section class="tax-section">
       <h3 class="tax-h">Tax forms</h3>

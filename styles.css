@@ -28310,6 +28310,8 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .tax-note { margin: 6px 0 0; font-size: 0.8rem; color: var(--muted, var(--ink)); }
 .tax-needs { margin-top: 10px; font-size: 0.85rem; }
 .tax-needs-h { font-weight: 700; }
+.tax-diag-fix .tax-needs-h { color: var(--tomato); }
+.tax-ready { font-weight: 600; }
 .tax-needs ul, .tax-not-covered ul { margin: 4px 0 0; padding-left: 18px; }
 .tax-not-covered { margin-top: 10px; font-size: 0.85rem; }
 .tax-not-covered summary { cursor: pointer; font-weight: 700; }
