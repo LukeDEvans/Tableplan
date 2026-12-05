@@ -9,6 +9,9 @@
 //   rate for that day, through the return's due date — which equals the forms' "apply
 //   each payment to the earliest underpayment" rule because the rate is the same for
 //   every dollar on a given day.
+//   Farmers (two-thirds of gross income from farming — Form 2210-F, M15): one payment,
+//   due January 15, of the smaller of 66⅔% of this year's tax and 100% of last year's;
+//   filing and paying everything by March 1 means no penalty at all.
 // - nextYearEstimates: quarterly payments that meet the 100% / 110% safe harbor.
 // - w4Extra: extra withholding per paycheck to land near zero.
 //
@@ -34,9 +37,10 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 // Required annual payment: the smaller of 90% now and 100%/110% of last year.
-export function requiredAnnualPayment({ tax, priorTax, priorAgi, filingStatus, year = 2026 }) {
+export function requiredAnnualPayment({ tax, priorTax, priorAgi, filingStatus, year = 2026, farmer = false }) {
   const R = ESTIMATE_RULES[year];
-  const ninety = 0.9 * Math.max(0, tax);
+  const ninety = (farmer ? 2 / 3 : 0.9) * Math.max(0, tax);
+  if (farmer) return r2(priorTax == null || !Number.isFinite(Number(priorTax)) ? ninety : Math.min(ninety, Math.max(0, priorTax)));
   if (priorTax == null || !Number.isFinite(Number(priorTax))) return r2(ninety);
   const high = Number(priorAgi) > (filingStatus === "mfs" ? R.highAgi.mfs : R.highAgi.other);
   return r2(Math.min(ninety, Math.max(0, priorTax) * (high ? 1.1 : 1)));
@@ -44,20 +48,21 @@ export function requiredAnnualPayment({ tax, priorTax, priorAgi, filingStatus, y
 
 // { penalty, required, shortBy, reason } — reason when there's none: "under-floor",
 // "safe-harbor", "no-tax".
-export function underpaymentPenalty({ jurisdiction = "federal", tax, withholding = 0, estimated = 0, estimatedDated = null, priorTax = null, priorAgi = null, filingStatus = "mfj", year = 2026 }) {
+export function underpaymentPenalty({ jurisdiction = "federal", tax, withholding = 0, estimated = 0, estimatedDated = null, priorTax = null, priorAgi = null, filingStatus = "mfj", year = 2026, farmer = false }) {
   const R = ESTIMATE_RULES[year];
   const J = R[jurisdiction];
   if (!J) throw new Error(`taxes: no ${jurisdiction} estimate rules for ${year}`);
   const paidAll = withholding + (estimatedDated ? estimatedDated.reduce((s, p) => s + (Number(p.amount) || 0), 0) : estimated);
   if (tax <= 0) return { penalty: 0, required: 0, shortBy: 0, reason: "no-tax" };
   if (tax - paidAll < J.floor) return { penalty: 0, required: 0, shortBy: 0, reason: "under-floor" };
-  const required = requiredAnnualPayment({ tax, priorTax, priorAgi, filingStatus, year });
+  const required = requiredAnnualPayment({ tax, priorTax, priorAgi, filingStatus, year, farmer });
   if (paidAll >= required && required <= 0) return { penalty: 0, required, shortBy: 0, reason: "safe-harbor" };
-  // Cumulative required and paid, by date.
+  // Cumulative required and paid, by date (farmers: one installment, January 15).
   const events = [];
-  R.due.forEach((d) => { events.push({ at: t(d), req: required / 4, paid: withholding / 4 }); });
+  const due = farmer ? [R.due[3]] : R.due;
+  due.forEach((d) => { events.push({ at: t(d), req: required / due.length, paid: withholding / due.length }); });
   if (estimatedDated) for (const p of estimatedDated) events.push({ at: t(p.date), req: 0, paid: Number(p.amount) || 0 });
-  else R.due.forEach((d) => events.push({ at: t(d), req: 0, paid: estimated / 4 }));
+  else due.forEach((d) => events.push({ at: t(d), req: 0, paid: estimated / due.length }));
   events.sort((a, b) => a.at - b.at);
   const end = t(R.returnDue);
   const rateOn = (ms) => { let r = 0; for (const [from, rate] of J.rates) if (ms >= t(from)) r = rate; return r; };
@@ -69,7 +74,7 @@ export function underpaymentPenalty({ jurisdiction = "federal", tax, withholding
   }
   const shortBy = r2(Math.max(0, required - paidAll));
   if (penalty < 0.5) return { penalty: 0, required, shortBy, reason: "safe-harbor" };
-  return { penalty: Math.round(penalty), required, shortBy };
+  return { penalty: Math.round(penalty), required, shortBy, ...(farmer ? { farmer: true } : {}) };
 }
 
 // Next year's quarterly payments to be safe: 100% (110% over $150k AGI) of this year's
@@ -114,8 +119,9 @@ export function payingDuringYear(one, { prior = null, filingStatus = "mfj", toda
   // M15 line 1–2: M1 tax, less refundable credits.
   const mnTax = v(m, "totalTax") - v(m, "refundableCredits");
   const mnWith = v(m, "mnWithholding");
-  const federal = underpaymentPenalty({ jurisdiction: "federal", tax: fedTax, withholding: fedWith, estimated: estimatedFederal, estimatedDated: datedFederal, priorTax: prior?.federalTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });
-  const minnesota = underpaymentPenalty({ jurisdiction: "minnesota", tax: mnTax, withholding: mnWith, estimated: estimatedMN, estimatedDated: datedMN, priorTax: prior?.mnTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });
+  const farmer = (() => { try { return v(f, "farmGrossShare") >= 2 / 3; } catch { return false; } })();
+  const federal = underpaymentPenalty({ jurisdiction: "federal", tax: fedTax, withholding: fedWith, estimated: estimatedFederal, estimatedDated: datedFederal, priorTax: prior?.federalTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year, farmer });
+  const minnesota = underpaymentPenalty({ jurisdiction: "minnesota", tax: mnTax, withholding: mnWith, estimated: estimatedMN, estimatedDated: datedMN, priorTax: prior?.mnTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year, farmer });
   const paychecks = paychecksLeft(today, frequency);
   const fedNet = typeof one.federal.net === "number" ? one.federal.net : null;
   const mnNet = typeof one.minnesota.net === "number" ? one.minnesota.net : null;
@@ -130,14 +136,14 @@ export function payingDuringYear(one, { prior = null, filingStatus = "mfj", toda
   // Self-employed (no withholding on that income): the next quarterly payment due, so
   // the screen can say what to send and when.
   const R = ESTIMATE_RULES[year];
-  const upcoming = (R?.due || []).filter((d) => Date.parse(`${d}T23:59:59Z`) >= today.getTime());
+  const upcoming = (farmer ? [R?.due?.[3]].filter(Boolean) : R?.due || []).filter((d) => Date.parse(`${d}T23:59:59Z`) >= today.getTime());
   let installment = null;
-  if (upcoming.length && (v(f, "seTax") > 0 || v(f, "businessIncome") > 0)) {
+  if (upcoming.length && (v(f, "seTax") > 0 || v(f, "businessIncome") > 0 || farmer)) {
     const estPaid = datedFederal ? datedFederal.reduce((t, p) => t + (Number(p.amount) || 0), 0) : estimatedFederal;
-    const need = requiredAnnualPayment({ tax: fedTax, priorTax: prior?.federalTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });
+    const need = requiredAnnualPayment({ tax: fedTax, priorTax: prior?.federalTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year, farmer });
     // Withholding counts as spread over the year; the remaining installments cover the rest.
     const each = Math.max(0, Math.ceil((need - fedWith - estPaid) / upcoming.length));
-    if (each > 0) installment = { date: upcoming[0], amount: each };
+    if (each > 0) installment = { date: upcoming[0], amount: each, ...(farmer ? { farmer: true } : {}) };
   }
-  return { federal, minnesota, w4, next, installment, fedTax: r2(fedTax), mnTax: r2(mnTax) };
+  return { federal, minnesota, w4, next, installment, farmer, fedTax: r2(fedTax), mnTax: r2(mnTax) };
 }

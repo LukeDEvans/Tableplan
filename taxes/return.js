@@ -16,7 +16,7 @@ import * as Fed from "./rules/federal-2026.js";
 import * as MN from "./rules/minnesota-2026.js";
 
 // Lists whose items carry an `owner`; each separate return keeps its own (a "joint" item splits by share).
-const ARRAYS = ["studentLoans", "paidLeave", "w2s", "interest", "dividends", "retirement", "socialSecurity", "unemploymentForms", "hsa", "businesses", "gambling", "cancelledDebt", "rentals", "k1s", "iraContributions"];
+const ARRAYS = ["farms", "householdEmployees", "studentLoans", "paidLeave", "w2s", "interest", "dividends", "retirement", "socialSecurity", "unemploymentForms", "hsa", "businesses", "gambling", "cancelledDebt", "rentals", "k1s", "iraContributions"];
 
 function whose(item, who, share) {
   const o = item?.owner || "taxpayer";
@@ -39,6 +39,18 @@ export function splitInputs(h, who, allocation = {}) {
   out.spouse = who === "taxpayer" ? h.spouse : h.taxpayer;
   // Relabel so "taxpayer" means the person filing (earned-income tests, Schedule SE, IRA limits).
   for (const k of ARRAYS) out[k] = out[k].map((x) => ({ ...x, owner: "taxpayer" }));
+  // Assets follow the business, farm or rental they're used in; indexes change once
+  // the other spouse's are left out.
+  const remap = {};
+  for (const [kind, key] of [["business", "businesses"], ["farm", "farms"], ["rental", "rentals"]]) {
+    let n = 0;
+    (h[key] || []).forEach((x, i) => { if (whose(x, who, share(key))) remap[`${kind}:${i}`] = { key: `${kind}:${n++}`, f: whose(x, who, share(key)) }; });
+  }
+  out.assets = (h.assets || []).map((a) => {
+    const m = remap[a.activity || "business:0"];
+    if (!m) return null;
+    return { ...a, activity: m.key, cost: round2((Number(a.cost) || 0) * m.f), sold: a.sold ? { ...a.sold, price: round2((Number(a.sold.price) || 0) * m.f), costs: round2((Number(a.sold.costs) || 0) * m.f) } : a.sold, ...(a.section179 != null && a.section179 !== "" ? { section179: round2(Number(a.section179) * m.f) } : {}) };
+  }).filter(Boolean);
   const dep = allocation.dependents || {};
   out.dependents = (h.dependents || []).filter((_, i) => (dep[i] || "taxpayer") === who);
   out.capitalGains = scale(h.capitalGains, share("capitalGains"));
@@ -58,11 +70,14 @@ export function splitInputs(h, who, allocation = {}) {
   out.amtItems = scale(h.amtItems, share("amtItems"));
   out.foreignIncome = h.foreignIncome == null ? null : round2(h.foreignIncome * share("foreignIncome"));
   out.carryovers = scale(h.carryovers, share("carryovers"));
+  // IRA basis belongs to one person.
+  out.iraBasis = { taxpayer: h.iraBasis?.[who] || {} };
   out.foreignTaxPaid = round2((h.foreignTaxPaid || 0) * share("foreignTaxPaid"));
   // Rent or the homestead goes on one spouse's return (the one named in allocation.housing).
   const homeOwner = allocation.housing || "taxpayer";
   out.mn = { ...(h.mn || {}), housing: who === homeOwner ? h.mn?.housing : { type: "none" }, contributions529: round2((h.mn?.contributions529 || 0) * share("contributions529")), mnEstimatedPayments: round2((h.mn?.mnEstimatedPayments || 0) * share("mnEstimatedPayments")),
     homeBuyerAccount: h.mn?.homeBuyerAccount ? scale(h.mn.homeBuyerAccount, share("homeBuyerAccount")) : { interest: 0, nonqualified: 0 },
+    bonusHistory: (h.mn?.bonusHistory || []).map((b) => ({ ...b, addition: round2((b.addition || 0) * share("bonusHistory")) })),
     residency: h.mn?.residency?.fullYear === false ? { fullYear: false, mnIncome: round2((h.mn.residency.mnIncome || 0) * share("residency")) } : { fullYear: true } };
   return out;
 }
@@ -87,6 +102,8 @@ export function computeOne(inputs) {
     residency: inputs.mn?.residency || { fullYear: true },
     studentLoans: inputs.studentLoans || [],
     homeBuyerAccount: inputs.mn?.homeBuyerAccount || { interest: 0, nonqualified: 0 },
+    taxYear: inputs.taxYear || 2026,
+    bonusHistory: inputs.mn?.bonusHistory || [],
     fromFederal: fedReady ? {
       agi: v("agi"), ssBenefits: v("ssBenefits"), itemizing: v("itemizing"), earnedIncome: v("earnedIncome"),
       dependents: deps.length, qualifyingChildrenMN: deps.filter((d) => d.mnChild ?? d.qualifyingChild).length,
@@ -98,6 +115,7 @@ export function computeOne(inputs) {
       nontaxableSS: Math.max(0, v("ssBenefits") - v("ssTaxable")),
       taxExemptInterest: v("taxExemptInterest"),
       studentLoanDeduction: v("studentLoanDeduction"),
+      bonusDepreciation: v("depreciation").bonus,
       federalAmt: v("amt"), isoSpread: (inputs.amtItems || {}).iso || 0,
       // Schedule M1SA starts from the federal itemized amounts.
       itemized: inputs.itemized || {},

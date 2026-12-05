@@ -32,6 +32,9 @@ import { returnForms } from "./forms.js";
 import { paymentByStatus } from "./loans.js";
 import { planning } from "./planning.js";
 import { checkFiledReturn } from "./check-past.js";
+import { carryoversFrom, carryoverLines, carriedIn, anyCarryover, lastYearCarryovers, adoptFromLastYear } from "./carryovers.js";
+import { depreciationFor, CLASS_OPTIONS } from "./depreciation.js";
+import { foreignChecks, foreignLines } from "./foreign.js";
 import { deadlines, extensionAdvice, snapshotOf, amendedDifference, checks } from "./filing.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
 import { maskText, hasUnmasked } from "./mask.js";
@@ -66,7 +69,7 @@ export function createTaxesModule(deps) {
   function estimate() {
     const totals = (() => { try { return financeTotals(year) || {}; } catch { return {}; } })();
     const status = row.filing_status;
-    const { inputs, sources } = householdInputs(row.facts, { financeTotals: totals, filingStatus: status === "undecided" ? "mfj" : status });
+    const { inputs, sources } = householdInputs(row.facts, { financeTotals: totals, filingStatus: status === "undecided" ? "mfj" : status, lastYear: lastYearFacts?.facts || null });
     inputs.mn.unsupported = minnesotaFlags(inputs);
     let result;
     if (status === "single" || status === "hoh") {
@@ -76,7 +79,10 @@ export function createTaxesModule(deps) {
       result = computeReturns({ ...inputs, filingStatus: "mfj" }, { status, allocation: row.allocation || {} });
     }
     lastEstimate = result.chosen?.total ?? UNKNOWN;
+    lastInputs = inputs;
+    lastResult = result.chosen?.federal ? result.chosen : result.chosen?.taxpayer || null;
     const statusFor = status === "undecided" ? (result.chosenStatus || "mfj") : status;
+    lastStatus = statusFor;
     const compute = (inp) => {
       const r = statusFor === "mfs" ? computeReturns({ ...inp, filingStatus: "mfj" }, { status: "mfs", allocation: row.allocation || {} }).chosen : computeOne({ ...inp, filingStatus: statusFor });
       return r?.total === UNKNOWN ? null : r?.total;
@@ -192,11 +198,12 @@ export function createTaxesModule(deps) {
       frequency: f.payFrequency || "biweekly", estimatedFederal: Number(inputsNow?.estimatedPayments) || 0, estimatedMN: Number(inputsNow?.mn?.mnEstimatedPayments) || 0,
       datedFederal: inputsNow?.estimatedDated || null, datedMN: inputsNow?.mnEstimatedDated || null, year,
     });
+    lastPaying = pay;
     if (!pay) return "";
     const lines = [];
     const pen = [pay.federal.penalty ? `federal ${money(pay.federal.penalty)}` : "", pay.minnesota.penalty ? `Minnesota ${money(pay.minnesota.penalty)}` : ""].filter(Boolean);
     if (pen.length) lines.push(`Underpayment penalty about ${pen.join(", ")} (not in the number above). Paid in time, ${money(pay.federal.required)} federal${pay.minnesota.required ? ` and ${money(pay.minnesota.required)} Minnesota` : ""} would have avoided it.`);
-    if (pay.installment) lines.push(`Next federal estimated payment: about ${money(pay.installment.amount)} by ${pay.installment.date.slice(5).replace("-", "/")}/${pay.installment.date.slice(0, 4)} (IRS Direct Pay or EFTPS).`);
+    if (pay.installment) lines.push(`${pay.installment.farmer ? "Farmer's estimated payment (the only one)" : "Next federal estimated payment"}: about ${money(pay.installment.amount)} by ${pay.installment.date.slice(5).replace("-", "/")}/${pay.installment.date.slice(0, 4)} (IRS Direct Pay or EFTPS)${pay.installment.farmer ? " — or file and pay by March 1" : ""}.`);
     const w = pay.w4;
     if (w) {
       const say = (amt, form, line) => (Math.abs(amt) < 10 ? "" : amt > 0 ? `add ${money(amt)} per paycheck on ${form} ${line}` : `you could withhold ${money(-amt)} less per paycheck (${form})`);
@@ -259,20 +266,25 @@ export function createTaxesModule(deps) {
   // Filing: deadlines, the extension, marking filed (and what changed since), checks.
   function filingTimeHtml(est) {
     const one = est.result?.chosen;
+    // Separate returns: { taxpayer, spouse }, each with its own federal and Minnesota.
+    const ready = Boolean(one?.federal || (one?.taxpayer?.federal && one?.spouse?.federal));
+    const netOf = (part) => (one?.[part] ? one[part].net : typeof one?.taxpayer?.[part]?.net === "number" && typeof one?.spouse?.[part]?.net === "number" ? one.taxpayer[part].net + one.spouse[part].net : undefined);
     const d = deadlines(year);
     if (!d || !(row.facts?.w2s || []).length) return "";
     const fmt = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
     const snap = row.facts?.filed || null;
     const parts = [];
     if (snap) {
-      const diff = one?.federal ? amendedDifference(snap, one) : null;
+      const diff = ready ? amendedDifference(snap, one) : null;
       parts.push(`<p class="tax-note"><b>Filed ${esc(fmt(snap.date))}.</b>${diff?.changed ? ` Numbers changed since: ${[diff.federal ? `federal ${diff.federal > 0 ? `${money(diff.federal)} more back` : `${money(diff.federal)} more owed`}` : "", diff.minnesota ? `Minnesota ${diff.minnesota > 0 ? `${money(diff.minnesota)} more back` : `${money(diff.minnesota)} more owed`}` : ""].filter(Boolean).map(esc).join(", ")} — that's an amended return (1040-X by ${esc(fmt(d.amendFederal))}${diff.minnesota ? `, M1X by ${esc(fmt(d.amendMN))}` : ""}).` : " Nothing has changed since."}</p>`);
       parts.push(`<button type="button" class="secondary-btn tax-add" data-tax-unfile>Not filed after all</button>`);
     } else {
-      const ext = extensionAdvice({ federalNet: one?.federal?.net, minnesotaNet: one?.minnesota?.net, year });
+      const ext = extensionAdvice({ federalNet: netOf("federal"), minnesotaNet: netOf("minnesota"), year });
       parts.push(`<p class="tax-note">Due ${esc(fmt(d.file))}${row.facts?.housing?.type === "own" ? `; Homestead Credit Refund by ${esc(fmt(d.homestead))}` : ""}.${ext && (ext.federal || ext.minnesota) ? ` Need more time? File Form 4868 by then and pay about ${esc(money(ext.federal))} federal; Minnesota extends to ${esc(fmt(ext.until))} on its own, but pay about ${esc(money(ext.minnesota))} by ${esc(fmt(ext.by))}.` : ` Need more time? Form 4868 moves filing to ${esc(fmt(d.extended))}; Minnesota extends on its own.`}</p>`);
-      if (one?.federal) parts.push(`<button type="button" class="secondary-btn tax-add" data-tax-filed>Mark as filed</button>`);
+      if (ready) parts.push(`<button type="button" class="secondary-btn tax-add" data-tax-filed>Mark as filed</button>`);
     }
+    const fg = foreignNow();
+    if (fg.fbar.required) parts.push(`<p class="tax-note">FBAR (FinCEN Form 114) is due ${esc(fmt(fg.fbar.due))} too — filed online with FinCEN, separately (extended on its own to ${esc(fmt(fg.fbar.extended))}).</p>`);
     const list = checks({ facts: row.facts || {}, inputs: est.inputs, one: one?.federal ? one : null, status: est.statusFor, lastYear: lastYearFacts?.facts?.filedReturn || null })
       .filter((c) => !(row.dismissed || []).includes(`check:${c.id}`));
     if (list.length) parts.push(`<div class="tax-needs"><span class="tax-needs-h">Worth a second look</span><ul>${list.map((c) => `<li>${esc(c.text)} <button type="button" class="tax-x" data-tax-dismiss="check:${esc(c.id)}" aria-label="Fine as is">×</button></li>`).join("")}</ul></div>`);
@@ -299,9 +311,17 @@ export function createTaxesModule(deps) {
   const field = (path, label, { sources = {}, type = "money" } = {}) => {
     const v = getPath(row.facts, path);
     const fromFinance = sources[path] === "finance";
-    return `<label class="tax-field"><span>${esc(label)}${fromFinance ? ` <em class="tax-src">from Finance</em>` : ""}</span>
-      <input type="${type === "text" ? "text" : "number"}" inputmode="${type === "text" ? "text" : "decimal"}" data-tax-path="${esc(path)}" value="${v == null ? "" : esc(String(v))}" placeholder="${fromFinance ? esc(String(sourcesValue(path))) : ""}"></label>`;
+    // Carried from last year's return: shown as the placeholder until someone types.
+    const fromLast = v == null && sources[path] === "lastYear";
+    const ph = fromFinance ? sourcesValue(path) : fromLast ? getPath(carriedCache, path) : "";
+    return `<label class="tax-field"><span>${esc(label)}${fromFinance ? ` <em class="tax-src">from Finance</em>` : fromLast ? ` <em class="tax-src">from ${year - 1}</em>` : ""}</span>
+      <input type="${type === "text" ? "text" : type === "date" ? "date" : "number"}" inputmode="${type === "text" || type === "date" ? "text" : "decimal"}" data-tax-path="${esc(path)}" value="${v == null ? "" : esc(String(v))}" placeholder="${ph == null ? "" : esc(String(ph))}"></label>`;
   };
+  let carriedCache = {};
+  let lastInputs = null;
+  let lastResult = null;   // the chosen return's first part (joint, or the taxpayer's separate)
+  let lastPaying = null;
+  let lastStatus = "mfj";
   let financeCache = {};
   const sumOf = (list) => Math.round((list || []).reduce((t, p) => t + (Number(p.amount) || 0), 0) * 100) / 100;
   const sourcesValue = (path) => ({ "itemized.charityCash": financeCache.donation, "itemized.medical": financeCache.medical, dependentCareExpenses: financeCache.childcare, "mn.contributions529": financeCache["529"], "itemized.realEstateTax": financeCache.propertyTax, estimatedPayments: sumOf(financeCache.fedEstimates), "mn.mnEstimatedPayments": sumOf(financeCache.mnEstimates) }[path] ?? "");
@@ -370,15 +390,12 @@ export function createTaxesModule(deps) {
       ${field("capitalGains.shortTerm", "Other short-term gain or loss")}
       ${field("capitalGains.longTerm", "Other long-term gain or loss")}
       <div class="tax-two">${field("basisAdjustment.shortTerm", "Stock from work: basis left off, short-term")}${field("basisAdjustment.longTerm", "Stock from work: basis left off, long-term")}</div>
-      ${field("capitalLossCarryover.shortTerm", "Short-term loss carried over from last year")}
-      ${field("capitalLossCarryover.longTerm", "Long-term loss carried over from last year")}
-      ${f.capitalLossCarryover?.fromReturn ? `<p class="tax-note">Carryover from your imported return.</p>` : ""}
     </section>
     <section class="tax-section">
       <h3 class="tax-h">Rentals and K-1s</h3>
       ${(f.rentals || []).map((r, i) => `<div class="tax-card">
         <div class="tax-card-head">${field(`rentals.${i}.name`, "Rental (Schedule E)", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="rentals.${i}" aria-label="Remove">×</button></div>
-        <div class="tax-two">${field(`rentals.${i}.rents`, "Rent received")}${field(`rentals.${i}.expenses`, "Expenses, incl. depreciation")}</div>
+        <div class="tax-two">${field(`rentals.${i}.rents`, "Rent received")}${field(`rentals.${i}.expenses`, "Expenses (not depreciation — add the building below)")}</div>
       </div>`).join("")}
       ${(f.k1s || []).map((k, i) => `<div class="tax-card">
         <div class="tax-card-head">${field(`k1s.${i}.entity`, "K-1 from", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="k1s.${i}" aria-label="Remove">×</button></div>
@@ -396,10 +413,8 @@ export function createTaxesModule(deps) {
       <h3 class="tax-h">Less common</h3>
       <div class="tax-two">${field("amtItems.iso", "Stock options exercised and held (ISO spread)")}${field("amtItems.privateBonds", "Private activity bond interest")}</div>
       ${field("foreignIncome", "Foreign income (for the foreign tax credit, if over $300 / $600 of tax)")}
-      <div class="tax-two">${field("carryovers.charity", "Charity carried over")}${field("carryovers.passive", "Rental losses carried over")}</div>
-      <div class="tax-two">${field("carryovers.nol", "Net operating loss carried over")}${field("carryovers.amtCredit", "Minimum tax credit carried over")}</div>
-      ${field("carryovers.foreignTax", "Foreign tax credit carried over")}
     </section>
+    ${carriedHtml(f, sources, married)}
     <section class="tax-section">
       <h3 class="tax-h">Retirement</h3>
       ${(f.retirement || []).map((x, i) => `<div class="tax-card">
@@ -453,6 +468,10 @@ export function createTaxesModule(deps) {
       </div>`).join("")}
       <button type="button" class="secondary-btn tax-add" data-tax-add="businesses">Add a business</button>
     </section>
+    ${farmsHtml(f, married, owners)}
+    ${assetsHtml(f, married)}
+    ${householdHtml(f)}
+    ${foreignHtml(f, married)}
     <section class="tax-section">
       <h3 class="tax-h">Student loans</h3>
       ${(f.studentLoans || []).map((l, i) => `<div class="tax-card">
@@ -471,6 +490,7 @@ export function createTaxesModule(deps) {
         ${married ? `<h4 class="tax-card-title">${o === "spouse" ? "Spouse" : "You"}</h4>` : ""}
         <div class="tax-two">${field(`ira.${o}.traditional`, `Traditional IRA for ${year}`)}${field(`ira.${o}.roth`, `Roth IRA for ${year}`)}</div>
         ${check(`ira.${o}.covered`, "Had a retirement plan at work (W-2 box 13)")}
+        ${check(`ira.${o}.backdoor`, "The traditional IRA money is after-tax (not deducted — a backdoor Roth)")}
         ${check(`ira.${o}.age50`, "50 or older")}
       </div>`).join("")}
       ${(f.iraAccounts || []).length ? `<p class="tax-note">From 5498s: ${(f.iraAccounts || []).map((a) => `${esc(a.trustee || "IRA")} — traditional ${esc(money(a.traditional || 0))}, Roth ${esc(money(a.roth || 0))}`).join("; ")}. Typed amounts above replace them.</p>` : ""}
@@ -496,7 +516,6 @@ export function createTaxesModule(deps) {
       <button type="button" class="secondary-btn tax-add" data-tax-add="adoptions">Add an adoption</button>
       <div class="tax-two">${field("homeSale.gain", "Gain on selling your home")}${check("homeSale.qualifies", "Owned and lived there 2 of the last 5 years")}</div>
       ${check("kiddieTax", "A child had over $2,700 of investment income")}
-      ${check("householdEmployee", "Paid a nanny or other household worker $3,000+")}
     </section>
     <section class="tax-section">
       <h3 class="tax-h">Health savings account</h3>
@@ -573,10 +592,178 @@ export function createTaxesModule(deps) {
       ${check("taxpayer.age65", "I'm 65 or older")}
       ${check("taxpayer.under25", "I'm under 25")}
       ${check("residency.partYear", "Lived in Minnesota only part of the year (or not at all)")}
+      ${check("residency.nonresident", married ? "One of us wasn't a U.S. citizen or resident for all of the year" : "I wasn't a U.S. citizen or resident for all of the year")}
+      ${check("fiduciary", "I'm settling an estate or running a trust (its own return)")}
       ${f.residency?.partYear ? field("residency.mnIncome", "Income earned while living in Minnesota, or from Minnesota work") : ""}
       ${(f.students || []).some((st) => (st.who || "taxpayer") === "taxpayer") && row.facts?.taxpayer?.under25 ? check("taxpayer.aotcNoRefund", "I'm a student whose parents provide over half my support") : ""}
       ${married ? check("spouse.age65", "My spouse is 65 or older") : ""}
     </section>`, f);
+  }
+
+  // Carried between years: last year's carry-outs fill these (taxes/carryovers.js);
+  // typing replaces them. Below, what this year carries to next.
+  function carriedHtml(f, sources, married) {
+    const people = married ? [["taxpayer", "You"], ["spouse", "Spouse"]] : [["taxpayer", "You"]];
+    return `<section class="tax-section">
+      <h3 class="tax-h">Carried between years</h3>
+      <div class="tax-two">${field("capitalLossCarryover.shortTerm", "Short-term capital loss carried in", { sources })}${field("capitalLossCarryover.longTerm", "Long-term capital loss carried in", { sources })}</div>
+      ${f.capitalLossCarryover?.fromReturn ? `<p class="tax-note">From your imported return.</p>` : ""}
+      <div class="tax-two">${field("carryovers.charity", "Gifts over the limit, carried in", { sources })}${field("carryovers.passive", "Rental / passive losses held back", { sources })}</div>
+      <div class="tax-two">${field("carryovers.nol", "Net operating loss", { sources })}${field("carryovers.amtCredit", "Minimum tax credit (Form 8801)", { sources })}</div>
+      <div class="tax-two">${field("carryovers.foreignTax", "Foreign tax credit", { sources })}${field("carryovers.section179", "Equipment write-off over the limit (§179)", { sources })}</div>
+      ${people.map(([o, l]) => `<div class="tax-two">${field(`iraBasis.${o}.prior`, `${l}: after-tax money in IRAs (Form 8606 line 14)`, { sources })}${field(`iraBasis.${o}.yearEndValue`, `${l}: all traditional IRAs on Dec 31`)}</div>`).join("")}
+      ${carriesHtml()}
+    </section>`;
+  }
+  // Farming (Schedule F), with the people paid to work on the farm (Form 943).
+  function farmsHtml(f, married, owners) {
+    const rel = [["", "Not family"], ["spouse", "Your spouse"], ["child18", "Your child under 18"], ["child21", "Your child 18–20"]];
+    return `<section class="tax-section">
+      <h3 class="tax-h">Farm</h3>
+      ${(f.farms || []).map((fm, i) => `<div class="tax-card">
+        <div class="tax-card-head">${field(`farms.${i}.name`, "Farm (Schedule F)", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="farms.${i}" aria-label="Remove">×</button></div>
+        ${fm.fromLastYear ? `<em class="tax-src">from ${year - 1}</em>` : ""}
+        ${married ? select(`farms.${i}.owner`, "Whose", owners, "taxpayer") : ""}
+        <div class="tax-two">${field(`farms.${i}.raised`, "Sales of crops and livestock you raised")}${field(`farms.${i}.coop`, "Co-op distributions (1099-PATR)")}</div>
+        <div class="tax-two">${field(`farms.${i}.agPayments`, "Government program payments (CCC-1099-G)")}${field(`farms.${i}.customHire`, "Custom hire and machine work")}</div>
+        <div class="tax-two">${field(`farms.${i}.resaleSales`, "Sales of livestock bought to resell")}${field(`farms.${i}.resaleCost`, "What that livestock cost")}</div>
+        <div class="tax-two">${field(`farms.${i}.cropInsurance`, "Crop insurance received")}${field(`farms.${i}.cropDeferred`, "Of that, put off to next year")}</div>
+        <div class="tax-two">${field(`farms.${i}.ccc`, "CCC loans counted as income")}${field(`farms.${i}.other`, "Other farm income (incl. fuel tax credit)")}</div>
+        <div class="tax-two">${field(`farms.${i}.expenses`, "Expenses: feed, seed, fertilizer, fuel, rent, repairs, insurance…")}${field(`farms.${i}.conservation`, "Soil and water conservation")}</div>
+        <div class="tax-two">${field(`farms.${i}.labor`, "Labor paid outside the list below")}${field(`farms.${i}.healthPremiums`, "Health insurance you paid")}</div>
+        <div class="tax-two">${field(`farms.${i}.milesH1`, "Farm miles, Jan–Jun")}${field(`farms.${i}.milesH2`, "Farm miles, Jul–Dec")}</div>
+        ${check(`farms.${i}.optionalSE`, "Use the farm optional method in a low-profit year (keeps Social Security credits)")}
+        ${check(`farms.${i}.employerPlan`, "Could have joined a job's health plan (yours or your spouse's)")}
+        <h4 class="tax-card-title">People paid to work on the farm</h4>
+        ${(fm.workers || []).map((w, j) => `<div class="tax-two">${field(`farms.${i}.workers.${j}.name`, "Name", { type: "text" })}${field(`farms.${i}.workers.${j}.wages`, "Cash wages")}</div>
+          <div class="tax-two">${select(`farms.${i}.workers.${j}.relation`, "Family?", rel, "")}<button type="button" class="tax-link" data-tax-remove="farms.${i}.workers.${j}">Remove</button></div>`).join("")}
+        <button type="button" class="secondary-btn tax-add" data-tax-add="farms.${i}.workers">Add a worker</button>
+        ${(fm.workers || []).length ? check(`farms.${i}.futa`, "Paid $20,000+ in farm wages in a calendar quarter") : ""}
+      </div>`).join("")}
+      <button type="button" class="secondary-btn tax-add" data-tax-add="farms">Add a farm</button>
+      ${farmSumHtml()}
+    </section>`;
+  }
+  function farmSumHtml() {
+    const c = lastResult?.federal?.result;
+    const fs = c ? safe(() => c.value("scheduleFs"), []) : [];
+    const pay = c ? safe(() => c.value("farmPayroll"), []) : [];
+    const se = c ? safe(() => c.value("selfEmploymentByPerson"), {}) : {};
+    const parts = [];
+    fs.forEach((x, i) => {
+      parts.push(`${x.b?.name || `Farm ${i + 1}`}: gross income ${money(x.gross)}, ${x.profit >= 0 ? `profit ${money(x.profit)}` : `loss ${money(x.profit)}`}${x.conservationOver > 0 ? `; ${money(x.conservationOver)} of conservation carries to next year` : ""}.`);
+      const p = pay[i];
+      if (p?.wages) parts.push(`Form 943 for ${x.b?.name || "the farm"}: wages ${money(p.wages)}; Social Security and Medicare ${money(p.employerFica)} from you and ${money(p.withholdFica)} withheld from the workers${p.futa ? `; FUTA (Form 940) ${money(p.futa)}` : ""}. W-2s and Form 943 by January 31.`);
+    });
+    for (const [o, p] of Object.entries(se)) if (p.optionalUsed) parts.push(`${o === "spouse" ? "Spouse" : "You"}: the farm optional method counts ${money(p.optional)} for Social Security (self-employment tax ${money(p.seTax)}).`);
+    const pays = lastPaying;
+    if (pays?.farmer) parts.push(`Two-thirds of your income is from farming: one estimated payment by January 15 covers the year — or file and pay everything by March 1 and owe no penalty.`);
+    return `<div class="tax-farm-sum">${parts.map((x) => `<p class="tax-note">${esc(x)}</p>`).join("")}</div>`;
+  }
+  // Household workers (Schedule H): a nanny, housekeeper, caregiver, gardener.
+  function householdHtml(f) {
+    const ex = [["", "None of these"], ["spouse", "My spouse"], ["child", "My child under 21"], ["parent", "My parent"], ["under18", "Under 18 and it isn't their main job"]];
+    const total = (f.householdEmployees || []).reduce((t, e) => t + (Number(e.wages) || 0), 0);
+    const q = f.householdFutaQuarter ?? total >= 1000;
+    return `<section class="tax-section">
+      <h3 class="tax-h">Household workers</h3>
+      ${(f.householdEmployees || []).map((e, i) => `<div class="tax-card">
+        <div class="tax-card-head">${field(`householdEmployees.${i}.name`, "Name", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="householdEmployees.${i}" aria-label="Remove">×</button></div>
+        <div class="tax-two">${field(`householdEmployees.${i}.wages`, "Cash wages for the year")}${field(`householdEmployees.${i}.withheld`, "Federal income tax you withheld")}</div>
+        ${select(`householdEmployees.${i}.exempt`, "Is this person…", ex, "")}
+      </div>`).join("")}
+      <button type="button" class="secondary-btn tax-add" data-tax-add="householdEmployees">Add a household worker</button>
+      ${(f.householdEmployees || []).length ? `<label class="tax-check"><input type="checkbox" class="live-toggle" data-tax-path="householdFutaQuarter"${q ? " checked" : ""}><span>Paid $1,000+ in household wages in a calendar quarter</span></label>` : ""}
+      ${hhSumHtml()}
+    </section>`;
+  }
+  function hhSumHtml() {
+    const c = lastResult?.federal?.result;
+    const h = c ? safe(() => c.value("householdTax"), null) : null;
+    if (!h || !h.total) return `<div class="tax-hh-sum"></div>`;
+    const lines = [`Schedule H: Social Security and Medicare ${money(h.fica)} (both halves — withhold 7.65% from their pay or pay it for them)${h.futa ? `, federal unemployment ${money(h.futa)}` : ""}${h.withheld ? `, plus the ${money(h.withheld)} you withheld` : ""}. It's in the federal number above.`];
+    lines.push(`Give each worker a W-2 by January 31 and send Copy A to Social Security. ${h.futaApplies ? "Minnesota: register for unemployment insurance (paid $1,000+ in a quarter). " : ""}Wages for someone who looks after your children also count toward the dependent care credit.`);
+    return `<div class="tax-hh-sum">${lines.map((x) => `<p class="tax-note">${esc(x)}</p>`).join("")}</div>`;
+  }
+  // Money outside the U.S.: FBAR, Form 8938, Schedule B part III, Form 3520 (taxes/foreign.js).
+  function foreignHtml(f, married) {
+    const owners = married ? [["taxpayer", "You"], ["spouse", "Spouse"], ["joint", "Both of you"]] : [["taxpayer", "You"]];
+    return `<section class="tax-section">
+      <h3 class="tax-h">Money outside the U.S.</h3>
+      ${(f.foreignAccounts || []).map((a, i) => `<div class="tax-card">
+        <div class="tax-card-head">${field(`foreignAccounts.${i}.institution`, "Bank or brokerage abroad", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="foreignAccounts.${i}" aria-label="Remove">×</button></div>
+        <div class="tax-two">${select(`foreignAccounts.${i}.owner`, "Whose", owners, "taxpayer")}${field(`foreignAccounts.${i}.country`, "Country", { type: "text" })}</div>
+        <div class="tax-two">${field(`foreignAccounts.${i}.maxValue`, "Highest value in the year, in dollars")}${field(`foreignAccounts.${i}.yearEndValue`, "Value on Dec 31, in dollars")}</div>
+      </div>`).join("")}
+      ${(f.foreignAssets || []).map((a, i) => `<div class="tax-card">
+        <div class="tax-card-head">${field(`foreignAssets.${i}.name`, "Other foreign asset (stock held directly, a share of a foreign business)", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="foreignAssets.${i}" aria-label="Remove">×</button></div>
+        <div class="tax-two">${select(`foreignAssets.${i}.owner`, "Whose", owners, "taxpayer")}${field(`foreignAssets.${i}.yearEndValue`, "Value on Dec 31, in dollars")}</div>
+        ${field(`foreignAssets.${i}.maxValue`, "Highest value in the year, in dollars")}
+      </div>`).join("")}
+      <div class="tax-two"><button type="button" class="secondary-btn tax-add" data-tax-add="foreignAccounts">Add a foreign account</button><button type="button" class="secondary-btn tax-add" data-tax-add="foreignAssets">Add another foreign asset</button></div>
+      ${field("foreignGifts", "Gifts or inheritances from a person abroad")}
+      ${check("foreignEarned", "Worked abroad (pay earned outside the U.S.)")}
+      <p class="tax-note">Interest and dividends from foreign accounts go with the others under Interest and dividends; foreign tax paid there counts toward the foreign tax credit.</p>
+      ${foreignSumHtml()}
+    </section>`;
+  }
+  function foreignNow() {
+    const f = row.facts || {};
+    return foreignChecks({ accounts: f.foreignAccounts || [], otherAssets: f.foreignAssets || [], filingStatus: lastStatus || "mfj", foreignGifts: f.foreignGifts, year });
+  }
+  function foreignSumHtml() {
+    const lines = foreignLines(foreignNow(), { money, names: { taxpayer: row.facts?.taxpayer?.name, spouse: row.facts?.spouse?.name } });
+    return `<div class="tax-foreign-sum">${lines.map((x) => `<p class="tax-note">${esc(x)}</p>`).join("")}</div>`;
+  }
+  const safe = (f, d) => { try { const x = f(); return x == null || typeof x === "symbol" ? d : x; } catch { return d; } };
+
+  // Equipment and property: what a business, farm or rental depreciates (Form 4562), and
+  // selling it (Form 4797). Classes include the common farm ones.
+  function activityOptions(f) {
+    const opts = [];
+    (f.businesses || []).forEach((b, i) => opts.push([`business:${i}`, b.name ? `${b.name} (business)` : `Business ${i + 1}`]));
+    (f.farms || []).forEach((b, i) => opts.push([`farm:${i}`, b.name ? `${b.name} (farm)` : `Farm ${i + 1}`]));
+    (f.rentals || []).forEach((r, i) => opts.push([`rental:${i}`, r.name ? `${r.name} (rental)` : `Rental ${i + 1}`]));
+    return opts;
+  }
+  function assetsHtml(f) {
+    const acts = activityOptions(f);
+    return `<section class="tax-section">
+      <h3 class="tax-h">Equipment and property</h3>
+      ${!acts.length ? `<p class="tax-note">Add a business, farm or rental first; then the things it uses.</p>` : ""}
+      ${(f.assets || []).map((a, i) => `<div class="tax-card">
+        <div class="tax-card-head">${field(`assets.${i}.name`, "What it is", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="assets.${i}" aria-label="Remove">×</button></div>
+        ${a.fromLastYear ? `<em class="tax-src">from ${year - 1}</em>` : ""}
+        ${acts.length ? select(`assets.${i}.activity`, "Used in", acts, acts[0][0]) : ""}
+        ${select(`assets.${i}.kind`, "Kind", CLASS_OPTIONS, "equipment")}
+        <div class="tax-two">${field(`assets.${i}.cost`, "Cost")}${field(`assets.${i}.placed`, "Started using it", { type: "date" })}</div>
+        <div class="tax-two">${field(`assets.${i}.businessPct`, "Business use, %")}${select(`assets.${i}.method`, "Write it off", [["bonus", "All the first year (bonus)"], ["179", "Section 179"], ["macrs", "Over its life"]], "bonus")}</div>
+        ${a.method === "179" ? field(`assets.${i}.section179`, "Section 179 amount (blank = all)") : ""}
+        ${check(`assets.${i}.sold.on`, "Sold or traded it in this year")}
+        ${a.sold?.on ? `<div class="tax-two">${field(`assets.${i}.sold.date`, "Date sold", { type: "date" })}${field(`assets.${i}.sold.price`, "Sale price")}</div>${field(`assets.${i}.sold.costs`, "Selling costs")}` : ""}
+      </div>`).join("")}
+      ${acts.length ? `<button type="button" class="secondary-btn tax-add" data-tax-add="assets">Add equipment or property</button>` : ""}
+      ${depHtml()}
+    </section>`;
+  }
+  // Redrawn while typing: this year's depreciation and sales.
+  function depHtml() {
+    const list = (lastInputs?.assets || []);
+    if (!list.length) return `<div class="tax-dep"></div>`;
+    const d = depreciationFor(list, year);
+    const parts = [];
+    const total = d.section179Elected + d.bonus + d.regular;
+    const kinds = [d.bonus ? `${money(d.bonus)} bonus` : "", d.section179Elected ? `${money(d.section179Elected)} section 179` : "", d.regular ? `${money(d.regular)} regular` : ""].filter(Boolean);
+    if (total > 0) parts.push(`Depreciation for ${year}: ${money(total)}${kinds.length > 1 ? ` (${kinds.join(", ")})` : ""}.`);
+    for (const x of d.sales) parts.push(`${x.name}: sold for ${money(x.amount)}, ${x.gain >= 0 ? `gain ${money(x.gain)}` : `loss ${money(x.gain)}`}${x.ordinary > 0 ? ` — ${money(x.ordinary)} taxed as ordinary income (depreciation recapture)` : ""}${x.unrecaptured1250 > 0 ? ` — ${money(x.unrecaptured1250)} taxed at no more than 25%` : ""}.`);
+    if (d.bonus > 0) parts.push(`Minnesota adds back 80% of bonus depreciation (${money(0.8 * d.bonus)}) and gives it back over the next five years.`);
+    return `<div class="tax-dep">${parts.filter(Boolean).map((p) => `<p class="tax-note">${esc(p)}</p>`).join("")}</div>`;
+  }
+
+  // Redrawn with the estimate while typing (no inputs inside).
+  function carriesHtml() {
+    const lines = carryoverLines(row.facts?.carryoversOut, { year, money });
+    return `<div class="tax-carries">${lines.length ? `<div class="tax-needs"><span class="tax-needs-h">Carries to ${year + 1}</span><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>` : `<p class="tax-note">Nothing carries to ${year + 1} so far. When something does, Liv brings it into next year's return.</p>`}</div>`;
   }
 
   // "This year": what happened decides which sections show (Luke, 2026-12-05 —
@@ -587,14 +774,18 @@ export function createTaxesModule(deps) {
     ["investments", "Bank interest, investments or crypto", ["Interest and dividends", "Sales of stocks and funds"]],
     ["benefits", "Paid leave, unemployment or Social Security", ["Social Security, unemployment and paid leave"]],
     ["loans", "Student loans", ["Student loans"]],
-    ["business", "Self-employed, freelance or a business", ["Self-employment"]],
+    ["business", "Self-employed, freelance or a business", ["Self-employment", "Equipment and property"]],
+    ["farm", "Farming or ranching", ["Farm", "Equipment and property"]],
+    ["household", "Paid a nanny, housekeeper or other household worker", ["Household workers"]],
+    ["foreign", "Accounts or money outside the U.S.", ["Money outside the U.S."]],
     ["retirement", "Took money out of a retirement plan", ["Retirement"]],
     ["ira", "Put money in an IRA", ["IRAs"]],
     ["hsa", "Health savings account", ["Health savings account"]],
     ["marketplace", "Insurance from MNsure or HealthCare.gov", ["Marketplace insurance (1095-A)"]],
     ["college", "College tuition", ["College (1098-T)"]],
-    ["rentals", "Rental property or a K-1", ["Rentals and K-1s"]],
+    ["rentals", "Rental property or a K-1", ["Rentals and K-1s", "Equipment and property"]],
     ["other", "Gambling, canceled debt, adoption or a home sale", ["Other income and events"]],
+    ["carried", "Losses, credits or after-tax IRA money from earlier years", ["Carried between years"]],
   ];
   const has = (v) => (Array.isArray(v) ? v.length > 0 : v && typeof v === "object" ? Object.values(v).some((x) => x != null && x !== "" && x !== 0 && x !== false) : v != null && v !== "" && v !== 0);
   function eventAuto(key, f) {
@@ -605,6 +796,9 @@ export function createTaxesModule(deps) {
       case "benefits": return has(f.paidLeave) || has(f.unemploymentForms) || has(f.socialSecurity) || payers.some((x) => /1099-G|SSA/.test(x));
       case "loans": return has(f.studentLoans) || Number(f.adjustments?.studentLoanInterest) > 0;
       case "business": return has(f.businesses) || payers.includes("1099-NEC");
+      case "farm": return has(f.farms) || payers.some((x) => /PATR|CCC/.test(x));
+      case "household": return has(f.householdEmployees);
+      case "foreign": return has(f.foreignAccounts) || has(f.foreignAssets) || Number(f.foreignGifts) > 0 || Boolean(f.foreignEarned);
       case "retirement": return has(f.retirement) || payers.includes("1099-R");
       case "ira": return has(f.ira) || has(f.iraAccounts);
       case "hsa": return has(f.hsa);
@@ -612,6 +806,7 @@ export function createTaxesModule(deps) {
       case "college": return has(f.students);
       case "rentals": return has(f.rentals) || has(f.k1s);
       case "other": return has(f.gambling) || has(f.cancelledDebt) || has(f.adoptions) || has(f.homeSale);
+      case "carried": return anyCarryover(lastYearCarryovers(lastYearFacts?.facts)) || anyCarryover(f.carryoversOut) || has(f.carryovers) || has(f.capitalLossCarryover) || has(f.iraBasis) || Object.values(f.ira || {}).some((x) => x?.backdoor);
       default: return false;
     }
   }
@@ -628,8 +823,10 @@ export function createTaxesModule(deps) {
   function relevantOnly(html, f) {
     if (showAllSections) return html;
     const hiddenTitles = new Set();
-    for (const [key, , titles] of LIFE_EVENTS) if (!eventOn(key, f)) titles.forEach((t) => hiddenTitles.add(t));
-    if (!(has(f.amtItems) || has(f.foreignIncome) || has(f.carryovers) || has(f.basisAdjustment))) hiddenTitles.add("Less common");
+    const shown = new Set();
+    for (const [key, , titles] of LIFE_EVENTS) titles.forEach((t) => (eventOn(key, f) ? shown : hiddenTitles).add(t));
+    for (const t of shown) hiddenTitles.delete(t);
+    if (!(has(f.amtItems) || has(f.foreignIncome) || has(f.basisAdjustment))) hiddenTitles.add("Less common");
     return html.replace(/<section class="tax-section">\s*<h3 class="tax-h">([^<]+)<\/h3>[\s\S]*?<\/section>/g, (m, title) => (hiddenTitles.has(title.replace(/&amp;/g, "&")) ? "" : m));
   }
 
@@ -690,9 +887,19 @@ export function createTaxesModule(deps) {
     if (!dialog) return;
     const est = estimate();
     financeCache = est.totals;
+    carriedCache = carriedIn(row.facts || {}, lastYearFacts?.facts || null).facts;
+    keepCarryovers(est);
     dialog.querySelector(".tax-body").innerHTML = `${filingHtml()}${estimateHtml(est)}${tipsHtml(est)}${planningHtml(est)}${reviewHtml()}${filingTimeHtml(est)}${ipPinHtml()}${waitingHtml()}${numbersHtml(est)}
       <p class="tax-foot">An estimate from what's here, for ${year}. Liv prepares returns; it isn't tax advice.</p>`;
     onChanged?.();
+  }
+
+  // What this year carries to next, saved on the row so next year can read it.
+  function keepCarryovers(est) {
+    const out = carryoversFrom(est.result?.chosen);
+    if (!out || JSON.stringify(out) === JSON.stringify(row.facts?.carryoversOut || null)) return;
+    row = { ...row, facts: { ...(row.facts || {}), carryoversOut: out } };
+    scheduleSave();
   }
 
   // Only the estimate redraws while typing, so the box being typed in keeps its focus.
@@ -700,9 +907,20 @@ export function createTaxesModule(deps) {
     const el = dialog?.querySelector(".tax-estimate");
     if (!el) return;
     const est = estimate();
+    keepCarryovers(est);
     el.outerHTML = estimateHtml(est);
     // Tips follow the numbers too (they sit right under the estimate, no inputs inside).
     dialog.querySelector(".tax-tips")?.remove();
+    const carries = dialog.querySelector(".tax-carries");
+    if (carries) carries.outerHTML = carriesHtml();
+    const dep = dialog.querySelector(".tax-dep");
+    if (dep) dep.outerHTML = depHtml();
+    const fsum = dialog.querySelector(".tax-farm-sum");
+    if (fsum) fsum.outerHTML = farmSumHtml();
+    const hsum = dialog.querySelector(".tax-hh-sum");
+    if (hsum) hsum.outerHTML = hhSumHtml();
+    const fgn = dialog.querySelector(".tax-foreign-sum");
+    if (fgn) fgn.outerHTML = foreignSumHtml();
     dialog.querySelector(".tax-estimate")?.insertAdjacentHTML("afterend", tipsHtml(est));
     onChanged?.();
   }
@@ -749,24 +967,33 @@ export function createTaxesModule(deps) {
     const home = t.closest("[data-tax-home]")?.dataset.taxHome;
     if (home) { row = { ...row, facts: setPath(row.facts || {}, "housing.type", home) }; scheduleSave(); render(); return; }
     const add = t.closest("[data-tax-add]")?.dataset.taxAdd;
+    if (add && add.includes(".")) {
+      // A list inside a card (a farm's workers): "farms.0.workers".
+      const list = [...(getPath(row.facts || {}, add) || []), { name: "", wages: null, relation: "" }];
+      row = { ...row, facts: setPath(row.facts || {}, add, list) };
+      scheduleSave(); render(); return;
+    }
     if (add) {
       const list = [...(row.facts?.[add] || [])];
-      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : add === "students" ? { who: "taxpayer", aotc: true } : add === "hsa" ? { owner: "taxpayer", coverage: "self" } : add === "paidLeave" ? { owner: "taxpayer", kind: "family" } : add === "studentLoans" ? { owner: (row.facts?.studentLoans || []).some((l) => (l.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer", plan: "rap" } : add === "businesses" ? { owner: "taxpayer", name: "" } : add === "adoptions" ? { expenses: null } : add === "rentals" ? { owner: "taxpayer", name: "", active: true } : add === "k1s" ? { owner: "taxpayer", entity: "" } : { owner: "taxpayer" });
+      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : add === "students" ? { who: "taxpayer", aotc: true } : add === "hsa" ? { owner: "taxpayer", coverage: "self" } : add === "paidLeave" ? { owner: "taxpayer", kind: "family" } : add === "studentLoans" ? { owner: (row.facts?.studentLoans || []).some((l) => (l.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer", plan: "rap" } : add === "businesses" ? { owner: "taxpayer", name: "" } : add === "adoptions" ? { expenses: null } : add === "rentals" ? { owner: "taxpayer", name: "", active: true } : add === "k1s" ? { owner: "taxpayer", entity: "" } : add === "farms" ? { owner: "taxpayer", name: "", workers: [] } : add === "householdEmployees" ? { name: "", wages: null, exempt: "" } : add === "foreignAccounts" || add === "foreignAssets" ? { owner: "taxpayer" } : add === "assets" ? { id: `a${Date.now().toString(36)}`, kind: "equipment", activity: activityOptions(row.facts || {})[0]?.[0] || "business:0", method: "bonus", businessPct: 100 } : { owner: "taxpayer" });
       row = { ...row, facts: { ...(row.facts || {}), [add]: list } };
       scheduleSave(); render(); return;
     }
     const remove = t.closest("[data-tax-remove]")?.dataset.taxRemove;
     if (remove) {
-      const [key, idx] = remove.split(".");
-      const list = [...(row.facts?.[key] || [])];
-      list.splice(Number(idx), 1);
-      row = { ...row, facts: { ...(row.facts || {}), [key]: list } };
+      const parts = remove.split(".");
+      const idx = Number(parts.pop());
+      const at = parts.join(".");
+      const list = [...(getPath(row.facts || {}, at) || [])];
+      list.splice(idx, 1);
+      row = { ...row, facts: setPath(row.facts || {}, at, list) };
       scheduleSave(); render(); return;
     }
     if (t.closest("[data-tax-show-all]")) { showAllSections = !showAllSections; render(); return; }
     if (t.closest("[data-tax-filed]")) {
       const one = estimate().result?.chosen;
-      const snap = one?.federal ? snapshotOf(one, { status: row.filing_status }) : null;
+      const snap = snapshotOf(one, { status: row.filing_status === "undecided" ? estimate().statusFor : row.filing_status });
+      if (snap) snap.carryovers = carryoversFrom(one);
       if (snap) { row = { ...row, facts: { ...(row.facts || {}), filed: snap } }; scheduleSave(); render(); }
       return;
     }
@@ -877,6 +1104,8 @@ export function createTaxesModule(deps) {
       const [now, last, prior] = await Promise.all([taxDocs(year), taxDocs(year - 1), store.load(year - 1).catch(() => null)]);
       docs = { now: now || [], last: last || [] };
       lastYearFacts = prior;
+      const adopted = adoptFromLastYear(row.facts || {}, prior?.facts || null, year);
+      if (adopted) { row = { ...row, facts: adopted }; scheduleSave(); }
       render();
       autoRead();
     } catch { /* the checklist waits for next time */ }

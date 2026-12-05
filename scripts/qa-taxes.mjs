@@ -111,7 +111,13 @@ async function run(browser, { width, height, dark }) {
   await page.click('[data-tax-home="none"]'); await page.waitForTimeout(80);
   // Investments: a 1099-R card and a loss carryover show on the screen.
   await add("retirement"); await type("retirement.0.payer", "Vanguard"); await type("retirement.0.gross", 0);
-  check(Boolean(await page.$('[data-tax-path="capitalLossCarryover.shortTerm"]')) && Boolean(await page.$('[data-tax-path="retirement.0.code"]')), "investment and retirement fields on the screen");
+  check(Boolean(await page.$('[data-tax-path="retirement.0.code"]')), "retirement fields on the screen");
+  // Carried between years: hidden until checked; then the carry-ins and what carries out.
+  check(!(await page.$('[data-tax-path="capitalLossCarryover.shortTerm"]')), "carryovers hidden until they apply");
+  await ev("carried");
+  await type("capitalLossCarryover.shortTerm", 9000);
+  check(/Carries to \d{4}/.test(await page.textContent("body")) && /Capital losses: \$6,000 short-term/.test(await page.textContent("body")), "a $9,000 loss carried in: $3,000 used, $6,000 carries on");
+  await type("capitalLossCarryover.shortTerm", 0);
   await type("mn.contributions529", 3000);
   const big = (await page.textContent(".tax-big")).trim();
   check(/back$/.test(big), `estimate shows a refund (${big})`);
@@ -138,6 +144,31 @@ async function run(browser, { width, height, dark }) {
   await type("w2s.0.wages", 90001); await page.waitForTimeout(80);
   check(await page.evaluate(() => document.querySelector(".tax-lines")?.open === true), "line by line stays open while typing");
   check(Boolean(await page.$("[data-tax-filed]")), "Mark as filed offered");
+  // A business with a computer: depreciation shows and lowers the estimate.
+  await ev("business");
+  await add("businesses"); await type("businesses.0.name", "Prairie Acres"); await type("businesses.0.income", 20000);
+  await add("assets"); await type("assets.0.name", "Laptop"); await type("assets.0.cost", 3000); await type("assets.0.placed", "2026-03-02");
+  check(/Depreciation for 2026: \$3,000/.test(await page.textContent(".tax-dep")), "a $3,000 laptop is written off this year (bonus)");
+  await page.selectOption('[data-tax-path="assets.0.method"]', "macrs"); await page.waitForTimeout(120);
+  check(/Depreciation for 2026: \$429/.test(await page.textContent(".tax-dep")), "over its life: 14.29% the first year (7-year equipment)");
+  // A farm with a hired worker (Form 943), and a nanny (Schedule H).
+  await ev("farm");
+  await add("farms"); await type("farms.0.name", "Home place"); await type("farms.0.raised", 50000);
+  await add("farms.0.workers"); await type("farms.0.workers.0.name", "Sam"); await type("farms.0.workers.0.wages", 3000);
+  check(/Form 943 for Home place: wages \$3,000; Social Security and Medicare \$230/.test(await page.textContent(".tax-farm-sum")), "farm worker's payroll taxes shown");
+  check(Boolean(await page.$('[data-tax-path="assets.0.activity"] option[value="farm:0"]')), "the farm can own equipment");
+  await ev("household");
+  await add("householdEmployees"); await type("householdEmployees.0.name", "Nanny"); await type("householdEmployees.0.wages", 20000);
+  check(/Schedule H: Social Security and Medicare \$3,060/.test(await page.textContent(".tax-hh-sum")), "nanny taxes on Schedule H shown");
+  // A bank account abroad over $10,000: the FBAR, filed apart with FinCEN.
+  await ev("foreign");
+  await add("foreignAccounts"); await type("foreignAccounts.0.institution", "Rabobank"); await type("foreignAccounts.0.maxValue", 12000);
+  check(/FBAR \(FinCEN Form 114\)/.test(await page.textContent(".tax-foreign-sum")) && /Schedule B part III/.test(await page.textContent(".tax-foreign-sum")), "a $12,000 foreign account needs an FBAR");
+  await page.click('[data-tax-remove="foreignAccounts.0"]'); await page.waitForTimeout(60);
+  await page.click('[data-tax-remove="householdEmployees.0"]'); await page.waitForTimeout(60);
+  await page.click('[data-tax-remove="farms.0"]'); await page.waitForTimeout(60);
+  await page.click('[data-tax-remove="assets.0"]'); await page.waitForTimeout(60);
+  await page.click('[data-tax-remove="businesses.0"]'); await page.waitForTimeout(60);
   const noSide2 = await page.evaluate(() => { const d = document.querySelector(".taxes-dialog"); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1; });
   check(noSide2, "no sideways scroll with the new sections");
 

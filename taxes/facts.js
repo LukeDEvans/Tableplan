@@ -17,6 +17,8 @@
 //     housing: { type: "rent"|"own"|"none", rentPaid, crpLineA, propertyTax, priorPropertyTax,
 //                iraContributions, nontaxableIncome, disabled } }
 
+import { carriedIn } from "./carryovers.js";
+
 // W-2 box 12 codes for Minnesota household income (M1PR): pre-tax deferrals are added
 // back as nontaxable income; every retirement contribution (pre-tax and Roth) is then
 // subtracted up to the cap.
@@ -67,9 +69,18 @@ export function capitalGainsFrom(f = {}) {
   return { shortTerm: r2(st), longTerm: r2(lt), carryoverShort: num(co.shortTerm) || 0, carryoverLong: num(co.longTerm) || 0, marketDiscount: r2(marketDiscount) };
 }
 
-export function householdInputs(saved = {}, { financeTotals = {}, filingStatus = "undecided" } = {}) {
-  const f = saved || {};
-  const sources = {};
+// Whose an asset is: the business, farm or rental it's used in.
+function activityOwner(f, activity) {
+  const [kind, i] = String(activity || "business:0").split(":");
+  const list = { business: f.businesses, farm: f.farms, rental: f.rentals }[kind] || [];
+  return list?.[Number(i)]?.owner || "taxpayer";
+}
+
+export function householdInputs(saved = {}, { financeTotals = {}, filingStatus = "undecided", lastYear = null } = {}) {
+  // Last year's carryovers fill this year's carry-in fields nobody typed (taxes/carryovers.js).
+  const carried = carriedIn(saved || {}, lastYear);
+  const f = carried.facts || {};
+  const sources = { ...carried.sources };
   const pick = (path, entered, fromFinance) => {
     if (has(entered)) { sources[path] = "entered"; return num(entered); }
     if (has(fromFinance) && Number(fromFinance) > 0) { sources[path] = "finance"; return Math.round(Number(fromFinance) * 100) / 100; }
@@ -146,6 +157,23 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       employerContribution: num(b.employerContribution) || 0, deferral: num(b.deferral) || 0, age50: Boolean(b.age50),
       startupCosts: num(b.startupCosts) || 0, startYear: num(b.startYear) || null, startMonth: num(b.startMonth) || null,
     })),
+    // Schedule F (taxes/rules/federal-2026.js has the shape).
+    farms: (f.farms || []).map((fm) => ({
+      owner: fm.owner || "taxpayer", name: fm.name || "",
+      ...Object.fromEntries(["resaleSales", "resaleCost", "raised", "coop", "agPayments", "ccc", "cropInsurance", "cropDeferred", "customHire", "other", "expenses", "conservation", "labor", "milesH1", "milesH2", "healthPremiums"].map((k) => [k, num(fm[k]) || 0])),
+      employerPlan: Boolean(fm.employerPlan), optionalSE: Boolean(fm.optionalSE), futa: Boolean(fm.futa),
+      workers: (fm.workers || []).map((w) => ({ name: w.name || "", wages: num(w.wages) || 0, ownChildUnder18: w.relation === "child18", ownChildUnder21: w.relation === "child18" || w.relation === "child21", spouse: w.relation === "spouse" })),
+    })),
+    householdEmployees: (f.householdEmployees || []).map((e) => ({ name: e.name || "", wages: num(e.wages) || 0, withheld: num(e.withheld) || 0, exempt: ["spouse", "child", "parent", "under18"].includes(e.exempt) ? e.exempt : "" })),
+    householdFutaQuarter: f.householdFutaQuarter == null ? null : Boolean(f.householdFutaQuarter),
+    // Things a business, farm or rental depreciates (taxes/depreciation.js).
+    assets: (f.assets || []).filter((a) => a && (num(a.cost) || 0) > 0 && a.placed).map((a) => ({
+      id: a.id || "", name: a.name || "", activity: a.activity || "business:0", kind: a.kind || "equipment", cost: num(a.cost) || 0, placed: String(a.placed),
+      businessPct: has(a.businessPct) ? Math.min(100, Math.max(0, num(a.businessPct))) : 100, method: ["bonus", "179", "macrs"].includes(a.method) ? a.method : "bonus",
+      ...(has(a.section179) ? { section179: num(a.section179) } : {}),
+      ...(a.sold?.date && a.sold.on !== false ? { sold: { date: String(a.sold.date), price: num(a.sold.price) || 0, costs: num(a.sold.costs) || 0 } } : {}),
+      owner: activityOwner(f, a.activity || "business:0"),
+    })),
     marketplace: f.marketplace && (num(f.marketplace.premiums) || 0) > 0 ? { premiums: num(f.marketplace.premiums) || 0, slcsp: num(f.marketplace.slcsp) || 0, advance: num(f.marketplace.advance) || 0 } : null,
     // IRA contributions for the year: typed per person, else the 5498s read.
     iraContributions: ["taxpayer", "spouse"].map((owner) => {
@@ -154,7 +182,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       const pick = (k) => (has(typed[k]) ? num(typed[k]) : read.reduce((t, a) => t + (num(a[k]) || 0), 0));
       // Covered by a plan at work: typed, else any W-2 retirement deferral (box 12 D/E/F/G/H/S/AA/BB/EE).
       const fromW2 = (f.w2s || []).some((w) => (w.owner || "taxpayer") === owner && (w.box12 || []).some((b) => ["D", "E", "F", "G", "H", "S", "AA", "BB", "EE"].includes(b?.code)));
-      return { owner, traditional: pick("traditional"), roth: pick("roth"), covered: typed.covered ?? fromW2, age50: Boolean(typed.age50) };
+      return { owner, traditional: pick("traditional"), roth: pick("roth"), covered: typed.covered ?? fromW2, age50: Boolean(typed.age50), nondeductible: typed.backdoor ? pick("traditional") : num(typed.nondeductible) || 0 };
     }).filter((c) => c.traditional > 0 || c.roth > 0),
     adoptions: (f.adoptions || []).map((a) => ({ expenses: num(a.expenses) || 0 })),
     gambling: (f.gambling || []).map((x) => ({ owner: x.owner || "taxpayer", winnings: num(x.winnings) || 0, withheld: num(x.withheld) || 0 })),
@@ -180,7 +208,9 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     })),
     amtItems: { iso: num(f.amtItems?.iso) || 0, privateBonds: num(f.amtItems?.privateBonds) || 0, other: num(f.amtItems?.other) || 0 },
     foreignIncome: has(f.foreignIncome) ? num(f.foreignIncome) : null,
-    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0 },
+    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0, section179: num(f.carryovers?.section179) || 0, cropInsurance: num(f.carryovers?.cropInsurance) || 0, conservation: num(f.carryovers?.conservation) || 0 },
+    // Form 8606: after-tax money already in traditional IRAs, and their Dec 31 value.
+    iraBasis: Object.fromEntries(["taxpayer", "spouse"].map((o) => [o, { prior: num(f.iraBasis?.[o]?.prior) || 0, yearEndValue: num(f.iraBasis?.[o]?.yearEndValue) || 0 }])),
     students: (f.students || []).filter((x) => x && (num(x.expenses) || 0) > 0).map((x) => ({
       who: x.who || "taxpayer", name: x.name || "", expenses: num(x.expenses) || 0, scholarships: num(x.scholarships) || 0, aotc: Boolean(x.aotc),
     })),
@@ -198,6 +228,8 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       // Minnesota first-time homebuyer savings account (Schedule M1HOME): the interest it
       // earned is subtracted; earnings taken out not for a first home are added back + 10%.
       homeBuyerAccount: { interest: num(f.homeBuyerAccount?.interest) || 0, nonqualified: num(f.homeBuyerAccount?.nonqualified) || 0 },
+      // Minnesota bonus depreciation added back in earlier years (subtracted a fifth a year).
+      bonusHistory: (f.mnBonus || []).filter((b) => Number(b?.year) && Number(b?.addition) > 0).map((b) => ({ year: Number(b.year), addition: Number(b.addition) })),
       usBondInterest: (num(f.mn?.usBondInterest) || 0) + (f.interest || []).reduce((s, i) => s + (num(i.usBondInterest) || 0), 0),
       otherWithholding: (f.retirement || []).reduce((s, r) => s + (num(r.stateWithheld) || 0), 0),
       housing: (() => {
@@ -220,7 +252,10 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
   // A traditional IRA contribution may be deductible (it depends on workplace plan
   // coverage and income); Liv doesn't work that out yet.
   if (f.kiddieTax) unsupported.kiddieTax = true;
-  if (f.householdEmployee) unsupported.householdEmployee = true;
+  // Situations Liv recognizes but doesn't prepare (TAX_DESIGN.md: "rarer situations").
+  if (f.residency?.nonresident) unsupported.nonresident = true;
+  if (f.fiduciary) unsupported.fiduciaryReturn = true;
+  if (f.foreignEarned) unsupported.foreignEarned = true;
   if (capitalGainsFrom(f).marketDiscount > 0) unsupported.marketDiscount = true;
   if (Object.keys(unsupported).length) inputs.unsupported = unsupported;
   return { inputs, sources };
@@ -264,7 +299,18 @@ export const NOT_COVERED_TEXT = Object.freeze({
   retirementTaxableNotDetermined: "A 1099-R whose taxable amount wasn't determined — Liv used the full amount",
   rothEarlyDistribution: "An early Roth distribution (code J) — Form 8606",
   amtCreditNextYear: "AMT from stock options becomes a credit in later years (Form 8801)", passiveSuspended: "Rental or passive losses held back for later years (Form 8582)",
-  nolCarryover: "A net operating loss carried over", amtCreditCarryover: "Minimum tax credit carried over (Form 8801)", foreignTaxCarryover: "Foreign tax credit carried over",
+  nolCarryover: "A net operating loss carried over", nolItemizedLimit: "Net operating loss limit when itemizing (Liv uses the standard deduction for the 80% limit)",
+  nonresident: "Someone on the return wasn't a U.S. citizen or resident all year — a dual-status or nonresident return (1040-NR) has different rules",
+  fiduciaryReturn: "An estate or trust files its own return (Form 1041) — Liv prepares yours, and reads the K-1 it gives you",
+  foreignEarned: "Pay for work done abroad — the foreign earned income exclusion (Form 2555) or credit",
+  scheduleJ: "Farm income averaging (Schedule J) may lower tax in a strong farm year — needs your 2023–2025 taxable incomes",
+  coopQbi: "Co-op patronage: the business income deduction is reduced for payments from a co-op (§199A(g))",
+  farmLoss: "A farm loss can be carried back 2 years instead of forward (farming loss election)",
+  midQuarter: "Over 40% of this year's equipment was bought in October–December — the mid-quarter convention applies (Liv used half-year)",
+  section179DollarLimit: "Equipment expensing (§179) over the $2,560,000 limit",
+  section1231Lookback: "Gain on selling business property: if you had business-property losses in the last 5 years, part of it is ordinary (Form 4797 line 8)",
+  excessBusinessLoss: "Business losses over $256,000 ($512,000 jointly) — the rest carries as a net operating loss",
+  iraNondeductibleSameYear: "An IRA contribution that isn't fully deductible and money taken out the same year — mark the after-tax part (Form 8606)", amtCreditCarryover: "Minimum tax credit carried over (Form 8801)", foreignTaxCarryover: "Foreign tax credit carried over",
   mnAmt: "Minnesota alternative minimum tax (Schedule M1MT)",
   mnPartYear: "Minnesota part of the year — credits taken by the same share (check Schedule M1NR's rules)",
   kiddieTax: "A child's investment income over $2,700 (Form 8615)", householdEmployee: "Household employee taxes (Schedule H)",
