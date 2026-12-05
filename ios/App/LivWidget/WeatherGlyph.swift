@@ -37,8 +37,8 @@ enum WeatherGlyphs {
         case "sleet": return .init(art: .symbol("cloud.sleet.fill"), x: 0.5, y: 0.38, size: 0.26, width: 0.62)
         case "fog": return .init(art: .symbol("cloud.fog.fill"), x: 0.5, y: 0.36, size: 0.26, width: 0.62)
         case "haze":
-            return day ? .init(art: .sunHaze, x: 0.5, y: 0.38, size: 0.21, width: 0.44)
-                       : .init(art: .moonHaze, x: 0.44, y: 0.42, size: 0.22, width: 0.46)
+            return day ? .init(art: .sunHaze, x: 0.5, y: 0.44, size: 0.2, width: 0.4)
+                       : .init(art: .moonHaze, x: 0.4, y: 0.5, size: 0.2, width: 0.38)
         default: // cloudy, overcast, wind, unknown
             return .init(art: .symbol("cloud.fill"), x: 0.5, y: 0.56, size: 0.3, width: 0.7)
         }
@@ -115,12 +115,12 @@ private struct ArtView: View {
             MoonArt()
         case .sunHaze:
             ZStack {
-                SunShape(center: CGPoint(x: 0.5, y: 0.4), radius: 0.25, topRaysOnly: true)
+                SunShape(center: CGPoint(x: 0.5, y: 0.44), radius: 0.23, topRaysOnly: true)
                 HazeBars()
             }
         case .moonHaze:
             ZStack {
-                MoonArt(center: CGPoint(x: 0.5, y: 0.4), radius: 0.33)
+                MoonArt(center: CGPoint(x: 0.48, y: 0.42), radius: 0.34)
                 HazeBars()
             }
         }
