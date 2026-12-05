@@ -144,6 +144,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       income: num(b.income) || 0, expenses: num(b.expenses) || 0, milesH1: num(b.milesH1) || 0, milesH2: num(b.milesH2) || 0,
       homeOfficeSqFt: num(b.homeOfficeSqFt) || 0, healthPremiums: num(b.healthPremiums) || 0, employerPlan: Boolean(b.employerPlan),
       employerContribution: num(b.employerContribution) || 0, deferral: num(b.deferral) || 0, age50: Boolean(b.age50),
+      startupCosts: num(b.startupCosts) || 0, startYear: num(b.startYear) || null, startMonth: num(b.startMonth) || null,
     })),
     marketplace: f.marketplace && (num(f.marketplace.premiums) || 0) > 0 ? { premiums: num(f.marketplace.premiums) || 0, slcsp: num(f.marketplace.slcsp) || 0, advance: num(f.marketplace.advance) || 0 } : null,
     // IRA contributions for the year: typed per person, else the 5498s read.
