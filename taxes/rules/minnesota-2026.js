@@ -19,7 +19,7 @@
 // income, dependent care credit, charitable
 // subtraction for non-itemizers.
 
-import { clamp0, round2, dollars, bracketTax } from "../engine.js";
+import { clamp0, round2, dollars, bracketTax, sum } from "../engine.js";
 
 export const TAX_YEAR = 2026;
 
@@ -224,7 +224,13 @@ export const dictionary = {
   // income, including everything earned while living here.
   residency: W({ default: { fullYear: true } }),
   studentLoans: W({ default: [] }),   // [{ owner, payments, interest, originalAmount }]
-  homeBuyerAccount: W({ default: { interest: 0, nonqualified: 0 } }), // Schedule M1HOME   // [{ band: "k6"|"7-12", expenses (credit-eligible), tuition }]
+  homeBuyerAccount: W({ default: { interest: 0, nonqualified: 0 } }), // Schedule M1HOME
+  // Schedule M1MB (Minn. Stat. 290.0131 subd. 9, 290.0133 subd. 11–12, 290.0134 subd. 13;
+  // 2026 law HF 2438 kept it): 80% of federal bonus depreciation is added back the year
+  // it's taken, then subtracted a fifth a year over the next five years. (Minnesota
+  // follows federal §179 for property placed in service from 2020 on.)
+  taxYear: W({ default: 2026 }),
+  bonusHistory: W({ default: [] }),        // [{ year, addition }] from earlier returns   // [{ band: "k6"|"7-12", expenses (credit-eligible), tuition }]
   mnUnsupported: W({ default: {} }), // { workingFamilyCredit, dependentCare, k12, mnItemized }
   // Home (Luke, 2026-12-04): renters claim M1RENT on the M1; owners file M1PR apart.
   housing: W({ default: { type: "none" } }), // { type: "rent"|"own"|"none", rentPaid, crpLineA, propertyTax, priorPropertyTax, nontaxableIncome, pretaxRetirement, retirementContributions, disabled }
@@ -295,9 +301,24 @@ export const dictionary = {
   // Schedule M1HOME: interest is subtracted (M1M line 29); a nonqualified withdrawal's
   // amount is added (M1M line 5) and taxed 10% more (M1 line 14).
   homeBuyerSubtraction: { compute: (g) => round2(clamp0((g("homeBuyerAccount") || {}).interest)) },
+  bonusAddition: { compute: (g) => round2(0.8 * clamp0(g("fromFederal").bonusDepreciation)) },
+  bonusSubtraction: {
+    compute: (g) => {
+      const y = g("taxYear");
+      return round2(sum(g("bonusHistory").filter((b) => b.year >= y - 5 && b.year <= y - 1), (b) => clamp0(b.addition) / 5));
+    },
+  },
+  bonusCarryOut: {
+    compute: (g) => {
+      const y = g("taxYear");
+      const keep = g("bonusHistory").filter((b) => b.year >= y - 4 && b.year < y && b.addition > 0);
+      const now = g("bonusAddition");
+      return now > 0 ? [...keep, { year: y, addition: now }] : keep;
+    },
+  },
   homeBuyerAddition: { compute: (g) => round2(clamp0((g("homeBuyerAccount") || {}).nonqualified)) },
   homeBuyerExtraTax: { compute: (g) => dollars(0.10 * g("homeBuyerAddition")) },
-  subtractionsBeforeCharity: { compute: (g) => round2(g("homeBuyerSubtraction") + g("subtraction529") + clamp0(g("usBondInterest")) + g("k12").subtraction + g("socialSecuritySubtraction")) },
+  subtractionsBeforeCharity: { compute: (g) => round2(g("bonusSubtraction") + g("homeBuyerSubtraction") + g("subtraction529") + clamp0(g("usBondInterest")) + g("k12").subtraction + g("socialSecuritySubtraction")) },
   subtractions: { compute: (g) => round2(g("subtractionsBeforeCharity") + (g("mnItemizing") ? 0 : g("charitySubtraction"))) }, // M1M → M1 line 6
   standardDeduction: {
     compute: (g) => {
@@ -354,7 +375,7 @@ export const dictionary = {
   // Minnesota may itemize whether or not the federal return did.
   mnItemizing: { compute: (g) => g("itemizedDeductions") > g("standardAfterLimit") + g("charitySubtraction") },
   deduction: { compute: (g) => (g("mnItemizing") ? g("itemizedDeductions") : g("standardAfterLimit")) },                      // M1 line 4
-  taxableIncome: { compute: (g) => round2(clamp0(g("agi") + g("homeBuyerAddition") - g("subtractions") - g("deduction") - g("exemptions"))) }, // M1 line 9
+  taxableIncome: { compute: (g) => round2(clamp0(g("agi") + g("homeBuyerAddition") + g("bonusAddition") - g("subtractions") - g("deduction") - g("exemptions"))) }, // M1 line 9
   dependentCareCredit: {                                                                    // M1CD (refundable)
     compute: (g) => {
       const f = g("fromFederal");

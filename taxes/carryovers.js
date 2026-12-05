@@ -12,7 +12,6 @@
 const n = (v) => (v === "" || v == null || Number.isNaN(Number(v)) ? null : Number(v));
 const r2 = (x) => Math.round((Number(x) || 0) * 100) / 100;
 
-const EMPTY = Object.freeze({ capitalLoss: { shortTerm: 0, longTerm: 0 }, passive: 0, charity: 0, nol: 0, amtCredit: 0, foreignTax: 0, iraBasis: {}, section179: 0, mnBonus: [] });
 
 // The chosen return (computeReturns().chosen) → one carry-out for the household. A
 // separate-returns pair adds up; each spouse's IRA basis stays theirs.
@@ -34,6 +33,7 @@ export function carryoversFrom(chosen) {
   return tidy({
     capitalLoss: { shortTerm: r2(a.capitalLoss.shortTerm + b.capitalLoss.shortTerm), longTerm: r2(a.capitalLoss.longTerm + b.capitalLoss.longTerm) },
     passive: add("passive"), charity: add("charity"), nol: add("nol"), amtCredit: add("amtCredit"), foreignTax: add("foreignTax"), section179: add("section179"),
+    cropInsurance: add("cropInsurance"), conservation: add("conservation"),
     // On a separate return "taxpayer" is the person filing it.
     iraBasis: { ...(a.iraBasis?.taxpayer ? { taxpayer: a.iraBasis.taxpayer } : {}), ...(b.iraBasis?.taxpayer ? { spouse: b.iraBasis.taxpayer } : {}) },
     mnBonus: mergeBonus([...(a.mnBonus || []), ...(b.mnBonus || [])]),
@@ -51,11 +51,11 @@ function tidy(c) {
   return {
     capitalLoss: { shortTerm: r2(c.capitalLoss?.shortTerm), longTerm: r2(c.capitalLoss?.longTerm) },
     passive: r2(c.passive), charity: r2(c.charity), nol: r2(c.nol), amtCredit: r2(c.amtCredit), foreignTax: r2(c.foreignTax),
-    section179: r2(c.section179), iraBasis: c.iraBasis || {}, mnBonus: c.mnBonus || [],
+    section179: r2(c.section179), cropInsurance: r2(c.cropInsurance), conservation: r2(c.conservation), iraBasis: c.iraBasis || {}, mnBonus: c.mnBonus || [],
   };
 }
 
-export const anyCarryover = (c) => Boolean(c) && (c.capitalLoss?.shortTerm > 0 || c.capitalLoss?.longTerm > 0 || c.passive > 0 || c.charity > 0 || c.nol > 0 || c.amtCredit > 0 || c.foreignTax > 0 || c.section179 > 0 || Object.values(c.iraBasis || {}).some((v) => v > 0) || (c.mnBonus || []).some((b) => b.addition > 0));
+export const anyCarryover = (c) => Boolean(c) && (c.capitalLoss?.shortTerm > 0 || c.capitalLoss?.longTerm > 0 || c.passive > 0 || c.charity > 0 || c.nol > 0 || c.amtCredit > 0 || c.foreignTax > 0 || c.section179 > 0 || c.cropInsurance > 0 || c.conservation > 0 || Object.values(c.iraBasis || {}).some((v) => v > 0) || (c.mnBonus || []).some((b) => b.addition > 0));
 
 // Last year's row → what it carried out: the filed snapshot first (what was actually
 // filed), then the latest working figure, then what Liv read from an imported return.
@@ -82,7 +82,7 @@ export function carriedIn(facts = {}, lastFacts = null) {
     f.capitalLossCarryover = { shortTerm: r2(last.capitalLoss.shortTerm), longTerm: r2(last.capitalLoss.longTerm), fromLastYear: true };
     sources["capitalLossCarryover.shortTerm"] = "lastYear"; sources["capitalLossCarryover.longTerm"] = "lastYear";
   }
-  for (const k of ["passive", "charity", "nol", "amtCredit", "foreignTax", "section179"]) fill(f.carryovers, k, last[k], `carryovers.${k}`);
+  for (const k of ["passive", "charity", "nol", "amtCredit", "foreignTax", "section179", "cropInsurance", "conservation"]) fill(f.carryovers, k, last[k], `carryovers.${k}`);
   for (const o of ["taxpayer", "spouse"]) {
     const v = last.iraBasis?.[o];
     if (!(Number(v) > 0)) continue;
@@ -92,6 +92,27 @@ export function carriedIn(facts = {}, lastFacts = null) {
   }
   if (!(facts.mnBonus || []).length && (last.mnBonus || []).length) { f.mnBonus = last.mnBonus; sources.mnBonus = "lastYear"; }
   return { facts: f, sources };
+}
+
+// A new year starts from last year's setup: the businesses, farms and rentals (names and
+// who owns them, start-up details — no amounts), household workers, and the assets still
+// owned (taxes/depreciation.js recomputes their depreciation for the new year).
+// → new facts, or null when there's nothing to bring.
+export function adoptFromLastYear(facts = {}, lastFacts = null, year) {
+  if (!lastFacts) return null;
+  const out = { ...facts };
+  let changed = false;
+  const keep = (key, pick) => {
+    if ((facts[key] || []).length || !(lastFacts[key] || []).length) return;
+    out[key] = lastFacts[key].map(pick).filter(Boolean);
+    if (out[key].length) changed = true; else delete out[key];
+  };
+  keep("businesses", (b) => ({ owner: b.owner || "taxpayer", name: b.name || "", startupCosts: b.startupCosts ?? null, startYear: b.startYear ?? null, startMonth: b.startMonth ?? null, employerPlan: Boolean(b.employerPlan), age50: Boolean(b.age50), fromLastYear: true }));
+  keep("farms", (b) => ({ owner: b.owner || "taxpayer", name: b.name || "", accrual: false, fromLastYear: true }));
+  keep("rentals", (r) => ({ owner: r.owner || "taxpayer", name: r.name || "", active: r.active !== false, fromLastYear: true }));
+  keep("householdEmployees", (e) => ({ name: e.name || "", kind: e.kind || "household", fromLastYear: true }));
+  keep("assets", (a) => (a?.sold?.date && Number(String(a.sold.date).slice(0, 4)) < year ? null : { ...a }));
+  return changed ? out : null;
 }
 
 // Plain lines for the screen: "Capital loss: $3,200 short-term".
@@ -104,6 +125,8 @@ export function carryoverLines(c, { year, money = (x) => `$${Math.round(x).toLoc
   if (c.nol > 0) out.push(`Net operating loss: ${money(c.nol)}`);
   if (c.amtCredit > 0) out.push(`Minimum tax credit: ${money(c.amtCredit)}`);
   if (c.foreignTax > 0) out.push(`Foreign tax credit: ${money(c.foreignTax)}`);
+  if (c.cropInsurance > 0) out.push(`Crop insurance put off to next year: ${money(c.cropInsurance)}`);
+  if (c.conservation > 0) out.push(`Soil and water conservation over the 25% limit: ${money(c.conservation)}`);
   if (c.section179 > 0) out.push(`Equipment write-off over the income limit (§179): ${money(c.section179)}`);
   for (const [o, v] of Object.entries(c.iraBasis || {})) if (v > 0) out.push(`${o === "spouse" ? "Spouse's" : "Your"} after-tax IRA money (basis): ${money(v)}`);
   // Each Minnesota bonus addition comes back a fifth a year for the five years after it.

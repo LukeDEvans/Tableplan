@@ -24,6 +24,7 @@
 // dependent's own return.
 
 import { bracketTax, taxTableIncome, sum, clamp0, dollars, round2 } from "../engine.js";
+import { depreciationFor, salesSummary } from "../depreciation.js";
 
 export const TAX_YEAR = 2026;
 
@@ -138,6 +139,21 @@ export const P = Object.freeze({
   // $100,000 (gone at $150,000); half for separate filers who lived apart, none otherwise.
   passive: { allowance: 25000, start: 100000, rate: 0.5 },
   socialSecurityWageBase: 184500,                     // SSA, 2026
+  // Schedule F / farming (Pub. 225). Soil and water conservation is deductible up to 25%
+  // of gross income from farming (the rest carries). Schedule SE farm optional method
+  // (2026 instructions): gross farm income ≤ $11,340 or net farm profit < $8,186 → may
+  // report ⅔ of gross, up to $7,560, as net earnings (four quarters of Social Security).
+  farm: { conservationRate: 0.25, optional: { grossMax: 11340, netUnder: 8186, max: 7560 } },
+  // Farm workers (Pub. 51): Social Security and Medicare apply to a worker paid $150+ in
+  // the year, or to everyone once the farm pays $2,500+ in total; your own child under 18
+  // is exempt. FUTA once farm cash wages reach $20,000 in a quarter (or 10+ workers in 20
+  // weeks): 0.6% of the first $7,000 per worker (not your spouse or child under 21).
+  farmPayroll: { perWorker: 150, total: 2500, fica: 0.0765, futaRate: 0.006, futaBase: 7000 },
+  // Schedule H (Pub. 926, 2026): Social Security and Medicare (15.3%, both halves) on a
+  // household worker paid $3,000+ in cash; not for your spouse, your child under 21, your
+  // parent, or a worker under 18 for whom it isn't their main job. FUTA (0.6% of the
+  // first $7,000 each) once household cash wages reach $1,000 in a quarter.
+  householdEmployee: { threshold: 3000, fica: 0.153, futaRate: 0.006, futaBase: 7000 },
   selfEmployment: {
     mileage: [0.725, 0.76], homeOfficeRate: 5, homeOfficeMax: 300,
     seFactor: 0.9235, ssRate: 0.124, medicareRate: 0.029, seFloor: 400,
@@ -197,6 +213,23 @@ export function qdcgTax(taxable, preferential, status, ordinaryTax = ordinaryTax
   const at20 = pref - atZero - at15;
   const tax = ordinaryTax(ordinaryPart, status) + at15 * 0.15 + at20 * 0.20;
   return round2(Math.min(tax, ordinaryTax(ti, status)));
+}
+
+// Schedule D Tax Worksheet, for unrecaptured §1250 gain (depreciation on a building
+// sold): that part of the gain is taxed at ordinary rates but never over 25%; it sits
+// just above ordinary income, below the 0/15/20% gains.
+export function qdcgTaxWith1250(taxable, preferential, unrecaptured, status) {
+  const u = Math.min(clamp0(unrecaptured), clamp0(preferential), clamp0(taxable));
+  if (!u) return qdcgTax(taxable, preferential, status);
+  const asOrdinary = qdcgTax(taxable, preferential - u, status);
+  const lo = clamp0(taxable) - clamp0(Math.min(preferential, taxable));
+  let excess = 0; let lower = 0;
+  for (const [upTo, rate] of P.brackets[fs(status)]) {
+    const a = Math.max(lo, lower); const b = Math.min(lo + u, upTo);
+    if (b > a && rate > 0.25) excess += (b - a) * (rate - 0.25);
+    lower = upTo;
+  }
+  return round2(Math.min(asOrdinary - excess, ordinaryTax(taxable, status)));
 }
 
 // §195: { startupCosts, startYear, startMonth (1–12) } → this year's start-up deduction.
@@ -263,6 +296,19 @@ export const dictionary = {
   // spouse's or employer's plan), employerContribution (SEP / solo 401(k) employer part),
   // deferral (solo 401(k) elective deferral), age50 }
   businesses: W({ default: [] }),
+  // Schedule F per farm: { owner, name, resaleSales, resaleCost (lines 1a/1b), raised (2),
+  // coop (3b taxable patronage), agPayments (4b), ccc (5a), cropInsurance (6b), cropDeferred
+  // (6d: received this year, elected to report next year), customHire (7), other (8),
+  // expenses (everything else, not labor or depreciation), conservation (12), labor (24, wages
+  // not in the workers list), milesH1 / milesH2, healthPremiums, employerPlan, optionalSE,
+  // workers: [{ name, wages, ownChildUnder18, spouse }], futa (paid $20,000+ in a quarter) }
+  farms: W({ default: [] }),
+  // Schedule H: [{ name, wages (cash), withheld (federal income tax withheld), exempt
+  // ("spouse" | "child" | "parent" | "under18") }]; householdFutaQuarter: $1,000+ in a quarter.
+  householdEmployees: W({ default: [] }),
+  householdFutaQuarter: W({ default: null }),
+  // Things a business, farm or rental depreciates (taxes/depreciation.js has the shape).
+  assets: W({ default: [] }),
   taxYear: W({ default: 2026 }),
   marketplace: W({ default: null }),       // 1095-A totals { premiums (col A), slcsp (col B), advance (col C) }
   // IRA contributions for the year per person: { owner, traditional, roth, covered (by a
@@ -347,7 +393,7 @@ export const dictionary = {
     compute: (g) => round2(sum(g("retirement").filter((r) => String(r.code || "").includes("1")), retirementTaxable) * P.earlyDistributionRate),
   },
   netShortTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.shortTerm || 0) - clamp0(c.carryoverShort) + sum(g("k1s"), (k) => k.shortTerm)); } },
-  netLongTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.longTerm || 0) - clamp0(c.carryoverLong) + sum(g("dividends"), (d) => d.capGainDist) + g("homeSaleGain") + sum(g("k1s"), (k) => k.longTerm)); } },
+  netLongTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.longTerm || 0) - clamp0(c.carryoverLong) + sum(g("dividends"), (d) => d.capGainDist) + g("homeSaleGain") + sum(g("k1s"), (k) => k.longTerm) + g("assetSales").longTerm); } },
   capitalGainLine: {                                                                          // 7 (Schedule D line 16 / 21)
     compute: (g) => {
       const net = g("netShortTerm") + g("netLongTerm");
@@ -357,15 +403,120 @@ export const dictionary = {
   },
   // Preferential income for the worksheet: qualified dividends + the smaller of net LTCG and net gain.
   preferentialIncome: { compute: (g) => round2(g("qualifiedDividends") + clamp0(Math.min(g("netLongTerm"), g("netShortTerm") + g("netLongTerm")))) },
-  scheduleCs: {
+  // Form 4562 for the year (and the sales for Form 4797).
+  depreciation: { compute: (g) => depreciationFor(g("assets"), g("taxYear")) },
+  depreciationOf: { compute: (g) => (key) => g("depreciation").byActivity[key] || { s179: 0, other: 0 } },
+  scheduleCsBefore179: {
     compute: (g) => {
       const S = P.selfEmployment;
-      return g("businesses").map((b) => {
+      const dep = g("depreciationOf");
+      return g("businesses").map((b, i) => {
         const startup = startupDeduction(b, S.startup, g("taxYear"));
-        const gross = clamp0(b.income) - clamp0(b.expenses) - startup - clamp0(b.milesH1) * S.mileage[0] - clamp0(b.milesH2) * S.mileage[1];
+        const gross = clamp0(b.income) - clamp0(b.expenses) - startup - clamp0(b.milesH1) * S.mileage[0] - clamp0(b.milesH2) * S.mileage[1] - dep(`business:${i}`).other;
         const office = Math.min(Math.min(clamp0(b.homeOfficeSqFt), S.homeOfficeMax) * S.homeOfficeRate, clamp0(gross));
-        return { owner: b.owner || "taxpayer", profit: round2(gross - office), homeOffice: round2(office), b };
+        return { key: `business:${i}`, owner: b.owner || "taxpayer", profit: round2(gross - office), homeOffice: round2(office), b };
       });
+    },
+  },
+  // Farm payroll (Form 943) per farm: wages and the employer's share of taxes are farm expenses.
+  farmPayroll: {
+    compute: (g) => {
+      const F = P.farmPayroll;
+      return g("farms").map((fm) => {
+        const workers = (fm.workers || []).filter((w) => clamp0(w.wages) > 0);
+        const total = sum(workers, (w) => clamp0(w.wages));
+        let ficaWages = 0; let futaWages = 0;
+        for (const w of workers) {
+          const wages = clamp0(w.wages);
+          if (!w.ownChildUnder18 && (wages >= F.perWorker || total >= F.total)) ficaWages += wages;
+          if (fm.futa && !w.ownChildUnder21 && !w.ownChildUnder18 && !w.spouse) futaWages += Math.min(wages, F.futaBase);
+        }
+        const fica = round2(ficaWages * F.fica);
+        return { wages: round2(total), ficaWages: round2(ficaWages), employerFica: fica, withholdFica: fica, futa: round2(futaWages * F.futaRate), workers: workers.length };
+      });
+    },
+  },
+  // Schedule F (cash method). Gross income lines 1–8; expenses; conservation limited.
+  scheduleFsBefore179: {
+    compute: (g) => {
+      const S = P.selfEmployment;
+      const dep = g("depreciationOf");
+      const pay = g("farmPayroll");
+      const co = g("carryovers") || {};
+      return g("farms").map((fm, i) => {
+        const deferredIn = i === 0 ? clamp0(co.cropInsurance) : 0;
+        const gross = clamp0(fm.resaleSales) - clamp0(fm.resaleCost) + clamp0(fm.raised) + clamp0(fm.coop) + clamp0(fm.agPayments) + clamp0(fm.ccc)
+          + clamp0(clamp0(fm.cropInsurance) - clamp0(fm.cropDeferred)) + deferredIn + clamp0(fm.customHire) + (Number(fm.other) || 0);
+        const conservationWant = clamp0(fm.conservation) + (i === 0 ? clamp0(co.conservation) : 0);
+        const conservation = Math.min(conservationWant, P.farm.conservationRate * clamp0(gross));
+        const p = pay[i];
+        const expenses = clamp0(fm.expenses) + clamp0(fm.labor) + p.wages + p.employerFica + p.futa + conservation
+          + clamp0(fm.milesH1) * S.mileage[0] + clamp0(fm.milesH2) * S.mileage[1] + dep(`farm:${i}`).other;
+        return { key: `farm:${i}`, owner: fm.owner || "taxpayer", gross: round2(gross), profit: round2(gross - expenses), conservation: round2(conservation), conservationOver: round2(conservationWant - conservation), cropDeferred: round2(clamp0(fm.cropDeferred)), b: fm };
+      });
+    },
+  },
+  scheduleFs: {
+    compute: (g) => {
+      const share = g("section179").share;
+      return g("scheduleFsBefore179").map((c) => ({ ...c, profit: round2(c.profit - (share[c.key] || 0)) }));
+    },
+  },
+  farmIncome: { compute: (g) => round2(sum(g("scheduleFs"), (c) => c.profit)) },                 // Sch 1 line 6
+  // Farmers' estimated tax (Form 2210-F): two-thirds of gross income from farming.
+  farmGrossShare: {
+    compute: (g) => {
+      const farm = sum(g("scheduleFs"), (c) => c.gross);
+      if (!(farm > 0)) return 0;
+      const all = g("wages") + g("taxableInterest") + g("ordinaryDividends") + clamp0(g("capitalGainLine")) + farm + sum(g("businesses"), (b) => clamp0(b.income))
+        + sum(g("retirement"), (r) => clamp0(r.gross)) + sum(g("rentals"), (r) => clamp0(r.rents)) + clamp0(g("otherIncome")) + g("unemploymentTotal") + g("paidLeaveIncome");
+      return all > 0 ? round2(farm / all) : 0;
+    },
+  },
+  // Schedule H.
+  householdTax: {
+    compute: (g) => {
+      const H = P.householdEmployee;
+      const list = g("householdEmployees").filter((e) => clamp0(e.wages) > 0);
+      if (!list.length) return { fica: 0, futa: 0, withheld: 0, total: 0, ficaWages: 0 };
+      const covered = (e) => !["spouse", "child", "parent"].includes(e.exempt);
+      let ficaWages = 0; let futaWages = 0;
+      for (const e of list) {
+        const w = clamp0(e.wages);
+        if (covered(e) && e.exempt !== "under18" && w >= H.threshold) ficaWages += w;
+        if (covered(e)) futaWages += Math.min(w, H.futaBase);
+      }
+      const total = sum(list, (e) => clamp0(e.wages));
+      const futaApplies = g("householdFutaQuarter") ?? total >= 1000;
+      const fica = round2(ficaWages * H.fica);
+      const futa = futaApplies ? round2(futaWages * H.futaRate) : 0;
+      const withheld = round2(sum(list, (e) => clamp0(e.withheld)));
+      return { fica, futa, withheld, total: round2(fica + futa + withheld), ficaWages: round2(ficaWages), futaApplies };
+    },
+  },
+  // §179 (Form 4562 part I): this year's elected amount plus last year's carryover, up to
+  // the taxable income from all active work (wages and business profits before §179);
+  // the rest carries forward. Shared out to the activities by what each elected.
+  section179: {
+    compute: (g) => {
+      const d = g("depreciation");
+      const carryIn = clamp0((g("carryovers") || {}).section179);
+      const want = d.section179Elected + carryIn;
+      if (!want) return { allowed: 0, carryOut: 0, share: {} };
+      const active = g("wages") + sum(g("scheduleCsBefore179"), (c) => c.profit) + sum(g("scheduleFsBefore179"), (c) => c.profit) + g("k1Nonpassive");
+      const allowed = Math.min(want, clamp0(active));
+      const f = allowed / want;
+      const share = {};
+      for (const [k, v] of Object.entries(d.byActivity)) if (v.s179) share[k] = round2(v.s179 * f);
+      // A carryover with nothing elected this year lands on the first business or farm.
+      if (carryIn) { const k = Object.keys(share)[0] || (g("businesses").length ? "business:0" : g("farms").length ? "farm:0" : "business:0"); share[k] = round2((share[k] || 0) + carryIn * f); }
+      return { allowed: round2(allowed), carryOut: round2(want - allowed), share };
+    },
+  },
+  scheduleCs: {
+    compute: (g) => {
+      const share = g("section179").share;
+      return g("scheduleCsBefore179").map((c) => ({ ...c, profit: round2(c.profit - (share[c.key] || 0)) }));
     },
   },
   businessIncome: { compute: (g) => round2(sum(g("scheduleCs"), (c) => c.profit)) },                                     // Sch 1 line 3
@@ -381,14 +532,30 @@ export const dictionary = {
         p.profit += c.profit; p.premiums += clamp0(c.b.healthPremiums); p.employerPlan ||= Boolean(c.b.employerPlan);
         p.employer += clamp0(c.b.employerContribution); p.deferral += clamp0(c.b.deferral); p.age50 ||= Boolean(c.b.age50);
       }
+      for (const c of g("scheduleFs")) {
+        const o = c.owner === "spouse" ? "spouse" : "taxpayer";
+        out[o] ||= { profit: 0, premiums: 0, employerPlan: false, employer: 0, deferral: 0, age50: false };
+        const p = out[o];
+        p.profit += c.profit; p.premiums += clamp0(c.b.healthPremiums); p.employerPlan ||= Boolean(c.b.employerPlan);
+        p.farmProfit = (p.farmProfit || 0) + c.profit; p.farmGross = (p.farmGross || 0) + c.gross; p.farmOptional ||= Boolean(c.b.optionalSE);
+      }
       for (const k of g("k1s")) {
         if (!(Number(k.seEarnings) > 0)) continue;
         const o = k.owner === "spouse" ? "spouse" : "taxpayer";
         out[o] ||= { profit: 0, premiums: 0, employerPlan: false, employer: 0, deferral: 0, age50: false };
         out[o].profit += Number(k.seEarnings);
       }
+      const FO = P.farm.optional;
       for (const [o, p] of Object.entries(out)) {
-        const net = p.profit * S.seFactor;
+        let net = p.profit * S.seFactor;
+        // Farm optional method (Schedule SE part II): ⅔ of gross farm income, up to $7,560,
+        // in place of the farm's actual net earnings — when it's more.
+        p.optionalUsed = false;
+        if (p.farmOptional && (p.farmGross <= FO.grossMax || p.farmProfit < FO.netUnder)) {
+          const opt = Math.min((2 / 3) * clamp0(p.farmGross), FO.max);
+          const actual = p.farmProfit * S.seFactor;
+          if (opt > actual) { net = net - actual + opt; p.optionalUsed = true; p.optional = round2(opt); }
+        }
         const ssWages = sum(g("w2s").filter((w) => (w.owner || "taxpayer") === o), (w) => w.ssWages ?? w.wages);
         p.net = round2(net);
         p.seTax = net < S.seFloor ? 0 : round2(S.ssRate * Math.min(net, clamp0(P.socialSecurityWageBase - ssWages)) + S.medicareRate * net);
@@ -446,12 +613,15 @@ export const dictionary = {
       return round2(clamp0(h.gain - ex));
     },
   },
-  rentalNet: { compute: (g) => round2(sum(g("rentals"), (r) => clamp0(r.rents) - clamp0(r.expenses)) - clamp0(g("passiveCarryover"))) },
+  rentalNet: { compute: (g) => { const dep = g("depreciationOf"); return round2(g("rentals").reduce((t, r, i) => t + clamp0(r.rents) - clamp0(r.expenses) - dep(`rental:${i}`).other - dep(`rental:${i}`).s179, 0) - clamp0(g("passiveCarryover"))); } },
+  // Form 4797: selling business, farm or rental property.
+  assetSales: { compute: (g) => salesSummary(g("depreciation").sales) },
+  otherGains: { compute: (g) => g("assetSales").ordinary },                                   // Sch 1 line 4
   // K-1 passive income can absorb passive losses; nonpassive K-1 income just adds.
   k1Nonpassive: { compute: (g) => round2(sum(g("k1s").filter((k) => !k.passive), (k) => (Number(k.ordinary) || 0) + (Number(k.rental) || 0) + clamp0(k.guaranteed))) },
   k1Passive: { compute: (g) => round2(sum(g("k1s").filter((k) => k.passive), (k) => (Number(k.ordinary) || 0) + (Number(k.rental) || 0))) },
   incomeBeforeScheduleE: {
-    compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome")),
+    compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("businessIncome") + g("farmIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome") + g("otherGains")),
   },
   // Form 8582 (simplified): passive income and losses net; a net loss from rentals with
   // active participation is allowed up to the $25,000 allowance; the rest waits.
@@ -471,10 +641,10 @@ export const dictionary = {
     },
   },
   scheduleEIncome: { compute: (g) => round2(g("passiveResult").allowed + g("k1Nonpassive")) },                        // Sch 1 line 5
-  schedule1BeforeNol: { compute: (g) => round2(g("scheduleEIncome") + g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome") + g("excessBusinessLoss")) },
+  schedule1BeforeNol: { compute: (g) => round2(g("scheduleEIncome") + g("businessIncome") + g("farmIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome") + g("excessBusinessLoss") + g("otherGains")) },
   // §461(l): business losses (Schedules C and F, nonpassive K-1s) over the threshold are
   // added back (Schedule 1 line 8p) and carried as a net operating loss.
-  netBusinessIncome: { compute: (g) => round2(g("businessIncome") + g("k1Nonpassive")) },
+  netBusinessIncome: { compute: (g) => round2(g("businessIncome") + g("farmIncome") + g("k1Nonpassive")) },
   excessBusinessLoss: {
     compute: (g) => {
       const status = g("filingStatus");
@@ -690,7 +860,7 @@ export const dictionary = {
   },
   schedule1A: { compute: (g) => round2(g("seniorDeduction") + g("tipsDeduction") + g("overtimeDeduction") + g("carLoanDeduction")) },                       // 13b
   taxableBeforeQbi: { compute: (g) => round2(clamp0(g("agi") - g("deduction") - g("nonItemizerCharity") - g("schedule1A"))) },
-  qbi: { compute: (g) => round2(g("businessIncome") + sum(g("k1s"), (k) => k.qbi) - g("halfSeTax") - g("seHealth") - g("seRetirement")) },
+  qbi: { compute: (g) => round2(g("businessIncome") + g("farmIncome") + sum(g("k1s"), (k) => k.qbi) - g("halfSeTax") - g("seHealth") - g("seRetirement")) },
   qbiDeduction: {                                                                           // 13a (Form 8995)
     compute: (g) => {
       const S = P.selfEmployment;
@@ -705,7 +875,7 @@ export const dictionary = {
   taxableIncome: { compute: (g) => round2(clamp0(g("taxableBeforeQbi") - g("qbiDeduction"))) },                                 // 15
 
   // Tax and credits (lines 16–24)
-  incomeTax: { compute: (g) => qdcgTax(g("taxableIncome"), g("preferentialIncome"), g("filingStatus")) },                                                    // 16
+  incomeTax: { compute: (g) => qdcgTaxWith1250(g("taxableIncome"), g("preferentialIncome"), g("assetSales").unrecaptured1250, g("filingStatus")) },          // 16
   qualifyingChildren: { compute: (g) => g("dependents").filter((d) => d.qualifyingChild).length },
   otherDependents: { compute: (g) => g("dependents").filter((d) => !d.qualifyingChild).length },
   // Wages plus net self-employment earnings (profit less half the SE tax).
@@ -944,7 +1114,8 @@ export const dictionary = {
   niit: {                                                                                   // Form 8960
     compute: (g) => {
       const status = g("filingStatus");
-      const nii = clamp0(g("taxableInterest") + g("ordinaryDividends") + clamp0(g("capitalGainLine")));
+      // Gains on selling things used in a business or farm you work in aren't investment income.
+      const nii = clamp0(g("taxableInterest") + g("ordinaryDividends") + clamp0(g("capitalGainLine")) - g("assetSales").activeGain);
       const over = clamp0(g("magi") - P.niit.threshold[status] );
       return round2(Math.min(nii, over) * P.niit.rate);
     },
@@ -960,7 +1131,7 @@ export const dictionary = {
   additionalMedicareWithheld: {                                                             // Form 8959 part V
     compute: (g) => round2(sum(g("w2s").filter((w) => w.medicareWithheld != null), (w) => clamp0(w.medicareWithheld - P.addlMedicare.regularRate * (w.medicareWages ?? w.wages)))),
   },
-  otherTaxes: { compute: (g) => round2(g("niit") + g("additionalMedicare") + g("earlyDistributionTax") + g("hsaExtraTax") + g("seTax")) }, // 23
+  otherTaxes: { compute: (g) => round2(g("niit") + g("additionalMedicare") + g("earlyDistributionTax") + g("hsaExtraTax") + g("seTax") + g("householdTax").total) }, // 23
   totalTax: { compute: (g) => round2(clamp0(g("taxBeforeCredits") - g("nonrefundableCredits")) + g("otherTaxes")) }, // 24
 
   // Payments (lines 25–33)
@@ -1021,6 +1192,9 @@ export const dictionary = {
         nol: g("nolCarryOut"),
         amtCredit: round2(clamp0(clamp0(co.amtCredit) - used.amtCredit) + g("amtCreditGenerated")),
         foreignTax: round2(clamp0(co.foreignTax)),
+        section179: g("section179").carryOut,
+        cropInsurance: round2(sum(g("scheduleFs"), (c) => c.cropDeferred)),
+        conservation: round2(sum(g("scheduleFs"), (c) => c.conservationOver)),
         iraBasis,
       };
     },
@@ -1034,6 +1208,13 @@ export const dictionary = {
       if (clamp0(co.nol) > 0 && g("itemizing")) out.push("nolItemizedLimit");
       if (clamp0(co.foreignTax) > 0) out.push("foreignTaxCarryover");
       if (g("excessBusinessLoss") > 0) out.push("excessBusinessLoss");
+      const dep = g("depreciation");
+      if (dep.midQuarterRisk) out.push("midQuarter");
+      if (dep.section179OverDollarLimit > 0) out.push("section179DollarLimit");
+      if (g("assetSales").longTerm > 0) out.push("section1231Lookback");
+      if (g("farmIncome") > 25000) out.push("scheduleJ");
+      if (sum(g("farms"), (f) => clamp0(f.coop)) > 0 && g("qbiDeduction") > 0) out.push("coopQbi");
+      if (g("farmIncome") < 0) out.push("farmLoss");
       const ftcLimit = P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single;
       if (clamp0(g("foreignTaxPaid")) > ftcLimit && g("foreignIncome") == null) out.push("form1116");
       if (g("retirement").some((r) => r.taxableNotDetermined && !/[GH]/.test(String(r.code || "").toUpperCase()))) out.push("retirementTaxableNotDetermined");
