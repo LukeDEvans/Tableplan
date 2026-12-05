@@ -584,3 +584,17 @@ describe("buying a home (2026)", () => {
     expect(bad.value("homeBuyerExtraTax")).toBe(200);
   });
 });
+
+describe("business start-up costs (§195)", () => {
+  const run = (saved, status) => computeOne(householdInputs(saved, { filingStatus: status }).inputs);
+  it("$5,000 the first year plus the rest over 180 months", () => {
+    // $11,000 costs, opened in July 2026: 5,000 + 6,000 / 180 × 6 = 5,200
+    const r = run({ businesses: [{ income: 30000, startupCosts: 11000, startYear: 2026, startMonth: 7 }] }, "single").federal.result;
+    expect(r.value("businessIncome")).toBe(24800);
+  });
+  it("over $50,000 the first-year amount shrinks", async () => {
+    const { startupDeduction, P } = await import("../taxes/rules/federal-2026.js");
+    expect(startupDeduction({ startupCosts: 53000, startYear: 2026, startMonth: 1 }, P.selfEmployment.startup, 2026)).toBe(round2(2000 + 51000 / 180 * 12));
+    expect(startupDeduction({ startupCosts: 11000, startYear: 2025, startMonth: 7 }, P.selfEmployment.startup, 2026)).toBe(round2(6000 / 180 * 12));
+  });
+});
