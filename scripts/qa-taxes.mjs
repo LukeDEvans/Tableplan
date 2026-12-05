@@ -94,6 +94,10 @@ async function run(browser, { width, height, dark }) {
   // December: with nothing in the 529 yet, the year-end tip shows; it goes once the 529 is full.
   const tipBefore = await page.textContent(".tax-tips").catch(() => "");
   check(/into a 529 by December 31/.test(tipBefore || "") === (new Date().getMonth() === 11), `December 529 tip ${new Date().getMonth() === 11 ? "shown" : "not shown outside December"}`);
+  // "This year" hides sections nothing applies to; checking an event shows them.
+  check(!(await page.$('[data-tax-add="retirement"]')) && !(await page.$('[data-tax-add="studentLoans"]')), "unchecked events hide their sections");
+  const ev = async (k) => { await page.check(`[data-tax-event="${k}"]`); await page.waitForTimeout(80); };
+  await ev("investments"); await ev("retirement"); await ev("benefits"); await ev("loans");
   await add("interest"); await type("interest.0.payer", "SoFi"); await type("interest.0.amount", 0);
   await type("mn.contributions529", 3000);
   // Interest isn't on the screen yet, so this household is the tested one less $500 of interest.

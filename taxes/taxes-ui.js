@@ -54,6 +54,7 @@ export function createTaxesModule(deps) {
   let docs = { now: [], last: [] };
   let lastYearFacts = null;
   let linesOpen = false;     // the line-by-line list stays open across redraws
+  let showAllSections = false; // "Show every section" (not saved)
 
   async function load() {
     try { row = (await store.load(year)) || null; } catch { row = null; }
@@ -314,7 +315,7 @@ export function createTaxesModule(deps) {
     const owners = married ? [["taxpayer", "You"], ["spouse", "Spouse"]] : [["taxpayer", "You"]];
     const w2s = f.w2s || [];
     const deps = f.dependents || [];
-    return `<section class="tax-section">
+    return relevantOnly(`${thisYearHtml(f)}<section class="tax-section">
       <h3 class="tax-h">W-2s</h3>
       ${w2s.map((w, i) => `<div class="tax-card">
         <div class="tax-card-head"><select data-tax-path="w2s.${i}.owner">${owners.map(([id, l]) => `<option value="${id}"${(w.owner || "taxpayer") === id ? " selected" : ""}>${l}</option>`).join("")}</select>
@@ -575,7 +576,61 @@ export function createTaxesModule(deps) {
       ${f.residency?.partYear ? field("residency.mnIncome", "Income earned while living in Minnesota, or from Minnesota work") : ""}
       ${(f.students || []).some((st) => (st.who || "taxpayer") === "taxpayer") && row.facts?.taxpayer?.under25 ? check("taxpayer.aotcNoRefund", "I'm a student whose parents provide over half my support") : ""}
       ${married ? check("spouse.age65", "My spouse is 65 or older") : ""}
+    </section>`, f);
+  }
+
+  // "This year": what happened decides which sections show (Luke, 2026-12-05 —
+  // "prepared to handle anything" without a wall of empty forms). A section shows when
+  // its event is checked, or Liv already has something for it (typed, read from a form,
+  // or seen on last year's return); "Show every section" shows all of them.
+  const LIFE_EVENTS = [
+    ["investments", "Bank interest, investments or crypto", ["Interest and dividends", "Sales of stocks and funds"]],
+    ["benefits", "Paid leave, unemployment or Social Security", ["Social Security, unemployment and paid leave"]],
+    ["loans", "Student loans", ["Student loans"]],
+    ["business", "Self-employed, freelance or a business", ["Self-employment"]],
+    ["retirement", "Took money out of a retirement plan", ["Retirement"]],
+    ["ira", "Put money in an IRA", ["IRAs"]],
+    ["hsa", "Health savings account", ["Health savings account"]],
+    ["marketplace", "Insurance from MNsure or HealthCare.gov", ["Marketplace insurance (1095-A)"]],
+    ["college", "College tuition", ["College (1098-T)"]],
+    ["rentals", "Rental property or a K-1", ["Rentals and K-1s"]],
+    ["other", "Gambling, canceled debt, adoption or a home sale", ["Other income and events"]],
+  ];
+  const has = (v) => (Array.isArray(v) ? v.length > 0 : v && typeof v === "object" ? Object.values(v).some((x) => x != null && x !== "" && x !== 0 && x !== false) : v != null && v !== "" && v !== 0);
+  function eventAuto(key, f) {
+    const last = lastYearFacts?.facts?.filedReturn;
+    const payers = (last?.payers || []).map((p) => p.form);
+    switch (key) {
+      case "investments": return has(f.interest) || has(f.dividends) || has(f.sales) || has(f.capitalGains) || payers.some((x) => /INT|DIV|1099-B/.test(x));
+      case "benefits": return has(f.paidLeave) || has(f.unemploymentForms) || has(f.socialSecurity) || payers.some((x) => /1099-G|SSA/.test(x));
+      case "loans": return has(f.studentLoans) || Number(f.adjustments?.studentLoanInterest) > 0;
+      case "business": return has(f.businesses) || payers.includes("1099-NEC");
+      case "retirement": return has(f.retirement) || payers.includes("1099-R");
+      case "ira": return has(f.ira) || has(f.iraAccounts);
+      case "hsa": return has(f.hsa);
+      case "marketplace": return has(f.marketplace);
+      case "college": return has(f.students);
+      case "rentals": return has(f.rentals) || has(f.k1s);
+      case "other": return has(f.gambling) || has(f.cancelledDebt) || has(f.adoptions) || has(f.homeSale);
+      default: return false;
+    }
+  }
+  const eventOn = (key, f) => (f.events?.[key] === true || (f.events?.[key] !== false && eventAuto(key, f)));
+  function thisYearHtml(f) {
+    return `<section class="tax-section">
+      <h3 class="tax-h">This year</h3>
+      <p class="tax-note">Check what happened; the sections for it appear below. Forms Liv reads turn them on too.</p>
+      <div class="tax-events">${LIFE_EVENTS.map(([key, label]) => `<label class="tax-check"><input type="checkbox" class="live-toggle" data-tax-event="${key}"${eventOn(key, f) ? " checked" : ""}> <span>${esc(label)}</span></label>`).join("")}</div>
+      <button type="button" class="tax-link" data-tax-show-all>${showAllSections ? "Show only what applies" : "Show every section"}</button>
     </section>`;
+  }
+  // Drop sections whose event is off (and the "Less common" one unless it has something).
+  function relevantOnly(html, f) {
+    if (showAllSections) return html;
+    const hiddenTitles = new Set();
+    for (const [key, , titles] of LIFE_EVENTS) if (!eventOn(key, f)) titles.forEach((t) => hiddenTitles.add(t));
+    if (!(has(f.amtItems) || has(f.foreignIncome) || has(f.carryovers) || has(f.basisAdjustment))) hiddenTitles.add("Less common");
+    return html.replace(/<section class="tax-section">\s*<h3 class="tax-h">([^<]+)<\/h3>[\s\S]*?<\/section>/g, (m, title) => (hiddenTitles.has(title.replace(/&amp;/g, "&")) ? "" : m));
   }
 
   function ipPinHtml() {
@@ -672,6 +727,8 @@ export function createTaxesModule(deps) {
   }
 
   function onInput(e) {
+    const ev = e.target.closest?.("[data-tax-event]");
+    if (ev) return update(`events.${ev.dataset.taxEvent}`, ev.checked, { full: true });
     const el = e.target.closest?.("[data-tax-path]");
     if (!el) return;
     const path = el.dataset.taxPath;
@@ -706,6 +763,7 @@ export function createTaxesModule(deps) {
       row = { ...row, facts: { ...(row.facts || {}), [key]: list } };
       scheduleSave(); render(); return;
     }
+    if (t.closest("[data-tax-show-all]")) { showAllSections = !showAllSections; render(); return; }
     if (t.closest("[data-tax-filed]")) {
       const one = estimate().result?.chosen;
       const snap = one?.federal ? snapshotOf(one, { status: row.filing_status }) : null;
