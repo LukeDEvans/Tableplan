@@ -16,7 +16,7 @@ import * as Fed from "./rules/federal-2026.js";
 import * as MN from "./rules/minnesota-2026.js";
 
 // Lists whose items carry an `owner`; each separate return keeps its own (a "joint" item splits by share).
-const ARRAYS = ["paidLeave", "w2s", "interest", "dividends", "retirement", "socialSecurity", "unemploymentForms", "hsa", "businesses", "gambling", "cancelledDebt", "rentals", "k1s", "iraContributions"];
+const ARRAYS = ["studentLoans", "paidLeave", "w2s", "interest", "dividends", "retirement", "socialSecurity", "unemploymentForms", "hsa", "businesses", "gambling", "cancelledDebt", "rentals", "k1s", "iraContributions"];
 
 function whose(item, who, share) {
   const o = item?.owner || "taxpayer";
@@ -84,6 +84,7 @@ export function computeOne(inputs) {
     mnUnsupported: inputs.mn?.unsupported || {},
     housing: inputs.mn?.housing || { type: "none" },
     residency: inputs.mn?.residency || { fullYear: true },
+    studentLoans: inputs.studentLoans || [],
     fromFederal: fedReady ? {
       agi: v("agi"), ssBenefits: v("ssBenefits"), itemizing: v("itemizing"), earnedIncome: v("earnedIncome"),
       dependents: deps.length, qualifyingChildrenMN: deps.filter((d) => d.mnChild ?? d.qualifyingChild).length,

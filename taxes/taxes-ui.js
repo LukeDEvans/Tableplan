@@ -29,6 +29,7 @@ import { expectedDocuments, checklist } from "./checklist.js";
 import { taxFormLabel } from "./tax-forms.js";
 import { payingDuringYear } from "./estimates.js";
 import { returnForms } from "./forms.js";
+import { paymentByStatus } from "./loans.js";
 import { deadlines, extensionAdvice, snapshotOf, amendedDifference, checks } from "./filing.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
 import { maskText, hasUnmasked } from "./mask.js";
@@ -122,7 +123,7 @@ export function createTaxesModule(deps) {
         <div class="tax-compare-cell${result.better === "mfj" ? " is-better" : ""}"><span>Jointly</span><b>${esc(outcome(result.joint.total))}</b></div>
         <div class="tax-compare-cell${result.better === "mfs" ? " is-better" : ""}"><span>Separately</span><b>${esc(outcome(result.separate.total))}</b></div>
       </div>
-      <p class="tax-note">${result.difference === 0 ? "Both come out the same." : `Filing ${result.better === "mfj" ? "jointly" : "separately"} is ${esc(money(result.difference))} better.`}</p>` : "";
+      <p class="tax-note">${result.difference === 0 ? "Both come out the same." : `Filing ${result.better === "mfj" ? "jointly" : "separately"} is ${esc(money(result.difference))} better.`}</p>${loanCompareHtml(result)}` : "";
     const notCovered = [...new Set([...(c?.federal?.notCovered || []), ...(c?.minnesota?.notCovered || [])])];
     const label = row.filing_status === "undecided" && result.better ? (result.better === "mfj" ? " (jointly)" : " (separately)") : "";
     return `<section class="tax-section tax-estimate">
@@ -202,6 +203,29 @@ export function createTaxesModule(deps) {
       if (n.each > 0) lines.push(`For ${year + 1}, paying ${money(n.each)} federal on each of ${n.dates.map((d) => d.slice(5).replace("-", "/")).join(", ")} keeps you clear (${n.rate > 1 ? "110%" : "100%"} of this year's tax${pay.next.minnesota.each > 0 ? `; Minnesota ${money(pay.next.minnesota.each)} each` : ""}).`);
     }
     return lines.length ? `<div class="tax-paying">${lines.map((l) => `<p class="tax-note">${esc(l)}</p>`).join("")}</div>` : "";
+  }
+
+  // Income-driven student loan payments on each filing choice (taxes/loans.js): a
+  // separate return can cost tax and still save more in loan payments.
+  function loanCompareHtml(result) {
+    const loans = (row.facts?.studentLoans || []).filter((l) => ["rap", "ibr", "ibrOld"].includes(l.plan || "rap") && (Number(l.balance) || Number(l.payments) || Number(l.interest)));
+    if (!loans.length || !result.joint?.federal || !result.separate?.taxpayer) return "";
+    const fv = (one, id) => { const x = one?.federal?.result?.value(id); return typeof x === "number" ? x : 0; };
+    const balances = loans.reduce((m, l) => { m[l.owner || "taxpayer"] += Number(l.balance) || 0; return m; }, { taxpayer: 0, spouse: 0 });
+    const deps = (one) => fv(one, "familySize") - (one === result.joint ? 2 : 1);
+    const lines = loans.map((l) => {
+      const who = l.owner || "taxpayer";
+      const sep = result.separate[who];
+      const p = paymentByStatus({ owner: who, plan: l.plan || "rap", standardMonthly: Number(l.standardMonthly) || null }, {
+        joint: { agi: fv(result.joint, "agi"), dependents: deps(result.joint), familySize: fv(result.joint, "familySize"), balances },
+        separate: { agi: fv(sep, "agi"), dependents: deps(sep), familySize: fv(sep, "familySize") },
+      });
+      const label = who === "spouse" ? `${row.facts?.spouse?.name || "Your spouse"}'s` : row.facts?.taxpayer?.name ? `${row.facts.taxpayer.name}'s` : "Your";
+      const yearly = Math.round((p.joint - p.separate) * 12);
+      const plan = (l.plan || "rap") === "rap" ? "RAP" : "IBR";
+      return `${label} loan payment (${plan}): ${money(p.joint)}/mo jointly, ${money(p.separate)}/mo separately${yearly > 0 ? ` — ${money(yearly)} a year less filing separately` : ""}.`;
+    });
+    return `<p class="tax-note">${lines.map(esc).join(" ")} Weigh that against the tax difference above. Payments are estimates from this year's income; the servicer uses the return on file.</p>`;
   }
 
   // Every line of every form, for checking against other software (and the PDFs later).
@@ -422,6 +446,18 @@ export function createTaxesModule(deps) {
       <button type="button" class="secondary-btn tax-add" data-tax-add="businesses">Add a business</button>
     </section>
     <section class="tax-section">
+      <h3 class="tax-h">Student loans</h3>
+      ${(f.studentLoans || []).map((l, i) => `<div class="tax-card">
+        <div class="tax-card-head">${select(`studentLoans.${i}.owner`, "Whose loans", owners, "taxpayer")}<button type="button" class="tax-x" data-tax-remove="studentLoans.${i}" aria-label="Remove">×</button></div>
+        ${select(`studentLoans.${i}.plan`, "Repayment plan", [["rap", "RAP (income-based, from July 2026)"], ["ibr", "IBR (10%)"], ["ibrOld", "IBR (15%, older loans)"], ["standard", "Standard / fixed"], ["none", "Deferred or in forbearance"]], "rap")}
+        <div class="tax-two">${field(`studentLoans.${i}.payments`, "Paid this year (principal + interest)")}${field(`studentLoans.${i}.interest`, "Interest paid (1098-E)")}</div>
+        <div class="tax-two">${field(`studentLoans.${i}.balance`, "Balance owed")}${field(`studentLoans.${i}.originalAmount`, "Original amount borrowed")}</div>
+        <div class="tax-two">${field(`studentLoans.${i}.forgiven`, "Forgiven this year")}${check(`studentLoans.${i}.forgivenTaxFree`, "Through PSLF, or for death or disability (not taxed)")}</div>
+      </div>`).join("")}
+      <button type="button" class="secondary-btn tax-add" data-tax-add="studentLoans">Add student loans</button>
+      <p class="tax-note">An employer's payments toward your loans are tax-free up to $5,250 a year (with any other education help) and already left off the W-2.</p>
+    </section>
+    <section class="tax-section">
       <h3 class="tax-h">IRAs</h3>
       ${(married ? ["taxpayer", "spouse"] : ["taxpayer"]).map((o) => `<div class="tax-card">
         ${married ? `<h4 class="tax-card-title">${o === "spouse" ? "Spouse" : "You"}</h4>` : ""}
@@ -495,7 +531,7 @@ export function createTaxesModule(deps) {
       ${field("itemized.medical", "Medical costs not covered by insurance", { sources })}
       ${deps.some((d) => d.daycare) ? field("dependentCareExpenses", "Daycare and childcare paid", { sources }) : ""}
       ${field("mn.contributions529", "529 contributions", { sources })}
-      ${field("adjustments.studentLoanInterest", "Student loan interest paid (1098-E)")}
+      ${!(f.studentLoans || []).length && getPath(row.facts, "adjustments.studentLoanInterest") != null ? field("adjustments.studentLoanInterest", "Student loan interest paid (1098-E)") : ""}
       ${field("adjustments.educator", "Classroom supplies paid by a K–12 teacher")}
       ${field("estimatedPayments", "Federal estimated payments")}
       ${field("mn.mnEstimatedPayments", "Minnesota estimated payments")}
@@ -587,6 +623,7 @@ export function createTaxesModule(deps) {
     if (/^businesses\.\d+\.income$/.test(path)) row = { ...row, facts: setPath(row.facts, path.replace(/income$/, "incomeTyped"), value != null && value !== "") };
     if (path === "deposit.last4") row = { ...row, facts: setPath(row.facts, path, String(value || "").replace(/\D/g, "").slice(-4)) };
     if (path === "residency.partYear") row = { ...row, facts: setPath(row.facts, "residency.fullYear", !value) };
+    if (/^studentLoans\.\d+\.interest$/.test(path)) row = { ...row, facts: setPath(row.facts, path.replace(/interest$/, "interestTyped"), value != null && value !== "") };
     if (path === "adjustments.studentLoanInterest") row = { ...row, facts: setPath(row.facts, "adjustments.studentLoanTyped", value != null && value !== "") };
     if (path === "itemized.mortgageInterest") row = { ...row, facts: setPath(row.facts, "itemized.mortgageInterestTyped", value != null && value !== "") };
     scheduleSave();
@@ -616,7 +653,7 @@ export function createTaxesModule(deps) {
     const add = t.closest("[data-tax-add]")?.dataset.taxAdd;
     if (add) {
       const list = [...(row.facts?.[add] || [])];
-      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : add === "students" ? { who: "taxpayer", aotc: true } : add === "hsa" ? { owner: "taxpayer", coverage: "self" } : add === "paidLeave" ? { owner: "taxpayer", kind: "family" } : add === "businesses" ? { owner: "taxpayer", name: "" } : add === "adoptions" ? { expenses: null } : add === "rentals" ? { owner: "taxpayer", name: "", active: true } : add === "k1s" ? { owner: "taxpayer", entity: "" } : { owner: "taxpayer" });
+      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : add === "students" ? { who: "taxpayer", aotc: true } : add === "hsa" ? { owner: "taxpayer", coverage: "self" } : add === "paidLeave" ? { owner: "taxpayer", kind: "family" } : add === "studentLoans" ? { owner: (row.facts?.studentLoans || []).some((l) => (l.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer", plan: "rap" } : add === "businesses" ? { owner: "taxpayer", name: "" } : add === "adoptions" ? { expenses: null } : add === "rentals" ? { owner: "taxpayer", name: "", active: true } : add === "k1s" ? { owner: "taxpayer", entity: "" } : { owner: "taxpayer" });
       row = { ...row, facts: { ...(row.facts || {}), [add]: list } };
       scheduleSave(); render(); return;
     }

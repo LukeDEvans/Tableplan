@@ -218,7 +218,17 @@ export function readingToFacts(facts = {}, kind, { reading, confidence }, { docI
     // Interest from every lender adds up; one entry per Document file.
     const loans = { ...(f.loans1098E || {}), [docId || `e-${Object.keys(f.loans1098E || {}).length}`]: { lender: reading.lender, interest: reading.interest, ...mark } };
     f.loans1098E = loans;
+    // Each 1098-E belongs to the borrower named on it; the loans list adds up by person.
+    loans[docId || Object.keys(loans).slice(-1)[0]].owner = ownerFor(reading.borrowerName, f);
     if (!f.adjustments?.studentLoanTyped) f.adjustments = { ...(f.adjustments || {}), studentLoanInterest: Math.round(Object.values(loans).reduce((t, l) => t + (Number(l.interest) || 0), 0) * 100) / 100 };
+    const list = [...(f.studentLoans || [])];
+    for (const owner of new Set(Object.values(loans).map((l) => l.owner || "taxpayer"))) {
+      const sum = Math.round(Object.values(loans).filter((l) => (l.owner || "taxpayer") === owner).reduce((t, l) => t + (Number(l.interest) || 0), 0) * 100) / 100;
+      const i = list.findIndex((l) => (l.owner || "taxpayer") === owner);
+      if (i < 0) list.push({ owner, interest: sum, plan: "rap", liv: true });
+      else if (!list[i].interestTyped) list[i] = { ...list[i], interest: sum };
+    }
+    f.studentLoans = list;
   } else if (kind === "1099-SSA") {
     upsert("socialSecurity", { owner: ownerFor(reading.beneficiaryName, f), benefits: reading.netBenefits, withheld: reading.withheld });
   } else if (kind === "1099-G") {
