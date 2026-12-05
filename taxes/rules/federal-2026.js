@@ -118,6 +118,14 @@ export const P = Object.freeze({
   homeSaleExclusion: { other: 250000, mfj: 500000 },
   // Gambling losses (OBBBA, from 2026): 90% of losses, up to winnings, if itemizing.
   gamblingLossRate: 0.9,
+  // §170(b): cash gifts to public charities up to 60% of AGI, other property up to 50%
+  // (30% for appreciated property — not split out); the excess carries 5 years.
+  charityLimit: { cash: 0.6, noncash: 0.5 },
+  // §172: a net operating loss from 2018 on offsets up to 80% of taxable income.
+  nolRate: 0.8,
+  // §461(l) (OBBBA, Rev. Proc. 2025-32 §4.31): net business loss over $256,000
+  // ($512,000 joint) isn't allowed this year; it becomes a net operating loss.
+  excessBusinessLoss: { other: 256000, mfj: 512000 },
   // Mortgage insurance (PMI, FHA, VA, USDA) counts as mortgage interest again from 2026
   // (OBBBA, permanent): cut 10% for each $1,000 or part of AGI over $100,000 ($500 over
   // $50,000 separately), gone at $110,000.
@@ -277,6 +285,9 @@ export const dictionary = {
   amtItems: W({ default: { iso: 0, privateBonds: 0, other: 0 } }),
   foreignIncome: W({ default: null }),     // foreign-source income for Form 1116
   carryovers: W({ default: {} }),          // { charity, nol, amtCredit, foreignTax }
+  // Form 8606 per person: nondeductible IRA basis carried from earlier years, and the
+  // value of all traditional / SEP / SIMPLE IRAs on Dec 31 (for the pro-rata rule).
+  iraBasis: W({ default: {} }),            // { taxpayer: { prior, yearEndValue }, spouse: { … } }
   taxableStateRefund: W({ default: 0 }),   // 1099-G box 2, only the taxable part
   otherIncome: W({ default: 0 }),
   livedApartAllYear: W({ default: false }),// MFS: Social Security base amounts
@@ -301,7 +312,36 @@ export const dictionary = {
   taxableInterest: { compute: (g) => round2(sum(g("interest"), (i) => i.amount) + sum(g("k1s"), (k) => k.interest)) },       // 2b
   qualifiedDividends: { compute: (g) => round2(sum(g("dividends"), (d) => d.qualified) + sum(g("k1s"), (k) => k.qualified)) },// 3a
   ordinaryDividends: { compute: (g) => round2(sum(g("dividends"), (d) => d.ordinary) + sum(g("k1s"), (k) => k.dividends)) },  // 3b
-  iraTaxable: { compute: (g) => round2(sum(g("retirement").filter((r) => r.ira), retirementTaxable)) },     // 4b
+  // Form 8606 part I, per person: with basis, the nontaxable share of IRA money taken
+  // out (including Roth conversions) is basis × out ÷ (Dec 31 value + out).
+  iraBasisUse: {
+    compute: (g) => {
+      const out = {};
+      for (const o of ["taxpayer", "spouse"]) {
+        const b = g("iraBasis")?.[o] || {};
+        const nondeductible = sum(g("iraContributions").filter((c) => (c.owner || "taxpayer") === o), (c) => c.nondeductible);
+        const basis = clamp0(b.prior) + clamp0(nondeductible);
+        const dists = g("retirement").filter((r) => r.ira && (r.owner || "taxpayer") === o && !/[GH]/.test(String(r.code || "").toUpperCase()) && !/[Q]/.test(String(r.code || "").toUpperCase()));
+        const taken = sum(dists, (r) => r.gross);
+        const nontaxable = basis > 0 && taken > 0 ? Math.min(taken, basis * taken / (clamp0(b.yearEndValue) + taken)) : 0;
+        out[o] = { basis: round2(basis), taken: round2(taken), nontaxable: round2(nontaxable), hasBasis: basis > 0 };
+      }
+      return out;
+    },
+  },
+  iraTaxable: {                                                                            // 4b
+    compute: (g) => {
+      const use = g("iraBasisUse");
+      let total = 0;
+      for (const r of g("retirement").filter((x) => x.ira)) {
+        const o = r.owner === "spouse" ? "spouse" : "taxpayer";
+        const u = use[o];
+        if (u.hasBasis && !/[GHQ]/.test(String(r.code || "").toUpperCase())) total += clamp0(r.gross) - (u.taken ? u.nontaxable * clamp0(r.gross) / u.taken : 0);
+        else total += retirementTaxable(r);
+      }
+      return round2(total);
+    },
+  },
   pensionTaxable: { compute: (g) => round2(sum(g("retirement").filter((r) => !r.ira), retirementTaxable)) },// 5b
   earlyDistributionTax: {                                                                                  // Schedule 2 line 8 (Form 5329)
     compute: (g) => round2(sum(g("retirement").filter((r) => String(r.code || "").includes("1")), retirementTaxable) * P.earlyDistributionRate),
@@ -431,8 +471,29 @@ export const dictionary = {
     },
   },
   scheduleEIncome: { compute: (g) => round2(g("passiveResult").allowed + g("k1Nonpassive")) },                        // Sch 1 line 5
-  schedule1Income: { compute: (g) => round2(g("scheduleEIncome") + g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome")) },          // 8
-  incomeBeforeSS: { compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("schedule1Income")) },
+  schedule1BeforeNol: { compute: (g) => round2(g("scheduleEIncome") + g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome") + g("excessBusinessLoss")) },
+  // §461(l): business losses (Schedules C and F, nonpassive K-1s) over the threshold are
+  // added back (Schedule 1 line 8p) and carried as a net operating loss.
+  netBusinessIncome: { compute: (g) => round2(g("businessIncome") + g("k1Nonpassive")) },
+  excessBusinessLoss: {
+    compute: (g) => {
+      const status = g("filingStatus");
+      const th = status === "mfj" || status === "qss" ? P.excessBusinessLoss.mfj : P.excessBusinessLoss.other;
+      return round2(clamp0(-g("netBusinessIncome") - th));
+    },
+  },
+  // Schedule 1 line 8a: a carried net operating loss, up to 80% of taxable income
+  // figured without it. (Liv uses the standard deduction for that limit; flagged when itemizing.)
+  incomeBeforeNol: { compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("schedule1BeforeNol")) },
+  nolDeduction: {
+    compute: (g) => {
+      const nol = clamp0((g("carryovers") || {}).nol);
+      if (!nol) return 0;
+      return round2(Math.min(nol, P.nolRate * clamp0(g("incomeBeforeNol") - g("baseAdjustments") - g("standardDeduction"))));
+    },
+  },
+  schedule1Income: { compute: (g) => round2(g("schedule1BeforeNol") - g("nolDeduction")) },          // 8
+  incomeBeforeSS: { compute: (g) => round2(g("incomeBeforeNol") - g("nolDeduction")) },
   ssBenefits: { compute: (g) => round2(sum(g("socialSecurity"), (s) => s.benefits)) },     // 6a
   baseAdjustments: {
     compute: (g) => {
@@ -442,12 +503,14 @@ export const dictionary = {
   },
   // IRA deduction worksheet: MAGI leaves out the IRA and student loan deductions.
   iraMagi: { compute: (g) => round2(g("incomeBeforeSS") + g("ssTaxableFor")(g("baseAdjustments")) - g("baseAdjustments")) },
-  iraDeduction: {                                                                           // Sch 1 line 20
+  iraDeduction: { compute: (g) => round2(g("iraDeductionByPerson").taxpayer + g("iraDeductionByPerson").spouse) },   // Sch 1 line 20
+  iraDeductionByPerson: {
     compute: (g) => {
       const I = P.ira;
       const status = g("filingStatus");
       const list = g("iraContributions");
-      if (!list.some((c) => clamp0(c.traditional) > 0)) return 0;
+      const by = { taxpayer: 0, spouse: 0 };
+      if (!list.some((c) => clamp0(c.traditional) > 0)) return by;
       const earned = g("earnedByPerson");
       const magi = g("iraMagi");
       const anyCovered = list.some((c) => c.covered);
@@ -465,9 +528,11 @@ export const dictionary = {
           if (magi >= hi) allowed = 0;
           else if (magi > lo) { allowed = Math.ceil((limit * (hi - magi) / (hi - lo)) / 10) * 10; if (allowed < 200) allowed = 200; allowed = Math.min(allowed, limit); }
         }
-        total += Math.min(clamp0(c.traditional), allowed);
+        // A contribution marked nondeductible (a backdoor Roth) isn't deducted.
+        const d = Math.min(clamp0(clamp0(c.traditional) - clamp0(c.nondeductible)), allowed);
+        by[who] = round2(by[who] + d);
       }
-      return round2(total);
+      return by;
     },
   },
   otherAdjustments: { compute: (g) => round2(g("baseAdjustments") + g("iraDeduction")) },
@@ -555,12 +620,29 @@ export const dictionary = {
       return round2(paid * clamp0(1 - M.rate * steps));
     },
   },
+  // Schedule A lines 11–13 with the AGI limits; what's over carries 5 years.
+  charityAllowed: {
+    compute: (g) => {
+      const it = g("itemized");
+      const agi = clamp0(g("agi"));
+      const L = P.charityLimit;
+      const noncash = Math.min(clamp0(it.charityNonCash), L.noncash * agi);
+      const cash = Math.min(clamp0(it.charityCash) + clamp0(g("carryovers").charity), clamp0(L.cash * agi - noncash));
+      return round2(cash + noncash);
+    },
+  },
+  charityCarryOut: {
+    compute: (g) => {
+      const it = g("itemized");
+      return round2(clamp0(clamp0(it.charityCash) + clamp0(it.charityNonCash) + clamp0(g("carryovers").charity) - g("charityAllowed")));
+    },
+  },
   itemizedDeductions: {                                                                     // Schedule A line 17
     compute: (g) => {
       const it = g("itemized");
       const agi = g("agi");
       const medical = clamp0(clamp0(it.medical) - P.medicalFloorRate * agi);
-      const charity = clamp0(clamp0(it.charityCash) + clamp0(it.charityNonCash) + clamp0(g("carryovers").charity) - P.charityFloorRate * agi);
+      const charity = clamp0(g("charityAllowed") - P.charityFloorRate * agi);
       const gambling = Math.min(P.gamblingLossRate * clamp0(g("gamblingLosses")), g("gamblingWinnings"));
       return round2(medical + g("saltDeduction") + g("mortgageInterestDeduction") + g("mortgageInsuranceDeduction") + charity + gambling);
     },
@@ -770,14 +852,38 @@ export const dictionary = {
       const savers = take(g("saversCredit"));
       const ctc = take(g("childCreditBeforeLimit"));
       const adoption = take(g("adoptionCredit").nonrefundable);
-      return { ftc, care, education, savers, ctc, adoption };
+      const amtCredit = take(g("amtCreditAllowed"));
+      return { ftc, care, education, savers, ctc, adoption, amtCredit };
     },
   },
   educationCredit: { compute: (g) => g("creditStack").education },                          // Schedule 3 line 3
   saversCreditUsed: { compute: (g) => g("creditStack").savers },
   // Line 18: income tax plus Schedule 2 part I (excess advance premium credit).
   taxBeforeCredits: { compute: (g) => round2(g("incomeTax") + g("amt") + g("excessAdvancePtc")) },
-  nonrefundableCredits: { compute: (g) => { const c = g("creditStack"); return round2(c.ftc + c.care + c.education + c.savers + c.ctc + c.adoption); } },
+  nonrefundableCredits: { compute: (g) => { const c = g("creditStack"); return round2(c.ftc + c.care + c.education + c.savers + c.ctc + c.adoption + c.amtCredit); } },
+  // Form 8801: minimum tax paid in earlier years on timing items (stock options) comes
+  // back as a credit, up to regular tax (less the foreign tax credit) over the tentative
+  // minimum tax.
+  amtCreditAllowed: {
+    compute: (g) => {
+      const c = clamp0((g("carryovers") || {}).amtCredit);
+      if (!c) return 0;
+      return round2(Math.min(c, clamp0(g("incomeTax") - g("foreignTaxCredit") - g("tentativeMinimumTax"))));
+    },
+  },
+  // This year's AMT from timing items becomes next year's credit (Liv credits the ISO
+  // share of the AMT adjustments; SALT and other exclusion items never come back).
+  amtCreditGenerated: {
+    compute: (g) => {
+      const amt = g("amt");
+      if (!(amt > 0)) return 0;
+      const a = g("amtItems") || {};
+      const iso = clamp0(a.iso);
+      const back = g("itemizing") ? g("saltDeduction") : g("deduction");
+      const all = iso + clamp0(a.privateBonds) + clamp0(a.other) + back;
+      return all > 0 ? round2(amt * iso / all) : 0;
+    },
+  },
   childCreditUsed: { compute: (g) => g("creditStack").ctc },
   additionalChildCredit: {                                                                  // Schedule 8812 → line 28
     compute: (g) => {
@@ -867,16 +973,67 @@ export const dictionary = {
   refund: { compute: (g) => round2(clamp0(g("totalPayments") - g("totalTax"))) },        // 34
   owed: { compute: (g) => round2(clamp0(g("totalTax") - g("totalPayments"))) },          // 37
 
+  // What carries to next year (taxes/carryovers.js reads it back).
+  // Capital Loss Carryover Worksheet (Schedule D instructions), lines 1–13.
+  capitalLossCarryOut: {
+    compute: (g) => {
+      const st = g("netShortTerm"); const lt = g("netLongTerm");
+      if (st + lt >= 0) return { shortTerm: 0, longTerm: 0 };
+      const l1 = g("agi") - g("deduction") - g("nonItemizerCharity") - g("schedule1A") - g("qbiDeduction");
+      const l2 = -g("capitalGainLine");
+      const l4 = Math.min(l2, clamp0(l1 + l2));
+      const l5 = clamp0(-st);
+      const l8 = clamp0(l5 - (l4 + clamp0(lt)));
+      const l9 = clamp0(-lt);
+      const l13 = clamp0(l9 - (clamp0(st) + clamp0(l4 - l5)));
+      return { shortTerm: round2(l8), longTerm: round2(l13) };
+    },
+  },
+  // New net operating loss (simplified Form 172): a loss year where business losses
+  // exceed all other income, plus any excess business loss.
+  nolCarryOut: {
+    compute: (g) => {
+      const co = g("carryovers") || {};
+      const left = clamp0(clamp0(co.nol) - g("nolDeduction"));
+      const bizLoss = clamp0(-g("netBusinessIncome") - g("excessBusinessLoss"));
+      const fresh = Math.min(clamp0(-g("agi")), bizLoss);
+      return round2(left + fresh + g("excessBusinessLoss"));
+    },
+  },
+  carryoversOut: {
+    compute: (g) => {
+      const co = g("carryovers") || {};
+      const used = g("creditStack");
+      const basis = g("iraBasisUse");
+      const deducted = g("iraDeductionByPerson");
+      const iraBasis = {};
+      for (const o of ["taxpayer", "spouse"]) {
+        const contrib = sum(g("iraContributions").filter((c) => (c.owner || "taxpayer") === o), (c) => c.traditional);
+        const nonded = Math.max(clamp0(contrib - deducted[o]), sum(g("iraContributions").filter((c) => (c.owner || "taxpayer") === o), (c) => c.nondeductible));
+        const prior = clamp0(g("iraBasis")?.[o]?.prior);
+        const left = round2(clamp0(prior + nonded - basis[o].nontaxable));
+        if (left > 0) iraBasis[o] = left;
+      }
+      return {
+        capitalLoss: g("capitalLossCarryOut"),
+        passive: round2(g("passiveResult").suspended),
+        charity: g("charityCarryOut"),
+        nol: g("nolCarryOut"),
+        amtCredit: round2(clamp0(clamp0(co.amtCredit) - used.amtCredit) + g("amtCreditGenerated")),
+        foreignTax: round2(clamp0(co.foreignTax)),
+        iraBasis,
+      };
+    },
+  },
+
   notCovered: {
     compute: (g) => {
       const u = g("unsupported") || {};
       const out = Object.entries(u).filter(([, v]) => v).map(([k]) => k);
-      if (g("amt") > 0 && clamp0((g("amtItems") || {}).iso) > 0) out.push("amtCreditNextYear");
-      if (g("passiveResult").suspended > 0) out.push("passiveSuspended");
       const co = g("carryovers") || {};
-      if (clamp0(co.nol) > 0) out.push("nolCarryover");
-      if (clamp0(co.amtCredit) > 0) out.push("amtCreditCarryover");
+      if (clamp0(co.nol) > 0 && g("itemizing")) out.push("nolItemizedLimit");
       if (clamp0(co.foreignTax) > 0) out.push("foreignTaxCarryover");
+      if (g("excessBusinessLoss") > 0) out.push("excessBusinessLoss");
       const ftcLimit = P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single;
       if (clamp0(g("foreignTaxPaid")) > ftcLimit && g("foreignIncome") == null) out.push("form1116");
       if (g("retirement").some((r) => r.taxableNotDetermined && !/[GH]/.test(String(r.code || "").toUpperCase()))) out.push("retirementTaxableNotDetermined");
@@ -887,6 +1044,7 @@ export const dictionary = {
       if ((g("businesses").length || g("k1s").some((k) => k.qbi)) && g("taxableBeforeQbi") > byStatus(P.selfEmployment.qbiThreshold, g("filingStatus"), "other")) out.push("qbiLimits");
       if (Object.values(g("selfEmploymentByPerson")).some((p) => p.retirementOver > 0)) out.push("seRetirementOver");
       if (g("businessIncome") < 0) out.push("businessLoss");
+      if (g("iraContributions").some((c) => clamp0(c.traditional) > 0) && g("retirement").some((r) => r.ira) && !Object.values(g("iraBasisUse")).some((u) => u.hasBasis) && g("iraDeduction") < sum(g("iraContributions"), (c) => c.traditional)) out.push("iraNondeductibleSameYear");
       if (g("adoptionCredit").nonrefundable > g("creditStack").adoption) out.push("adoptionCarryforward");
       const h = g("homeSale");
       if (h && h.gain > 0 && !h.qualifies) out.push("homeSalePartial");

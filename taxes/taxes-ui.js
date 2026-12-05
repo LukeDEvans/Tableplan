@@ -32,6 +32,7 @@ import { returnForms } from "./forms.js";
 import { paymentByStatus } from "./loans.js";
 import { planning } from "./planning.js";
 import { checkFiledReturn } from "./check-past.js";
+import { carryoversFrom, carryoverLines, carriedIn, anyCarryover, lastYearCarryovers } from "./carryovers.js";
 import { deadlines, extensionAdvice, snapshotOf, amendedDifference, checks } from "./filing.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
 import { maskText, hasUnmasked } from "./mask.js";
@@ -66,7 +67,7 @@ export function createTaxesModule(deps) {
   function estimate() {
     const totals = (() => { try { return financeTotals(year) || {}; } catch { return {}; } })();
     const status = row.filing_status;
-    const { inputs, sources } = householdInputs(row.facts, { financeTotals: totals, filingStatus: status === "undecided" ? "mfj" : status });
+    const { inputs, sources } = householdInputs(row.facts, { financeTotals: totals, filingStatus: status === "undecided" ? "mfj" : status, lastYear: lastYearFacts?.facts || null });
     inputs.mn.unsupported = minnesotaFlags(inputs);
     let result;
     if (status === "single" || status === "hoh") {
@@ -259,19 +260,22 @@ export function createTaxesModule(deps) {
   // Filing: deadlines, the extension, marking filed (and what changed since), checks.
   function filingTimeHtml(est) {
     const one = est.result?.chosen;
+    // Separate returns: { taxpayer, spouse }, each with its own federal and Minnesota.
+    const ready = Boolean(one?.federal || (one?.taxpayer?.federal && one?.spouse?.federal));
+    const netOf = (part) => (one?.[part] ? one[part].net : typeof one?.taxpayer?.[part]?.net === "number" && typeof one?.spouse?.[part]?.net === "number" ? one.taxpayer[part].net + one.spouse[part].net : undefined);
     const d = deadlines(year);
     if (!d || !(row.facts?.w2s || []).length) return "";
     const fmt = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
     const snap = row.facts?.filed || null;
     const parts = [];
     if (snap) {
-      const diff = one?.federal ? amendedDifference(snap, one) : null;
+      const diff = ready ? amendedDifference(snap, one) : null;
       parts.push(`<p class="tax-note"><b>Filed ${esc(fmt(snap.date))}.</b>${diff?.changed ? ` Numbers changed since: ${[diff.federal ? `federal ${diff.federal > 0 ? `${money(diff.federal)} more back` : `${money(diff.federal)} more owed`}` : "", diff.minnesota ? `Minnesota ${diff.minnesota > 0 ? `${money(diff.minnesota)} more back` : `${money(diff.minnesota)} more owed`}` : ""].filter(Boolean).map(esc).join(", ")} — that's an amended return (1040-X by ${esc(fmt(d.amendFederal))}${diff.minnesota ? `, M1X by ${esc(fmt(d.amendMN))}` : ""}).` : " Nothing has changed since."}</p>`);
       parts.push(`<button type="button" class="secondary-btn tax-add" data-tax-unfile>Not filed after all</button>`);
     } else {
-      const ext = extensionAdvice({ federalNet: one?.federal?.net, minnesotaNet: one?.minnesota?.net, year });
+      const ext = extensionAdvice({ federalNet: netOf("federal"), minnesotaNet: netOf("minnesota"), year });
       parts.push(`<p class="tax-note">Due ${esc(fmt(d.file))}${row.facts?.housing?.type === "own" ? `; Homestead Credit Refund by ${esc(fmt(d.homestead))}` : ""}.${ext && (ext.federal || ext.minnesota) ? ` Need more time? File Form 4868 by then and pay about ${esc(money(ext.federal))} federal; Minnesota extends to ${esc(fmt(ext.until))} on its own, but pay about ${esc(money(ext.minnesota))} by ${esc(fmt(ext.by))}.` : ` Need more time? Form 4868 moves filing to ${esc(fmt(d.extended))}; Minnesota extends on its own.`}</p>`);
-      if (one?.federal) parts.push(`<button type="button" class="secondary-btn tax-add" data-tax-filed>Mark as filed</button>`);
+      if (ready) parts.push(`<button type="button" class="secondary-btn tax-add" data-tax-filed>Mark as filed</button>`);
     }
     const list = checks({ facts: row.facts || {}, inputs: est.inputs, one: one?.federal ? one : null, status: est.statusFor, lastYear: lastYearFacts?.facts?.filedReturn || null })
       .filter((c) => !(row.dismissed || []).includes(`check:${c.id}`));
@@ -299,9 +303,13 @@ export function createTaxesModule(deps) {
   const field = (path, label, { sources = {}, type = "money" } = {}) => {
     const v = getPath(row.facts, path);
     const fromFinance = sources[path] === "finance";
-    return `<label class="tax-field"><span>${esc(label)}${fromFinance ? ` <em class="tax-src">from Finance</em>` : ""}</span>
-      <input type="${type === "text" ? "text" : "number"}" inputmode="${type === "text" ? "text" : "decimal"}" data-tax-path="${esc(path)}" value="${v == null ? "" : esc(String(v))}" placeholder="${fromFinance ? esc(String(sourcesValue(path))) : ""}"></label>`;
+    // Carried from last year's return: shown as the placeholder until someone types.
+    const fromLast = v == null && sources[path] === "lastYear";
+    const ph = fromFinance ? sourcesValue(path) : fromLast ? getPath(carriedCache, path) : "";
+    return `<label class="tax-field"><span>${esc(label)}${fromFinance ? ` <em class="tax-src">from Finance</em>` : fromLast ? ` <em class="tax-src">from ${year - 1}</em>` : ""}</span>
+      <input type="${type === "text" ? "text" : "number"}" inputmode="${type === "text" ? "text" : "decimal"}" data-tax-path="${esc(path)}" value="${v == null ? "" : esc(String(v))}" placeholder="${ph == null ? "" : esc(String(ph))}"></label>`;
   };
+  let carriedCache = {};
   let financeCache = {};
   const sumOf = (list) => Math.round((list || []).reduce((t, p) => t + (Number(p.amount) || 0), 0) * 100) / 100;
   const sourcesValue = (path) => ({ "itemized.charityCash": financeCache.donation, "itemized.medical": financeCache.medical, dependentCareExpenses: financeCache.childcare, "mn.contributions529": financeCache["529"], "itemized.realEstateTax": financeCache.propertyTax, estimatedPayments: sumOf(financeCache.fedEstimates), "mn.mnEstimatedPayments": sumOf(financeCache.mnEstimates) }[path] ?? "");
@@ -370,9 +378,6 @@ export function createTaxesModule(deps) {
       ${field("capitalGains.shortTerm", "Other short-term gain or loss")}
       ${field("capitalGains.longTerm", "Other long-term gain or loss")}
       <div class="tax-two">${field("basisAdjustment.shortTerm", "Stock from work: basis left off, short-term")}${field("basisAdjustment.longTerm", "Stock from work: basis left off, long-term")}</div>
-      ${field("capitalLossCarryover.shortTerm", "Short-term loss carried over from last year")}
-      ${field("capitalLossCarryover.longTerm", "Long-term loss carried over from last year")}
-      ${f.capitalLossCarryover?.fromReturn ? `<p class="tax-note">Carryover from your imported return.</p>` : ""}
     </section>
     <section class="tax-section">
       <h3 class="tax-h">Rentals and K-1s</h3>
@@ -396,10 +401,8 @@ export function createTaxesModule(deps) {
       <h3 class="tax-h">Less common</h3>
       <div class="tax-two">${field("amtItems.iso", "Stock options exercised and held (ISO spread)")}${field("amtItems.privateBonds", "Private activity bond interest")}</div>
       ${field("foreignIncome", "Foreign income (for the foreign tax credit, if over $300 / $600 of tax)")}
-      <div class="tax-two">${field("carryovers.charity", "Charity carried over")}${field("carryovers.passive", "Rental losses carried over")}</div>
-      <div class="tax-two">${field("carryovers.nol", "Net operating loss carried over")}${field("carryovers.amtCredit", "Minimum tax credit carried over")}</div>
-      ${field("carryovers.foreignTax", "Foreign tax credit carried over")}
     </section>
+    ${carriedHtml(f, sources, married)}
     <section class="tax-section">
       <h3 class="tax-h">Retirement</h3>
       ${(f.retirement || []).map((x, i) => `<div class="tax-card">
@@ -471,6 +474,7 @@ export function createTaxesModule(deps) {
         ${married ? `<h4 class="tax-card-title">${o === "spouse" ? "Spouse" : "You"}</h4>` : ""}
         <div class="tax-two">${field(`ira.${o}.traditional`, `Traditional IRA for ${year}`)}${field(`ira.${o}.roth`, `Roth IRA for ${year}`)}</div>
         ${check(`ira.${o}.covered`, "Had a retirement plan at work (W-2 box 13)")}
+        ${check(`ira.${o}.backdoor`, "The traditional IRA money is after-tax (not deducted — a backdoor Roth)")}
         ${check(`ira.${o}.age50`, "50 or older")}
       </div>`).join("")}
       ${(f.iraAccounts || []).length ? `<p class="tax-note">From 5498s: ${(f.iraAccounts || []).map((a) => `${esc(a.trustee || "IRA")} — traditional ${esc(money(a.traditional || 0))}, Roth ${esc(money(a.roth || 0))}`).join("; ")}. Typed amounts above replace them.</p>` : ""}
@@ -579,6 +583,27 @@ export function createTaxesModule(deps) {
     </section>`, f);
   }
 
+  // Carried between years: last year's carry-outs fill these (taxes/carryovers.js);
+  // typing replaces them. Below, what this year carries to next.
+  function carriedHtml(f, sources, married) {
+    const people = married ? [["taxpayer", "You"], ["spouse", "Spouse"]] : [["taxpayer", "You"]];
+    return `<section class="tax-section">
+      <h3 class="tax-h">Carried between years</h3>
+      <div class="tax-two">${field("capitalLossCarryover.shortTerm", "Short-term capital loss carried in", { sources })}${field("capitalLossCarryover.longTerm", "Long-term capital loss carried in", { sources })}</div>
+      ${f.capitalLossCarryover?.fromReturn ? `<p class="tax-note">From your imported return.</p>` : ""}
+      <div class="tax-two">${field("carryovers.charity", "Gifts over the limit, carried in", { sources })}${field("carryovers.passive", "Rental / passive losses held back", { sources })}</div>
+      <div class="tax-two">${field("carryovers.nol", "Net operating loss", { sources })}${field("carryovers.amtCredit", "Minimum tax credit (Form 8801)", { sources })}</div>
+      <div class="tax-two">${field("carryovers.foreignTax", "Foreign tax credit", { sources })}${field("carryovers.section179", "Equipment write-off over the limit (§179)", { sources })}</div>
+      ${people.map(([o, l]) => `<div class="tax-two">${field(`iraBasis.${o}.prior`, `${l}: after-tax money in IRAs (Form 8606 line 14)`, { sources })}${field(`iraBasis.${o}.yearEndValue`, `${l}: all traditional IRAs on Dec 31`)}</div>`).join("")}
+      ${carriesHtml()}
+    </section>`;
+  }
+  // Redrawn with the estimate while typing (no inputs inside).
+  function carriesHtml() {
+    const lines = carryoverLines(row.facts?.carryoversOut, { year, money });
+    return `<div class="tax-carries">${lines.length ? `<div class="tax-needs"><span class="tax-needs-h">Carries to ${year + 1}</span><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>` : `<p class="tax-note">Nothing carries to ${year + 1} so far. When something does, Liv brings it into next year's return.</p>`}</div>`;
+  }
+
   // "This year": what happened decides which sections show (Luke, 2026-12-05 —
   // "prepared to handle anything" without a wall of empty forms). A section shows when
   // its event is checked, or Liv already has something for it (typed, read from a form,
@@ -595,6 +620,7 @@ export function createTaxesModule(deps) {
     ["college", "College tuition", ["College (1098-T)"]],
     ["rentals", "Rental property or a K-1", ["Rentals and K-1s"]],
     ["other", "Gambling, canceled debt, adoption or a home sale", ["Other income and events"]],
+    ["carried", "Losses, credits or after-tax IRA money from earlier years", ["Carried between years"]],
   ];
   const has = (v) => (Array.isArray(v) ? v.length > 0 : v && typeof v === "object" ? Object.values(v).some((x) => x != null && x !== "" && x !== 0 && x !== false) : v != null && v !== "" && v !== 0);
   function eventAuto(key, f) {
@@ -612,6 +638,7 @@ export function createTaxesModule(deps) {
       case "college": return has(f.students);
       case "rentals": return has(f.rentals) || has(f.k1s);
       case "other": return has(f.gambling) || has(f.cancelledDebt) || has(f.adoptions) || has(f.homeSale);
+      case "carried": return anyCarryover(lastYearCarryovers(lastYearFacts?.facts)) || anyCarryover(f.carryoversOut) || has(f.carryovers) || has(f.capitalLossCarryover) || has(f.iraBasis) || Object.values(f.ira || {}).some((x) => x?.backdoor);
       default: return false;
     }
   }
@@ -629,7 +656,7 @@ export function createTaxesModule(deps) {
     if (showAllSections) return html;
     const hiddenTitles = new Set();
     for (const [key, , titles] of LIFE_EVENTS) if (!eventOn(key, f)) titles.forEach((t) => hiddenTitles.add(t));
-    if (!(has(f.amtItems) || has(f.foreignIncome) || has(f.carryovers) || has(f.basisAdjustment))) hiddenTitles.add("Less common");
+    if (!(has(f.amtItems) || has(f.foreignIncome) || has(f.basisAdjustment))) hiddenTitles.add("Less common");
     return html.replace(/<section class="tax-section">\s*<h3 class="tax-h">([^<]+)<\/h3>[\s\S]*?<\/section>/g, (m, title) => (hiddenTitles.has(title.replace(/&amp;/g, "&")) ? "" : m));
   }
 
@@ -690,9 +717,19 @@ export function createTaxesModule(deps) {
     if (!dialog) return;
     const est = estimate();
     financeCache = est.totals;
+    carriedCache = carriedIn(row.facts || {}, lastYearFacts?.facts || null).facts;
+    keepCarryovers(est);
     dialog.querySelector(".tax-body").innerHTML = `${filingHtml()}${estimateHtml(est)}${tipsHtml(est)}${planningHtml(est)}${reviewHtml()}${filingTimeHtml(est)}${ipPinHtml()}${waitingHtml()}${numbersHtml(est)}
       <p class="tax-foot">An estimate from what's here, for ${year}. Liv prepares returns; it isn't tax advice.</p>`;
     onChanged?.();
+  }
+
+  // What this year carries to next, saved on the row so next year can read it.
+  function keepCarryovers(est) {
+    const out = carryoversFrom(est.result?.chosen);
+    if (!out || JSON.stringify(out) === JSON.stringify(row.facts?.carryoversOut || null)) return;
+    row = { ...row, facts: { ...(row.facts || {}), carryoversOut: out } };
+    scheduleSave();
   }
 
   // Only the estimate redraws while typing, so the box being typed in keeps its focus.
@@ -700,9 +737,12 @@ export function createTaxesModule(deps) {
     const el = dialog?.querySelector(".tax-estimate");
     if (!el) return;
     const est = estimate();
+    keepCarryovers(est);
     el.outerHTML = estimateHtml(est);
     // Tips follow the numbers too (they sit right under the estimate, no inputs inside).
     dialog.querySelector(".tax-tips")?.remove();
+    const carries = dialog.querySelector(".tax-carries");
+    if (carries) carries.outerHTML = carriesHtml();
     dialog.querySelector(".tax-estimate")?.insertAdjacentHTML("afterend", tipsHtml(est));
     onChanged?.();
   }
@@ -766,7 +806,8 @@ export function createTaxesModule(deps) {
     if (t.closest("[data-tax-show-all]")) { showAllSections = !showAllSections; render(); return; }
     if (t.closest("[data-tax-filed]")) {
       const one = estimate().result?.chosen;
-      const snap = one?.federal ? snapshotOf(one, { status: row.filing_status }) : null;
+      const snap = snapshotOf(one, { status: row.filing_status === "undecided" ? estimate().statusFor : row.filing_status });
+      if (snap) snap.carryovers = carryoversFrom(one);
       if (snap) { row = { ...row, facts: { ...(row.facts || {}), filed: snap } }; scheduleSave(); render(); }
       return;
     }

@@ -37,15 +37,23 @@ const LINE_KEYS = {
 };
 
 // The lines kept when a return is marked filed. `one` is computeOne's result.
+// Separate returns (computeSeparate's { taxpayer, spouse }) are kept as their sums.
 export function snapshotOf(one, { status, date = new Date() } = {}) {
-  if (!one?.federal?.result || !one?.minnesota?.result) return null;
   const take = (r, keys) => Object.fromEntries(keys.map((k) => { const v = r.value(k); return [k, typeof v === "number" ? v : null]; }));
-  return { status, date: date.toISOString().slice(0, 10), federal: take(one.federal.result, LINE_KEYS.federal), minnesota: take(one.minnesota.result, LINE_KEYS.minnesota) };
+  const base = { status, date: date.toISOString().slice(0, 10) };
+  if (one?.taxpayer && one?.spouse) {
+    const a = snapshotOf(one.taxpayer, { status, date }); const b = snapshotOf(one.spouse, { status, date });
+    if (!a || !b) return null;
+    const add = (x, y) => Object.fromEntries(Object.keys(x).map((k) => [k, x[k] == null || y[k] == null ? null : Math.round((x[k] + y[k]) * 100) / 100]));
+    return { ...base, federal: add(a.federal, b.federal), minnesota: add(a.minnesota, b.minnesota), separate: { taxpayer: a, spouse: b } };
+  }
+  if (!one?.federal?.result || !one?.minnesota?.result) return null;
+  return { ...base, federal: take(one.federal.result, LINE_KEYS.federal), minnesota: take(one.minnesota.result, LINE_KEYS.minnesota) };
 }
 
 // Change since filing, per return; positive = more back. Null when nothing filed.
 export function amendedDifference(snapshot, one) {
-  if (!snapshot || !one?.federal?.result) return null;
+  if (!snapshot || !(one?.federal?.result || one?.taxpayer?.federal?.result)) return null;
   const now = snapshotOf(one, { status: snapshot.status });
   if (!now) return null;
   const net = (x) => (x.refund ?? 0) - (x.owed ?? 0);
