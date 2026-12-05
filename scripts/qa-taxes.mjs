@@ -151,6 +151,17 @@ async function run(browser, { width, height, dark }) {
   check(/Depreciation for 2026: \$3,000/.test(await page.textContent(".tax-dep")), "a $3,000 laptop is written off this year (bonus)");
   await page.selectOption('[data-tax-path="assets.0.method"]', "macrs"); await page.waitForTimeout(120);
   check(/Depreciation for 2026: \$429/.test(await page.textContent(".tax-dep")), "over its life: 14.29% the first year (7-year equipment)");
+  // A farm with a hired worker (Form 943), and a nanny (Schedule H).
+  await ev("farm");
+  await add("farms"); await type("farms.0.name", "Home place"); await type("farms.0.raised", 50000);
+  await add("farms.0.workers"); await type("farms.0.workers.0.name", "Sam"); await type("farms.0.workers.0.wages", 3000);
+  check(/Form 943 for Home place: wages \$3,000; Social Security and Medicare \$230/.test(await page.textContent(".tax-farm-sum")), "farm worker's payroll taxes shown");
+  check(Boolean(await page.$('[data-tax-path="assets.0.activity"] option[value="farm:0"]')), "the farm can own equipment");
+  await ev("household");
+  await add("householdEmployees"); await type("householdEmployees.0.name", "Nanny"); await type("householdEmployees.0.wages", 20000);
+  check(/Schedule H: Social Security and Medicare \$3,060/.test(await page.textContent(".tax-hh-sum")), "nanny taxes on Schedule H shown");
+  await page.click('[data-tax-remove="householdEmployees.0"]'); await page.waitForTimeout(60);
+  await page.click('[data-tax-remove="farms.0"]'); await page.waitForTimeout(60);
   await page.click('[data-tax-remove="assets.0"]'); await page.waitForTimeout(60);
   await page.click('[data-tax-remove="businesses.0"]'); await page.waitForTimeout(60);
   const noSide2 = await page.evaluate(() => { const d = document.querySelector(".taxes-dialog"); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1; });

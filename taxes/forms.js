@@ -75,6 +75,7 @@ export function federalForms(result) {
     L("3", "Business income (Schedule C)", v("businessIncome")),
     L("4", "Other gains or (losses) (Form 4797)", v("otherGains")),
     L("5", "Rental, partnerships, S corps (Schedule E)", v("scheduleEIncome")),
+    L("6", "Farm income or (loss) (Schedule F)", v("farmIncome")),
     L("7", "Unemployment", v("unemploymentTotal")),
     L("8b", "Gambling winnings", v("gamblingWinnings")),
     L("8c", "Canceled debt", v("cancelledDebtIncome")),
@@ -96,6 +97,7 @@ export function federalForms(result) {
     L("2", "Alternative minimum tax (Form 6251)", v("amt")),
     L("4", "Self-employment tax (Schedule SE)", v("seTax")),
     L("8", "Additional tax on early distributions", v("earlyDistributionTax")),
+    L("9", "Household employment taxes (Schedule H)", num(raw("householdTax")?.total)),
     L("11", "Additional Medicare tax (Form 8959)", v("additionalMedicare")),
     L("12", "Net investment income tax (Form 8960)", v("niit")),
     L("17c", "HSA additional tax", v("hsaExtraTax")),
@@ -139,6 +141,19 @@ export function federalForms(result) {
       L("31", "Net profit or (loss)", c.profit, true),
     ]));
   }
+  for (const [i, c] of (raw("scheduleFs") || []).entries()) {
+    const pay = (raw("farmPayroll") || [])[i] || {};
+    out.push(form(`Schedule F${i ? ` (${i + 1})` : ""}`, `Schedule F — ${c.b?.name || "Farm"}`, [
+      L("9", "Gross income", c.gross, true),
+      L("12", "Conservation expenses", c.conservation),
+      L("22", "Employee benefit / labor hired (incl. workers)", num((c.b?.labor || 0) + (pay.wages || 0))),
+      L("29", "Payroll taxes (employer share)", num((pay.employerFica || 0) + (pay.futa || 0))),
+      L("34", "Net farm profit or (loss)", c.profit, true),
+    ]));
+    if (pay.wages) out.push(form(`943${i ? ` (${i + 1})` : ""}`, `Form 943 — Farm employees (${c.b?.name || "farm"}, filed by the business)`, [L("2", "Wages subject to Social Security and Medicare", pay.ficaWages, true), L("employer", "Employer share", pay.employerFica, true), L("withheld", "Withheld from workers", pay.withholdFica, true)]));
+  }
+  const hh = raw("householdTax");
+  if (hh?.total) out.push(form("Schedule H", "Schedule H — Household employment taxes", [L("1", "Cash wages subject to Social Security and Medicare", hh.ficaWages, true), L("8a", "Social Security and Medicare tax", hh.fica, true), L("7", "Federal income tax withheld", hh.withheld), L("16", "FUTA tax", hh.futa), L("26", "Total household employment taxes", hh.total, true)]));
   for (const [who, p] of Object.entries(raw("selfEmploymentByPerson") || {})) {
     if (!p.seTax) continue;
     out.push(form(`Schedule SE${who === "spouse" ? " (spouse)" : ""}`, "Schedule SE — Self-employment tax", [
