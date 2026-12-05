@@ -31,6 +31,7 @@ import { payingDuringYear } from "./estimates.js";
 import { returnForms } from "./forms.js";
 import { paymentByStatus } from "./loans.js";
 import { planning } from "./planning.js";
+import { checkFiledReturn } from "./check-past.js";
 import { deadlines, extensionAdvice, snapshotOf, amendedDifference, checks } from "./filing.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
 import { maskText, hasUnmasked } from "./mask.js";
@@ -556,6 +557,13 @@ export function createTaxesModule(deps) {
     <section class="tax-section">
       <h3 class="tax-h">Past returns</h3>
       ${imported ? `<div class="tax-card"><p class="tax-note"><b>${esc(String(imported.reading.taxYear || "Past"))} return read.</b> Income ${esc(money(imported.reading.lines.agi))}; federal ${esc(imported.reading.lines.refund ? `${money(imported.reading.lines.refund)} back` : `${money(imported.reading.lines.owed)} owed`)}. Liv will expect forms from ${esc(String(expectedFromReturn(imported.reading).length))} payers.</p>
+        ${(() => {
+          const chk = checkFiledReturn(imported.reading);
+          if (!chk) return "";
+          const say = (part, label) => (!part || part.gap == null ? "" : Math.abs(part.gap) <= 2 ? `${label} tax matches (${money(part.filed)})` : `${label} tax: filed ${money(part.filed)}, Liv figures ${money(part.expected)} — check the reading or something unusual on the return`);
+          const bits = [say(chk.federal, "Federal"), say(chk.minnesota, "Minnesota")].filter(Boolean);
+          return bits.length ? `<p class="tax-note">Liv's check of the ${esc(String(chk.year))} return: ${esc(bits.join("; "))}.</p>` : "";
+        })()}
         ${keepInSafe ? `<button type="button" class="secondary-btn tax-add" data-tax-safe>Keep the PDF in the Safe</button>` : ""}</div>` : ""}
       <label class="secondary-btn tax-add tax-file">Import a past return<input type="file" accept="application/pdf,image/*" data-tax-import hidden></label>
     </section>
