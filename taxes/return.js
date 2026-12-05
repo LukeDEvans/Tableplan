@@ -82,6 +82,11 @@ export function splitInputs(h, who, allocation = {}) {
   for (const [k, part] of [["cropInsurance", farmPart], ["conservation", farmPart], ["section179", workPart], ["qbiLoss", workPart]]) {
     if (part != null && h.carryovers?.[k]) out.carryovers[k] = round2(h.carryovers[k] * part);
   }
+  // §1231 losses from earlier years go with the business or farm property too.
+  if ((h.carryovers?.section1231Losses || []).length) {
+    const part = workPart ?? share("carryovers");
+    out.carryovers.section1231Losses = h.carryovers.section1231Losses.map((x) => ({ ...x, amount: round2(x.amount * part) }));
+  }
   // IRA basis belongs to one person.
   out.iraBasis = { taxpayer: h.iraBasis?.[who] || {} };
   out.foreignTaxPaid = round2((h.foreignTaxPaid || 0) * share("foreignTaxPaid"));

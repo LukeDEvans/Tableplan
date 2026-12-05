@@ -69,6 +69,22 @@ export function capitalGainsFrom(f = {}) {
   return { shortTerm: r2(st), longTerm: r2(lt), carryoverShort: num(co.shortTerm) || 0, carryoverLong: num(co.longTerm) || 0, marketDiscount: r2(marketDiscount) };
 }
 
+// A farm's co-op distributions, §199A(g) deduction and program payments: typed, or the
+// forms Liv read for that person (on their first farm).
+function farmFormTotals(f, fm, i, all, sources) {
+  const owner = fm.owner || "taxpayer";
+  const first = all.findIndex((x) => (x.owner || "taxpayer") === owner) === i;
+  const forms = first ? Object.values(f.farmForms || {}).filter((x) => (x.owner || "taxpayer") === owner) : [];
+  const out = {};
+  for (const k of ["coop", "coopDeduction", "agPayments"]) {
+    if (has(fm[k])) { out[k] = num(fm[k]) || 0; continue; }
+    const total = Math.round(forms.reduce((t, x) => t + (Number(x[k]) || 0), 0) * 100) / 100;
+    out[k] = total;
+    if (total) sources[`farms.${i}.${k}`] = "read";
+  }
+  return out;
+}
+
 // Whose an asset is: the business, farm or rental it's used in.
 function activityOwner(f, activity) {
   const [kind, i] = String(activity || "business:0").split(":");
@@ -159,12 +175,20 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       wagesPaid: num(b.wagesPaid) || 0, sstb: Boolean(b.sstb),
     })),
     // Schedule F (taxes/rules/federal-2026.js has the shape).
-    farms: (f.farms || []).map((fm) => ({
+    farms: (f.farms || []).map((fm, i, all) => ({
       owner: fm.owner || "taxpayer", name: fm.name || "",
-      ...Object.fromEntries(["resaleSales", "resaleCost", "raised", "coop", "agPayments", "ccc", "cropInsurance", "cropDeferred", "customHire", "other", "expenses", "conservation", "labor", "milesH1", "milesH2", "healthPremiums"].map((k) => [k, num(fm[k]) || 0])),
+      // 1099-PATR / CCC-1099-G read by Liv land on that person's first farm unless typed.
+      ...farmFormTotals(f, fm, i, all, sources),
+      ...Object.fromEntries(["resaleSales", "resaleCost", "raised", "ccc", "cropInsurance", "cropDeferred", "customHire", "other", "expenses", "conservation", "labor", "milesH1", "milesH2", "healthPremiums"].map((k) => [k, num(fm[k]) || 0])),
       employerPlan: Boolean(fm.employerPlan), optionalSE: Boolean(fm.optionalSE), futa: Boolean(fm.futa),
       workers: (fm.workers || []).map((w) => ({ name: w.name || "", wages: num(w.wages) || 0, ownChildUnder18: w.relation === "child18", ownChildUnder21: w.relation === "child18" || w.relation === "child21", spouse: w.relation === "spouse" })),
     })),
+    // Schedule J base years (taxable income from the 2023–2025 returns), all three or none.
+    // (saved as y2023… — a number as a key would make the saved path an array)
+    farmAveraging: (() => {
+      const base = Object.fromEntries(Object.entries(f.farmAveraging || {}).filter(([k, v]) => /^y\d{4}$/.test(k) && has(v)).map(([k, v]) => [Number(k.slice(1)), num(v)]));
+      return Object.keys(base).length >= 3 ? { base } : null;
+    })(),
     householdEmployees: (f.householdEmployees || []).map((e) => ({ name: e.name || "", wages: num(e.wages) || 0, withheld: num(e.withheld) || 0, exempt: ["spouse", "child", "parent", "under18"].includes(e.exempt) ? e.exempt : "" })),
     householdFutaQuarter: f.householdFutaQuarter == null ? null : Boolean(f.householdFutaQuarter),
     // Things a business, farm or rental depreciates (taxes/depreciation.js).
@@ -210,7 +234,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     })),
     amtItems: { iso: num(f.amtItems?.iso) || 0, privateBonds: num(f.amtItems?.privateBonds) || 0, other: num(f.amtItems?.other) || 0 },
     foreignIncome: has(f.foreignIncome) ? num(f.foreignIncome) : null,
-    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0, section179: num(f.carryovers?.section179) || 0, qbiLoss: num(f.carryovers?.qbiLoss) || 0, cropInsurance: num(f.carryovers?.cropInsurance) || 0, conservation: num(f.carryovers?.conservation) || 0 },
+    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0, section179: num(f.carryovers?.section179) || 0, qbiLoss: num(f.carryovers?.qbiLoss) || 0, section1231Losses: (f.carryovers?.section1231Losses || []).filter((x) => Number(x?.year) && Number(x?.amount) > 0).map((x) => ({ year: Number(x.year), amount: Number(x.amount) })), cropInsurance: num(f.carryovers?.cropInsurance) || 0, conservation: num(f.carryovers?.conservation) || 0 },
     // Form 8606: after-tax money already in traditional IRAs, and their Dec 31 value.
     iraBasis: Object.fromEntries(["taxpayer", "spouse"].map((o) => [o, { prior: num(f.iraBasis?.[o]?.prior) || 0, yearEndValue: num(f.iraBasis?.[o]?.yearEndValue) || 0 }])),
     students: (f.students || []).filter((x) => x && (num(x.expenses) || 0) > 0).map((x) => ({
@@ -306,11 +330,9 @@ export const NOT_COVERED_TEXT = Object.freeze({
   fiduciaryReturn: "An estate or trust files its own return (Form 1041) — Liv prepares yours, and reads the K-1 it gives you",
   foreignEarned: "Pay for work done abroad — the foreign earned income exclusion (Form 2555) or credit",
   scheduleJ: "Farm income averaging (Schedule J) may lower tax in a strong farm year — needs your 2023–2025 taxable incomes",
-  coopQbi: "Co-op patronage: the business income deduction is reduced for payments from a co-op (§199A(g))",
   farmLoss: "A farm loss can be carried back 2 years instead of forward (farming loss election)",
   midQuarter: "Over 40% of this year's equipment was bought in October–December — the mid-quarter convention applies (Liv used half-year)",
   section179DollarLimit: "Equipment expensing (§179) over the $2,560,000 limit",
-  section1231Lookback: "Gain on selling business property: if you had business-property losses in the last 5 years, part of it is ordinary (Form 4797 line 8)",
   excessBusinessLoss: "Business losses over $256,000 ($512,000 jointly) — the rest carries as a net operating loss",
   iraNondeductibleSameYear: "An IRA contribution that isn't fully deductible and money taken out the same year — mark the after-tax part (Form 8606)", amtCreditCarryover: "Minimum tax credit carried over (Form 8801)", foreignTaxCarryover: "Foreign tax credit carried over",
   mnAmt: "Minnesota alternative minimum tax (Schedule M1MT)",

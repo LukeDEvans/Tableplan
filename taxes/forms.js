@@ -52,7 +52,7 @@ export function federalForms(result) {
     L("13a", "Qualified business income deduction", v("qbiDeduction")),
     L("13b", "Schedule 1-A deductions", v("schedule1A")),
     L("15", "Taxable income", v("taxableIncome"), true),
-    L("16", "Tax", v("incomeTax"), true),
+    L("16", "Tax", v("line16Tax"), true),
     L("17", "Schedule 2, line 3", num((v("amt") || 0) + (v("excessAdvancePtc") || 0))),
     L("19", "Child tax credit / credit for other dependents", num(stack.ctc)),
     L("20", "Schedule 3, line 8", num((stack.ftc || 0) + (stack.care || 0) + (stack.education || 0) + (stack.savers || 0) + (stack.adoption || 0))),
@@ -152,6 +152,13 @@ export function federalForms(result) {
     ]));
     if (pay.wages) out.push(form(`943${i ? ` (${i + 1})` : ""}`, `Form 943 — Farm employees (${c.b?.name || "farm"}, filed by the business)`, [L("2", "Wages subject to Social Security and Medicare", pay.ficaWages, true), L("employer", "Employer share", pay.employerFica, true), L("withheld", "Withheld from workers", pay.withholdFica, true)]));
   }
+  const sj = raw("scheduleJ");
+  if (sj?.saving > 0) out.push(form("Schedule J", "Schedule J — Farm income averaging", [
+    L("2a", "Elected farm income", sj.elected, true),
+    ...(sj.base || []).map((b, i) => L(["5", "9", "13"][i], `${b.year}: tax with a third added`, b.after)),
+    L("22", "Tax with averaging", sj.tax, true),
+    L("saving", "Saving over the normal tax", sj.saving),
+  ]));
   const hh = raw("householdTax");
   if (hh?.total) out.push(form("Schedule H", "Schedule H — Household employment taxes", [L("1", "Cash wages subject to Social Security and Medicare", hh.ficaWages, true), L("8a", "Social Security and Medicare tax", hh.fica, true), L("7", "Federal income tax withheld", hh.withheld), L("16", "FUTA tax", hh.futa), L("26", "Total household employment taxes", hh.total, true)]));
   for (const [who, p] of Object.entries(raw("selfEmploymentByPerson") || {})) {

@@ -313,8 +313,9 @@ export function createTaxesModule(deps) {
     const fromFinance = sources[path] === "finance";
     // Carried from last year's return: shown as the placeholder until someone types.
     const fromLast = v == null && sources[path] === "lastYear";
-    const ph = fromFinance ? sourcesValue(path) : fromLast ? getPath(carriedCache, path) : "";
-    return `<label class="tax-field"><span>${esc(label)}${fromFinance ? ` <em class="tax-src">from Finance</em>` : fromLast ? ` <em class="tax-src">from ${year - 1}</em>` : ""}</span>
+    const fromForm = v == null && sources[path] === "read";
+    const ph = fromFinance ? sourcesValue(path) : fromLast ? getPath(carriedCache, path) : fromForm ? getPath(lastInputs || {}, path) : "";
+    return `<label class="tax-field"><span>${esc(label)}${fromFinance ? ` <em class="tax-src">from Finance</em>` : fromLast ? ` <em class="tax-src">from ${year - 1}</em>` : fromForm ? ` <em class="tax-src">read by Liv</em>` : ""}</span>
       <input type="${type === "text" ? "text" : type === "date" ? "date" : "number"}" inputmode="${type === "text" || type === "date" ? "text" : "decimal"}" data-tax-path="${esc(path)}" value="${v == null ? "" : esc(String(v))}" placeholder="${ph == null ? "" : esc(String(ph))}"></label>`;
   };
   let carriedCache = {};
@@ -471,7 +472,7 @@ export function createTaxesModule(deps) {
       </div>`).join("")}
       <button type="button" class="secondary-btn tax-add" data-tax-add="businesses">Add a business</button>
     </section>
-    ${farmsHtml(f, married, owners)}
+    ${farmsHtml(f, married, owners, sources)}
     ${assetsHtml(f, married)}
     ${householdHtml(f)}
     ${foreignHtml(f, married)}
@@ -620,7 +621,7 @@ export function createTaxesModule(deps) {
     </section>`;
   }
   // Farming (Schedule F), with the people paid to work on the farm (Form 943).
-  function farmsHtml(f, married, owners) {
+  function farmsHtml(f, married, owners, sources = {}) {
     const rel = [["", "Not family"], ["spouse", "Your spouse"], ["child18", "Your child under 18"], ["child21", "Your child 18–20"]];
     return `<section class="tax-section">
       <h3 class="tax-h">Farm</h3>
@@ -628,8 +629,9 @@ export function createTaxesModule(deps) {
         <div class="tax-card-head">${field(`farms.${i}.name`, "Farm (Schedule F)", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="farms.${i}" aria-label="Remove">×</button></div>
         ${fm.fromLastYear ? `<em class="tax-src">from ${year - 1}</em>` : ""}
         ${married ? select(`farms.${i}.owner`, "Whose", owners, "taxpayer") : ""}
-        <div class="tax-two">${field(`farms.${i}.raised`, "Sales of crops and livestock you raised")}${field(`farms.${i}.coop`, "Co-op distributions (1099-PATR)")}</div>
-        <div class="tax-two">${field(`farms.${i}.agPayments`, "Government program payments (CCC-1099-G)")}${field(`farms.${i}.customHire`, "Custom hire and machine work")}</div>
+        <div class="tax-two">${field(`farms.${i}.raised`, "Sales of crops and livestock you raised", { sources })}${field(`farms.${i}.coop`, "Co-op distributions (1099-PATR)", { sources })}</div>
+        <div class="tax-two">${field(`farms.${i}.agPayments`, "Government program payments (CCC-1099-G)", { sources })}${field(`farms.${i}.coopDeduction`, "Co-op's §199A(g) deduction (1099-PATR box 6)", { sources })}</div>
+        ${field(`farms.${i}.customHire`, "Custom hire and machine work")}
         <div class="tax-two">${field(`farms.${i}.resaleSales`, "Sales of livestock bought to resell")}${field(`farms.${i}.resaleCost`, "What that livestock cost")}</div>
         <div class="tax-two">${field(`farms.${i}.cropInsurance`, "Crop insurance received")}${field(`farms.${i}.cropDeferred`, "Of that, put off to next year")}</div>
         <div class="tax-two">${field(`farms.${i}.ccc`, "CCC loans counted as income")}${field(`farms.${i}.other`, "Other farm income (incl. fuel tax credit)")}</div>
@@ -645,6 +647,8 @@ export function createTaxesModule(deps) {
         ${(fm.workers || []).length ? check(`farms.${i}.futa`, "Paid $20,000+ in farm wages in a calendar quarter") : ""}
       </div>`).join("")}
       <button type="button" class="secondary-btn tax-add" data-tax-add="farms">Add a farm</button>
+      ${(f.farms || []).length ? `<h4 class="tax-card-title">Farm income averaging (Schedule J)</h4>
+        <div class="tax-two">${[year - 3, year - 2, year - 1].map((y) => field(`farmAveraging.y${y}`, `Taxable income on your ${y} return (line 15)`)).join("")}</div>` : ""}
       ${farmSumHtml()}
     </section>`;
   }
@@ -660,6 +664,9 @@ export function createTaxesModule(deps) {
       if (p?.wages) parts.push(`Form 943 for ${x.b?.name || "the farm"}: wages ${money(p.wages)}; Social Security and Medicare ${money(p.employerFica)} from you and ${money(p.withholdFica)} withheld from the workers${p.futa ? `; FUTA (Form 940) ${money(p.futa)}` : ""}. W-2s and Form 943 by January 31.`);
     });
     for (const [o, p] of Object.entries(se)) if (p.optionalUsed) parts.push(`${o === "spouse" ? "Spouse" : "You"}: the farm optional method counts ${money(p.optional)} for Social Security (self-employment tax ${money(p.seTax)}).`);
+    const sj = c ? safe(() => c.value("scheduleJ"), null) : null;
+    if (sj?.saving > 0) parts.push(`Farm income averaging (Schedule J): spreading ${money(sj.elected)} of farm income over ${year - 3}–${year - 1} saves ${money(sj.saving)}. It's in the federal number above.`);
+    else if (sj && fs.some((x) => x.profit > 0)) parts.push("Farm income averaging doesn't save anything this year.");
     const pays = lastPaying;
     if (pays?.farmer) parts.push(`Two-thirds of your income is from farming: one estimated payment by January 15 covers the year — or file and pay everything by March 1 and owe no penalty.`);
     return `<div class="tax-farm-sum">${parts.map((x) => `<p class="tax-note">${esc(x)}</p>`).join("")}</div>`;

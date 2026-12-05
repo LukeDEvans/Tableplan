@@ -22,6 +22,7 @@ export const TAX_FORMS = Object.freeze([
   { id: "1099-B", label: "1099-B (sales of investments)", strong: [/\b1099[\s-]*b\b/i, /\bproceeds from broker\b/i] },
   { id: "1099-R", label: "1099-R (retirement distributions)", strong: [/\b1099[\s-]*r\b/i, /\bdistributions from pensions\b/i] },
   { id: "1099-NEC", label: "1099-NEC (contract income)", strong: [/\b1099[\s-]*nec\b/i, /\bnonemployee compensation\b/i] },
+  { id: "1099-PATR", label: "1099-PATR (co-op distributions)", strong: [/\b1099[\s-]*patr\b/i, /\bdistributions received from cooperatives\b/i] },
   { id: "1099-MISC", label: "1099-MISC", strong: [/\b1099[\s-]*misc\b/i] },
   { id: "1099-C", label: "1099-C (canceled debt)", strong: [/\b1099[\s-]*c\b/i, /\bcancellation of debt\b/i] },
   { id: "1099-K", label: "1099-K (payment apps)", strong: [/\b1099[\s-]*k\b/i, /\bpayment card and third party network\b/i] },

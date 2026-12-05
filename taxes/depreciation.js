@@ -16,8 +16,11 @@
 // Cars ≤ 6,000 lb: the §280F caps (Rev. Proc. 2026-15) — $20,300 first year with bonus
 // ($12,300 without), then $19,800, $11,900, $7,160 — times business use; 50% business use
 // or less → straight line over 5 years, no bonus or §179 (listed property).
-// Not done (flagged): the mid-quarter convention, §179 recapture when business use drops,
-// the 5-year §1231 loss look-back, like-kind exchanges.
+// Mid-quarter convention: when more than 40% of a year's (non-building) basis after §179
+// is placed in service in October–December, everything placed that year uses the
+// mid-quarter percentages (Pub. 946 tables A-2–A-5), figured here the way those tables
+// are built (declining balance switching to straight line, from the middle of the quarter).
+// Not done (flagged): §179 recapture when business use drops, like-kind exchanges.
 
 export const P = Object.freeze({
   section179: { limit: 2560000, phaseStart: 4090000, suvCap: 32000 },
@@ -38,6 +41,27 @@ const TABLES = {
   // Straight line, half-year, 5 years (ADS for cars used 50% or less for business).
   "sl5": [10, 20, 20, 20, 20, 10],
 };
+
+// Declining balance (factor 2 or 1.5) switching to straight line, starting at the middle
+// of quarter q (1–4) → percent of basis per year, as Pub. 946 tables A-2 to A-5.
+export function midQuarterPercents(life, quarter) {
+  const n = Number(life);
+  const factor = n >= 15 ? 1.5 : 2;
+  const rate = factor / n;
+  const first = (12 - (quarter - 0.5) * 3) / 12;   // share of the first year in service
+  const out = [];
+  let left = 1; let used = 0;
+  for (let i = 0; left > 1e-9 && i <= n; i++) {
+    const portion = i === 0 ? first : 1;
+    const remainingLife = n - used;
+    const db = left * rate * portion;
+    const sl = remainingLife > 0 ? left * Math.min(1, portion / remainingLife) : left;
+    const amt = Math.min(left, Math.max(db, sl));
+    out.push(Math.round(amt * 10000) / 100);
+    left -= amt; used += portion;
+  }
+  return out;
+}
 
 // What a thing is → its recovery period. `real` = mid-month straight line, no bonus.
 export const CLASSES = Object.freeze({
@@ -76,7 +100,7 @@ export const businessBasis = (a) => r2((Number(a.cost) || 0) * Math.min(100, Mat
 
 // A whole schedule: { [year]: { s179, bonus, regular, total } } from the year placed to
 // the last year (or the year sold).
-export function schedule(a) {
+export function schedule(a, { midQuarter = false } = {}) {
   const cls = CLASSES[a.kind] || CLASSES.equipment;
   const start = yearOf(a.placed);
   const basis = businessBasis(a);
@@ -120,12 +144,14 @@ export function schedule(a) {
     const b = rest * bonusRate(a.placed);
     put(start, "bonus", b); rest -= b;
   }
-  const table = TABLES[cls.life];
+  const quarter = Math.ceil(monthOf(a.placed) / 3);
+  const table = midQuarter ? midQuarterPercents(cls.life, quarter) : TABLES[cls.life];
   for (let i = 0; i < table.length && rest > 0; i++) {
     const y = start + i;
     let amt = rest * table[i] / 100;
-    // The year it's sold gets half a year (none if sold the year it was placed).
-    if (soldYear && y === soldYear) amt = y === start ? 0 : amt / 2;
+    // The year it's sold: half a year (half-year convention) or up to the middle of the
+    // quarter it's sold in (mid-quarter); nothing if sold the year it was placed.
+    if (soldYear && y === soldYear) amt = y === start ? 0 : midQuarter ? amt * (Math.ceil(monthOf(a.sold.date) / 3) - 0.5) * 3 / 12 : amt / 2;
     put(y, "regular", amt);
     if (soldYear && y >= soldYear) break;
   }
@@ -170,6 +196,9 @@ const sumThrough = (sch, year) => Object.entries(sch).filter(([y]) => Number(y) 
 // One year for every asset → what the return needs.
 export function depreciationFor(assets = [], year) {
   const byActivity = {};
+  // Years where the mid-quarter convention applies (decided by everything placed that year).
+  const mqYears = new Set();
+  for (const a of assets || []) { const y = yearOf(a?.placed); if (y && !mqYears.has(y) && midQuarter(assets, y)) mqYears.add(y); }
   let s179 = 0; let bonus = 0; let regular = 0; let placedCost = 0;
   const sales = [];
   const rows = [];
@@ -180,7 +209,7 @@ export function depreciationFor(assets = [], year) {
     if (start > year || (soldYear && soldYear < year)) continue;
     // §179 isn't allowed for rental buildings or property used in a rental (lodging):
     // there it falls back to bonus.
-    const sch = schedule(String(a.activity || "").startsWith("rental:") && a.method === "179" ? { ...a, method: "bonus" } : a);
+    const sch = schedule(String(a.activity || "").startsWith("rental:") && a.method === "179" ? { ...a, method: "bonus" } : a, { midQuarter: mqYears.has(start) });
     const e = sch[year] || { s179: 0, bonus: 0, regular: 0, total: 0 };
     const cls = CLASSES[a.kind] || CLASSES.equipment;
     if (start === year && !cls.real) placedCost += businessBasis(a);
@@ -219,7 +248,7 @@ export function depreciationFor(assets = [], year) {
     byActivity, rows, sales,
     section179Elected: r2(Math.min(s179, dollarLimit)), section179OverDollarLimit: r2(Math.max(0, s179 - dollarLimit)),
     bonus: r2(bonus), regular: r2(regular),
-    midQuarterRisk: midQuarter(assets, year),
+    midQuarter: mqYears.has(year),
   };
 }
 
@@ -236,21 +265,38 @@ function midQuarter(assets, year) {
 }
 
 // Net §1231 and the 4797 split: a net §1231 gain is long-term capital gain; a net loss is ordinary.
-export function salesSummary(sales = []) {
+// lookback: [{ year, amount }] — net §1231 losses from the 5 years before `year` not yet
+// "recaptured"; a net §1231 gain is ordinary up to them (Form 4797 line 8), oldest first.
+export function salesSummary(sales = [], { year = null, lookback = [] } = {}) {
   const ordinary = sales.reduce((t, s) => t + s.ordinary, 0);
   const net1231 = sales.reduce((t, s) => t + s.section1231, 0);
-  const unrecaptured1250 = net1231 > 0 ? Math.min(net1231, sales.reduce((t, s) => t + s.unrecaptured1250, 0)) : 0;
+  const prior = (lookback || []).filter((l) => year == null || (l.year >= year - 5 && l.year < year)).sort((a, b) => a.year - b.year);
+  let recaptured = 0;
+  const lossesLeft = [];
+  let gainLeft = Math.max(0, net1231);
+  for (const l of prior) {
+    const use = Math.min(gainLeft, Math.max(0, Number(l.amount) || 0));
+    recaptured += use; gainLeft -= use;
+    const rest = r2((Number(l.amount) || 0) - use);
+    if (rest > 0 && (year == null || l.year >= year - 4)) lossesLeft.push({ year: l.year, amount: rest });
+  }
+  if (net1231 < 0 && year != null) lossesLeft.push({ year, amount: r2(-net1231) });
+  const longTerm = Math.max(0, net1231) - recaptured;
+  // Unrecaptured §1250 gain can't be more than what stays long-term.
+  const unrecaptured1250 = longTerm > 0 ? Math.min(longTerm, sales.reduce((t, s) => t + s.unrecaptured1250, 0)) : 0;
   // Gains from a business or farm you work in aren't investment income (NIIT); rentals are.
   // Only the long-term (§1231) part reaches investment income through Schedule D; take
   // back the share of it that came from a business or farm you work in.
   const pos = sales.reduce((t, s) => t + Math.max(0, s.section1231), 0);
   const activePos = sales.filter((s) => !s.rental).reduce((t, s) => t + Math.max(0, s.section1231), 0);
-  const active = net1231 > 0 && pos > 0 ? net1231 * activePos / pos : 0;
+  const active = longTerm > 0 && pos > 0 ? longTerm * activePos / pos : 0;
   return {
-    ordinary: r2(ordinary + (net1231 < 0 ? net1231 : 0)),   // Form 4797 line 18 → Schedule 1 line 4
-    longTerm: r2(Math.max(0, net1231)),                    // → Schedule D line 11
+    ordinary: r2(ordinary + (net1231 < 0 ? net1231 : 0) + recaptured),   // Form 4797 line 18 → Schedule 1 line 4
+    longTerm: r2(longTerm),                                               // → Schedule D line 11
+    recaptured1231: r2(recaptured),                                       // Form 4797 line 8
     unrecaptured1250: r2(unrecaptured1250),
     activeGain: r2(active),
+    lossesLeft,
   };
 }
 
