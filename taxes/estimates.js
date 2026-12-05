@@ -109,10 +109,10 @@ export function payingDuringYear(one, { prior = null, filingStatus = "mfj", toda
   if (!f || !m) return null;
   const v = (r, id) => { const x = r.value(id); return typeof x === "number" ? x : 0; };
   // Form 2210 line 1–3: tax after credits plus other taxes, less refundable credits.
-  const fedTax = v(f, "totalTax") - v(f, "earnedIncomeCredit") - v(f, "additionalChildCredit") - v(f, "aotcRefundable");
+  const fedTax = v(f, "totalTax") - v(f, "earnedIncomeCredit") - v(f, "additionalChildCredit") - v(f, "aotcRefundable") - v(f, "netPremiumTaxCredit") - v(f, "adoptionRefundable");
   const fedWith = v(f, "withholding");
   // M15 line 1–2: M1 tax, less refundable credits.
-  const mnTax = v(m, "totalTax") - (m.value("childAndWorkingFamily")?.total || 0) - v(m, "rentersCredit") - v(m, "k12Credit");
+  const mnTax = v(m, "totalTax") - (m.value("childAndWorkingFamily")?.total || 0) - v(m, "rentersCredit") - v(m, "k12Credit") - v(m, "dependentCareCredit");
   const mnWith = v(m, "mnWithholding");
   const federal = underpaymentPenalty({ jurisdiction: "federal", tax: fedTax, withholding: fedWith, estimated: estimatedFederal, priorTax: prior?.federalTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });
   const minnesota = underpaymentPenalty({ jurisdiction: "minnesota", tax: mnTax, withholding: mnWith, estimated: estimatedMN, priorTax: prior?.mnTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });

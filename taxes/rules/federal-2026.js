@@ -97,6 +97,27 @@ export const P = Object.freeze({
   //  QBI (Rev. Proc. 2025-32 §4.26; OBBBA): 20% of QBI, at most 20% of taxable income
   //  less net capital gain; at least $400 with $1,000+ of QBI; above $201,750 /
   //  $403,500 the wage and specified-service limits start — flagged, not figured.
+  // Form 8962 (Rev. Proc. 2025-25; the 2021–2025 enhancement ended): household income
+  // as % of the 2025 poverty line ($15,650 + $5,500 a person, 48 states), the share of
+  // income expected toward the benchmark plan, nothing over 400%, and no cap on paying
+  // back advance credit (OBBBA, from 2026).
+  ptc: {
+    poverty: { base: 15650, perPerson: 5500 },
+    bands: [[0, 133, 0.021, 0.021], [133, 150, 0.0314, 0.0419], [150, 200, 0.0419, 0.066], [200, 250, 0.066, 0.0844], [250, 300, 0.0844, 0.0996], [300, 400, 0.0996, 0.0996]],
+  },
+  // IRA (Notice 2025-67): $7,500, +$1,100 at 50. A deduction phases out when covered by a
+  // plan at work: $81,000–$91,000 single/HOH, $129,000–$149,000 joint, $0–$10,000
+  // separately; not covered but the spouse is: $242,000–$252,000.
+  ira: { limit: 7500, catchUp: 1100, covered: { other: [81000, 91000], mfj: [129000, 149000], mfs: [0, 10000] }, spouseCovered: [242000, 252000] },
+  // Saver's credit (Form 8880): 50% / 20% / 10% of up to $2,000 a person by AGI.
+  savers: { perPerson: 2000, tiers: { mfj: [48500, 52500, 80500], hoh: [36375, 39375, 60375], other: [24250, 26250, 40250] }, rates: [0.5, 0.2, 0.1] },
+  // Adoption (Form 8839): $17,670 per child, up to $5,120 of it refundable; phased out
+  // over MAGI $265,080–$305,080.
+  adoption: { max: 17670, refundable: 5120, phaseout: [265080, 305080] },
+  // Home sale (§121): $250,000 / $500,000 joint excluded when owned and lived in 2 of 5 years.
+  homeSaleExclusion: { other: 250000, mfj: 500000 },
+  // Gambling losses (OBBBA, from 2026): 90% of losses, up to winnings, if itemizing.
+  gamblingLossRate: 0.9,
   socialSecurityWageBase: 184500,                     // SSA, 2026
   selfEmployment: {
     mileage: [0.725, 0.76], homeOfficeRate: 5, homeOfficeMax: 300,
@@ -189,6 +210,15 @@ export const dictionary = {
   // spouse's or employer's plan), employerContribution (SEP / solo 401(k) employer part),
   // deferral (solo 401(k) elective deferral), age50 }
   businesses: W({ default: [] }),
+  marketplace: W({ default: null }),       // 1095-A totals { premiums (col A), slcsp (col B), advance (col C) }
+  // IRA contributions for the year per person: { owner, traditional, roth, covered (by a
+  // plan at work), age50 }
+  iraContributions: W({ default: [] }),
+  adoptions: W({ default: [] }),           // [{ expenses }] per child
+  gambling: W({ default: [] }),            // W-2G [{ owner, winnings, withheld }]
+  gamblingLosses: W({ default: 0 }),
+  cancelledDebt: W({ default: [] }),       // 1099-C [{ owner, amount, excluded }]
+  homeSale: W({ default: null }),          // { gain, qualifies (2 of 5 years) }
   taxableStateRefund: W({ default: 0 }),   // 1099-G box 2, only the taxable part
   otherIncome: W({ default: 0 }),
   livedApartAllYear: W({ default: false }),// MFS: Social Security base amounts
@@ -219,7 +249,7 @@ export const dictionary = {
     compute: (g) => round2(sum(g("retirement").filter((r) => String(r.code || "").includes("1")), retirementTaxable) * P.earlyDistributionRate),
   },
   netShortTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.shortTerm || 0) - clamp0(c.carryoverShort)); } },
-  netLongTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.longTerm || 0) - clamp0(c.carryoverLong) + sum(g("dividends"), (d) => d.capGainDist)); } },
+  netLongTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.longTerm || 0) - clamp0(c.carryoverLong) + sum(g("dividends"), (d) => d.capGainDist) + g("homeSaleGain")); } },
   capitalGainLine: {                                                                          // 7 (Schedule D line 16 / 21)
     compute: (g) => {
       const net = g("netShortTerm") + g("netLongTerm");
@@ -298,15 +328,56 @@ export const dictionary = {
   hsaDeduction: { compute: (g) => round2(sum(g("hsaForms"), (h) => h.deduction)) },                                        // Sch 1 line 13
   hsaTaxable: { compute: (g) => round2(sum(g("hsaForms"), (h) => h.taxable)) },                                            // Sch 1 line 8f
   hsaExtraTax: { compute: (g) => round2(sum(g("hsaForms"), (h) => h.extraTax)) },                                          // Sch 2 line 17c
-  schedule1Income: { compute: (g) => round2(g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable")) },          // 8
+  gamblingWinnings: { compute: (g) => round2(sum(g("gambling"), (w) => w.winnings)) },                                  // Sch 1 line 8b
+  cancelledDebtIncome: { compute: (g) => round2(sum(g("cancelledDebt"), (d) => clamp0(clamp0(d.amount) - clamp0(d.excluded)))) }, // 8c
+  homeSaleGain: {
+    compute: (g) => {
+      const h = g("homeSale");
+      if (!h || !(h.gain > 0)) return 0;
+      const ex = h.qualifies ? (g("filingStatus") === "mfj" ? P.homeSaleExclusion.mfj : P.homeSaleExclusion.other) : 0;
+      return round2(clamp0(h.gain - ex));
+    },
+  },
+  schedule1Income: { compute: (g) => round2(g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome")) },          // 8
   incomeBeforeSS: { compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("schedule1Income")) },
   ssBenefits: { compute: (g) => round2(sum(g("socialSecurity"), (s) => s.benefits)) },     // 6a
-  otherAdjustments: {
+  baseAdjustments: {
     compute: (g) => {
       const a = g("adjustments");
       return round2(clamp0(a.hsa) + g("hsaDeduction") + g("halfSeTax") + g("seRetirement") + g("seHealth") + Math.min(clamp0(a.educator), g("filingStatus") === "mfj" ? P.educatorMax * 2 : P.educatorMax) + clamp0(a.ira));
     },
   },
+  // IRA deduction worksheet: MAGI leaves out the IRA and student loan deductions.
+  iraMagi: { compute: (g) => round2(g("incomeBeforeSS") + g("ssTaxableFor")(g("baseAdjustments")) - g("baseAdjustments")) },
+  iraDeduction: {                                                                           // Sch 1 line 20
+    compute: (g) => {
+      const I = P.ira;
+      const status = g("filingStatus");
+      const list = g("iraContributions");
+      if (!list.some((c) => clamp0(c.traditional) > 0)) return 0;
+      const earned = g("earnedByPerson");
+      const magi = g("iraMagi");
+      const anyCovered = list.some((c) => c.covered);
+      let total = 0;
+      for (const c of list) {
+        const who = c.owner === "spouse" ? "spouse" : "taxpayer";
+        const comp = status === "mfj" ? earned.taxpayer + earned.spouse : earned[who];
+        const limit = Math.min(I.limit + (c.age50 ? I.catchUp : 0), clamp0(comp));
+        let range = null;
+        if (c.covered) range = status === "mfj" ? I.covered.mfj : status === "mfs" ? I.covered.mfs : I.covered.other;
+        else if (anyCovered && status === "mfj") range = I.spouseCovered;
+        let allowed = limit;
+        if (range) {
+          const [lo, hi] = range;
+          if (magi >= hi) allowed = 0;
+          else if (magi > lo) { allowed = Math.ceil((limit * (hi - magi) / (hi - lo)) / 10) * 10; if (allowed < 200) allowed = 200; allowed = Math.min(allowed, limit); }
+        }
+        total += Math.min(clamp0(c.traditional), allowed);
+      }
+      return round2(total);
+    },
+  },
+  otherAdjustments: { compute: (g) => round2(g("baseAdjustments") + g("iraDeduction")) },
   // Student Loan Interest Deduction Worksheet: MAGI is income before this deduction.
   studentLoanDeduction: {
     compute: (g) => {
@@ -385,7 +456,8 @@ export const dictionary = {
       const agi = g("agi");
       const medical = clamp0(clamp0(it.medical) - P.medicalFloorRate * agi);
       const charity = clamp0(clamp0(it.charityCash) + clamp0(it.charityNonCash) - P.charityFloorRate * agi);
-      return round2(medical + g("saltDeduction") + g("mortgageInterestDeduction") + charity);
+      const gambling = Math.min(P.gamblingLossRate * clamp0(g("gamblingLosses")), g("gamblingWinnings"));
+      return round2(medical + g("saltDeduction") + g("mortgageInterestDeduction") + charity + gambling);
     },
   },
   itemizing: { compute: (g) => Boolean(g("forceItemize")) || (!g("forceStandard") && g("itemizedDeductions") > g("standardDeduction")) },
@@ -496,6 +568,62 @@ export const dictionary = {
       return paid > 0 && paid <= limit ? round2(Math.min(paid, g("incomeTax"))) : 0;
     },
   },
+  // Form 8962.
+  familySize: { compute: (g) => 1 + (g("filingStatus") === "mfj" ? 1 : 0) + g("dependents").length },
+  householdIncome: { compute: (g) => round2(g("agi") + g("taxExemptInterest") + clamp0(g("ssBenefits") - g("ssTaxable"))) },
+  premiumTaxCredit: {
+    compute: (g) => {
+      const m = g("marketplace");
+      if (!m || !(m.premiums > 0)) return { ptc: 0, advance: 0, pct: null };
+      const advance = clamp0(m.advance);
+      if (g("filingStatus") === "mfs") return { ptc: 0, advance, pct: null };
+      const T = P.ptc;
+      const fpl = T.poverty.base + T.poverty.perPerson * (g("familySize") - 1);
+      const pct = Math.floor((g("householdIncome") / fpl) * 100);
+      if (pct > 400 || pct < 100) return { ptc: 0, advance, pct };
+      const [lo, hi, a, b] = T.bands.find(([l, h]) => pct >= l && (pct < h || h === 400)) || T.bands[T.bands.length - 1];
+      const figure = Math.round((a + (b - a) * ((pct - lo) / (hi - lo))) * 10000) / 10000;
+      const contribution = g("householdIncome") * figure;
+      return { ptc: round2(clamp0(Math.min(clamp0(m.premiums), clamp0(m.slcsp) - contribution))), advance, pct, figure };
+    },
+  },
+  netPremiumTaxCredit: { compute: (g) => { const p = g("premiumTaxCredit"); return round2(clamp0(p.ptc - p.advance)); } },     // Sch 3 line 9
+  excessAdvancePtc: { compute: (g) => { const p = g("premiumTaxCredit"); return round2(clamp0(p.advance - p.ptc)); } },       // Sch 2 line 1a
+  saversCredit: {                                                                           // Form 8880 → Sch 3 line 4
+    compute: (g) => {
+      const S = P.savers;
+      if (g("taxpayer").aotcNoRefund) return 0;
+      const status = g("filingStatus");
+      const tiers = status === "mfj" ? S.tiers.mfj : status === "hoh" ? S.tiers.hoh : S.tiers.other;
+      const agi = g("agi");
+      const i = tiers.findIndex((t) => agi <= t);
+      if (i < 0) return 0;
+      const per = { taxpayer: 0, spouse: 0 };
+      for (const c of g("iraContributions")) per[c.owner === "spouse" ? "spouse" : "taxpayer"] += clamp0(c.traditional) + clamp0(c.roth);
+      const codes = ["D", "E", "F", "G", "H", "S", "AA", "BB", "EE"];
+      for (const w of g("w2s")) per[w.owner === "spouse" ? "spouse" : "taxpayer"] += sum((w.box12 || []).filter((x) => codes.includes(x?.code)), (x) => x.amount);
+      for (const b of g("businesses")) per[b.owner === "spouse" ? "spouse" : "taxpayer"] += clamp0(b.deferral);
+      const people = status === "mfj" ? ["taxpayer", "spouse"] : ["taxpayer"];
+      const base = people.reduce((t, k) => t + Math.min(per[k], S.perPerson), 0);
+      return round2(base * S.rates[i]);
+    },
+  },
+  adoptionCredit: {                                                                         // Form 8839
+    compute: (g) => {
+      const A = P.adoption;
+      const kids = g("adoptions").filter((a) => clamp0(a.expenses) > 0);
+      if (!kids.length || g("filingStatus") === "mfs") return { refundable: 0, nonrefundable: 0 };
+      const [lo, hi] = A.phaseout;
+      const factor = clamp0(1 - Math.round((clamp0(g("magi") - lo) / (hi - lo)) * 1000) / 1000);
+      let refundable = 0; let total = 0;
+      for (const k of kids) {
+        const c = Math.min(clamp0(k.expenses), A.max) * factor;
+        total += c; refundable += Math.min(c, A.refundable);
+      }
+      return { refundable: round2(refundable), nonrefundable: round2(total - refundable) };
+    },
+  },
+  adoptionRefundable: { compute: (g) => g("adoptionCredit").refundable },                   // Schedule 3-A
   // Form 8863: tentative credits before the income limit.
   educationTentative: {
     compute: (g) => {
@@ -525,17 +653,22 @@ export const dictionary = {
   // Schedule 3 order: foreign tax, dependent care, education, then (8812) the child credit.
   creditStack: {
     compute: (g) => {
-      let room = g("incomeTax");
+      let room = g("taxBeforeCredits");
       const take = (x) => { const used = Math.min(clamp0(x), clamp0(room)); room -= used; return round2(used); };
       const ftc = take(g("foreignTaxCredit"));
       const care = take(g("dependentCareCredit"));
       const education = take(g("educationNonrefundableBeforeLimit"));
+      const savers = take(g("saversCredit"));
       const ctc = take(g("childCreditBeforeLimit"));
-      return { ftc, care, education, ctc };
+      const adoption = take(g("adoptionCredit").nonrefundable);
+      return { ftc, care, education, savers, ctc, adoption };
     },
   },
   educationCredit: { compute: (g) => g("creditStack").education },                          // Schedule 3 line 3
-  nonrefundableCredits: { compute: (g) => { const c = g("creditStack"); return round2(c.ftc + c.care + c.education + c.ctc); } },
+  saversCreditUsed: { compute: (g) => g("creditStack").savers },
+  // Line 18: income tax plus Schedule 2 part I (excess advance premium credit).
+  taxBeforeCredits: { compute: (g) => round2(g("incomeTax") + g("excessAdvancePtc")) },
+  nonrefundableCredits: { compute: (g) => { const c = g("creditStack"); return round2(c.ftc + c.care + c.education + c.savers + c.ctc + c.adoption); } },
   childCreditUsed: { compute: (g) => g("creditStack").ctc },
   additionalChildCredit: {                                                                  // Schedule 8812 → line 28
     compute: (g) => {
@@ -593,15 +726,15 @@ export const dictionary = {
     compute: (g) => round2(sum(g("w2s").filter((w) => w.medicareWithheld != null), (w) => clamp0(w.medicareWithheld - P.addlMedicare.regularRate * (w.medicareWages ?? w.wages)))),
   },
   otherTaxes: { compute: (g) => round2(g("niit") + g("additionalMedicare") + g("earlyDistributionTax") + g("hsaExtraTax") + g("seTax")) }, // 23
-  totalTax: { compute: (g) => round2(clamp0(g("incomeTax") - g("nonrefundableCredits")) + g("otherTaxes")) }, // 24
+  totalTax: { compute: (g) => round2(clamp0(g("taxBeforeCredits") - g("nonrefundableCredits")) + g("otherTaxes")) }, // 24
 
   // Payments (lines 25–33)
   withholding: {
     compute: (g) => round2(
       sum(g("w2s"), (w) => w.fedWithheld) + sum(g("interest"), (i) => i.withheld) + sum(g("dividends"), (d) => d.withheld)
-      + sum(g("retirement"), (r) => r.withheld) + sum(g("socialSecurity"), (s) => s.withheld) + sum(g("unemploymentForms"), (u) => u.withheld) + g("additionalMedicareWithheld")),
+      + sum(g("retirement"), (r) => r.withheld) + sum(g("socialSecurity"), (s) => s.withheld) + sum(g("unemploymentForms"), (u) => u.withheld) + sum(g("gambling"), (w) => w.withheld) + g("additionalMedicareWithheld")),
   },
-  totalPayments: { compute: (g) => round2(g("withholding") + g("estimatedPayments") + g("additionalChildCredit") + g("earnedIncomeCredit") + g("aotcRefundable")) },
+  totalPayments: { compute: (g) => round2(g("withholding") + g("estimatedPayments") + g("additionalChildCredit") + g("earnedIncomeCredit") + g("aotcRefundable") + g("netPremiumTaxCredit") + g("adoptionRefundable")) },
   refund: { compute: (g) => round2(clamp0(g("totalPayments") - g("totalTax"))) },        // 34
   owed: { compute: (g) => round2(clamp0(g("totalTax") - g("totalPayments"))) },          // 37
 
@@ -620,6 +753,9 @@ export const dictionary = {
       if (g("businesses").length && g("taxableBeforeQbi") > byStatus(P.selfEmployment.qbiThreshold, g("filingStatus"), "other")) out.push("qbiLimits");
       if (Object.values(g("selfEmploymentByPerson")).some((p) => p.retirementOver > 0)) out.push("seRetirementOver");
       if (g("businessIncome") < 0) out.push("businessLoss");
+      if (g("adoptionCredit").nonrefundable > g("creditStack").adoption) out.push("adoptionCarryforward");
+      const h = g("homeSale");
+      if (h && h.gain > 0 && !h.qualifies) out.push("homeSalePartial");
       return out;
     },
   },

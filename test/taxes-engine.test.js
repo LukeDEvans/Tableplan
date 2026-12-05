@@ -423,3 +423,52 @@ describe("self-employment (2026)", () => {
     expect(run({ w2s: [{ wages: 40000 }], businesses: [{ income: 400 }] }, "single").federal.result.value("seTax")).toBe(0);
   });
 });
+
+describe("item 6: PTC, IRA, saver's, adoption, other income, Minnesota itemizing (2026)", () => {
+  const run = (saved, status) => computeOne(householdInputs(saved, { filingStatus: status }).inputs);
+  it("Form 8962: share of income toward the benchmark; full payback", () => {
+    // single, $40,000 → 40,000 / 15,650 = 255% → 8.44 + (9.96 − 8.44) × 5/50 = 8.592% → 0.0859
+    // contribution 3,436; PTC = min(6,000, 7,000 − 3,436) = 3,564; advance 3,000 → 564 more
+    const r = run({ w2s: [{ wages: 40000 }], marketplace: { premiums: 6000, slcsp: 7000, advance: 3000 } }, "single").federal.result;
+    expect(r.value("premiumTaxCredit")).toMatchObject({ pct: 255, figure: 0.0859, ptc: 3564 });
+    expect(r.value("netPremiumTaxCredit")).toBe(564);
+    // over 400%: everything paid back
+    const hi = run({ w2s: [{ wages: 70000 }], marketplace: { premiums: 6000, slcsp: 7000, advance: 3000 } }, "single").federal.result;
+    expect(hi.value("excessAdvancePtc")).toBe(3000);
+  });
+  it("IRA deduction phases out when covered at work", () => {
+    // single, covered, MAGI 86,000: 7,500 × (91,000 − 86,000) / 10,000 = 3,750
+    const r = run({ w2s: [{ wages: 86000 }], ira: { taxpayer: { traditional: 7500, covered: true } } }, "single").federal.result;
+    expect(r.value("iraDeduction")).toBe(3750);
+    expect(run({ w2s: [{ wages: 86000 }], ira: { taxpayer: { traditional: 7500 } } }, "single").federal.result.value("iraDeduction")).toBe(7500);
+  });
+  it("saver's credit tiers", () => {
+    // joint AGI 50,000: 20% of 2,000 + 2,000
+    const r = run({ w2s: [{ wages: 30000, box12: [{ code: "D", amount: 3000 }] }, { owner: "spouse", wages: 20000 }], ira: { spouse: { roth: 1000 } } }, "mfj").federal.result;
+    expect(r.value("saversCredit")).toBe(600); // 20% × (2,000 + 1,000)
+  });
+  it("adoption: $5,120 refundable, the rest against tax", () => {
+    const r = run({ w2s: [{ wages: 100000, fedWithheld: 10000 }], adoptions: [{ expenses: 20000 }] }, "mfj").federal.result;
+    expect(r.value("adoptionCredit")).toEqual({ refundable: 5120, nonrefundable: 12550 });
+  });
+  it("W-2G, 1099-C and a home sale", () => {
+    const r = run({ w2s: [{ wages: 50000 }], gambling: [{ winnings: 2000, withheld: 480 }], cancelledDebt: [{ amount: 3000, excluded: 1000 }], homeSale: { gain: 300000, qualifies: true } }, "single").federal.result;
+    expect(r.value("schedule1Income")).toBe(4000);
+    expect(r.value("homeSaleGain")).toBe(50000);
+    expect(r.value("withholding")).toBe(480);
+  });
+  it("Minnesota itemizes on its own rules, with the 3% limit and exemption cut", () => {
+    // joint AGI 150,000: mortgage 20,000 + taxes min(12,000, 10,000) + charity 5,000 − 1,500 = 33,500 > 30,600
+    const r = run({ w2s: [{ wages: 150000 }], itemized: { mortgageInterest: 20000, realEstateTax: 12000, charityCash: 5000 } }, "mfj").minnesota.result;
+    expect(r.value("itemizedDeductions")).toBe(33500);
+    expect(r.value("mnItemizing")).toBe(true);
+    // AGI 260,000: cut = 3% × 15,600 = 468
+    const hi = run({ w2s: [{ wages: 260000 }] }, "mfj").minnesota.result;
+    expect(hi.value("standardAfterLimit")).toBe(30132);
+  });
+  it("Minnesota dependent care credit", () => {
+    // HOH, 1 child, AGI 30,000, $4,000 paid: 3,000 × (35% − 8 points = 27%) = 810
+    const r = run({ dependents: [{ name: "A", under17: true, daycare: true }], dependentCareExpenses: 4000, w2s: [{ wages: 30000 }] }, "hoh").minnesota.result;
+    expect(r.value("dependentCareCredit")).toBe(810);
+  });
+});
