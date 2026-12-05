@@ -598,3 +598,11 @@ describe("business start-up costs (§195)", () => {
     expect(startupDeduction({ startupCosts: 11000, startYear: 2025, startMonth: 7 }, P.selfEmployment.startup, 2026)).toBe(round2(6000 / 180 * 12));
   });
 });
+
+describe("separate returns split the homebuyer account", () => {
+  it("doesn't subtract the interest twice", () => {
+    const { inputs } = householdInputs({ w2s: [{ wages: 60000 }, { owner: "spouse", wages: 40000 }], homeBuyerAccount: { interest: 400 } }, { filingStatus: "mfj" });
+    const r = computeReturns(inputs, { status: "mfs" });
+    expect(r.separate.taxpayer.minnesota.result.value("homeBuyerSubtraction") + r.separate.spouse.minnesota.result.value("homeBuyerSubtraction")).toBe(400);
+  });
+});
