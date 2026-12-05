@@ -74,10 +74,13 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
   const anyDaycare = deps.some((d) => d.daycare);
   const inputs = {
     filingStatus: filingStatus === "undecided" ? undefined : filingStatus,
-    taxpayer: { age65: Boolean(f.taxpayer?.age65), blind: Boolean(f.taxpayer?.blind), ssn: true },
-    spouse: { age65: Boolean(f.spouse?.age65), blind: Boolean(f.spouse?.blind), ssn: true },
+    taxpayer: { age65: Boolean(f.taxpayer?.age65), blind: Boolean(f.taxpayer?.blind), under25: Boolean(f.taxpayer?.under25), ssn: true },
+    spouse: { age65: Boolean(f.spouse?.age65), blind: Boolean(f.spouse?.blind), under25: Boolean(f.spouse?.under25), ssn: true },
     dependents: deps.map((d) => ({
       name: d.name || "", qualifyingChild: Boolean(d.under17), mnChild: Boolean(d.under18 ?? d.under17),
+      // EITC: under 19, or under 24 and a full-time student, or disabled (and lived with
+      // you more than half the year). Defaults to the under-17 answer.
+      eitcChild: Boolean(d.eitcChild ?? d.under17),
       careQualifying: Boolean(d.daycare), other: !d.under17,
     })),
     w2s: (f.w2s || []).map((w) => ({
@@ -106,6 +109,12 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     foreignTaxPaid: [...(f.interest || []), ...(f.dividends || [])].reduce((s, x) => s + (num(x.foreignTax) || 0), 0),
     dependentCareExpenses: anyDaycare ? pick("dependentCareExpenses", f.dependentCareExpenses, financeTotals.childcare) : 0,
     estimatedPayments: num(f.estimatedPayments) || 0,
+    adjustments: {
+      studentLoanInterest: num(f.adjustments?.studentLoanInterest) || 0,
+      educator: num(f.adjustments?.educator) || 0,
+      hsa: num(f.adjustments?.hsa) || 0,
+      ira: num(f.adjustments?.ira) || 0,
+    },
     mn: {
       contributions529: pick("mn.contributions529", f.mn?.contributions529, financeTotals["529"]),
       mnEstimatedPayments: num(f.mn?.mnEstimatedPayments) || 0,
@@ -166,7 +175,7 @@ export const getPath = (obj, path) => String(path).split(".").reduce((o, k) => (
 export const NOT_COVERED_TEXT = Object.freeze({
   selfEmployment: "Business or self-employment income (Schedule C/SE)",
   rental: "Rental income", k1: "Schedule K-1 income", foreign: "Foreign income or taxes",
-  eitcClaim: "Earned income credit", eitcCheck: "Earned income credit — Liv doesn't check it yet",
+  eitcClaim: "Earned income credit",
   educationCredits: "Education credits", premiumTaxCredit: "Marketplace health insurance credit",
   amtCheck: "Alternative minimum tax check",
   form1116: "Foreign tax over $300 ($600 joint) — needs Form 1116",
@@ -179,7 +188,7 @@ export const NOT_COVERED_TEXT = Object.freeze({
   mnSocialSecuritySubtraction: "Minnesota's Social Security subtraction", mnItemized: "Minnesota itemized deductions",
   mnCharitableSubtraction: "Minnesota's charitable subtraction for people who don't itemize",
   mn529CreditCheck: "Minnesota 529 credit — it may beat the subtraction Liv used",
-  marriageCredit: "Minnesota marriage credit", workingFamilyCredit: "Minnesota working family credit",
+  marriageCredit: "Minnesota marriage credit",
   dependentCare: "Minnesota dependent care credit", k12: "Minnesota K-12 education credit", rentersCredit: "Minnesota renter's credit",
 });
 

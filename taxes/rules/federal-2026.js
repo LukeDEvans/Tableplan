@@ -19,7 +19,7 @@
 // additional tax on early retirement distributions (1099-R code 1).
 //
 // Not covered yet → listed in `notCovered` when the inputs need them (never silently
-// zero): self-employment (Schedule C/SE), EITC, education credits, premium tax
+// zero): self-employment (Schedule C/SE), education credits, premium tax
 // credit, AMT, rental / K-1 income, Form 1116, the traditional IRA deduction, a
 // dependent's own return.
 
@@ -73,8 +73,23 @@ export const P = Object.freeze({
   foreignTaxElection: { single: 300, hoh: 300, mfs: 300, mfj: 600 },
   // §72(t): 10% additional tax on early distributions (1099-R code 1, no known exception).
   earlyDistributionRate: 0.10,
-  educatorMax: 300,
+  educatorMax: 350,                                   // §62(d)(3), 2026
+  // §221: $2,500, reduced proportionally over MAGI $85,000–$100,000 ($175,000–$205,000
+  // joint); none for married filing separately (Rev. Proc. 2025-32 §4.29).
   studentLoanMax: 2500,
+  studentLoanPhaseout: { other: [85000, 100000], mfj: [175000, 205000] },
+  // §32 earned income credit (Rev. Proc. 2025-32 §4.06): by qualifying children 0/1/2/3+:
+  // phase-in rate, earned income amount, maximum, phase-out rate, phase-out start
+  // (other / joint). Investment income over $12,200 → none. The IRS EIC Table works on
+  // $50 bands' midpoints, so Liv does too.
+  eitc: {
+    phaseIn: [0.0765, 0.34, 0.40, 0.45],
+    earnedAmount: [8680, 13020, 18290, 18290],
+    max: [664, 4427, 7316, 8231],
+    phaseOut: [0.0765, 0.1598, 0.2106, 0.2106],
+    start: { other: [10860, 23890, 23890, 23890], mfj: [18140, 31160, 31160, 31160] },
+    investmentLimit: 12200,
+  },
 });
 
 // Filing status → the key the tables use (qualifying surviving spouse uses joint tables).
@@ -174,28 +189,50 @@ export const dictionary = {
   schedule1Income: { compute: (g) => round2(g("unemployment") + g("taxableStateRefund") + g("otherIncome")) },          // 8
   incomeBeforeSS: { compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("schedule1Income")) },
   ssBenefits: { compute: (g) => round2(sum(g("socialSecurity"), (s) => s.benefits)) },     // 6a
-  adjustmentsTotal: {                                                                       // 10 (Schedule 1 part II)
+  otherAdjustments: {
     compute: (g) => {
       const a = g("adjustments");
-      return round2(clamp0(a.hsa) + Math.min(clamp0(a.studentLoanInterest), P.studentLoanMax) + Math.min(clamp0(a.educator), g("filingStatus") === "mfj" ? P.educatorMax * 2 : P.educatorMax) + clamp0(a.ira));
+      return round2(clamp0(a.hsa) + Math.min(clamp0(a.educator), g("filingStatus") === "mfj" ? P.educatorMax * 2 : P.educatorMax) + clamp0(a.ira));
     },
   },
-  ssTaxable: {                                                                              // 6b — Social Security Benefits Worksheet
+  // Student Loan Interest Deduction Worksheet: MAGI is income before this deduction.
+  studentLoanDeduction: {
+    compute: (g) => {
+      const status = g("filingStatus");
+      if (status === "mfs") return 0;
+      const paid = Math.min(clamp0(g("adjustments").studentLoanInterest), P.studentLoanMax);
+      if (!paid) return 0;
+      const [lo, hi] = status === "mfj" || status === "qss" ? P.studentLoanPhaseout.mfj : P.studentLoanPhaseout.other;
+      const magi = g("incomeBeforeSS") + g("ssTaxableBeforeStudentLoan") - g("otherAdjustments");
+      if (magi <= lo) return round2(paid);
+      if (magi >= hi) return 0;
+      return round2(paid * (1 - Math.round(((magi - lo) / (hi - lo)) * 1000) / 1000));
+    },
+  },
+  adjustmentsTotal: { compute: (g) => round2(g("otherAdjustments") + g("studentLoanDeduction")) },        // 10 (Schedule 1 part II)
+  // Social Security Benefits Worksheet, given the adjustments it subtracts.
+  ssTaxableFor: {
     compute: (g) => {
       const b = g("ssBenefits");
-      if (b <= 0) return 0;
       const status = g("filingStatus");
       const key = status === "mfj" || status === "qss" ? "mfj" : status === "mfs" && !g("livedApartAllYear") ? "mfsTogether" : "other";
-      const provisional = g("incomeBeforeSS") - g("adjustmentsTotal") + g("taxExemptInterest") + b / 2; // worksheet line 8
-      const base1 = P.socialSecurity.base1[key];
-      if (provisional <= base1) return 0;
-      const l10 = provisional - base1;
-      const l11 = P.socialSecurity.base2[key] - base1;
-      const l12 = clamp0(l10 - l11);
-      const l15 = Math.min(Math.min(l10, l11) / 2, b / 2);
-      return round2(Math.min(l15 + l12 * 0.85, b * 0.85));
+      const base = g("incomeBeforeSS") + g("taxExemptInterest") + b / 2;
+      return (adjustments) => {
+        if (b <= 0) return 0;
+        const provisional = base - adjustments;                                             // worksheet line 8
+        const base1 = P.socialSecurity.base1[key];
+        if (provisional <= base1) return 0;
+        const l10 = provisional - base1;
+        const l11 = P.socialSecurity.base2[key] - base1;
+        const l12 = clamp0(l10 - l11);
+        const l15 = Math.min(Math.min(l10, l11) / 2, b / 2);
+        return round2(Math.min(l15 + l12 * 0.85, b * 0.85));
+      };
     },
   },
+  // The student loan worksheet counts taxable benefits figured without its own deduction.
+  ssTaxableBeforeStudentLoan: { compute: (g) => g("ssTaxableFor")(g("otherAdjustments")) },
+  ssTaxable: { compute: (g) => g("ssTaxableFor")(g("adjustmentsTotal")) },                   // 6b
   totalIncome: { compute: (g) => round2(g("incomeBeforeSS") + g("ssTaxable")) },          // 9
   agi: { compute: (g) => round2(g("totalIncome") - g("adjustmentsTotal")) },              // 11
   magi: { compute: (g) => g("agi") },  // + excluded foreign income etc. (not covered)
@@ -345,6 +382,33 @@ export const dictionary = {
       return dollars(Math.min(unused, kids * P.ctc.refundablePerChild, byEarned));
     },
   },
+  investmentIncome: {                                                                      // EIC Worksheet / Pub 596
+    compute: (g) => round2(g("taxableInterest") + g("taxExemptInterest") + g("ordinaryDividends") + clamp0(g("capitalGainLine"))),
+  },
+  eitcChildren: { compute: (g) => Math.min(3, g("dependents").filter((d) => d.eitcChild ?? d.qualifyingChild).length) },
+  earnedIncomeCredit: {                                                                     // line 27
+    compute: (g) => {
+      const status = g("filingStatus");
+      if (status === "mfs" && !g("livedApartAllYear")) return 0;
+      if (g("investmentIncome") > P.eitc.investmentLimit) return 0;
+      const earned = g("earnedIncome");
+      if (earned <= 0) return 0;
+      const n = g("eitcChildren");
+      const t = g("taxpayer"); const s = g("spouse");
+      // No qualifying child: someone on the return must be 25–64.
+      if (n === 0) {
+        const ok = (p) => p && !p.age65 && !p.under25;
+        if (!(ok(t) || (status === "mfj" && ok(s)))) return 0;
+      }
+      const E = P.eitc;
+      const mid = (x) => Math.floor(clamp0(x) / 50) * 50 + 25;
+      const start = (status === "mfj" ? E.start.mfj : E.start.other)[n];
+      const credit = (income) => Math.min(E.max[n], mid(earned) * E.phaseIn[n]) - E.phaseOut[n] * clamp0(mid(income) - start);
+      // Both earned income and AGI are tested; the smaller credit counts.
+      const c = Math.min(credit(earned), g("agi") > earned ? credit(g("agi")) : Infinity);
+      return clamp0(Math.round(c));
+    },
+  },
   niit: {                                                                                   // Form 8960
     compute: (g) => {
       const status = g("filingStatus");
@@ -372,7 +436,7 @@ export const dictionary = {
       sum(g("w2s"), (w) => w.fedWithheld) + sum(g("interest"), (i) => i.withheld) + sum(g("dividends"), (d) => d.withheld)
       + sum(g("retirement"), (r) => r.withheld) + sum(g("socialSecurity"), (s) => s.withheld) + g("additionalMedicareWithheld")),
   },
-  totalPayments: { compute: (g) => round2(g("withholding") + g("estimatedPayments") + g("additionalChildCredit")) },
+  totalPayments: { compute: (g) => round2(g("withholding") + g("estimatedPayments") + g("additionalChildCredit") + g("earnedIncomeCredit")) },
   refund: { compute: (g) => round2(clamp0(g("totalPayments") - g("totalTax"))) },        // 34
   owed: { compute: (g) => round2(clamp0(g("totalTax") - g("totalPayments"))) },          // 37
 
@@ -385,8 +449,6 @@ export const dictionary = {
       if (clamp0(g("foreignTaxPaid")) > ftcLimit) out.push("form1116");
       if (g("retirement").some((r) => r.taxableNotDetermined && !/[GH]/.test(String(r.code || "").toUpperCase()))) out.push("retirementTaxableNotDetermined");
       if (g("retirement").some((r) => /[J]/.test(String(r.code || "").toUpperCase()))) out.push("rothEarlyDistribution");
-      // EITC (2026 maximum $8,231 with three children) reaches about $70,000 of income.
-      if (g("earnedIncome") > 0 && g("agi") < 70000 && !out.includes("eitcClaim")) out.push("eitcCheck");
       if (g("w2s").some((w) => (w.dependentCareBenefits || 0) > (g("filingStatus") === "mfs" ? P.dependentCare.benefitExclusion.mfs : P.dependentCare.benefitExclusion.other))) out.push("dependentCareBenefitsOverLimit");
       if (g("taxableIncome") > P.brackets.mfj[5][0] && g("itemizing")) out.push("itemizedLimit37");
       return out;
@@ -400,6 +462,6 @@ export const LINES = Object.freeze({
   "1z": "wages", "2a": "taxExemptInterest", "2b": "taxableInterest", "3a": "qualifiedDividends", "3b": "ordinaryDividends",
   "4b": "iraTaxable", "5b": "pensionTaxable", "6a": "ssBenefits", "6b": "ssTaxable", "7": "capitalGainLine", "8": "schedule1Income",
   "9": "totalIncome", "10": "adjustmentsTotal", "11": "agi", "12": "deduction", "13b": "schedule1A", "15": "taxableIncome",
-  "16": "incomeTax", "23": "otherTaxes", "24": "totalTax", "25d": "withholding", "28": "additionalChildCredit",
+  "16": "incomeTax", "23": "otherTaxes", "24": "totalTax", "25d": "withholding", "27": "earnedIncomeCredit", "28": "additionalChildCredit",
   "33": "totalPayments", "34": "refund", "37": "owed",
 });

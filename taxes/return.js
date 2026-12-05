@@ -75,6 +75,10 @@ export function computeOne(inputs) {
       agi: v("agi"), ssBenefits: v("ssBenefits"), itemizing: v("itemizing"), earnedIncome: v("earnedIncome"),
       dependents: deps.length, qualifyingChildrenMN: deps.filter((d) => d.mnChild ?? d.qualifyingChild).length,
       charityCash: inputs.itemized?.charityCash || 0,
+      // Working family credit: federal EITC eligibility (investment income, filing status)
+      // without the federal age rule; "older" children are EITC children 18 or over.
+      eitcEligible: v("investmentIncome") <= Fed.P.eitc.investmentLimit && !(inputs.filingStatus === "mfs" && !inputs.livedApartAllYear),
+      olderChildrenMN: deps.filter((d) => (d.eitcChild ?? d.qualifyingChild) && !(d.mnChild ?? d.qualifyingChild)).length,
       nontaxableSS: Math.max(0, v("ssBenefits") - v("ssTaxable")),
       earnedBySpouse: (inputs.w2s || []).reduce((m, w) => { const o = w.owner === "spouse" ? "spouse" : "taxpayer"; m[o] += Number(w.wages) || 0; return m; }, { taxpayer: 0, spouse: 0 }),
     } : undefined,

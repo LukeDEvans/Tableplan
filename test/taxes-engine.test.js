@@ -152,7 +152,9 @@ describe("refundable child credit and unknowns", () => {
     const r = computeOne({ filingStatus: "hoh", dependents: [{ qualifyingChild: true }, { qualifyingChild: true }], w2s: [{ wages: 20000, fedWithheld: 0 }] });
     // tax 0; min(4,400 unused, 2 × 1,700, 15% × 17,500 = 2,625)
     expect(r.federal.result.value("additionalChildCredit")).toBe(2625);
-    expect(r.federal.result.value("refund")).toBe(2625);
+    // plus the EITC: two children, $20,025 midpoint under the $23,890 phase-out → $7,316
+    expect(r.federal.result.value("earnedIncomeCredit")).toBe(7316);
+    expect(r.federal.result.value("refund")).toBe(9941);
   });
   it("without a filing status, says what it needs", () => {
     const r = computeOne({ w2s: [{ wages: 1000 }] });
@@ -282,5 +284,39 @@ describe("Minnesota renter's credit and homestead credit refund (2026)", () => {
     // The homestead refund isn't part of the M1's refund.
     expect(o.value("payments")).toBe(1600 + o.value("childCredit"));
     expect(retirementFromW2s(owning.w2s)).toEqual({ pretax: 3000, roth: 1000 });
+  });
+});
+
+describe("earned income credits and the student loan phase-out (2026)", () => {
+  const run = (saved, status) => computeOne(householdInputs(saved, { filingStatus: status }).inputs);
+  it("federal EITC on the EIC Table's $50 midpoints", () => {
+    // HOH, 2 children, $30,000: midpoint 30,025 → 7,316 − 21.06% × (30,025 − 23,890) = 6,023.97 → 6,024
+    const two = run({ dependents: [{ name: "A", under17: true }, { name: "B", under17: true }], w2s: [{ wages: 30000 }] }, "hoh");
+    expect(two.federal.result.value("earnedIncomeCredit")).toBe(6024);
+    // single, no children, $12,000: 664 − 7.65% × (12,025 − 10,860) = 574.88 → 575
+    expect(run({ w2s: [{ wages: 12000 }] }, "single").federal.result.value("earnedIncomeCredit")).toBe(575);
+    // joint, 1 child, $50,000: 4,427 − 15.98% × (50,025 − 31,160) = 1,412.37 → 1,412
+    expect(run({ dependents: [{ name: "A", under17: true }], w2s: [{ wages: 30000 }, { owner: "spouse", wages: 20000 }] }, "mfj").federal.result.value("earnedIncomeCredit")).toBe(1412);
+    // investment income over $12,200: none
+    expect(run({ w2s: [{ wages: 12000 }], interest: [{ amount: 12201 }] }, "single").federal.result.value("earnedIncomeCredit")).toBe(0);
+    // childless and 65+: none
+    expect(run({ taxpayer: { age65: true }, w2s: [{ wages: 12000 }] }, "single").federal.result.value("earnedIncomeCredit")).toBe(0);
+  });
+  it("Minnesota child + working family credit, phased out together", () => {
+    // HOH, 2 children under 18, $30,000 (under $32,680): 3,600 + 4% × 9,690 = 3,987.60 → 3,988
+    const r = run({ dependents: [{ name: "A", under17: true }, { name: "B", under17: true }], w2s: [{ wages: 30000 }] }, "hoh").minnesota.result;
+    expect(r.value("childAndWorkingFamily").total).toBe(3988);
+    expect(r.value("childCredit")).toBe(3600);
+    expect(r.value("workingFamilyCredit")).toBe(388);
+    // single, no children, $9,000: 4% × 9,000 = 360
+    expect(run({ w2s: [{ wages: 9000 }] }, "single").minnesota.result.value("workingFamilyCredit")).toBe(360);
+  });
+  it("student loan interest phases out over $85,000–$100,000", () => {
+    // MAGI 92,500 → half of $2,500
+    const loan = { w2s: [{ wages: 92500 }], adjustments: { studentLoanInterest: 3000 } };
+    expect(run(loan, "single").federal.result.value("studentLoanDeduction")).toBe(1250);
+    expect(run(loan, "mfs").federal.result.value("studentLoanDeduction")).toBe(0);
+    expect(run({ ...loan, w2s: [{ wages: 60000 }] }, "single").federal.result.value("studentLoanDeduction")).toBe(2500);
+    expect(run({ ...loan, w2s: [{ wages: 101000 }] }, "single").federal.result.value("studentLoanDeduction")).toBe(0);
   });
 });
