@@ -531,3 +531,21 @@ describe("Minnesota, checked against the 2026 M1 / M1M instructions", () => {
     expect(r.value("charitySubtraction")).toBe(750);
   });
 });
+
+describe("separate returns don't count household items twice", () => {
+  it("splits owner lists and shared amounts", () => {
+    const { inputs } = householdInputs({
+      w2s: [{ wages: 60000 }, { owner: "spouse", wages: 40000 }],
+      gambling: [{ owner: "spouse", winnings: 1000 }],
+      rentals: [{ rents: 12000, expenses: 2000 }],
+      marketplace: { premiums: 6000, slcsp: 7000, advance: 2000 },
+      dividends: [{ ordinary: 1000, foreignTax: 100 }],
+    }, { filingStatus: "mfj" });
+    const r = computeReturns(inputs, { status: "mfs" });
+    const t = r.separate.taxpayer.federal.result; const s = r.separate.spouse.federal.result;
+    expect(t.value("gamblingWinnings") + s.value("gamblingWinnings")).toBe(1000);
+    expect(t.value("rentalNet") + s.value("rentalNet")).toBe(10000);
+    expect(t.value("excessAdvancePtc") + s.value("excessAdvancePtc")).toBe(2000);
+    expect(t.value("foreignTaxPaid") + s.value("foreignTaxPaid")).toBe(100);
+  });
+});

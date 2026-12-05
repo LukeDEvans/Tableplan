@@ -15,7 +15,8 @@ import { evaluate, UNKNOWN, round2 } from "./engine.js";
 import * as Fed from "./rules/federal-2026.js";
 import * as MN from "./rules/minnesota-2026.js";
 
-const ARRAYS = ["w2s", "interest", "dividends", "retirement", "socialSecurity", "unemploymentForms", "hsa", "businesses"];
+// Lists whose items carry an `owner`; each separate return keeps its own (a "joint" item splits by share).
+const ARRAYS = ["w2s", "interest", "dividends", "retirement", "socialSecurity", "unemploymentForms", "hsa", "businesses", "gambling", "cancelledDebt", "rentals", "k1s", "iraContributions"];
 
 function whose(item, who, share) {
   const o = item?.owner || "taxpayer";
@@ -36,8 +37,8 @@ export function splitInputs(h, who, allocation = {}) {
   }
   out.taxpayer = who === "taxpayer" ? h.taxpayer : h.spouse;
   out.spouse = who === "taxpayer" ? h.spouse : h.taxpayer;
-  // Relabel so "taxpayer" means the person filing (the dependent-care earned-income test).
-  out.w2s = out.w2s.map((w) => ({ ...w, owner: "taxpayer" }));
+  // Relabel so "taxpayer" means the person filing (earned-income tests, Schedule SE, IRA limits).
+  for (const k of ARRAYS) out[k] = out[k].map((x) => ({ ...x, owner: "taxpayer" }));
   const dep = allocation.dependents || {};
   out.dependents = (h.dependents || []).filter((_, i) => (dep[i] || "taxpayer") === who);
   out.capitalGains = scale(h.capitalGains, share("capitalGains"));
@@ -49,9 +50,19 @@ export function splitInputs(h, who, allocation = {}) {
   out.unemployment = round2((h.unemployment || 0) * share("unemployment"));
   out.otherIncome = round2((h.otherIncome || 0) * share("otherIncome"));
   out.taxableStateRefund = round2((h.taxableStateRefund || 0) * share("taxableStateRefund"));
+  // Household-level amounts with no owner split by share so neither return counts them twice.
+  out.marketplace = h.marketplace ? scale(h.marketplace, share("marketplace")) : null;
+  out.homeSale = h.homeSale ? { ...h.homeSale, gain: round2((h.homeSale.gain || 0) * share("homeSale")) } : null;
+  out.gamblingLosses = round2((h.gamblingLosses || 0) * share("gamblingLosses"));
+  out.passiveCarryover = round2((h.passiveCarryover || 0) * share("passiveCarryover"));
+  out.amtItems = scale(h.amtItems, share("amtItems"));
+  out.foreignIncome = h.foreignIncome == null ? null : round2(h.foreignIncome * share("foreignIncome"));
+  out.carryovers = scale(h.carryovers, share("carryovers"));
+  out.foreignTaxPaid = round2((h.foreignTaxPaid || 0) * share("foreignTaxPaid"));
   // Rent or the homestead goes on one spouse's return (the one named in allocation.housing).
   const homeOwner = allocation.housing || "taxpayer";
-  out.mn = { ...(h.mn || {}), housing: who === homeOwner ? h.mn?.housing : { type: "none" }, contributions529: round2((h.mn?.contributions529 || 0) * share("contributions529")), mnEstimatedPayments: round2((h.mn?.mnEstimatedPayments || 0) * share("mnEstimatedPayments")) };
+  out.mn = { ...(h.mn || {}), housing: who === homeOwner ? h.mn?.housing : { type: "none" }, contributions529: round2((h.mn?.contributions529 || 0) * share("contributions529")), mnEstimatedPayments: round2((h.mn?.mnEstimatedPayments || 0) * share("mnEstimatedPayments")),
+    residency: h.mn?.residency?.fullYear === false ? { fullYear: false, mnIncome: round2((h.mn.residency.mnIncome || 0) * share("residency")) } : { fullYear: true } };
   return out;
 }
 
