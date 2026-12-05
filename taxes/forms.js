@@ -1,0 +1,206 @@
+// taxes/forms.js — PURE: the return line by line (TAX_DESIGN.md §4 step 8).
+//
+// returnForms(one) → [{ form, title, lines: [{ line, label, value }] }] for one return
+// (computeOne's result): Form 1040 and the schedules and forms it needs, then the M1 and
+// Minnesota's schedules. It is what the PDF packets will be filled from and what the
+// FreeTaxUSA check compares, so each line carries the form's line number and a plain
+// label. Line numbers follow the 2025 forms; the January rules task checks them against
+// the final 2026 forms (and the PDF field maps hang off these keys).
+//
+// Only forms that apply are included; a form's lines with nothing on them are dropped,
+// except the core 1040 / M1 lines, which always show.
+
+const num = (v) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
+
+function builder(result) {
+  const v = (id) => { try { return num(result.value(id)); } catch { return null; } };
+  const raw = (id) => { try { return result.value(id); } catch { return null; } };
+  return { v, raw };
+}
+
+function form(id, title, lines, { always = false } = {}) {
+  const kept = lines.filter((l) => l && (always || l.keep || (l.value != null && l.value !== 0)));
+  return kept.length ? { form: id, title, lines: kept.map(({ keep, ...l }) => l) } : null;
+}
+
+const L = (line, label, value, keep = false) => ({ line, label, value, keep });
+
+export function federalForms(result) {
+  const { v, raw } = builder(result);
+  const out = [];
+  const stack = raw("creditStack") || {};
+  const ptc = raw("premiumTaxCredit") || {};
+  const adoption = raw("adoptionCredit") || {};
+  const sch1Adj = (v("adjustmentsTotal") || 0);
+
+  out.push(form("1040", "Form 1040", [
+    L("1z", "Wages", v("wages"), true),
+    L("2a", "Tax-exempt interest", v("taxExemptInterest")),
+    L("2b", "Taxable interest", v("taxableInterest"), true),
+    L("3a", "Qualified dividends", v("qualifiedDividends")),
+    L("3b", "Ordinary dividends", v("ordinaryDividends"), true),
+    L("4b", "IRA distributions, taxable", v("iraTaxable")),
+    L("5b", "Pensions and annuities, taxable", v("pensionTaxable")),
+    L("6a", "Social Security benefits", v("ssBenefits")),
+    L("6b", "Social Security, taxable", v("ssTaxable")),
+    L("7", "Capital gain or (loss)", v("capitalGainLine"), true),
+    L("8", "Additional income (Schedule 1)", v("schedule1Income"), true),
+    L("9", "Total income", v("totalIncome"), true),
+    L("10", "Adjustments (Schedule 1)", sch1Adj, true),
+    L("11", "Adjusted gross income", v("agi"), true),
+    L("12", raw("itemizing") ? "Itemized deductions (Schedule A)" : "Standard deduction", v("deduction"), true),
+    L("13a", "Qualified business income deduction", v("qbiDeduction")),
+    L("13b", "Schedule 1-A deductions", v("schedule1A")),
+    L("15", "Taxable income", v("taxableIncome"), true),
+    L("16", "Tax", v("incomeTax"), true),
+    L("17", "Schedule 2, line 3", num((v("amt") || 0) + (v("excessAdvancePtc") || 0))),
+    L("19", "Child tax credit / credit for other dependents", num(stack.ctc)),
+    L("20", "Schedule 3, line 8", num((stack.ftc || 0) + (stack.care || 0) + (stack.education || 0) + (stack.savers || 0) + (stack.adoption || 0))),
+    L("22", "Tax after credits", num(Math.max(0, (v("taxBeforeCredits") || 0) - (v("nonrefundableCredits") || 0))), true),
+    L("23", "Other taxes (Schedule 2)", v("otherTaxes")),
+    L("24", "Total tax", v("totalTax"), true),
+    L("25d", "Federal income tax withheld", v("withholding"), true),
+    L("26", "Estimated tax payments", v("estimatedPayments")),
+    L("27", "Earned income credit", v("earnedIncomeCredit")),
+    L("28", "Additional child tax credit", v("additionalChildCredit")),
+    L("29", "American opportunity credit (refundable)", v("aotcRefundable")),
+    L("31", "Schedule 3, line 15", num((v("netPremiumTaxCredit") || 0) + (v("adoptionRefundable") || 0))),
+    L("33", "Total payments", v("totalPayments"), true),
+    L("34", "Overpaid", v("refund"), true),
+    L("37", "Amount you owe", v("owed"), true),
+  ], { always: false }));
+
+  out.push(form("Schedule 1", "Schedule 1 — Additional income and adjustments", [
+    L("1", "Taxable state refund", v("taxableStateRefund")),
+    L("3", "Business income (Schedule C)", v("businessIncome")),
+    L("5", "Rental, partnerships, S corps (Schedule E)", v("scheduleEIncome")),
+    L("7", "Unemployment", v("unemploymentTotal")),
+    L("8b", "Gambling winnings", v("gamblingWinnings")),
+    L("8c", "Canceled debt", v("cancelledDebtIncome")),
+    L("8f", "HSA distributions not for medical care", v("hsaTaxable")),
+    L("8z", "Other income", v("otherIncome")),
+    L("13", "HSA deduction (Form 8889)", v("hsaDeduction")),
+    L("15", "Deductible part of self-employment tax", v("halfSeTax")),
+    L("16", "SEP / solo 401(k)", v("seRetirement")),
+    L("17", "Self-employed health insurance", v("seHealth")),
+    L("20", "IRA deduction", v("iraDeduction")),
+    L("21", "Student loan interest deduction", v("studentLoanDeduction")),
+    L("26", "Adjustments to income", sch1Adj),
+  ]));
+
+  out.push(form("Schedule 2", "Schedule 2 — Additional taxes", [
+    L("1a", "Excess advance premium tax credit", v("excessAdvancePtc")),
+    L("2", "Alternative minimum tax (Form 6251)", v("amt")),
+    L("4", "Self-employment tax (Schedule SE)", v("seTax")),
+    L("8", "Additional tax on early distributions", v("earlyDistributionTax")),
+    L("11", "Additional Medicare tax (Form 8959)", v("additionalMedicare")),
+    L("12", "Net investment income tax (Form 8960)", v("niit")),
+    L("17c", "HSA additional tax", v("hsaExtraTax")),
+  ]));
+
+  out.push(form("Schedule 3", "Schedule 3 — Additional credits and payments", [
+    L("1", "Foreign tax credit", num(stack.ftc)),
+    L("2", "Child and dependent care credit (Form 2441)", num(stack.care)),
+    L("3", "Education credits (Form 8863)", num(stack.education)),
+    L("4", "Retirement savings credit (Form 8880)", num(stack.savers)),
+    L("6c", "Adoption credit (Form 8839)", num(stack.adoption)),
+    L("9", "Net premium tax credit (Form 8962)", v("netPremiumTaxCredit")),
+    L("13", "Refundable adoption credit", v("adoptionRefundable")),
+  ]));
+
+  if (raw("itemizing")) {
+    out.push(form("Schedule A", "Schedule A — Itemized deductions", [
+      L("5e", "State and local taxes (capped)", v("saltDeduction")),
+      L("8", "Home mortgage interest", v("mortgageInterestDeduction")),
+      L("17", "Total itemized deductions", v("itemizedDeductions"), true),
+    ]));
+  }
+
+  const interest = v("taxableInterest") || 0; const divs = v("ordinaryDividends") || 0;
+  if (interest > 1500 || divs > 1500) {
+    out.push(form("Schedule B", "Schedule B — Interest and dividends", [L("4", "Taxable interest", interest), L("6", "Ordinary dividends", divs)]));
+  }
+
+  out.push(form("Schedule D", "Schedule D — Capital gains and losses", [
+    L("7", "Net short-term gain or (loss)", v("netShortTerm")),
+    L("15", "Net long-term gain or (loss)", v("netLongTerm")),
+    L("21", "Gain or allowed loss (to Form 1040 line 7)", v("capitalGainLine")),
+  ]));
+
+  for (const [i, c] of (raw("scheduleCs") || []).entries()) {
+    out.push(form(`Schedule C${i ? ` (${i + 1})` : ""}`, `Schedule C — ${c.b?.name || "Business"}`, [
+      L("1", "Gross receipts", num(c.b?.income), true),
+      L("28", "Total expenses (incl. car)", num((c.b?.income || 0) - c.profit - c.homeOffice)),
+      L("30", "Home office (simplified)", c.homeOffice),
+      L("31", "Net profit or (loss)", c.profit, true),
+    ]));
+  }
+  for (const [who, p] of Object.entries(raw("selfEmploymentByPerson") || {})) {
+    if (!p.seTax) continue;
+    out.push(form(`Schedule SE${who === "spouse" ? " (spouse)" : ""}`, "Schedule SE — Self-employment tax", [
+      L("4a", "Net earnings (× 92.35%)", p.net, true), L("12", "Self-employment tax", p.seTax, true), L("13", "Deduction (half)", p.halfSE, true),
+    ]));
+  }
+  const pr = raw("passiveResult");
+  if ((raw("rentals") || []).length || (raw("k1s") || []).length) {
+    out.push(form("Schedule E", "Schedule E — Rentals and K-1s", [
+      L("26", "Rental real estate (after passive limits)", pr?.allowed),
+      L("32", "Partnerships and S corps (nonpassive)", v("k1Nonpassive")),
+      L("41", "Total", v("scheduleEIncome"), true),
+    ]));
+  }
+  if (v("hsaDeduction") || v("hsaTaxable")) out.push(form("8889", "Form 8889 — HSA", [L("13", "HSA deduction", v("hsaDeduction"), true), L("16", "Taxable distributions", v("hsaTaxable")), L("17b", "Additional 20% tax", v("hsaExtraTax"))]));
+  if (ptc.advance || ptc.ptc) out.push(form("8962", "Form 8962 — Premium tax credit", [L("5", "Household income, % of poverty line", ptc.pct, true), L("7", "Applicable figure", ptc.figure ?? null), L("24", "Premium tax credit", num(ptc.ptc), true), L("25", "Advance credit paid", num(ptc.advance), true), L("26", "Net premium tax credit", v("netPremiumTaxCredit")), L("29", "Excess advance credit to repay", v("excessAdvancePtc"))]));
+  if (stack.education || v("aotcRefundable")) out.push(form("8863", "Form 8863 — Education credits", [L("8", "Refundable American opportunity credit", v("aotcRefundable")), L("19", "Nonrefundable education credits", num(stack.education))]));
+  if (stack.savers) out.push(form("8880", "Form 8880 — Retirement savings credit", [L("12", "Credit", num(stack.savers), true)]));
+  if (stack.care) out.push(form("2441", "Form 2441 — Child and dependent care", [L("11", "Credit", num(stack.care), true)]));
+  if (stack.ctc || v("additionalChildCredit")) out.push(form("8812", "Schedule 8812 — Child tax credit", [L("14", "Nonrefundable child tax credit", num(stack.ctc)), L("27", "Additional child tax credit", v("additionalChildCredit"))]));
+  if (adoption.refundable || adoption.nonrefundable) out.push(form("8839", "Form 8839 — Adoption", [L("17", "Refundable credit", num(adoption.refundable)), L("21", "Nonrefundable credit used", num(stack.adoption))]));
+  if (v("amt")) out.push(form("6251", "Form 6251 — Alternative minimum tax", [L("4", "Alternative minimum taxable income", v("amti"), true), L("5", "Exemption", v("amtExemption"), true), L("9", "Tentative minimum tax", v("tentativeMinimumTax"), true), L("11", "AMT", v("amt"), true)]));
+  if (v("additionalMedicare")) out.push(form("8959", "Form 8959 — Additional Medicare tax", [L("18", "Additional Medicare tax", v("additionalMedicare"), true)]));
+  if (v("niit")) out.push(form("8960", "Form 8960 — Net investment income tax", [L("17", "Net investment income tax", v("niit"), true)]));
+  if (v("qbiDeduction")) out.push(form("8995", "Form 8995 — Qualified business income", [L("2", "Qualified business income", v("qbi"), true), L("15", "Deduction", v("qbiDeduction"), true)]));
+  return out.filter(Boolean);
+}
+
+export function minnesotaForms(result) {
+  const { v, raw } = builder(result);
+  const out = [];
+  const cw = raw("childAndWorkingFamily") || {};
+  const k12 = raw("k12") || {};
+  out.push(form("M1", "Form M1", [
+    L("1", "Federal adjusted gross income", v("agi"), true),
+    L("4", raw("mnItemizing") ? "Itemized deductions (M1SA)" : "Standard deduction", v("deduction"), true),
+    L("5", "Exemptions", v("exemptions")),
+    L("7", "Subtractions (M1M)", v("subtractions")),
+    L("9", "Minnesota taxable income", v("taxableIncome"), true),
+    L("10", "Tax", v("tax"), true),
+    L("14", "Nonrefundable credits (M1C)", v("nonrefundableCredits")),
+    L("17", "Total tax", v("totalTax"), true),
+    L("20", "Minnesota tax withheld", v("mnWithholding"), true),
+    L("21", "Estimated payments", v("mnEstimatedPayments")),
+    L("22", "Refundable credits (M1REF)", v("refundableCredits")),
+    L("23", "Total payments", v("payments"), true),
+    L("refund", "Refund", v("refund"), true),
+    L("owed", "Amount you owe", v("owed"), true),
+  ]));
+  out.push(form("M1M", "Schedule M1M — Subtractions", [
+    L("13", "Charitable subtraction", raw("mnItemizing") ? 0 : v("charitySubtraction")),
+    L("14", "Social Security subtraction", v("socialSecuritySubtraction")),
+    L("17", "529 subtraction", v("subtraction529")),
+    L("18", "U.S. bond interest", v("usBondInterest")),
+    L("19", "K-12 education subtraction", num(k12.subtraction)),
+  ]));
+  if (raw("mnItemizing")) out.push(form("M1SA", "Schedule M1SA — Itemized deductions", [L("total", "Minnesota itemized deductions", v("itemizedDeductions"), true)]));
+  out.push(form("M1C", "Schedule M1C — Nonrefundable credits", [L("1", "Marriage credit", v("marriageCredit")), L("7", "529 credit", v("credit529"))]));
+  out.push(form("M1CWFC", "Schedule M1CWFC — Child and working family credits", [L("child", "Child tax credit", v("childCredit")), L("wfc", "Working family credit", v("workingFamilyCredit")), L("total", "Total", num(cw.total))]));
+  out.push(form("M1REF", "Schedule M1REF — Refundable credits", [L("K-12", "K-12 education credit (M1ED)", v("k12Credit")), L("care", "Dependent care credit (M1CD)", v("dependentCareCredit")), L("rent", "Renter's credit (M1RENT)", v("rentersCredit"))]));
+  if ((v("residencyRatio") ?? 1) < 1) out.push(form("M1NR", "Schedule M1NR — Part-year", [L("ratio", "Minnesota share", v("residencyRatio"), true)]));
+  if (v("homesteadRefund")) out.push(form("M1PR", "Form M1PR — Homestead Credit Refund (filed apart)", [L("refund", "Refund", v("homesteadRefund"), true), L("special", "Special refund (M1PR-SR)", v("homesteadSpecialRefund"))]));
+  return out.filter(Boolean);
+}
+
+export function returnForms(one) {
+  if (!one?.federal?.result || !one?.minnesota?.result) return [];
+  return [...federalForms(one.federal.result), ...minnesotaForms(one.minnesota.result)];
+}

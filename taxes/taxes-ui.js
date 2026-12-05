@@ -28,6 +28,7 @@ import { householdInputs, capitalGainsFrom, openQuestions, setPath, getPath, NOT
 import { expectedDocuments, checklist } from "./checklist.js";
 import { taxFormLabel } from "./tax-forms.js";
 import { payingDuringYear } from "./estimates.js";
+import { returnForms } from "./forms.js";
 import { deadlines, extensionAdvice, snapshotOf, amendedDifference, checks } from "./filing.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
 import { maskText, hasUnmasked } from "./mask.js";
@@ -49,6 +50,7 @@ export function createTaxesModule(deps) {
   let saveTimer = 0;
   let docs = { now: [], last: [] };
   let lastYearFacts = null;
+  let linesOpen = false;     // the line-by-line list stays open across redraws
 
   async function load() {
     try { row = (await store.load(year)) || null; } catch { row = null; }
@@ -164,6 +166,7 @@ export function createTaxesModule(deps) {
       ${lastYearFacts?.facts?.filedReturn ? (() => { const r = lastYearFacts.facts.filedReturn; const L = r.lines || {}; return `<p class="tax-note">Last year (${esc(String(r.taxYear || year - 1))}): income ${esc(money(L.agi))} · federal ${esc(L.refund ? `${money(L.refund)} back` : L.owed ? `${money(L.owed)} owed` : "even")}${r.minnesota ? ` · Minnesota ${esc(r.minnesota.refund ? `${money(r.minnesota.refund)} back` : r.minnesota.owed ? `${money(r.minnesota.owed)} owed` : "even")}` : ""}</p>`; })() : ""}
       ${q.length ? `<div class="tax-needs"><span class="tax-needs-h">Liv still needs</span><ul>${q.map((x) => `<li>${esc(x.text)}</li>`).join("")}</ul></div>` : ""}
       ${payingHtml(c)}
+      ${linesHtml(c)}
       ${notCovered.length ? `<details class="tax-not-covered"><summary>Not worked out yet (${notCovered.length})</summary><ul>${notCovered.map((k) => `<li>${esc(NOT_COVERED_TEXT[k] || k)}</li>`).join("")}</ul><p class="tax-note">These would change the estimate when they apply. Liv lists them instead of leaving them out.</p></details>` : ""}
     </section>`;
   }
@@ -199,6 +202,17 @@ export function createTaxesModule(deps) {
       if (n.each > 0) lines.push(`For ${year + 1}, paying ${money(n.each)} federal on each of ${n.dates.map((d) => d.slice(5).replace("-", "/")).join(", ")} keeps you clear (${n.rate > 1 ? "110%" : "100%"} of this year's tax${pay.next.minnesota.each > 0 ? `; Minnesota ${money(pay.next.minnesota.each)} each` : ""}).`);
     }
     return lines.length ? `<div class="tax-paying">${lines.map((l) => `<p class="tax-note">${esc(l)}</p>`).join("")}</div>` : "";
+  }
+
+  // Every line of every form, for checking against other software (and the PDFs later).
+  function linesHtml(c) {
+    if (!c?.federal?.result || !(row.facts?.w2s || []).length) return "";
+    const forms = returnForms(c);
+    if (!forms.length) return "";
+    const cell = (x) => (typeof x === "number" ? (Math.abs(x) < 1 && x !== 0 ? String(x) : `${x < 0 ? "−" : ""}$${Math.abs(Math.round(x)).toLocaleString("en-US")}`) : "—");
+    return `<details class="tax-lines"${linesOpen ? " open" : ""}><summary>Line by line (${forms.length} forms)</summary>
+      ${forms.map((f) => `<div class="tax-lines-form"><h4 class="tax-card-title">${esc(f.title)}</h4><table class="tax-lines-table">${f.lines.map((l) => `<tr><td class="tax-lines-no">${esc(String(l.line))}</td><td>${esc(l.label)}</td><td class="tax-lines-v">${esc(cell(l.value))}</td></tr>`).join("")}</table></div>`).join("")}
+    </details>`;
   }
 
   // Inputs for the above, with the other numbers (typing doesn't redraw this part).
@@ -707,6 +721,7 @@ export function createTaxesModule(deps) {
         if (e.target.matches?.("select, input[type=checkbox]")) onInput(e);
       });
       dialog.addEventListener("click", onClick);
+      dialog.addEventListener("toggle", (e) => { if (e.target.matches?.(".tax-lines")) linesOpen = e.target.open; }, true);
       dialog.addEventListener("close", () => { clearTimeout(saveTimer); if (row) store.save(year, row).catch(() => {}); onChanged?.(); });
       document.body.appendChild(dialog);
     }
