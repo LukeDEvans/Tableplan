@@ -145,6 +145,19 @@ async function run(browser, { width, height, dark }) {
   check(await page.evaluate(() => document.querySelector(".tax-lines")?.open === true), "line by line stays open while typing");
   check(Boolean(await page.$("[data-tax-filed]")), "Mark as filed offered");
   check(/Have ready when you file/.test(await page.textContent("body")) && /(Nothing stops you from filing|Not ready to file yet)/.test(await page.textContent("body")), "the error check shows in Filing");
+  // Mark as filed, then change a number: the amended returns appear; undo after.
+  await page.click("[data-tax-filed]"); await page.waitForTimeout(150);
+  await ev("investments");
+  const intN = (await page.$$('[data-tax-path$=".payer"][data-tax-path^="interest."]')).length;
+  await add("interest"); await type(`interest.${intN}.amount`, 2000); await page.waitForTimeout(150);
+  // A full redraw (here: showing every section and back) brings the Filing section up to date.
+  await page.click("[data-tax-show-all]"); await page.waitForTimeout(120);
+  await page.click("[data-tax-show-all]"); await page.waitForTimeout(120);
+  const hasAmend = await page.$("[data-tax-amend]");
+  check(Boolean(hasAmend), "after filing, a change shows the amended returns (1040-X)");
+  if (hasAmend) { await page.click("[data-tax-amend] summary"); await page.waitForTimeout(80); check(/Form 1040-X/.test(await page.textContent("[data-tax-amend]")), "the 1040-X columns are listed"); }
+  await page.click(`[data-tax-remove="interest.${intN}"]`); await page.waitForTimeout(80);
+  await page.click("[data-tax-unfile]"); await page.waitForTimeout(80);
   // A business with a computer: depreciation shows and lowers the estimate.
   await ev("business");
   await add("businesses"); await type("businesses.0.name", "Prairie Acres"); await type("businesses.0.income", 20000);

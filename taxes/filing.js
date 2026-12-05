@@ -31,15 +31,18 @@ export function extensionAdvice({ federalNet, minnesotaNet, year = 2026 }) {
   return { by: d.file, until: d.extended, federal: owe(federalNet), minnesota: owe(minnesotaNet) };
 }
 
+// The totals, plus the lines an amended return (taxes/amend.js) shows in column A.
+import { SNAPSHOT_KEYS } from "./amend.js";
+
 const LINE_KEYS = {
-  federal: ["agi", "taxableIncome", "totalTax", "totalPayments", "refund", "owed"],
-  minnesota: ["agi", "taxableIncome", "totalTax", "payments", "refund", "owed"],
+  federal: [...new Set(["agi", "taxableIncome", "totalTax", "totalPayments", "refund", "owed", ...SNAPSHOT_KEYS.federal])],
+  minnesota: [...new Set(["agi", "taxableIncome", "totalTax", "payments", "refund", "owed", ...SNAPSHOT_KEYS.minnesota])],
 };
 
 // The lines kept when a return is marked filed. `one` is computeOne's result.
 // Separate returns (computeSeparate's { taxpayer, spouse }) are kept as their sums.
 export function snapshotOf(one, { status, date = new Date() } = {}) {
-  const take = (r, keys) => Object.fromEntries(keys.map((k) => { const v = r.value(k); return [k, typeof v === "number" ? v : null]; }));
+  const take = (r, keys) => Object.fromEntries(keys.map((k) => { let v; try { v = r.value(k); } catch { v = null; } return [k, typeof v === "number" ? v : null]; }));
   const base = { status, date: date.toISOString().slice(0, 10) };
   if (one?.taxpayer && one?.spouse) {
     const a = snapshotOf(one.taxpayer, { status, date }); const b = snapshotOf(one.spouse, { status, date });

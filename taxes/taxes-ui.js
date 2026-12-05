@@ -36,6 +36,7 @@ import { carryoversFrom, carryoverLines, carriedIn, anyCarryover, lastYearCarryo
 import { depreciationFor, CLASS_OPTIONS } from "./depreciation.js";
 import { foreignChecks, foreignLines } from "./foreign.js";
 import { diagnose, readyToFile } from "./diagnostics.js";
+import { amendedReturns, amendBy } from "./amend.js";
 import { deadlines, extensionAdvice, snapshotOf, amendedDifference, checks } from "./filing.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
 import { maskText, hasUnmasked } from "./mask.js";
@@ -278,6 +279,20 @@ export function createTaxesModule(deps) {
     if (snap) {
       const diff = ready ? amendedDifference(snap, one) : null;
       parts.push(`<p class="tax-note"><b>Filed ${esc(fmt(snap.date))}.</b>${diff?.changed ? ` Numbers changed since: ${[diff.federal ? `federal ${diff.federal > 0 ? `${money(diff.federal)} more back` : `${money(diff.federal)} more owed`}` : "", diff.minnesota ? `Minnesota ${diff.minnesota > 0 ? `${money(diff.minnesota)} more back` : `${money(diff.minnesota)} more owed`}` : ""].filter(Boolean).map(esc).join(", ")} — that's an amended return (1040-X by ${esc(fmt(d.amendFederal))}${diff.minnesota ? `, M1X by ${esc(fmt(d.amendMN))}` : ""}).` : " Nothing has changed since."}</p>`);
+      // The amended returns, column by column (taxes/amend.js), when something changed.
+      const amend = diff?.changed ? amendedReturns(snap, snapshotOf(one, { status: snap.status })) : null;
+      if (amend) {
+        const cell = (x) => (x == null ? "—" : money(x));
+        const table = (title, part) => `<h4 class="tax-card-title">${esc(title)}</h4><table class="tax-x-table"><thead><tr><th>Line</th><th></th><th>A · filed</th><th>B · change</th><th>C · correct</th></tr></thead><tbody>${part.lines.map((l) => `<tr${l.b ? ' class="is-changed"' : ""}><td>${esc(l.line)}</td><td>${esc(l.label)}</td><td>${esc(cell(l.a))}</td><td>${esc(l.b == null ? "—" : `${l.b > 0 ? "+" : ""}${money(l.b)}`)}</td><td>${esc(cell(l.c))}</td></tr>`).join("")}</tbody></table>
+          <p class="tax-note">${part.owe >= 1 ? `You'd owe ${esc(money(part.owe))} more — pay it with the amended return.` : part.refund >= 1 ? `${esc(money(part.refund))} more comes back.` : "No money changes hands."}</p>`;
+        parts.push(`<details class="tax-lines"${amendOpen ? " open" : ""} data-tax-amend><summary>The amended returns</summary>
+          ${amend.federal.needed ? table("Form 1040-X", amend.federal) : ""}
+          ${amend.minnesota.needed ? table("Minnesota M1X", amend.minnesota) : ""}
+          ${amend.partial ? `<p class="tax-note">Marked filed before Liv kept every line — column A shows only the totals; fill the rest from the filed return.</p>` : ""}
+          ${field("amendReason", "What changed and why (1040-X part II)", { type: "text" })}
+          <p class="tax-note">File the 1040-X electronically with tax software or on paper; the M1X goes to Minnesota the same way. A refund claim has to be in by ${esc(fmt(amendBy(snap.date) || d.amendFederal))}.</p>
+        </details>`);
+      }
       parts.push(`<button type="button" class="secondary-btn tax-add" data-tax-unfile>Not filed after all</button>`);
     } else {
       const ext = extensionAdvice({ federalNet: netOf("federal"), minnesotaNet: netOf("minnesota"), year });
@@ -334,6 +349,7 @@ export function createTaxesModule(deps) {
   let lastResult = null;   // the chosen return's first part (joint, or the taxpayer's separate)
   let lastPaying = null;
   let lastStatus = "mfj";
+  let amendOpen = false;
   let financeCache = {};
   const sumOf = (list) => Math.round((list || []).reduce((t, p) => t + (Number(p.amount) || 0), 0) * 100) / 100;
   const sourcesValue = (path) => ({ "itemized.charityCash": financeCache.donation, "itemized.medical": financeCache.medical, dependentCareExpenses: financeCache.childcare, "mn.contributions529": financeCache["529"], "itemized.realEstateTax": financeCache.propertyTax, estimatedPayments: sumOf(financeCache.fedEstimates), "mn.mnEstimatedPayments": sumOf(financeCache.mnEstimates) }[path] ?? "");
@@ -1128,7 +1144,7 @@ export function createTaxesModule(deps) {
         if (e.target.matches?.("select, input[type=checkbox]")) onInput(e);
       });
       dialog.addEventListener("click", onClick);
-      dialog.addEventListener("toggle", (e) => { if (e.target.matches?.(".tax-lines")) linesOpen = e.target.open; }, true);
+      dialog.addEventListener("toggle", (e) => { if (e.target.matches?.("[data-tax-amend]")) amendOpen = e.target.open; else if (e.target.matches?.(".tax-lines")) linesOpen = e.target.open; }, true);
       dialog.addEventListener("close", () => { clearTimeout(saveTimer); if (row) store.save(year, row).catch(() => {}); onChanged?.(); });
       document.body.appendChild(dialog);
     }
