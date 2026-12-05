@@ -359,3 +359,35 @@ describe("Minnesota K-12 credit and subtraction (2026)", () => {
     expect(r.value("k12").subtraction).toBe(1625);
   });
 });
+
+describe("HSA, Social Security and unemployment (2026)", () => {
+  const run = (saved, status) => computeOne(householdInputs(saved, { filingStatus: status }).inputs);
+  it("Form 8889: the deduction is what's left of the limit after payroll money", () => {
+    const r = run({ w2s: [{ wages: 80000, box12: [{ code: "W", amount: 2000 }] }], hsa: [{ coverage: "family", personal: 8000 }] }, "mfj").federal.result;
+    expect(r.value("hsaDeduction")).toBe(6750);                       // 8,750 − 2,000
+    expect(r.value("notCovered")).toContain("hsaExcess");             // 10,000 put in
+    const spent = run({ w2s: [{ wages: 80000 }], hsa: [{ coverage: "self", personal: 1000, distributions: 3000, qualified: 2000 }] }, "single").federal.result;
+    expect(spent.value("hsaTaxable")).toBe(1000);
+    expect(spent.value("hsaExtraTax")).toBe(200);
+    // both spouses on family coverage share one limit
+    const both = run({ w2s: [{ wages: 80000 }], hsa: [{ coverage: "family", personal: 5000 }, { owner: "spouse", coverage: "family", personal: 5000 }] }, "mfj").federal.result;
+    expect(both.value("hsaDeduction")).toBe(8750);
+  });
+  it("1099-G withholding counts; unemployment is income", () => {
+    const r = run({ w2s: [{ wages: 30000 }], unemploymentForms: [{ amount: 5000, withheld: 500 }] }, "single").federal.result;
+    expect(r.value("schedule1Income")).toBe(5000);
+    expect(r.value("withholding")).toBe(500);
+  });
+  it("Minnesota Social Security subtraction: the greater of the two methods", () => {
+    // joint, benefits 30,000, wages 60,000: provisional 60,000 + 15,000 = 75,000;
+    // taxable = min(0.5 × (75,000 − 32,000) capped at 6,000, …) + 0.85 × (75,000 − 44,000) = 6,000 + 26,350 = 32,350 → capped 85% = 25,500
+    const r = run({ w2s: [{ wages: 60000 }], socialSecurity: [{ benefits: 30000 }] }, "mfj");
+    expect(r.federal.result.value("ssTaxable")).toBe(25500);
+    // AGI 85,500 < 110,780: simplified = all 25,500
+    expect(r.minnesota.result.value("socialSecuritySubtraction")).toBe(25500);
+    // AGI 120,500: 9,720 over → 3 steps → 70% of 25,500 = 17,850
+    const hi = run({ w2s: [{ wages: 95000 }], socialSecurity: [{ benefits: 30000 }] }, "mfj");
+    expect(hi.federal.result.value("agi")).toBe(120500);
+    expect(hi.minnesota.result.value("socialSecuritySubtraction")).toBe(17850);
+  });
+});

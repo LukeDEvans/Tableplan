@@ -86,6 +86,10 @@ export const P = Object.freeze({
   // student, 40% refundable; lifetime learning 20% of up to $10,000 per return. Both
   // phase out over MAGI $80,000–$90,000 ($160,000–$180,000 joint; not indexed); none
   // for married filing separately.
+  // Form 8889 (Rev. Proc. 2025-19): $4,400 self-only / $8,750 family, +$1,000 at 55+.
+  // Spouses who both have family coverage share one family limit (split evenly here).
+  // Withdrawals not spent on medical care are income plus 20% (none at 65+).
+  hsa: { self: 4400, family: 8750, catchUp: 1000, extraTaxRate: 0.20 },
   education: { aotcFirst: 2000, aotcSecond: 2000, aotcSecondRate: 0.25, refundableRate: 0.40, llcRate: 0.20, llcMax: 10000,
     phaseout: { other: [80000, 90000], mfj: [160000, 180000] } },
   eitc: {
@@ -156,6 +160,11 @@ export const dictionary = {
   retirement: W({ default: [] }),          // 1099-R [{ gross, taxable, withheld, ira }]
   socialSecurity: W({ default: [] }),      // SSA-1099 [{ benefits, withheld }]
   unemployment: W({ default: 0 }),
+  unemploymentForms: W({ default: [] }),   // 1099-G [{ owner, amount (box 1), withheld (box 4) }]
+  // Form 8889 per person: { owner, coverage: "self"|"family", age55, personal (contributions
+  // made outside payroll), employer (W-2 box 12 W), distributions (1099-SA box 1),
+  // qualified (the part spent on medical care) }
+  hsa: W({ default: [] }),
   taxableStateRefund: W({ default: 0 }),   // 1099-G box 2, only the taxable part
   otherIncome: W({ default: 0 }),
   livedApartAllYear: W({ default: false }),// MFS: Social Security base amounts
@@ -196,13 +205,37 @@ export const dictionary = {
   },
   // Preferential income for the worksheet: qualified dividends + the smaller of net LTCG and net gain.
   preferentialIncome: { compute: (g) => round2(g("qualifiedDividends") + clamp0(Math.min(g("netLongTerm"), g("netShortTerm") + g("netLongTerm")))) },
-  schedule1Income: { compute: (g) => round2(g("unemployment") + g("taxableStateRefund") + g("otherIncome")) },          // 8
+  unemploymentTotal: { compute: (g) => round2(g("unemployment") + sum(g("unemploymentForms"), (u) => u.amount)) },       // Sch 1 line 7
+  hsaForms: {
+    compute: (g) => {
+      const H = P.hsa;
+      const list = g("hsa");
+      const families = list.filter((h) => h.coverage === "family").length;
+      return list.map((h) => {
+        if (!h || !(h.coverage === "self" || h.coverage === "family")) {
+          const taxable = clamp0(clamp0(h?.distributions) - clamp0(h?.qualified));
+          return { deduction: 0, excess: 0, taxable, extraTax: 0 };
+        }
+        const base = h.coverage === "family" ? (families > 1 ? H.family / 2 : H.family) : H.self;
+        const limit = base + (h.age55 ? H.catchUp : 0);
+        const employer = clamp0(h.employer); const personal = clamp0(h.personal);
+        const deduction = Math.min(personal, clamp0(limit - employer));
+        const excess = clamp0(personal + employer - limit);
+        const taxable = clamp0(clamp0(h.distributions) - clamp0(h.qualified));
+        return { deduction: round2(deduction), excess: round2(excess), taxable: round2(taxable), extraTax: round2(h.age65 || h.disabled ? 0 : taxable * H.extraTaxRate) };
+      });
+    },
+  },
+  hsaDeduction: { compute: (g) => round2(sum(g("hsaForms"), (h) => h.deduction)) },                                        // Sch 1 line 13
+  hsaTaxable: { compute: (g) => round2(sum(g("hsaForms"), (h) => h.taxable)) },                                            // Sch 1 line 8f
+  hsaExtraTax: { compute: (g) => round2(sum(g("hsaForms"), (h) => h.extraTax)) },                                          // Sch 2 line 17c
+  schedule1Income: { compute: (g) => round2(g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable")) },          // 8
   incomeBeforeSS: { compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("schedule1Income")) },
   ssBenefits: { compute: (g) => round2(sum(g("socialSecurity"), (s) => s.benefits)) },     // 6a
   otherAdjustments: {
     compute: (g) => {
       const a = g("adjustments");
-      return round2(clamp0(a.hsa) + Math.min(clamp0(a.educator), g("filingStatus") === "mfj" ? P.educatorMax * 2 : P.educatorMax) + clamp0(a.ira));
+      return round2(clamp0(a.hsa) + g("hsaDeduction") + Math.min(clamp0(a.educator), g("filingStatus") === "mfj" ? P.educatorMax * 2 : P.educatorMax) + clamp0(a.ira));
     },
   },
   // Student Loan Interest Deduction Worksheet: MAGI is income before this deduction.
@@ -468,14 +501,14 @@ export const dictionary = {
   additionalMedicareWithheld: {                                                             // Form 8959 part V
     compute: (g) => round2(sum(g("w2s").filter((w) => w.medicareWithheld != null), (w) => clamp0(w.medicareWithheld - P.addlMedicare.regularRate * (w.medicareWages ?? w.wages)))),
   },
-  otherTaxes: { compute: (g) => round2(g("niit") + g("additionalMedicare") + g("earlyDistributionTax")) }, // 23
+  otherTaxes: { compute: (g) => round2(g("niit") + g("additionalMedicare") + g("earlyDistributionTax") + g("hsaExtraTax")) }, // 23
   totalTax: { compute: (g) => round2(clamp0(g("incomeTax") - g("nonrefundableCredits")) + g("otherTaxes")) }, // 24
 
   // Payments (lines 25–33)
   withholding: {
     compute: (g) => round2(
       sum(g("w2s"), (w) => w.fedWithheld) + sum(g("interest"), (i) => i.withheld) + sum(g("dividends"), (d) => d.withheld)
-      + sum(g("retirement"), (r) => r.withheld) + sum(g("socialSecurity"), (s) => s.withheld) + g("additionalMedicareWithheld")),
+      + sum(g("retirement"), (r) => r.withheld) + sum(g("socialSecurity"), (s) => s.withheld) + sum(g("unemploymentForms"), (u) => u.withheld) + g("additionalMedicareWithheld")),
   },
   totalPayments: { compute: (g) => round2(g("withholding") + g("estimatedPayments") + g("additionalChildCredit") + g("earnedIncomeCredit") + g("aotcRefundable")) },
   refund: { compute: (g) => round2(clamp0(g("totalPayments") - g("totalTax"))) },        // 34
@@ -492,6 +525,7 @@ export const dictionary = {
       if (g("retirement").some((r) => /[J]/.test(String(r.code || "").toUpperCase()))) out.push("rothEarlyDistribution");
       if (g("w2s").some((w) => (w.dependentCareBenefits || 0) > (g("filingStatus") === "mfs" ? P.dependentCare.benefitExclusion.mfs : P.dependentCare.benefitExclusion.other))) out.push("dependentCareBenefitsOverLimit");
       if (g("taxableIncome") > P.brackets.mfj[5][0] && g("itemizing")) out.push("itemizedLimit37");
+      if (g("hsaForms").some((h) => h.excess > 0)) out.push("hsaExcess");
       return out;
     },
   },

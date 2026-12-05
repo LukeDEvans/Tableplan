@@ -15,7 +15,7 @@ import { evaluate, UNKNOWN, round2 } from "./engine.js";
 import * as Fed from "./rules/federal-2026.js";
 import * as MN from "./rules/minnesota-2026.js";
 
-const ARRAYS = ["w2s", "interest", "dividends", "retirement", "socialSecurity"];
+const ARRAYS = ["w2s", "interest", "dividends", "retirement", "socialSecurity", "unemploymentForms", "hsa"];
 
 function whose(item, who, share) {
   const o = item?.owner || "taxpayer";
@@ -81,6 +81,7 @@ export function computeOne(inputs) {
       eitcEligible: v("investmentIncome") <= Fed.P.eitc.investmentLimit && !(inputs.filingStatus === "mfs" && !inputs.livedApartAllYear),
       olderChildrenMN: deps.filter((d) => (d.eitcChild ?? d.qualifyingChild) && !(d.mnChild ?? d.qualifyingChild)).length,
       nontaxableSS: Math.max(0, v("ssBenefits") - v("ssTaxable")),
+      taxExemptInterest: v("taxExemptInterest"),
       earnedBySpouse: (inputs.w2s || []).reduce((m, w) => { const o = w.owner === "spouse" ? "spouse" : "taxpayer"; m[o] += Number(w.wages) || 0; return m; }, { taxpayer: 0, spouse: 0 }),
     } : undefined,
   };

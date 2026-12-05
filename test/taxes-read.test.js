@@ -162,3 +162,20 @@ describe("1098-T and 1098-E", () => {
     expect(f.adjustments.studentLoanInterest).toBe(1250.5);
   });
 });
+
+describe("SSA-1099, 1099-G, 1099-SA", () => {
+  it("each lands in its place", () => {
+    const facts = { spouse: { name: "Jo" } };
+    const ss = parseReading("1099-SSA", JSON.stringify({ reading: { beneficiaryName: "Jo Evans", netBenefits: 24000, withheld: 1200 }, confidence: 0.9 }));
+    let f = readingToFacts(facts, "1099-SSA", ss, { docId: "s1" });
+    expect(f.socialSecurity[0]).toMatchObject({ owner: "spouse", benefits: 24000, withheld: 1200 });
+    const g = parseReading("1099-G", JSON.stringify({ reading: { payer: "MN DEED", recipientName: "Luke", unemployment: 4000, stateRefund: 300, refundYear: 2025, withheld: 400 }, confidence: 0.9 }));
+    f = readingToFacts(f, "1099-G", g, { docId: "g1" });
+    expect(f.unemploymentForms[0]).toMatchObject({ owner: "taxpayer", amount: 4000, withheld: 400 });
+    expect(f.stateRefund1099G.amount).toBe(300);
+    expect(f.taxableStateRefund).toBeUndefined();
+    const sa = parseReading("1099-SA", JSON.stringify({ reading: { trustee: "HSA Bank", recipientName: "Luke", distribution: 1500, code: "1", accountType: "HSA" }, confidence: 0.9 }));
+    f = readingToFacts(f, "1099-SA", sa, { docId: "h1" });
+    expect(f.hsa[0]).toMatchObject({ owner: "taxpayer", distributions: 1500, coverage: "self" });
+  });
+});
