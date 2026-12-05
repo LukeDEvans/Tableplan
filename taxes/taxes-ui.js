@@ -484,6 +484,7 @@ export function createTaxesModule(deps) {
         ${/[GH]/i.test(String(x.code || "")) ? `<p class="tax-note">Direct rollover: not taxed.</p>` : ""}
       </div>`).join("")}
       <button type="button" class="secondary-btn tax-add" data-tax-add="retirement">Add a 1099-R</button>
+      ${(f.retirement || []).some((x) => /J/i.test(String(x.code || ""))) ? `<p class="tax-note">An early Roth IRA withdrawal (code J) comes out of what you put in first — tell Liv how much that is (Form 8606 part III).</p>${(married ? [["taxpayer", "You"], ["spouse", "Spouse"]] : [["taxpayer", "You"]]).filter(([o]) => (f.retirement || []).some((x) => /J/i.test(String(x.code || "")) && (x.owner || "taxpayer") === o)).map(([o, l]) => `<div class="tax-two">${field(`rothBasis.${o}.contributions`, `${l}: Roth contributions over the years`)}${field(`rothBasis.${o}.conversions`, `${l}: amounts converted to Roth`)}</div>${field(`rothBasis.${o}.recentConversions`, `${l}: of those, converted in the last 5 years`)}`).join("")}` : ""}
       ${(f.iraAccounts || []).length ? `<p class="tax-note">IRA contributions for ${year} (5498): ${(f.iraAccounts || []).map((a) => `${esc(a.trustee || "IRA")} — traditional ${esc(money(a.traditional || 0))}, Roth ${esc(money(a.roth || 0))}`).join("; ")}</p>` : ""}
     </section>
     <section class="tax-section">
@@ -572,6 +573,7 @@ export function createTaxesModule(deps) {
       <div class="tax-two"><button type="button" class="secondary-btn tax-add" data-tax-add="gambling">Add a W-2G</button><button type="button" class="secondary-btn tax-add" data-tax-add="cancelledDebt">Add a 1099-C</button></div>
       <button type="button" class="secondary-btn tax-add" data-tax-add="adoptions">Add an adoption</button>
       <div class="tax-two">${field("homeSale.gain", "Gain on selling your home")}${check("homeSale.qualifies", "Owned and lived there 2 of the last 5 years")}</div>
+      ${f.homeSale?.gain && !f.homeSale?.qualifies ? `<div class="tax-two">${select("homeSale.reason", "Sold early because of", [["", "None of these"], ["work", "A new job farther away"], ["health", "Health"], ["unforeseen", "Something unforeseen (birth of twins, divorce, …)"]], "")}${field("homeSale.months", "Months you owned and lived there (of the last 5 years)")}</div>` : ""}
     </section>
     <section class="tax-section">
       <h3 class="tax-h">Health savings account</h3>
@@ -581,6 +583,8 @@ export function createTaxesModule(deps) {
         <div class="tax-two">${field(`hsa.${i}.personal`, "You put in yourself (not by payroll)")}${field(`hsa.${i}.employer`, "Through work (W-2 box 12 W)")}</div>
         <div class="tax-two">${field(`hsa.${i}.distributions`, "Taken out (1099-SA box 1)")}${field(`hsa.${i}.qualified`, "Of that, spent on medical care")}</div>
         ${check(`hsa.${i}.age55`, "55 or older")}
+        ${field(`hsa.${i}.priorExcess`, "Over-the-limit money from earlier years still in the account")}
+        ${check(`hsa.${i}.excessWithdrawn`, "Took out anything over this year's limit (with its earnings) before the due date")}
       </div>`).join("")}
       <button type="button" class="secondary-btn tax-add" data-tax-add="hsa">Add an HSA</button>
     </section>
@@ -657,6 +661,7 @@ export function createTaxesModule(deps) {
       ${check("residency.nonresident", married ? "One of us wasn't a U.S. citizen or resident for all of the year" : "I wasn't a U.S. citizen or resident for all of the year")}
       ${check("fiduciary", "I'm settling an estate or running a trust (its own return)")}
       ${f.residency?.partYear ? field("residency.mnIncome", "Income earned while living in Minnesota, or from Minnesota work") : ""}
+      ${f.residency?.partYear ? check("residency.mnNever", "Didn't live in Minnesota at all this year — only earned income here") : ""}
       ${(f.students || []).some((st) => (st.who || "taxpayer") === "taxpayer") && row.facts?.taxpayer?.under25 ? check("taxpayer.aotcNoRefund", "I'm a student whose parents provide over half my support") : ""}
       ${married ? check("spouse.age65", "My spouse is 65 or older") : ""}
     </section>`, f);
@@ -673,7 +678,7 @@ export function createTaxesModule(deps) {
       <div class="tax-two">${field("carryovers.charity", "Gifts over the limit, carried in", { sources })}${field("carryovers.passive", "Rental / passive losses held back", { sources })}</div>
       <div class="tax-two">${field("carryovers.nol", "Net operating loss", { sources })}${field("carryovers.amtCredit", "Minimum tax credit (Form 8801)", { sources })}</div>
       <div class="tax-two">${field("carryovers.foreignTax", "Foreign tax credit", { sources })}${field("carryovers.section179", "Equipment write-off over the limit (§179)", { sources })}</div>
-      ${field("carryovers.qbiLoss", "Business loss for the business income deduction (QBI)", { sources })}
+      <div class="tax-two">${field("carryovers.qbiLoss", "Business loss for the business income deduction (QBI)", { sources })}${field("carryovers.mnAmtCredit", "Minnesota minimum tax credit (M1MTC)", { sources })}</div>
       ${people.map(([o, l]) => `<div class="tax-two">${field(`iraBasis.${o}.prior`, `${l}: after-tax money in IRAs (Form 8606 line 14)`, { sources })}${field(`iraBasis.${o}.yearEndValue`, `${l}: all traditional IRAs on Dec 31`)}</div>`).join("")}
       ${carriesHtml()}
     </section>`;
@@ -724,6 +729,7 @@ export function createTaxesModule(deps) {
         <button type="button" class="secondary-btn tax-add" data-tax-add="farms.${i}.workers">Add a worker</button>
         ${(fm.workers || []).length ? check(`farms.${i}.futa`, "Paid $20,000+ in farm wages in a calendar quarter") : ""}
       </div>`).join("")}
+      ${(f.farms || []).length ? check("farmLossCarryback", "If the farm ends with a loss, carry it back 2 years (Form 1045) instead of forward") : ""}
       <button type="button" class="secondary-btn tax-add" data-tax-add="farms">Add a farm</button>
       ${(f.farms || []).length ? `<h4 class="tax-card-title">Farm income averaging (Schedule J)</h4>
         <div class="tax-two">${[year - 3, year - 2, year - 1].map((y) => field(`farmAveraging.y${y}`, `Taxable income on your ${y} return (line 15)`)).join("")}</div>` : ""}

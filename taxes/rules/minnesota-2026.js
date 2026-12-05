@@ -233,6 +233,7 @@ export const dictionary = {
   // it's taken, then subtracted a fifth a year over the next five years. (Minnesota
   // follows federal §179 for property placed in service from 2020 on.)
   taxYear: W({ default: 2026 }),
+  amtCreditCarry: W({ default: 0 }),       // Minnesota AMT credit carried in (Schedule M1MTC)
   bonusHistory: W({ default: [] }),        // [{ year, addition }] from earlier returns   // [{ band: "k6"|"7-12", expenses (credit-eligible), tuition }]
   mnUnsupported: W({ default: {} }), // { workingFamilyCredit, dependentCare, k12, mnItemized }
   // Home (Luke, 2026-12-04): renters claim M1RENT on the M1; owners file M1PR apart.
@@ -524,8 +525,33 @@ export const dictionary = {
       return dollars(clamp0(tentative - g("taxFullYear")) * g("residencyRatio"));
     },
   },
-  totalTax: { compute: (g) => round2(g("tax") + g("mnAmt") - g("nonrefundableCredits") + g("homeBuyerExtraTax")) },             // M1 line 17-ish
-  refundableCredits: { compute: (g) => dollars((g("childAndWorkingFamily").total + g("k12Credit") + g("dependentCareCredit")) * g("residencyRatio") + g("rentersCredit")) },
+  mnTentativeMinimum: {
+    compute: (g) => {
+      const A = P.amt;
+      const s = g("filingStatus");
+      const k = s === "mfj" || s === "qss" ? "mfj" : s === "mfs" ? "mfs" : "other";
+      const amti = clamp0(g("mnAmti"));
+      const exemption = clamp0(A.exemption[k] - 0.25 * clamp0(amti - A.phaseStart[k]));
+      return dollars(A.rate * clamp0(amti - exemption) * g("residencyRatio"));
+    },
+  },
+  // Schedule M1MTC: Minnesota AMT paid in earlier years comes back in a year the regular
+  // tax (after the other credits) is above the tentative minimum tax. Liv carries the whole
+  // AMT forward; strictly only the part from timing items (depreciation and the like)
+  // counts, not itemized deductions — the flag says so.
+  mnAmtCreditAllowed: {
+    compute: (g) => {
+      const carry = clamp0(g("amtCreditCarry"));
+      if (!(carry > 0) || g("mnAmt") > 0) return 0;
+      return dollars(Math.min(carry, clamp0(g("tax") - g("nonrefundableCredits") - g("mnTentativeMinimum"))));
+    },
+  },
+  mnAmtCreditOut: { compute: (g) => round2(clamp0(g("amtCreditCarry")) - g("mnAmtCreditAllowed") + g("mnAmt")) },
+  totalTax: { compute: (g) => round2(g("tax") + g("mnAmt") - g("nonrefundableCredits") - g("mnAmtCreditAllowed") + g("homeBuyerExtraTax")) },             // M1 line 17-ish
+  // Part-year residents take the child and working family credit (and the others) by the
+  // M1NR percentage (Minn. Stat. 290.0671); a full-year nonresident gets none of it, nor
+  // the renter's credit (M1CWFC: "full- or part-year resident").
+  refundableCredits: { compute: (g) => (g("residency")?.notResident ? 0 : dollars((g("childAndWorkingFamily").total + g("k12Credit") + g("dependentCareCredit")) * g("residencyRatio") + g("rentersCredit"))) },
   payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("refundableCredits")) },
   refund: { compute: (g) => round2(clamp0(g("payments") - g("totalTax"))) },
   owed: { compute: (g) => round2(clamp0(g("totalTax") - g("payments"))) },
@@ -537,7 +563,7 @@ export const dictionary = {
       const agi = g("agi");
       const out = Object.entries(g("mnUnsupported") || {}).filter(([, v]) => v).map(([k]) => k);
       if (g("residencyRatio") < 1) out.push("mnPartYear");
-      if (g("mnAmt") > 0) out.push("mnAmtCredit");
+      if (g("mnAmt") > 0 || g("mnAmtCreditAllowed") > 0) out.push("mnAmtCredit");
       return out;
     },
   },
