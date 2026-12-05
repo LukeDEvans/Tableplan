@@ -82,6 +82,14 @@ export function computeOne(inputs) {
       olderChildrenMN: deps.filter((d) => (d.eitcChild ?? d.qualifyingChild) && !(d.mnChild ?? d.qualifyingChild)).length,
       nontaxableSS: Math.max(0, v("ssBenefits") - v("ssTaxable")),
       taxExemptInterest: v("taxExemptInterest"),
+      // Schedule M1SA starts from the federal itemized amounts.
+      itemized: inputs.itemized || {},
+      mortgageInterestDeduction: v("mortgageInterestDeduction"),
+      gamblingLosses: Math.min(Fed.P.gamblingLossRate * (inputs.gamblingLosses || 0), v("gamblingWinnings")),
+      // Schedule M1CD.
+      dependentCareExpenses: inputs.dependentCareExpenses || 0,
+      careQualifying: deps.filter((d) => d.careQualifying).length,
+      dependentCareBenefits: (inputs.w2s || []).reduce((t, w) => t + (Number(w.dependentCareBenefits) || 0), 0),
       earnedBySpouse: v("earnedByPerson"),
     } : undefined,
   };

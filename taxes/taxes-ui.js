@@ -144,6 +144,14 @@ export function createTaxesModule(deps) {
         if (edu > 0) parts.push(`Education credits ${money(edu)}`);
         const k12 = mn.value("k12Credit");
         if (typeof k12 === "number" && k12 > 0) parts.push(`Minnesota K-12 credit ${money(k12)}`);
+        const fr = c?.federal?.result;
+        const ptc = fr?.value("premiumTaxCredit");
+        if (ptc && typeof ptc === "object" && ptc.advance + ptc.ptc > 0) parts.push(ptc.ptc >= ptc.advance ? `Marketplace credit ${money(ptc.ptc - ptc.advance)} more than the advance` : `${money(ptc.advance - ptc.ptc)} of advance marketplace credit to pay back`);
+        const sv = numOr0(fr?.value("saversCreditUsed"));
+        if (sv > 0) parts.push(`Saver's credit ${money(sv)}`);
+        const mncd = numOr0(mn.value("dependentCareCredit"));
+        if (mncd > 0) parts.push(`Minnesota dependent care credit ${money(mncd)}`);
+        if (mn.value("mnItemizing") === true) parts.push(`Minnesota itemizes (${money(mn.value("itemizedDeductions"))})`);
         const wfc = mn.value("workingFamilyCredit");
         if (typeof wfc === "number" && wfc > 0) parts.push(`Minnesota working family credit ${money(wfc)}`);
         if (row.facts?.housing?.type === "own" && typeof hs === "number") parts.push(`Homestead Credit Refund ≈ ${money(hs + (typeof sp === "number" ? sp : 0))}, filed apart by August 16, ${year + 1}`);
@@ -339,6 +347,39 @@ export function createTaxesModule(deps) {
       <button type="button" class="secondary-btn tax-add" data-tax-add="businesses">Add a business</button>
     </section>
     <section class="tax-section">
+      <h3 class="tax-h">IRAs</h3>
+      ${(married ? ["taxpayer", "spouse"] : ["taxpayer"]).map((o) => `<div class="tax-card">
+        ${married ? `<h4 class="tax-card-title">${o === "spouse" ? "Spouse" : "You"}</h4>` : ""}
+        <div class="tax-two">${field(`ira.${o}.traditional`, `Traditional IRA for ${year}`)}${field(`ira.${o}.roth`, `Roth IRA for ${year}`)}</div>
+        ${check(`ira.${o}.covered`, "Had a retirement plan at work (W-2 box 13)")}
+        ${check(`ira.${o}.age50`, "50 or older")}
+      </div>`).join("")}
+      ${(f.iraAccounts || []).length ? `<p class="tax-note">From 5498s: ${(f.iraAccounts || []).map((a) => `${esc(a.trustee || "IRA")} — traditional ${esc(money(a.traditional || 0))}, Roth ${esc(money(a.roth || 0))}`).join("; ")}. Typed amounts above replace them.</p>` : ""}
+    </section>
+    <section class="tax-section">
+      <h3 class="tax-h">Marketplace insurance (1095-A)</h3>
+      <div class="tax-two">${field("marketplace.premiums", "Premiums for the year (column A)")}${field("marketplace.slcsp", "Benchmark plan (column B)")}</div>
+      ${field("marketplace.advance", "Advance credit paid (column C)")}
+    </section>
+    <section class="tax-section">
+      <h3 class="tax-h">Other income and events</h3>
+      ${(f.gambling || []).map((x, i) => `<div class="tax-card">
+        <div class="tax-card-head">${select(`gambling.${i}.owner`, "W-2G for", owners, "taxpayer")}<button type="button" class="tax-x" data-tax-remove="gambling.${i}" aria-label="Remove">×</button></div>
+        <div class="tax-two">${field(`gambling.${i}.winnings`, "Winnings (box 1)")}${field(`gambling.${i}.withheld`, "Tax withheld (box 4)")}</div>
+      </div>`).join("")}
+      ${(f.gambling || []).length ? field("gamblingLosses", "Gambling losses for the year (90% counts if you itemize)") : ""}
+      ${(f.cancelledDebt || []).map((x, i) => `<div class="tax-card">
+        <div class="tax-card-head">${select(`cancelledDebt.${i}.owner`, "1099-C for", owners, "taxpayer")}<button type="button" class="tax-x" data-tax-remove="cancelledDebt.${i}" aria-label="Remove">×</button></div>
+        <div class="tax-two">${field(`cancelledDebt.${i}.amount`, "Debt canceled (box 2)")}${field(`cancelledDebt.${i}.excluded`, "Excluded (insolvent, etc. — Form 982)")}</div>
+      </div>`).join("")}
+      ${(f.adoptions || []).map((x, i) => `<div class="tax-card"><div class="tax-card-head">${field(`adoptions.${i}.expenses`, "Adoption expenses for one child")}<button type="button" class="tax-x" data-tax-remove="adoptions.${i}" aria-label="Remove">×</button></div></div>`).join("")}
+      <div class="tax-two"><button type="button" class="secondary-btn tax-add" data-tax-add="gambling">Add a W-2G</button><button type="button" class="secondary-btn tax-add" data-tax-add="cancelledDebt">Add a 1099-C</button></div>
+      <button type="button" class="secondary-btn tax-add" data-tax-add="adoptions">Add an adoption</button>
+      <div class="tax-two">${field("homeSale.gain", "Gain on selling your home")}${check("homeSale.qualifies", "Owned and lived there 2 of the last 5 years")}</div>
+      ${check("kiddieTax", "A child had over $2,700 of investment income")}
+      ${check("householdEmployee", "Paid a nanny or other household worker $3,000+")}
+    </section>
+    <section class="tax-section">
       <h3 class="tax-h">Health savings account</h3>
       ${(f.hsa || []).map((h, i) => `<div class="tax-card">
         <div class="tax-card-head">${select(`hsa.${i}.owner`, "HSA for", owners, "taxpayer")}<button type="button" class="tax-x" data-tax-remove="hsa.${i}" aria-label="Remove">×</button></div>
@@ -490,7 +531,7 @@ export function createTaxesModule(deps) {
     const add = t.closest("[data-tax-add]")?.dataset.taxAdd;
     if (add) {
       const list = [...(row.facts?.[add] || [])];
-      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : add === "students" ? { who: "taxpayer", aotc: true } : add === "hsa" ? { owner: "taxpayer", coverage: "self" } : add === "businesses" ? { owner: "taxpayer", name: "" } : { owner: "taxpayer" });
+      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : add === "students" ? { who: "taxpayer", aotc: true } : add === "hsa" ? { owner: "taxpayer", coverage: "self" } : add === "businesses" ? { owner: "taxpayer", name: "" } : add === "adoptions" ? { expenses: null } : { owner: "taxpayer" });
       row = { ...row, facts: { ...(row.facts || {}), [add]: list } };
       scheduleSave(); render(); return;
     }

@@ -37,3 +37,4 @@ Each entry: what shipped · PR · post-deploy steps.
 - **Taxes: paying during the year** (PR pending) — underpayment penalty (2210 / M15), next year's estimates, W-4 / W-4MN per-paycheck check. No post-deploy steps.
 - **Taxes: HSA, Social Security, unemployment** (PR pending) — Form 8889, SSA-1099 / 1099-G screens and reading, 1099-SA, Minnesota Social Security subtraction. tax-read redeploys on merge. No post-deploy steps.
 - **Taxes: self-employment** (PR pending) — Schedule C / SE, retirement, SE health insurance, QBI, 1099-NEC / 1099-K reading. tax-read redeploys on merge. No post-deploy steps.
+- **Taxes: credits and Minnesota itemizing** (PR pending) — premium tax credit, IRA deduction, saver's, adoption, W-2G / 1099-C / home sale, Minnesota itemized + deduction and exemption limits + dependent care credit; 1095-A / W-2G / 1099-C reading. tax-read redeploys on merge. No post-deploy steps.

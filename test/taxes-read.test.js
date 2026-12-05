@@ -193,3 +193,19 @@ describe("1099-NEC and 1099-K", () => {
     expect(f.businesses[0].income).toBe(9000);
   });
 });
+
+describe("1095-A, W-2G, 1099-C", () => {
+  it("fill the marketplace totals and the lists", () => {
+    const a = parseReading("1095-A", JSON.stringify({ reading: { marketplace: "MNsure", premiums: 6000, slcsp: 7000, advance: 3000 }, confidence: 0.9 }));
+    let f = readingToFacts({}, "1095-A", a, { docId: "a1" });
+    expect(f.marketplace).toEqual({ premiums: 6000, slcsp: 7000, advance: 3000 });
+    f = readingToFacts(f, "1095-A", a, { docId: "a1" });
+    expect(f.marketplace.premiums).toBe(6000);
+    const w = parseReading("W-2G", JSON.stringify({ reading: { payer: "Casino", winnerName: "Luke", winnings: 1500, withheld: 360 }, confidence: 0.9 }));
+    f = readingToFacts(f, "W-2G", w, { docId: "w1" });
+    expect(f.gambling[0]).toMatchObject({ winnings: 1500, withheld: 360 });
+    const c = parseReading("1099-C", JSON.stringify({ reading: { creditor: "Bank", debtorName: "Luke", amount: 800 }, confidence: 0.9 }));
+    f = readingToFacts(f, "1099-C", c, { docId: "c1" });
+    expect(f.cancelledDebt[0]).toMatchObject({ amount: 800 });
+  });
+});

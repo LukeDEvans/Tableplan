@@ -133,6 +133,21 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       homeOfficeSqFt: num(b.homeOfficeSqFt) || 0, healthPremiums: num(b.healthPremiums) || 0, employerPlan: Boolean(b.employerPlan),
       employerContribution: num(b.employerContribution) || 0, deferral: num(b.deferral) || 0, age50: Boolean(b.age50),
     })),
+    marketplace: f.marketplace && (num(f.marketplace.premiums) || 0) > 0 ? { premiums: num(f.marketplace.premiums) || 0, slcsp: num(f.marketplace.slcsp) || 0, advance: num(f.marketplace.advance) || 0 } : null,
+    // IRA contributions for the year: typed per person, else the 5498s read.
+    iraContributions: ["taxpayer", "spouse"].map((owner) => {
+      const typed = f.ira?.[owner] || {};
+      const read = (f.iraAccounts || []).filter((a) => (a.owner || "taxpayer") === owner);
+      const pick = (k) => (has(typed[k]) ? num(typed[k]) : read.reduce((t, a) => t + (num(a[k]) || 0), 0));
+      // Covered by a plan at work: typed, else any W-2 retirement deferral (box 12 D/E/F/G/H/S/AA/BB/EE).
+      const fromW2 = (f.w2s || []).some((w) => (w.owner || "taxpayer") === owner && (w.box12 || []).some((b) => ["D", "E", "F", "G", "H", "S", "AA", "BB", "EE"].includes(b?.code)));
+      return { owner, traditional: pick("traditional"), roth: pick("roth"), covered: typed.covered ?? fromW2, age50: Boolean(typed.age50) };
+    }).filter((c) => c.traditional > 0 || c.roth > 0),
+    adoptions: (f.adoptions || []).map((a) => ({ expenses: num(a.expenses) || 0 })),
+    gambling: (f.gambling || []).map((x) => ({ owner: x.owner || "taxpayer", winnings: num(x.winnings) || 0, withheld: num(x.withheld) || 0 })),
+    gamblingLosses: num(f.gamblingLosses) || 0,
+    cancelledDebt: (f.cancelledDebt || []).map((x) => ({ owner: x.owner || "taxpayer", amount: num(x.amount) || 0, excluded: num(x.excluded) || 0 })),
+    homeSale: (num(f.homeSale?.gain) || 0) > 0 ? { gain: num(f.homeSale.gain), qualifies: Boolean(f.homeSale.qualifies) } : null,
     students: (f.students || []).filter((x) => x && (num(x.expenses) || 0) > 0).map((x) => ({
       who: x.who || "taxpayer", name: x.name || "", expenses: num(x.expenses) || 0, scholarships: num(x.scholarships) || 0, aotc: Boolean(x.aotc),
     })),
@@ -166,7 +181,8 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
   if (financeTotals.business > 0 && !(f.businesses || []).length) unsupported.selfEmployment = true;
   // A traditional IRA contribution may be deductible (it depends on workplace plan
   // coverage and income); Liv doesn't work that out yet.
-  if ((f.iraAccounts || []).some((a) => (num(a.traditional) || 0) > 0)) unsupported.iraDeductionCheck = true;
+  if (f.kiddieTax) unsupported.kiddieTax = true;
+  if (f.householdEmployee) unsupported.householdEmployee = true;
   if (capitalGainsFrom(f).marketDiscount > 0) unsupported.marketDiscount = true;
   if (Object.keys(unsupported).length) inputs.unsupported = unsupported;
   return { inputs, sources };
@@ -209,7 +225,8 @@ export const NOT_COVERED_TEXT = Object.freeze({
   form1116: "Foreign tax over $300 ($600 joint) — needs Form 1116",
   retirementTaxableNotDetermined: "A 1099-R whose taxable amount wasn't determined — Liv used the full amount",
   rothEarlyDistribution: "An early Roth distribution (code J) — Form 8606",
-  iraDeductionCheck: "Traditional IRA contribution — whether it's deductible",
+  kiddieTax: "A child's investment income over $2,700 (Form 8615)", householdEmployee: "Household employee taxes (Schedule H)",
+  adoptionCarryforward: "Adoption credit carried to next year", homeSalePartial: "Home sale without the full exclusion (partial exclusion rules)",
   marketDiscount: "Accrued market discount on a bond sale (ordinary income)", itemizedLimit37: "Itemized deduction limit in the top bracket",
   dependentCareBenefitsOverLimit: "Dependent care benefits over the tax-free limit",
   mnDeductionLimit: "Minnesota's deduction limit at higher incomes", mnExemptionLimit: "Minnesota's dependent exemption limit",
@@ -222,11 +239,6 @@ export const NOT_COVERED_TEXT = Object.freeze({
 
 // Minnesota credits that may apply but aren't computed yet (the marriage credit and the
 // 529 credit are computed in taxes/rules/minnesota-2026.js).
-export function minnesotaFlags(inputs) {
-  const out = {};
-  // Minnesota's dependent care credit is gone well before $90,000 of income
-  // (phase-out starts at $65,610 in 2026).
-  const wages = (inputs.w2s || []).reduce((s, w) => s + (w.wages || 0), 0);
-  if ((inputs.dependentCareExpenses || 0) > 0 && wages < 90000) out.dependentCare = true;
-  return out;
+export function minnesotaFlags() {
+  return {};
 }

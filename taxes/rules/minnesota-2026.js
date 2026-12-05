@@ -37,6 +37,23 @@ export const P = Object.freeze({
   // Above these the standard deduction / itemized deductions are limited, and above
   // the exemption amounts the dependent exemption phases out (flagged, not computed).
   deductionLimitStart: { mfs: 122200, other: 244400 },
+  // 290.0122 / 290.0123: deductions over the start are cut by the lesser of 3% of AGI
+  // over the start (+ another 10% of AGI over the second amount) or 80% of the
+  // deduction; over $1,000,000, by 80%. The second amount for 2026 isn't in Liv's
+  // sources yet — $304,970 (2023) indexed like the start ($220,650 → $244,400) gives
+  // $337,800 (to confirm).
+  deductionLimitSecond: { mfs: 168900, other: 337800 },
+  // M1SA (290.0122): medical over 10% of AGI; real estate + personal property taxes up
+  // to $10,000 ($5,000 separately), no state income or sales tax; mortgage interest as
+  // federal; charity over 1% of AGI (from 2026).
+  itemized: { medicalFloor: 0.10, taxCap: { other: 10000, mfs: 5000 }, charityFloor: 0.01 },
+  // 290.0121: each dependent exemption is cut 2% for each $2,500 ($1,250 separately) or
+  // fraction of AGI over the start.
+  exemptionStep: { other: 2500, mfs: 1250 },
+  // 290.067 dependent care credit (refundable): expenses up to $3,000 / $6,000 (less
+  // excluded benefits, and not over the lower earner's pay) × 35%, less 1 point per
+  // $2,000 or fraction of AGI over $15,000 (not under 20%), then less 5% of AGI over $65,610.
+  dependentCare: { limitOne: 3000, limitTwo: 6000, top: 0.35, low: 0.20, floor: 15000, step: 2000, phaseStart: 65610, phaseRate: 0.05 },
   exemptionLimitStart: { mfj: 366700, qss: 366700, hoh: 305600, single: 244500, mfs: 183350 },
   // 290.0661: $1,800 per qualifying child; reduced by 12% of the greater of AGI or
   // earned income over $38,770 (joint) / $32,680 (others) — combined with the working
@@ -262,8 +279,66 @@ export const dictionary = {
       return P.standard[status] + n * (married ? P.additionalStandard.married : P.additionalStandard.unmarried);
     },
   },
-  exemptions: { compute: (g) => (g("fromFederal").dependents || 0) * P.dependentExemption },
-  taxableIncome: { compute: (g) => round2(clamp0(g("agi") - g("subtractions") - g("standardDeduction") - g("exemptions"))) }, // M1 line 9
+  exemptions: {
+    compute: (g) => {
+      const n = g("fromFederal").dependents || 0;
+      if (!n) return 0;
+      const status = g("filingStatus");
+      const over = clamp0(g("agi") - P.exemptionLimitStart[status]);
+      const steps = Math.ceil(over / (status === "mfs" ? P.exemptionStep.mfs : P.exemptionStep.other));
+      return round2(n * P.dependentExemption * clamp0(1 - 0.02 * steps));
+    },
+  },
+  itemizedRaw: {
+    compute: (g) => {
+      const f = g("fromFederal");
+      const it = f.itemized || {};
+      const I = P.itemized;
+      const agi = g("agi");
+      const medical = clamp0(clamp0(it.medical) - I.medicalFloor * agi);
+      const taxes = Math.min(clamp0(it.realEstateTax) + clamp0(it.personalPropertyTax), g("filingStatus") === "mfs" ? I.taxCap.mfs : I.taxCap.other);
+      const charity = clamp0(clamp0(it.charityCash) + clamp0(it.charityNonCash) - I.charityFloor * agi);
+      return { medical: round2(medical), taxes: round2(taxes), mortgage: round2(clamp0(f.mortgageInterestDeduction)), charity: round2(charity), losses: round2(clamp0(f.gamblingLosses)) };
+    },
+  },
+  // The 3% / 10% / 80% limit (medical and losses aren't limited).
+  deductionCut: {
+    compute: (g) => (limited) => {
+      const status = g("filingStatus");
+      const agi = g("agi");
+      if (agi > (status === "mfs" ? 500000 : 1000000)) return 0.8 * limited;
+      const start = status === "mfs" ? P.deductionLimitStart.mfs : P.deductionLimitStart.other;
+      const second = status === "mfs" ? P.deductionLimitSecond.mfs : P.deductionLimitSecond.other;
+      const cut = 0.03 * clamp0(agi - start) + 0.10 * clamp0(agi - second);
+      return Math.min(cut, 0.8 * limited);
+    },
+  },
+  itemizedDeductions: {                                                                     // M1SA
+    compute: (g) => {
+      const r = g("itemizedRaw");
+      const limited = r.taxes + r.mortgage + r.charity;
+      return round2(r.medical + r.losses + limited - g("deductionCut")(limited));
+    },
+  },
+  standardAfterLimit: { compute: (g) => round2(g("standardDeduction") - g("deductionCut")(g("standardDeduction"))) },
+  // Minnesota may itemize whether or not the federal return did.
+  mnItemizing: { compute: (g) => g("itemizedDeductions") > g("standardAfterLimit") },
+  deduction: { compute: (g) => (g("mnItemizing") ? g("itemizedDeductions") : g("standardAfterLimit")) },                      // M1 line 4
+  taxableIncome: { compute: (g) => round2(clamp0(g("agi") - g("subtractions") - g("deduction") - g("exemptions"))) }, // M1 line 9
+  dependentCareCredit: {                                                                    // M1CD (refundable)
+    compute: (g) => {
+      const f = g("fromFederal");
+      const D = P.dependentCare;
+      const n = f.careQualifying || 0;
+      if (!n || g("filingStatus") === "mfs") return 0;
+      const earned = f.earnedBySpouse || {};
+      const lowest = isJoint(g("filingStatus")) ? Math.min(earned.taxpayer || 0, earned.spouse || 0) : earned.taxpayer || 0;
+      const expenses = Math.min(clamp0(f.dependentCareExpenses), clamp0((n >= 2 ? D.limitTwo : D.limitOne) - clamp0(f.dependentCareBenefits)), clamp0(lowest));
+      const agi = g("agi");
+      const rate = Math.max(D.low, D.top - Math.ceil(clamp0(agi - D.floor) / D.step) / 100);
+      return dollars(clamp0(expenses * rate - D.phaseRate * clamp0(agi - D.phaseStart)));
+    },
+  },
   tax: { compute: (g) => minnesotaTax(g("taxableIncome"), g("filingStatus")) },              // M1 line 10
   // The marriage credit as a function of taxable income (the 529 choice tries two).
   marriageCreditFor: {
@@ -345,7 +420,7 @@ export const dictionary = {
     },
   },
   totalTax: { compute: (g) => round2(g("tax") - g("nonrefundableCredits")) },             // M1 line 17-ish
-  payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("childAndWorkingFamily").total + g("rentersCredit") + g("k12Credit")) },
+  payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("childAndWorkingFamily").total + g("rentersCredit") + g("k12Credit") + g("dependentCareCredit")) },
   refund: { compute: (g) => round2(clamp0(g("payments") - g("totalTax"))) },
   owed: { compute: (g) => round2(clamp0(g("totalTax") - g("payments"))) },
 
@@ -355,13 +430,10 @@ export const dictionary = {
       const f = g("fromFederal");
       const agi = g("agi");
       const out = Object.entries(g("mnUnsupported") || {}).filter(([, v]) => v).map(([k]) => k);
-      if (agi > (status === "mfs" ? P.deductionLimitStart.mfs : P.deductionLimitStart.other)) out.push("mnDeductionLimit");
-      if (f.dependents && agi > P.exemptionLimitStart[status]) out.push("mnExemptionLimit");
-      if (f.itemizing) out.push("mnItemized");
-      if (!f.itemizing && f.charityCash > 500) out.push("mnCharitableSubtraction");
+      if (!g("mnItemizing") && f.charityCash > 500) out.push("mnCharitableSubtraction");
       return out;
     },
   },
 };
 
-export const LINES = Object.freeze({ "1": "agi", "6": "subtractions", "9": "taxableIncome", "10": "tax", "M1C-1": "marriageCredit", "M1C-7": "credit529", "M1REF-4": "rentersCredit", "M1CWFC": "childAndWorkingFamily", "M1ED": "k12Credit", "refund": "refund", "owed": "owed", "M1PR-17": "homesteadRefund", "M1PR-SR": "homesteadSpecialRefund" });
+export const LINES = Object.freeze({ "1": "agi", "6": "subtractions", "4": "deduction", "9": "taxableIncome", "M1CD": "dependentCareCredit", "10": "tax", "M1C-1": "marriageCredit", "M1C-7": "credit529", "M1REF-4": "rentersCredit", "M1CWFC": "childAndWorkingFamily", "M1ED": "k12Credit", "refund": "refund", "owed": "owed", "M1PR-17": "homesteadRefund", "M1PR-SR": "homesteadSpecialRefund" });
