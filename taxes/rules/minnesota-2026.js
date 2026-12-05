@@ -10,13 +10,13 @@
 // Covered: brackets and the tax-table rounding, standard deduction (with aged/blind),
 // dependent exemption, the 529 credit or subtraction (whichever saves more), U.S.
 // bond interest subtraction, the marriage credit (Schedule M1MA), the Minnesota
-// child tax credit, the renter's credit (Schedule M1RENT, refundable on the M1),
+// child tax credit and working family credit (Schedule M1CWFC), the renter's credit (Schedule M1RENT, refundable on the M1),
 // withholding and estimated payments. Also the homeowner's Homestead Credit Refund
 // (Form M1PR) and its special refund (M1PR-SR), which are filed separately and are
 // reported apart from the M1's refund.
 // Flagged in `notCovered` when they apply (never silently zero): Social Security
 // subtraction, Minnesota itemized deductions, deduction / exemption limits at high
-// income, working family credit, dependent care credit, K-12 credit, charitable
+// income, dependent care credit, K-12 credit, charitable
 // subtraction for non-itemizers.
 
 import { clamp0, round2, dollars, bracketTax } from "../engine.js";
@@ -42,6 +42,12 @@ export const P = Object.freeze({
   // earned income over $38,770 (joint) / $32,680 (others) — combined with the working
   // family credit, which is flagged.
   childCredit: { perChild: 1800, threshold: { mfj: 38770, other: 32680 }, rate: 0.12 },
+  // 290.0671 working family credit (2026): 4% of the first $9,690 of earned income,
+  // plus $1,020 / $2,330 / $2,770 for one / two / three+ qualifying older children
+  // (EITC-qualifying children 18 or older). Needs federal EITC eligibility (a childless
+  // claimant may be 19–64). Phased out together with the child credit (12%), or at 9%
+  // for older children alone when no child credit applies.
+  workingFamily: { rate: 0.04, earnedAmount: 9690, older: [0, 1020, 2330, 2770], olderOnlyRate: 0.09 },
   // 290.0684: subtraction up to $1,500 ($3,000 joint) OR a nonrefundable credit of
   // 50% of contributions, up to $500. The credit's maximum drops 2% of AGI over $98,410
   // (individuals); joint: 1% over $98,410 down to $250, then 1% over $177,140
@@ -220,16 +226,27 @@ export const dictionary = {
   },
   marriageCredit: { compute: (g) => g("marriageCreditFor")(g("taxableIncome")) },           // M1C line 1
   nonrefundableCredits: { compute: (g) => Math.min(g("tax"), g("marriageCredit") + g("credit529")) },
-  childCredit: {                                                                            // Schedule M1CWFC (refundable)
+  // Schedule M1CWFC (refundable): the child credit and the working family credit,
+  // phased out together by 12% of the greater of AGI or earned income over $38,770
+  // (joint) / $32,680.
+  childAndWorkingFamily: {
     compute: (g) => {
       const f = g("fromFederal");
       const kids = f.qualifyingChildrenMN || 0;
-      if (!kids) return 0;
-      const base = Math.max(g("agi"), clamp0(f.earnedIncome));
+      const older = Math.min(3, f.olderChildrenMN || 0);
+      const earned = clamp0(f.earnedIncome);
+      const W = P.workingFamily;
+      const wfc = f.eitcEligible && (earned > 0) ? W.rate * Math.min(earned, W.earnedAmount) + W.older[older] : 0;
+      const ctc = kids * P.childCredit.perChild;
+      const base = Math.max(g("agi"), earned);
       const th = isJoint(g("filingStatus")) ? P.childCredit.threshold.mfj : P.childCredit.threshold.other;
-      return dollars(clamp0(kids * P.childCredit.perChild - P.childCredit.rate * clamp0(base - th)));
+      const rate = !kids && older ? W.olderOnlyRate : P.childCredit.rate;
+      const total = clamp0(ctc + wfc - rate * clamp0(base - th));
+      return { total: dollars(total), ctc, wfc };
     },
   },
+  childCredit: { compute: (g) => (g("childAndWorkingFamily").ctc ? Math.min(g("childAndWorkingFamily").total, g("childAndWorkingFamily").ctc) : 0) },
+  workingFamilyCredit: { compute: (g) => clamp0(g("childAndWorkingFamily").total - g("childCredit")) },
   // Household income for M1RENT (line 10): M1 line 1 less the 65+/disabled and
   // dependent subtractions.
   rentHouseholdIncome: {
@@ -277,7 +294,7 @@ export const dictionary = {
     },
   },
   totalTax: { compute: (g) => round2(g("tax") - g("nonrefundableCredits")) },             // M1 line 17-ish
-  payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("childCredit") + g("rentersCredit")) },
+  payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("childAndWorkingFamily").total + g("rentersCredit")) },
   refund: { compute: (g) => round2(clamp0(g("payments") - g("totalTax"))) },
   owed: { compute: (g) => round2(clamp0(g("totalTax") - g("payments"))) },
 
@@ -297,4 +314,4 @@ export const dictionary = {
   },
 };
 
-export const LINES = Object.freeze({ "1": "agi", "6": "subtractions", "9": "taxableIncome", "10": "tax", "M1C-1": "marriageCredit", "M1C-7": "credit529", "M1REF-4": "rentersCredit", "refund": "refund", "owed": "owed", "M1PR-17": "homesteadRefund", "M1PR-SR": "homesteadSpecialRefund" });
+export const LINES = Object.freeze({ "1": "agi", "6": "subtractions", "9": "taxableIncome", "10": "tax", "M1C-1": "marriageCredit", "M1C-7": "credit529", "M1REF-4": "rentersCredit", "M1CWFC": "childAndWorkingFamily", "refund": "refund", "owed": "owed", "M1PR-17": "homesteadRefund", "M1PR-SR": "homesteadSpecialRefund" });

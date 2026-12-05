@@ -136,6 +136,10 @@ export function createTaxesModule(deps) {
         const sp = mn.value("homesteadSpecialRefund");
         const parts = [];
         if (typeof rc === "number" && rc > 0) parts.push(`Renter's credit ${money(rc)} (in the Minnesota number)`);
+        const eic = c?.federal?.result?.value("earnedIncomeCredit");
+        if (typeof eic === "number" && eic > 0) parts.push(`Earned income credit ${money(eic)}`);
+        const wfc = mn.value("workingFamilyCredit");
+        if (typeof wfc === "number" && wfc > 0) parts.push(`Minnesota working family credit ${money(wfc)}`);
         if (row.facts?.housing?.type === "own" && typeof hs === "number") parts.push(`Homestead Credit Refund ≈ ${money(hs + (typeof sp === "number" ? sp : 0))}, filed apart by August 16, ${year + 1}`);
         return parts.length ? `<p class="tax-note">${parts.map(esc).join(" · ")}</p>` : "";
       })()}
@@ -258,6 +262,7 @@ export function createTaxesModule(deps) {
       ${deps.map((d, i) => `<div class="tax-card">
         <div class="tax-card-head">${field(`dependents.${i}.name`, "Name", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="dependents.${i}" aria-label="Remove">×</button></div>
         ${check(`dependents.${i}.under17`, "Under 17 at the end of the year")}
+        ${!d.under17 ? check(`dependents.${i}.eitcChild`, "Under 19, or a full-time student under 24, and lived with you over half the year") : ""}
         ${check(`dependents.${i}.daycare`, "Paid for daycare or childcare")}
       </div>`).join("")}
       <button type="button" class="secondary-btn tax-add" data-tax-add="dependents">Add a dependent</button>
@@ -271,6 +276,8 @@ export function createTaxesModule(deps) {
       ${field("itemized.medical", "Medical costs not covered by insurance", { sources })}
       ${deps.some((d) => d.daycare) ? field("dependentCareExpenses", "Daycare and childcare paid", { sources }) : ""}
       ${field("mn.contributions529", "529 contributions", { sources })}
+      ${field("adjustments.studentLoanInterest", "Student loan interest paid (1098-E)")}
+      ${field("adjustments.educator", "Classroom supplies paid by a K–12 teacher")}
       ${field("estimatedPayments", "Federal estimated payments")}
       ${field("mn.mnEstimatedPayments", "Minnesota estimated payments")}
     </section>
@@ -283,6 +290,7 @@ export function createTaxesModule(deps) {
     <section class="tax-section">
       <h3 class="tax-h">About you</h3>
       ${check("taxpayer.age65", "I'm 65 or older")}
+      ${check("taxpayer.under25", "I'm under 25")}
       ${married ? check("spouse.age65", "My spouse is 65 or older") : ""}
     </section>`;
   }
