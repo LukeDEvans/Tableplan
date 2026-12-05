@@ -99,7 +99,8 @@ async function run(browser, { width, height, dark }) {
       financeTxnRules: {}, // each width starts with no item memory
       financeTxnLabels: { T1: "cat:fin-group-needs:groc", T6: "cat:fin-group-needs:groc", T8: "cat:fin-group-needs:util", T3: "cat:fin-group-wants:dine" },
       financeRecurring: [{ id: "b1", merchantKey: "verizon wireless", name: "Verizon Wireless", lineItemKey: "", expectedDay: 28, lastAmount: 80, lastSeen: "2026-01-28", active: true }],
-      receipts: [{ id: "r-new", storeName: "Kowalski's Market", purchaseDate: todayKey, total: 41.25, source: "scan", lineItems: [{ id: "l1", rawText: "Bread", normalizedName: "Bread", totalPrice: 6.5 }, { id: "l2", rawText: "Coffee", normalizedName: "Coffee", totalPrice: 34.75 }] }],
+      // A receipt is its own row only in its own books (Luke, 2026-12-03); the QA runs in Personal.
+      receipts: [{ id: "r-new", storeName: "Kowalski's Market", purchaseDate: todayKey, total: 41.25, source: "scan", view: "personal", lineItems: [{ id: "l1", rawText: "Bread", normalizedName: "Bread", totalPrice: 6.5 }, { id: "l2", rawText: "Coffee", normalizedName: "Coffee", totalPrice: 34.75 }] }],
     });
   }, { todayKey });
   await page.evaluate(() => window.__liveQA.openPageForQa("finance"));
