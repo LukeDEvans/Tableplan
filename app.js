@@ -46284,6 +46284,8 @@ function describeAssistantRead(name, input) {
     case "query_transactions": return "Looked at transactions";
     case "search_mail": return `Searched mail: ${input.query}`;
     case "read_mail_thread": return "Read an email conversation";
+    case "web_search": return `Searched the web: ${input.query}`;
+    case "read_web_page": { let host = ""; try { host = new URL(input.url).hostname.replace(/^www\./, ""); } catch { /* bad url */ } return `Read ${host || "a web page"}`; }
     case "search_recipes": return "Searched recipes";
     case "get_recipe": return `Opened recipe "${input.name}"`;
     default: return "Looked something up";
@@ -46997,6 +46999,30 @@ async function executeChatTool(name, input) {
         const data = await callGmailApi({ action: "list", q, maxResults: max, labelIds: [] });
         if (!data) return `Mail search failed: ${lastGmailApiError || "Gmail isn't connected."}`;
         return formatMailSearch(data.messages, q);
+      }
+
+      case "web_search":
+      case "read_web_page": {
+        // Read-only web through the liv-web Edge Function (assistant-web.js):
+        // search via the configured provider, or read one public page.
+        const isSearch = name === "web_search";
+        const payload = isSearch
+          ? { action: "search", query: String(input.query || "").trim(), freshness: input.freshness, count: input.count }
+          : { action: "read", url: String(input.url || "").trim(), page: input.page };
+        if (isSearch ? !payload.query : !payload.url) return isSearch ? "No search words provided." : "No web address provided.";
+        if (!authSession?.access_token) return "Web lookups need you to be signed in.";
+        try {
+          const res = await fetch(`${supabaseBaseUrl()}/functions/v1/liv-web`, {
+            method: "POST",
+            headers: { "content-type": "application/json", apikey: supabaseConfig().anonKey, authorization: `Bearer ${authSession.access_token}` },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (data.text) return data.text;
+          return `${isSearch ? "Web search" : "Reading the page"} didn't work: ${data.error || `error ${res.status}`}`;
+        } catch {
+          return `${isSearch ? "Web search" : "Reading the page"} didn't work: couldn't reach Liv's server.`;
+        }
       }
 
       case "read_mail_thread": {
@@ -52204,13 +52230,18 @@ async function sendDailyBriefing() {
 }
 
 function buildChatContext(section) {
-  const today = new Date().toLocaleDateString("en-US", {
+  const nowDate = new Date();
+  const today = nowDate.toLocaleDateString("en-US", {
     weekday: "long", month: "long", day: "numeric", year: "numeric"
   });
+  // The clock and the home town, so "tonight" and "near me" turn into real dates
+  // and places in a web search (Luke, 2026-12-05).
+  const clock = nowDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  const home = (() => { try { return homeLocation()?.label || ""; } catch { return ""; } })();
   // Who is talking, so events on someone else's calendar (e.g. "MJ Work") aren't
   // read as theirs (Luke, 2026-12-03: Liv called Marijane's shifts his).
   const speaker = (() => { try { return profileDisplayName(); } catch { return ""; } })();
-  let ctx = `Today: ${today}\n${speaker ? `You're talking with: ${speaker}\n` : ""}Section open: ${section || "home"}\n\n`;
+  let ctx = `Today: ${today}, ${clock}\n${home ? `Home: ${home}\n` : ""}${speaker ? `You're talking with: ${speaker}\n` : ""}Section open: ${section || "home"}\n\n`;
   // Every conversation sees every area (not just the open page), so "what's my
   // week look like?" works from anywhere; the open page adds its detail below.
   try {
