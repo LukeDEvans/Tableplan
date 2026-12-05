@@ -118,6 +118,10 @@ export const P = Object.freeze({
   homeSaleExclusion: { other: 250000, mfj: 500000 },
   // Gambling losses (OBBBA, from 2026): 90% of losses, up to winnings, if itemizing.
   gamblingLossRate: 0.9,
+  // Mortgage insurance (PMI, FHA, VA, USDA) counts as mortgage interest again from 2026
+  // (OBBBA, permanent): cut 10% for each $1,000 or part of AGI over $100,000 ($500 over
+  // $50,000 separately), gone at $110,000.
+  mortgageInsurance: { start: { other: 100000, mfs: 50000 }, step: { other: 1000, mfs: 500 }, rate: 0.10 },
   // Form 6251 (Rev. Proc. 2025-32 §4.10; OBBBA §70107): exemption $90,100 / $140,200
   // joint / $70,100 separately, cut 50¢ per $1 of AMTI over $500,000 ($1,000,000 joint);
   // 26% to $244,500 ($122,250 separately), 28% above; capital gains keep their rates.
@@ -515,10 +519,21 @@ export const dictionary = {
   mortgageInterestDeduction: {
     compute: (g) => {
       const it = g("itemized");
+      // Points on buying the main home deduct in the year paid (1098 box 6).
       const interest = clamp0(it.mortgageInterest) + clamp0(it.mortgagePoints);
       const limit = g("filingStatus") === "mfs" ? P.mortgageDebtLimit.mfs : P.mortgageDebtLimit.other;
       const bal = clamp0(it.mortgageBalance);
       return round2(bal > limit ? interest * (limit / bal) : interest);
+    },
+  },
+  mortgageInsuranceDeduction: {                                                            // Schedule A line 8d
+    compute: (g) => {
+      const paid = clamp0(g("itemized").mortgageInsurance);
+      if (!paid) return 0;
+      const M = P.mortgageInsurance;
+      const k = g("filingStatus") === "mfs" ? "mfs" : "other";
+      const steps = Math.ceil(clamp0(g("agi") - M.start[k]) / M.step[k]);
+      return round2(paid * clamp0(1 - M.rate * steps));
     },
   },
   itemizedDeductions: {                                                                     // Schedule A line 17
@@ -528,7 +543,7 @@ export const dictionary = {
       const medical = clamp0(clamp0(it.medical) - P.medicalFloorRate * agi);
       const charity = clamp0(clamp0(it.charityCash) + clamp0(it.charityNonCash) + clamp0(g("carryovers").charity) - P.charityFloorRate * agi);
       const gambling = Math.min(P.gamblingLossRate * clamp0(g("gamblingLosses")), g("gamblingWinnings"));
-      return round2(medical + g("saltDeduction") + g("mortgageInterestDeduction") + charity + gambling);
+      return round2(medical + g("saltDeduction") + g("mortgageInterestDeduction") + g("mortgageInsuranceDeduction") + charity + gambling);
     },
   },
   itemizing: { compute: (g) => Boolean(g("forceItemize")) || (!g("forceStandard") && g("itemizedDeductions") > g("standardDeduction")) },

@@ -526,11 +526,13 @@ export function createTaxesModule(deps) {
     <section class="tax-section">
       <h3 class="tax-h">Home, gifts and savings</h3>
       ${field("itemized.mortgageInterest", "Mortgage interest (1098 box 1)", { sources })}
+      ${row.facts?.housing?.type === "own" ? `<div class="tax-two">${field("itemized.mortgagePoints", "Points paid buying the home (1098 box 6)")}${field("itemized.mortgageInsurance", "Mortgage insurance (1098 box 5)")}</div>` : ""}
       ${field("itemized.realEstateTax", "Property tax paid", { sources })}
       ${field("itemized.charityCash", "Charitable gifts", { sources })}
       ${field("itemized.medical", "Medical costs not covered by insurance", { sources })}
       ${deps.some((d) => d.daycare) ? field("dependentCareExpenses", "Daycare and childcare paid", { sources }) : ""}
       ${field("mn.contributions529", "529 contributions", { sources })}
+      ${row.facts?.housing?.type !== "own" || f.homeBuyerAccount ? `<div class="tax-two">${field("homeBuyerAccount.interest", "Interest earned, Minnesota first-time homebuyer account")}${field("homeBuyerAccount.nonqualified", "Taken out of it, not for a first home")}</div>` : ""}
       ${!(f.studentLoans || []).length && getPath(row.facts, "adjustments.studentLoanInterest") != null ? field("adjustments.studentLoanInterest", "Student loan interest paid (1098-E)") : ""}
       ${field("adjustments.educator", "Classroom supplies paid by a K–12 teacher")}
       ${field("estimatedPayments", "Federal estimated payments")}
@@ -625,6 +627,8 @@ export function createTaxesModule(deps) {
     if (path === "residency.partYear") row = { ...row, facts: setPath(row.facts, "residency.fullYear", !value) };
     if (/^studentLoans\.\d+\.interest$/.test(path)) row = { ...row, facts: setPath(row.facts, path.replace(/interest$/, "interestTyped"), value != null && value !== "") };
     if (path === "adjustments.studentLoanInterest") row = { ...row, facts: setPath(row.facts, "adjustments.studentLoanTyped", value != null && value !== "") };
+    if (path === "itemized.mortgagePoints") row = { ...row, facts: setPath(row.facts, "itemized.pointsTyped", value != null && value !== "") };
+    if (path === "itemized.mortgageInsurance") row = { ...row, facts: setPath(row.facts, "itemized.pmiTyped", value != null && value !== "") };
     if (path === "itemized.mortgageInterest") row = { ...row, facts: setPath(row.facts, "itemized.mortgageInterestTyped", value != null && value !== "") };
     scheduleSave();
     full ? render() : renderEstimate();
