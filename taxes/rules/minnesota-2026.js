@@ -223,7 +223,8 @@ export const dictionary = {
   // Part-year residents (Schedule M1NR): { fullYear: false, mnIncome } — Minnesota-source
   // income, including everything earned while living here.
   residency: W({ default: { fullYear: true } }),
-  studentLoans: W({ default: [] }),   // [{ owner, payments, interest, originalAmount }]   // [{ band: "k6"|"7-12", expenses (credit-eligible), tuition }]
+  studentLoans: W({ default: [] }),   // [{ owner, payments, interest, originalAmount }]
+  homeBuyerAccount: W({ default: { interest: 0, nonqualified: 0 } }), // Schedule M1HOME   // [{ band: "k6"|"7-12", expenses (credit-eligible), tuition }]
   mnUnsupported: W({ default: {} }), // { workingFamilyCredit, dependentCare, k12, mnItemized }
   // Home (Luke, 2026-12-04): renters claim M1RENT on the M1; owners file M1PR apart.
   housing: W({ default: { type: "none" } }), // { type: "rent"|"own"|"none", rentPaid, crpLineA, propertyTax, priorPropertyTax, nontaxableIncome, pretaxRetirement, retirementContributions, disabled }
@@ -291,7 +292,12 @@ export const dictionary = {
   },
   // The charity subtraction only applies without M1SA — taken from the standard-deduction
   // side so the itemizing choice doesn't loop on itself.
-  subtractionsBeforeCharity: { compute: (g) => round2(g("subtraction529") + clamp0(g("usBondInterest")) + g("k12").subtraction + g("socialSecuritySubtraction")) },
+  // Schedule M1HOME: interest is subtracted (M1M line 29); a nonqualified withdrawal's
+  // amount is added (M1M line 5) and taxed 10% more (M1 line 14).
+  homeBuyerSubtraction: { compute: (g) => round2(clamp0((g("homeBuyerAccount") || {}).interest)) },
+  homeBuyerAddition: { compute: (g) => round2(clamp0((g("homeBuyerAccount") || {}).nonqualified)) },
+  homeBuyerExtraTax: { compute: (g) => dollars(0.10 * g("homeBuyerAddition")) },
+  subtractionsBeforeCharity: { compute: (g) => round2(g("homeBuyerSubtraction") + g("subtraction529") + clamp0(g("usBondInterest")) + g("k12").subtraction + g("socialSecuritySubtraction")) },
   subtractions: { compute: (g) => round2(g("subtractionsBeforeCharity") + (g("mnItemizing") ? 0 : g("charitySubtraction"))) }, // M1M → M1 line 6
   standardDeduction: {
     compute: (g) => {
@@ -348,7 +354,7 @@ export const dictionary = {
   // Minnesota may itemize whether or not the federal return did.
   mnItemizing: { compute: (g) => g("itemizedDeductions") > g("standardAfterLimit") + g("charitySubtraction") },
   deduction: { compute: (g) => (g("mnItemizing") ? g("itemizedDeductions") : g("standardAfterLimit")) },                      // M1 line 4
-  taxableIncome: { compute: (g) => round2(clamp0(g("agi") - g("subtractions") - g("deduction") - g("exemptions"))) }, // M1 line 9
+  taxableIncome: { compute: (g) => round2(clamp0(g("agi") + g("homeBuyerAddition") - g("subtractions") - g("deduction") - g("exemptions"))) }, // M1 line 9
   dependentCareCredit: {                                                                    // M1CD (refundable)
     compute: (g) => {
       const f = g("fromFederal");
@@ -470,7 +476,7 @@ export const dictionary = {
       return h.type === "own" ? specialRefund({ propertyTax: Number(h.propertyTax) || 0, priorPropertyTax: Number(h.priorPropertyTax) || 0 }) : 0;
     },
   },
-  totalTax: { compute: (g) => round2(g("tax") - g("nonrefundableCredits")) },             // M1 line 17-ish
+  totalTax: { compute: (g) => round2(g("tax") - g("nonrefundableCredits") + g("homeBuyerExtraTax")) },             // M1 line 17-ish
   refundableCredits: { compute: (g) => dollars((g("childAndWorkingFamily").total + g("k12Credit") + g("dependentCareCredit")) * g("residencyRatio") + g("rentersCredit")) },
   payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("refundableCredits")) },
   refund: { compute: (g) => round2(clamp0(g("payments") - g("totalTax"))) },

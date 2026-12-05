@@ -85,6 +85,7 @@ export function computeOne(inputs) {
     housing: inputs.mn?.housing || { type: "none" },
     residency: inputs.mn?.residency || { fullYear: true },
     studentLoans: inputs.studentLoans || [],
+    homeBuyerAccount: inputs.mn?.homeBuyerAccount || { interest: 0, nonqualified: 0 },
     fromFederal: fedReady ? {
       agi: v("agi"), ssBenefits: v("ssBenefits"), itemizing: v("itemizing"), earnedIncome: v("earnedIncome"),
       dependents: deps.length, qualifyingChildrenMN: deps.filter((d) => d.mnChild ?? d.qualifyingChild).length,

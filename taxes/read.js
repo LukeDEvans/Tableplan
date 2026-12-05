@@ -27,7 +27,7 @@ const FORM_FIELDS = {
   "1099-B": `{"payer": "...", "recipientName": "...", ${SALES}, "withheld": 0}  (one row per Form 8949 category summarizing the sales: A/B short-term basis reported/not reported, D/E long-term basis reported/not reported; washSale = box 1g, marketDiscount = box 1f)`,
   "1099-R": `{"payer": "...", "recipientName": "...", "gross": 0, "taxable": 0, "taxableNotDetermined": false, "withheld": 0, "distributionCode": "7", "iraSepSimple": false, "stateWithheld": 0, "state": "MN"}  (gross = box 1, taxable = box 2a, taxableNotDetermined = box 2b first checkbox, withheld = box 4, distributionCode = box 7 code(s), iraSepSimple = the IRA/SEP/SIMPLE box, stateWithheld = box 14, state = box 15)`,
   "5498": `{"trustee": "...", "participantName": "...", "iraContributions": 0, "rothContributions": 0, "rolloverContributions": 0, "rothConversion": 0, "taxYear": 2026}  (iraContributions = box 1, rolloverContributions = box 2, rothConversion = box 3, rothContributions = box 10; taxYear = the year the contributions are for)`,
-  "1098": `{"lender": "...", "borrowerName": "...", "mortgageInterest": 0, "balance": 0, "points": 0, "realEstateTax": 0}  (mortgageInterest = box 1, balance = box 2 outstanding principal, points = box 6, realEstateTax = box 10 when it says property tax; else 0)`,
+  "1098": `{"lender": "...", "borrowerName": "...", "mortgageInterest": 0, "balance": 0, "points": 0, "mortgageInsurance": 0, "realEstateTax": 0, "originationDate": "YYYY-MM-DD"}  (mortgageInterest = box 1, balance = box 2 outstanding principal, originationDate = box 3, points = box 6 points paid on purchase of principal residence, mortgageInsurance = box 5 mortgage insurance premiums, realEstateTax = box 10 when it says property tax; else 0)`,
   "1098-T": `{"school": "...", "studentName": "...", "paymentsReceived": 0, "scholarships": 0, "atLeastHalfTime": true, "graduate": false}  (paymentsReceived = box 1, scholarships = box 5, atLeastHalfTime = box 8 checked, graduate = box 9 checked)`,
   "1098-E": `{"lender": "...", "borrowerName": "...", "interest": 0}  (interest = box 1 student loan interest received by lender)`,
   "1099-SSA": `{"beneficiaryName": "...", "netBenefits": 0, "withheld": 0}  (Form SSA-1099: netBenefits = box 5 net benefits, negative if repaid; withheld = box 6 voluntary federal tax withheld)`,
@@ -115,7 +115,7 @@ export function parseReading(kind, reply) {
     const y = Number(r.taxYear);
     reading = { trustee: text(r.trustee), participantName: text(r.participantName), iraContributions: money(r.iraContributions), rothContributions: money(r.rothContributions), rolloverContributions: money(r.rolloverContributions), rothConversion: money(r.rothConversion), taxYear: Number.isInteger(y) ? y : null };
   } else if (kind === "1098") {
-    reading = { lender: text(r.lender), borrowerName: text(r.borrowerName), mortgageInterest: money(r.mortgageInterest), balance: money(r.balance), points: money(r.points), realEstateTax: money(r.realEstateTax) };
+    reading = { lender: text(r.lender), borrowerName: text(r.borrowerName), mortgageInterest: money(r.mortgageInterest), balance: money(r.balance), points: money(r.points), mortgageInsurance: money(r.mortgageInsurance), realEstateTax: money(r.realEstateTax), originationDate: /^\d{4}-\d{2}-\d{2}$/.test(String(r.originationDate || "")) ? r.originationDate : "" };
   } else if (kind === "1098-T") {
     reading = { school: text(r.school), studentName: text(r.studentName), paymentsReceived: money(r.paymentsReceived), scholarships: money(r.scholarships), atLeastHalfTime: Boolean(r.atLeastHalfTime), graduate: Boolean(r.graduate) };
   } else if (kind === "1098-E") {
@@ -287,6 +287,11 @@ export function readingToFacts(facts = {}, kind, { reading, confidence }, { docI
     // Mortgage interest is one number in the facts; a lender's 1098 sets it unless typed.
     const typed = f.itemized?.mortgageInterestTyped;
     if (!typed) f.itemized = { ...(f.itemized || {}), mortgageInterest: reading.mortgageInterest, mortgageBalance: reading.balance, ...(reading.realEstateTax ? { realEstateTax: reading.realEstateTax } : {}) };
+    // Points and mortgage insurance from the 1098 (purchase-year points are box 6).
+    if (reading.points && !f.itemized?.pointsTyped) f.itemized = { ...(f.itemized || {}), mortgagePoints: reading.points };
+    if (reading.mortgageInsurance && !f.itemized?.pmiTyped) f.itemized = { ...(f.itemized || {}), mortgageInsurance: reading.mortgageInsurance };
+    // A 1098 means a home: "Your home" switches to owning unless it was chosen.
+    if (!f.housing?.type || f.housing.type === "none") f.housing = { ...(f.housing || {}), type: "own" };
     f.read1098 = { ...mark, lender: reading.lender };
   }
   return f;
