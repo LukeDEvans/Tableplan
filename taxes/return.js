@@ -83,6 +83,7 @@ export function computeOne(inputs) {
       olderChildrenMN: deps.filter((d) => (d.eitcChild ?? d.qualifyingChild) && !(d.mnChild ?? d.qualifyingChild)).length,
       nontaxableSS: Math.max(0, v("ssBenefits") - v("ssTaxable")),
       taxExemptInterest: v("taxExemptInterest"),
+      federalAmt: v("amt"), isoSpread: (inputs.amtItems || {}).iso || 0,
       // Schedule M1SA starts from the federal itemized amounts.
       itemized: inputs.itemized || {},
       mortgageInterestDeduction: v("mortgageInterestDeduction"),

@@ -11,7 +11,7 @@
 // Used by the client (prompt-free: parse + merge) and bundled into
 // supabase/functions/tax-read (prompt + parse) — keep it dependency-free.
 
-export const READ_KINDS = Object.freeze(["W-2", "1099-INT", "1099-DIV", "1099-composite", "1099-B", "1099-R", "5498", "1098", "1098-T", "1098-E", "1099-SSA", "1099-G", "1099-SA", "1099-NEC", "1099-K", "1095-A", "W-2G", "1099-C", "MN-CRP", "MN-PTR", "return"]);
+export const READ_KINDS = Object.freeze(["W-2", "1099-INT", "1099-DIV", "1099-composite", "1099-B", "1099-R", "5498", "1098", "1098-T", "1098-E", "1099-SSA", "1099-G", "1099-SA", "1099-NEC", "1099-K", "1095-A", "W-2G", "1099-C", "1099-DA", "K-1", "MN-CRP", "MN-PTR", "return"]);
 
 // Form 8949 boxes: A/B/C short-term (basis reported / not reported / no 1099-B),
 // D/E/F long-term likewise. Most brokers' 1099-B summaries group sales this way.
@@ -38,6 +38,8 @@ const FORM_FIELDS = {
   "1095-A": `{"marketplace": "...", "premiums": 0, "slcsp": 0, "advance": 0}  (annual totals, line 33: premiums = column A, slcsp = column B second lowest cost silver plan, advance = column C advance payment of premium tax credit)`,
   "W-2G": `{"payer": "...", "winnerName": "...", "winnings": 0, "withheld": 0}  (winnings = box 1, withheld = box 4)`,
   "1099-C": `{"creditor": "...", "debtorName": "...", "amount": 0}  (amount = box 2 amount of debt discharged)`,
+  "1099-DA": `{"broker": "...", "recipientName": "...", ${SALES.replace("A|B|C|D|E|F", "G|H|I|J|K|L")}, "withheld": 0}  (digital assets. One row per Form 8949 box: G short-term basis reported, H short-term basis not reported, I short-term no 1099-DA, J long-term basis reported, K long-term basis not reported, L long-term no 1099-DA; proceeds, cost basis, wash sale 0, market discount 0)`,
+  "K-1": `{"entity": "...", "partnerName": "...", "kind": "1065|1120S|1041", "ordinary": 0, "rental": 0, "interest": 0, "dividends": 0, "qualified": 0, "shortTerm": 0, "longTerm": 0, "guaranteed": 0, "seEarnings": 0, "qbi": 0}  (1065: ordinary = box 1, rental = box 2 + 3, guaranteed = box 4c, interest = box 5, dividends = box 6a, qualified = 6b, shortTerm = box 8, longTerm = box 9a, seEarnings = box 14 code A, qbi = box 20 code Z amount. 1120-S: ordinary = box 1, rental = 2 + 3, interest = 4, dividends = 5a, qualified = 5b, shortTerm = 7, longTerm = 8a, qbi = box 17 code V. 1041: interest = 1, dividends = 2a, qualified = 2b, shortTerm = 3, longTerm = 4a, ordinary = 6.)`,
   "MN-CRP": `{"landlord": "...", "renterName": "...", "rentYear": 2026, "rentPaid": 0, "lineA": 0}  (Minnesota Certificate of Rent Paid: rentPaid = line 3, the rent paid for occupancy; lineA = line A if filled in, else 0)`,
   "MN-PTR": `{"payableYear": 2027, "propertyTax": 0, "priorYearTax": 0}  (Minnesota Statement of Property Taxes Payable: payableYear = the year the taxes are payable; propertyTax = line 1, property tax to use for your homestead credit refund, for that year; priorYearTax = the same line for the previous year's column if shown, else 0)`,
   "return": `{"taxYear": 2025, "filingStatus": "mfj|mfs|single|hoh|qss", "taxpayerFirstName": "...", "spouseFirstName": "..." or null, "dependents": [{"firstName": "...", "relationship": "...", "childTaxCredit": true}], "employers": ["..."], "payers": [{"form": "1099-INT|1099-DIV|1099-R|1099-B|SSA-1099", "name": "..."}], "lines": {"wages": 0, "taxableInterest": 0, "ordinaryDividends": 0, "qualifiedDividends": 0, "capitalGain": 0, "agi": 0, "deduction": 0, "itemized": false, "taxableIncome": 0, "totalTax": 0, "withholding": 0, "refund": 0, "owed": 0}, "itemizedDetail": {"mortgageInterest": 0, "realEstateTax": 0, "charity": 0, "medical": 0} or null, "minnesota": {"taxableIncome": 0, "tax": 0, "subtraction529": 0, "refund": 0, "owed": 0} or null, "estimatedPayments": 0, "appliedToNextYear": 0, "capitalLossCarryover": {"shortTerm": 0, "longTerm": 0}}  (capitalLossCarryover = the Capital Loss Carryover Worksheet's amounts carried to next year, as positive numbers; 0 when there's none)`,
@@ -126,6 +128,12 @@ export function parseReading(kind, reply) {
     reading = { trustee: text(r.trustee), recipientName: text(r.recipientName), distribution: money(r.distribution), code: text(r.code), accountType: text(r.accountType) };
   } else if (kind === "1099-NEC" || kind === "1099-K") {
     reading = { payer: text(r.payer), recipientName: text(r.recipientName), amount: money(r.amount), withheld: money(r.withheld), stateWithheld: money(r.stateWithheld) };
+  } else if (kind === "1099-DA") {
+    const rows = Array.isArray(r.sales) ? r.sales : [];
+    reading = { payer: text(r.broker), recipientName: text(r.recipientName), sales: rows.filter((x) => "GHIJKL".includes(String(x?.category || "").toUpperCase()) && x.category).map((x) => ({ category: String(x.category).toUpperCase(), proceeds: money(x.proceeds), basis: money(x.basis), washSale: money(x.washSale), marketDiscount: money(x.marketDiscount) })), withheld: money(r.withheld) };
+  } else if (kind === "K-1") {
+    const n = (v) => Number(v) || 0;
+    reading = { entity: text(r.entity), partnerName: text(r.partnerName), kind: ["1065", "1120S", "1041"].includes(r.kind) ? r.kind : "1065", ordinary: n(r.ordinary), rental: n(r.rental), interest: money(r.interest), dividends: money(r.dividends), qualified: money(r.qualified), shortTerm: n(r.shortTerm), longTerm: n(r.longTerm), guaranteed: money(r.guaranteed), seEarnings: n(r.seEarnings), qbi: n(r.qbi) };
   } else if (kind === "1095-A") {
     reading = { marketplace: text(r.marketplace), premiums: money(r.premiums), slcsp: money(r.slcsp), advance: money(r.advance) };
   } else if (kind === "W-2G") {
@@ -238,6 +246,11 @@ export function readingToFacts(facts = {}, kind, { reading, confidence }, { docI
     if (!mine.length) list.push({ owner, name: reading.payer, income: total, liv: true });
     else if (mine.length === 1 && !mine[0][0].incomeTyped) list[mine[0][1]] = { ...mine[0][0], income: total, liv: true };
     f.businesses = list;
+  } else if (kind === "1099-DA") {
+    if (reading.sales.length) upsert("sales", { owner: ownerFor(reading.recipientName, f), payer: reading.payer, rows: reading.sales, withheld: reading.withheld, digital: true });
+  } else if (kind === "K-1") {
+    // Passive unless you work in the business — the card asks.
+    upsert("k1s", { owner: ownerFor(reading.partnerName, f), entity: reading.entity, kind: reading.kind, ordinary: reading.ordinary, rental: reading.rental, interest: reading.interest, dividends: reading.dividends, qualified: reading.qualified, shortTerm: reading.shortTerm, longTerm: reading.longTerm, guaranteed: reading.guaranteed, seEarnings: reading.seEarnings, qbi: reading.qbi });
   } else if (kind === "1095-A") {
     // One policy for the household is the usual case; several add up (one per file).
     const pols = { ...(f.policies1095A || {}), [docId || `a-${Object.keys(f.policies1095A || {}).length}`]: { premiums: reading.premiums, slcsp: reading.slcsp, advance: reading.advance, ...mark } };

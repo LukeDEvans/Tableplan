@@ -39,3 +39,4 @@ Each entry: what shipped · PR · post-deploy steps.
 - **Taxes: self-employment** (PR pending) — Schedule C / SE, retirement, SE health insurance, QBI, 1099-NEC / 1099-K reading. tax-read redeploys on merge. No post-deploy steps.
 - **Taxes: credits and Minnesota itemizing** (PR pending) — premium tax credit, IRA deduction, saver's, adoption, W-2G / 1099-C / home sale, Minnesota itemized + deduction and exemption limits + dependent care credit; 1095-A / W-2G / 1099-C reading. tax-read redeploys on merge. No post-deploy steps.
 - **Taxes: filing time** (PR pending) — deadlines, extension advice, mark as filed + amended difference, second-look checks, refund deposit (last four only), part-year Minnesota. No post-deploy steps.
+- **Taxes: investors and high income** (PR pending) — AMT, Schedule E rentals + passive allowance, K-1s, Form 1116, RSU/ESPP basis, 1099-DA, carryovers; 1099-DA / K-1 reading. tax-read redeploys on merge. No post-deploy steps.

@@ -448,6 +448,7 @@ export const dictionary = {
       const out = Object.entries(g("mnUnsupported") || {}).filter(([, v]) => v).map(([k]) => k);
       if (!g("mnItemizing") && f.charityCash > 500) out.push("mnCharitableSubtraction");
       if (g("residencyRatio") < 1) out.push("mnPartYear");
+      if ((f.federalAmt || 0) > 0 || (f.isoSpread || 0) > 0) out.push("mnAmt");
       return out;
     },
   },

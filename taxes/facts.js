@@ -52,11 +52,16 @@ export function capitalGainsFrom(f = {}) {
   let st = 0; let lt = 0; let marketDiscount = 0;
   for (const doc of f.sales || []) for (const r of doc.rows || []) {
     const gain = (num(r.proceeds) || 0) - (num(r.basis) || 0) + (num(r.washSale) || 0);
-    if (["D", "E", "F"].includes(r.category)) lt += gain; else st += gain;
+    // 8949 boxes D–F (and digital-asset J–L) are long-term.
+    if (["D", "E", "F", "J", "K", "L"].includes(r.category)) lt += gain; else st += gain;
     marketDiscount += num(r.marketDiscount) || 0;
   }
   st += num(f.capitalGains?.shortTerm) || 0;
   lt += num(f.capitalGains?.longTerm) || 0;
+  // Stock from work (RSU / ESPP): basis the 1099-B left out (column (g) code B) — already
+  // taxed as wages, so it lowers the gain.
+  st -= num(f.basisAdjustment?.shortTerm) || 0;
+  lt -= num(f.basisAdjustment?.longTerm) || 0;
   const co = f.capitalLossCarryover || {};
   const r2 = (n) => Math.round(n * 100) / 100;
   return { shortTerm: r2(st), longTerm: r2(lt), carryoverShort: num(co.shortTerm) || 0, carryoverLong: num(co.longTerm) || 0, marketDiscount: r2(marketDiscount) };
@@ -148,6 +153,16 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     gamblingLosses: num(f.gamblingLosses) || 0,
     cancelledDebt: (f.cancelledDebt || []).map((x) => ({ owner: x.owner || "taxpayer", amount: num(x.amount) || 0, excluded: num(x.excluded) || 0 })),
     homeSale: (num(f.homeSale?.gain) || 0) > 0 ? { gain: num(f.homeSale.gain), qualifies: Boolean(f.homeSale.qualifies) } : null,
+    rentals: (f.rentals || []).map((r) => ({ owner: r.owner || "taxpayer", rents: num(r.rents) || 0, expenses: num(r.expenses) || 0, active: r.active !== false })),
+    passiveCarryover: num(f.carryovers?.passive) || 0,
+    k1s: (f.k1s || []).map((k) => ({
+      owner: k.owner || "taxpayer", ordinary: num(k.ordinary) || 0, rental: num(k.rental) || 0, interest: num(k.interest) || 0,
+      dividends: num(k.dividends) || 0, qualified: num(k.qualified) || 0, shortTerm: num(k.shortTerm) || 0, longTerm: num(k.longTerm) || 0,
+      guaranteed: num(k.guaranteed) || 0, seEarnings: num(k.seEarnings) || 0, qbi: num(k.qbi) || 0, passive: Boolean(k.passive),
+    })),
+    amtItems: { iso: num(f.amtItems?.iso) || 0, privateBonds: num(f.amtItems?.privateBonds) || 0, other: num(f.amtItems?.other) || 0 },
+    foreignIncome: has(f.foreignIncome) ? num(f.foreignIncome) : null,
+    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0 },
     students: (f.students || []).filter((x) => x && (num(x.expenses) || 0) > 0).map((x) => ({
       who: x.who || "taxpayer", name: x.name || "", expenses: num(x.expenses) || 0, scholarships: num(x.scholarships) || 0, aotc: Boolean(x.aotc),
     })),
@@ -226,6 +241,9 @@ export const NOT_COVERED_TEXT = Object.freeze({
   form1116: "Foreign tax over $300 ($600 joint) — needs Form 1116",
   retirementTaxableNotDetermined: "A 1099-R whose taxable amount wasn't determined — Liv used the full amount",
   rothEarlyDistribution: "An early Roth distribution (code J) — Form 8606",
+  amtCreditNextYear: "AMT from stock options becomes a credit in later years (Form 8801)", passiveSuspended: "Rental or passive losses held back for later years (Form 8582)",
+  nolCarryover: "A net operating loss carried over", amtCreditCarryover: "Minimum tax credit carried over (Form 8801)", foreignTaxCarryover: "Foreign tax credit carried over",
+  mnAmt: "Minnesota alternative minimum tax (Schedule M1MT)",
   mnPartYear: "Minnesota part of the year — credits taken by the same share (check Schedule M1NR's rules)",
   kiddieTax: "A child's investment income over $2,700 (Form 8615)", householdEmployee: "Household employee taxes (Schedule H)",
   adoptionCarryforward: "Adoption credit carried to next year", homeSalePartial: "Home sale without the full exclusion (partial exclusion rules)",

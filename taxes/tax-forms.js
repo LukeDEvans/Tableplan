@@ -18,6 +18,7 @@ export const TAX_FORMS = Object.freeze([
   { id: "W-2G", label: "W-2G (gambling winnings)", strong: [/\bw-?2g\b/i, /\bcertain gambling winnings\b/i] },
   { id: "1099-INT", label: "1099-INT (interest)", strong: [/\b1099[\s-]*int\b/i, /\binterest income\b.{0,40}\b1099\b/i] },
   { id: "1099-DIV", label: "1099-DIV (dividends)", strong: [/\b1099[\s-]*div\b/i, /\bdividends and distributions\b/i] },
+  { id: "1099-DA", label: "1099-DA (digital assets)", strong: [/\b1099[\s-]*da\b/i, /\bdigital asset proceeds\b/i] },
   { id: "1099-B", label: "1099-B (sales of investments)", strong: [/\b1099[\s-]*b\b/i, /\bproceeds from broker\b/i] },
   { id: "1099-R", label: "1099-R (retirement distributions)", strong: [/\b1099[\s-]*r\b/i, /\bdistributions from pensions\b/i] },
   { id: "1099-NEC", label: "1099-NEC (contract income)", strong: [/\b1099[\s-]*nec\b/i, /\bnonemployee compensation\b/i] },
