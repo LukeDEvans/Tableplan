@@ -227,3 +227,12 @@ describe("digital-asset boxes", () => {
     expect(capitalGainsFrom({ sales: [{ rows: [{ category: "G", proceeds: 1000, basis: 600 }, { category: "J", proceeds: 3000, basis: 1000 }] }] })).toMatchObject({ shortTerm: 400, longTerm: 2000 });
   });
 });
+
+describe("Paid Leave 1099-G", () => {
+  it("goes to paid leave, not unemployment", () => {
+    const g = parseReading("1099-G", JSON.stringify({ reading: { payer: "Minnesota Paid Leave", recipientName: "Luke", paidLeave: 9000, paidLeaveKind: "family", withheld: 900, stateWithheld: 400 }, confidence: 0.9 }));
+    const f = readingToFacts({}, "1099-G", g, { docId: "p1" });
+    expect(f.paidLeave[0]).toMatchObject({ amount: 9000, kind: "family", withheld: 900, stateWithheld: 400 });
+    expect(f.unemploymentForms).toBeUndefined();
+  });
+});

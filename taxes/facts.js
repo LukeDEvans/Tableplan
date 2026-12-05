@@ -95,6 +95,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       box12: Array.isArray(w.box12) ? w.box12 : [],
       ...(has(w.medicareWages) ? { medicareWages: num(w.medicareWages) } : {}), ...(has(w.medicareWithheld) ? { medicareWithheld: num(w.medicareWithheld) } : {}),
       ...(has(w.dependentCareBenefits) ? { dependentCareBenefits: num(w.dependentCareBenefits) } : {}),
+      ...(has(w.paidLeavePremium) ? { paidLeavePremium: num(w.paidLeavePremium) } : {}),
     })),
     interest: (f.interest || []).map((i) => ({ owner: i.owner || "taxpayer", amount: num(i.amount) || 0, withheld: num(i.withheld) || 0, taxExempt: num(i.taxExempt) || 0, payer: i.payer || "" })),
     dividends: (f.dividends || []).map((d) => ({ owner: d.owner || "taxpayer", ordinary: num(d.ordinary) || 0, qualified: num(d.qualified) || 0, capGainDist: num(d.capGainDist) || 0, withheld: num(d.withheld) || 0, payer: d.payer || "" })),
@@ -116,6 +117,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     dependentCareExpenses: anyDaycare ? pick("dependentCareExpenses", f.dependentCareExpenses, financeTotals.childcare) : 0,
     estimatedPayments: num(f.estimatedPayments) || 0,
     socialSecurity: (f.socialSecurity || []).map((x) => ({ owner: x.owner || "taxpayer", benefits: num(x.benefits) || 0, withheld: num(x.withheld) || 0 })),
+    paidLeave: (f.paidLeave || []).map((x) => ({ owner: x.owner || "taxpayer", amount: num(x.amount) || 0, withheld: num(x.withheld) || 0, stateWithheld: num(x.stateWithheld) || 0, kind: x.kind === "medical" ? "medical" : "family", employeeShare: has(x.employeeShare) ? num(x.employeeShare) : 0.5 })),
     unemploymentForms: (f.unemploymentForms || []).map((x) => ({ owner: x.owner || "taxpayer", amount: num(x.amount) || 0, withheld: num(x.withheld) || 0 })),
     // A state refund is taxable only to the extent last year's itemized state tax lowered
     // last year's federal tax; Liv takes the typed taxable amount.

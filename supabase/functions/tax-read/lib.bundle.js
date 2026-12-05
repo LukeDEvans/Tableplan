@@ -5,7 +5,7 @@ var READ_KINDS = Object.freeze(["W-2", "1099-INT", "1099-DIV", "1099-composite",
 var SALE_CATEGORIES = Object.freeze(["A", "B", "C", "D", "E", "F"]);
 var SALES = `"sales": [{"category": "A|B|C|D|E|F", "proceeds": 0, "basis": 0, "washSale": 0, "marketDiscount": 0}]`;
 var FORM_FIELDS = {
-  "W-2": `{"employer": "...", "employeeName": "first and last name as printed", "wages": 0, "fedWithheld": 0, "ssWages": 0, "medicareWages": 0, "medicareWithheld": 0, "dependentCareBenefits": 0, "state": "MN", "stateWages": 0, "stateWithheld": 0, "box12": [{"code": "DD", "amount": 0}]}  (wages = box 1, fedWithheld = box 2, ssWages = box 3, medicareWages = box 5, medicareWithheld = box 6, dependentCareBenefits = box 10, state = box 15, stateWages = box 16, stateWithheld = box 17)`,
+  "W-2": `{"employer": "...", "employeeName": "first and last name as printed", "wages": 0, "fedWithheld": 0, "ssWages": 0, "medicareWages": 0, "medicareWithheld": 0, "dependentCareBenefits": 0, "state": "MN", "stateWages": 0, "stateWithheld": 0, "box12": [{"code": "DD", "amount": 0}], "paidLeavePremium": 0}  (paidLeavePremium = a box 14 amount labeled MN PFL, MN Paid Leave or similar (the employee's paid leave premium), else 0; wages = box 1, fedWithheld = box 2, ssWages = box 3, medicareWages = box 5, medicareWithheld = box 6, dependentCareBenefits = box 10, state = box 15, stateWages = box 16, stateWithheld = box 17)`,
   "1099-INT": `{"payer": "...", "recipientName": "...", "amount": 0, "usBondInterest": 0, "withheld": 0, "taxExempt": 0}  (amount = box 1, usBondInterest = box 3, withheld = box 4, taxExempt = box 8)`,
   "1099-DIV": `{"payer": "...", "recipientName": "...", "ordinary": 0, "qualified": 0, "capGainDist": 0, "withheld": 0}  (ordinary = box 1a, qualified = box 1b, capGainDist = box 2a, withheld = box 4)`,
   "1099-composite": `{"payer": "...", "recipientName": "...", "interest": {"amount": 0, "usBondInterest": 0, "withheld": 0, "taxExempt": 0, "foreignTax": 0}, "dividends": {"ordinary": 0, "qualified": 0, "capGainDist": 0, "section199A": 0, "withheld": 0, "foreignTax": 0, "foreignCountry": "..."}, ${SALES}, "withheld": 0}  (a broker's consolidated 1099. interest = 1099-INT boxes 1, 3, 4, 8, 6; dividends = 1099-DIV boxes 1a, 1b, 2a, 5, 4, 7, 8. sales = the 1099-B summary, one row per Form 8949 category: A short-term basis reported, B short-term basis not reported, D long-term basis reported, E long-term basis not reported, C/F when no 1099-B; proceeds, cost basis, wash sale loss disallowed (box 1g), accrued market discount (box 1f). Leave a section with zeros when the document doesn't have it.)`,
@@ -16,7 +16,7 @@ var FORM_FIELDS = {
   "1098-T": `{"school": "...", "studentName": "...", "paymentsReceived": 0, "scholarships": 0, "atLeastHalfTime": true, "graduate": false}  (paymentsReceived = box 1, scholarships = box 5, atLeastHalfTime = box 8 checked, graduate = box 9 checked)`,
   "1098-E": `{"lender": "...", "borrowerName": "...", "interest": 0}  (interest = box 1 student loan interest received by lender)`,
   "1099-SSA": `{"beneficiaryName": "...", "netBenefits": 0, "withheld": 0}  (Form SSA-1099: netBenefits = box 5 net benefits, negative if repaid; withheld = box 6 voluntary federal tax withheld)`,
-  "1099-G": `{"payer": "...", "recipientName": "...", "unemployment": 0, "stateRefund": 0, "refundYear": 2025, "withheld": 0}  (unemployment = box 1, stateRefund = box 2 state or local income tax refund, refundYear = box 3, withheld = box 4)`,
+  "1099-G": `{"payer": "...", "recipientName": "...", "unemployment": 0, "stateRefund": 0, "refundYear": 2025, "withheld": 0, "paidLeave": 0, "paidLeaveKind": "family|medical|", "stateWithheld": 0}  (unemployment = box 1, stateRefund = box 2 state or local income tax refund, refundYear = box 3, withheld = box 4, stateWithheld = box 11. If the payer is a state paid family and medical leave program \u2014 e.g. Minnesota Paid Leave / DEED Paid Leave \u2014 put the benefits in paidLeave (not unemployment) and paidLeaveKind "family" for family leave (bonding with a new child, caring for family) or "medical" for the person's own serious health condition or pregnancy recovery, or "" if the form doesn't say)`,
   "1099-SA": `{"trustee": "...", "recipientName": "...", "distribution": 0, "code": "1", "accountType": "HSA"}  (distribution = box 1 gross distribution, code = box 3 distribution code, accountType = box 5: HSA, Archer MSA or MA MSA)`,
   "1099-NEC": `{"payer": "...", "recipientName": "...", "amount": 0, "withheld": 0, "stateWithheld": 0}  (amount = box 1 nonemployee compensation, withheld = box 4, stateWithheld = box 5)`,
   "1099-K": `{"payer": "...", "recipientName": "...", "amount": 0, "withheld": 0}  (amount = box 1a gross amount of payment transactions, withheld = box 4)`,
@@ -74,6 +74,7 @@ function parseReading(kind, reply) {
       state: text(r.state, 2).toUpperCase(),
       stateWages: money(r.stateWages),
       stateWithheld: money(r.stateWithheld),
+      paidLeavePremium: money(r.paidLeavePremium),
       box12: (Array.isArray(r.box12) ? r.box12 : []).slice(0, 8).map((b) => ({ code: text(b?.code, 2).toUpperCase(), amount: money(b?.amount) })).filter((b) => /^[A-Z]{1,2}$/.test(b.code))
     };
   } else if (kind === "1099-INT") {
@@ -121,7 +122,7 @@ function parseReading(kind, reply) {
     reading = { beneficiaryName: text(r.beneficiaryName), netBenefits: Number(r.netBenefits) || 0, withheld: money(r.withheld) };
   } else if (kind === "1099-G") {
     const y = Number(r.refundYear);
-    reading = { payer: text(r.payer), recipientName: text(r.recipientName), unemployment: money(r.unemployment), stateRefund: money(r.stateRefund), refundYear: Number.isInteger(y) ? y : null, withheld: money(r.withheld) };
+    reading = { payer: text(r.payer), recipientName: text(r.recipientName), unemployment: money(r.unemployment), stateRefund: money(r.stateRefund), refundYear: Number.isInteger(y) ? y : null, withheld: money(r.withheld), paidLeave: money(r.paidLeave), paidLeaveKind: r.paidLeaveKind === "medical" ? "medical" : r.paidLeaveKind === "family" ? "family" : "", stateWithheld: money(r.stateWithheld) };
   } else if (kind === "1099-SA") {
     reading = { trustee: text(r.trustee), recipientName: text(r.recipientName), distribution: money(r.distribution), code: text(r.code), accountType: text(r.accountType) };
   } else if (kind === "1099-NEC" || kind === "1099-K") {
