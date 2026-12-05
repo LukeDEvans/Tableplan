@@ -73,7 +73,9 @@ export function createTaxesModule(deps) {
   // The returns for what's known now.
   function estimate() {
     const totals = (() => { try { return financeTotals(year) || {}; } catch { return {}; } })();
-    const status = row.filing_status;
+    // Once marked filed, the filed status holds (a 1040-X can't switch joint to separate
+    // after the due date, and the amended figures must compare like with like).
+    const status = row.facts?.filed?.status || row.filing_status;
     const { inputs, sources } = householdInputs(row.facts, { financeTotals: totals, filingStatus: status === "undecided" ? "mfj" : status, lastYear: lastYearFacts?.facts || null });
     inputs.mn.unsupported = minnesotaFlags(inputs);
     let result;
@@ -283,20 +285,24 @@ export function createTaxesModule(deps) {
     const { one, ready, fmt, d, snap } = filingCtx(est);
     if (!snap) return "";
     const diff = ready ? amendedDifference(snap, one) : null;
-    return `<p class="tax-note tax-filed-note"><b>Filed ${esc(fmt(snap.date))}.</b>${diff?.changed ? ` Numbers changed since: ${[diff.federal ? `federal ${diff.federal > 0 ? `${money(diff.federal)} more back` : `${money(diff.federal)} more owed`}` : "", diff.minnesota ? `Minnesota ${diff.minnesota > 0 ? `${money(diff.minnesota)} more back` : `${money(diff.minnesota)} more owed`}` : ""].filter(Boolean).map(esc).join(", ")} — that's an amended return (1040-X by ${esc(fmt(d.amendFederal))}${diff.minnesota ? `, M1X by ${esc(fmt(d.amendMN))}` : ""}).` : " Nothing has changed since."}</p>`;
+    return `<p class="tax-note tax-filed-note"><b>Filed ${esc(fmt(snap.date))}.</b>${diff?.changed ? ` Numbers changed since: ${[diff.federal ? `federal ${diff.federal > 0 ? `${money(diff.federal)} more back` : `${money(diff.federal)} more owed`}` : "", diff.minnesota ? `Minnesota ${diff.minnesota > 0 ? `${money(diff.minnesota)} more back` : `${money(diff.minnesota)} more owed`}` : ""].filter(Boolean).map(esc).join(", ") || "on your separate returns (the changes cancel out between you)"} — that's an amended return (1040-X by ${esc(fmt(d.amendFederal))}${diff.minnesota ? `, M1X by ${esc(fmt(d.amendMN))}` : ""}).` : " Nothing has changed since."}</p>`;
   }
   // The amended returns, column by column (taxes/amend.js).
   function amendBodyHtml(est) {
     const { one, ready, snap } = filingCtx(est);
-    const amend = snap && ready ? amendedReturns(snap, snapshotOf(one, { status: snap.status })) : null;
-    if (!amend || !(amend.federal.needed || amend.minnesota.needed)) return `<div class="tax-amend-body"><p class="tax-note">Nothing to amend — the return matches what was filed.</p></div>`;
+    const now = snap && ready ? snapshotOf(one, { status: snap.status }) : null;
+    // Filed separately: each spouse amends their own return.
+    const pairs = snap?.separate && now?.separate
+      ? [[" — you", amendedReturns(snap.separate.taxpayer, now.separate.taxpayer)], [" — your spouse", amendedReturns(snap.separate.spouse, now.separate.spouse)]]
+      : [["", now ? amendedReturns(snap, now) : null]];
+    const live = pairs.filter(([, a]) => a && (a.federal.needed || a.minnesota.needed));
+    if (!live.length) return `<div class="tax-amend-body"><p class="tax-note">Nothing to amend — the return matches what was filed.</p></div>`;
     const cell = (x) => (x == null ? "—" : money(x));
     const table = (title, part) => `<h4 class="tax-card-title">${esc(title)}</h4><table class="tax-x-table"><thead><tr><th>Line</th><th></th><th>A · filed</th><th>B · change</th><th>C · correct</th></tr></thead><tbody>${part.lines.map((l) => `<tr${l.b ? ' class="is-changed"' : ""}><td>${esc(l.line)}</td><td>${esc(l.label)}</td><td>${esc(cell(l.a))}</td><td>${esc(l.b == null ? "—" : `${l.b > 0 ? "+" : ""}${money(l.b)}`)}</td><td>${esc(cell(l.c))}</td></tr>`).join("")}</tbody></table>
       <p class="tax-note">${part.owe >= 1 ? `You'd owe ${esc(money(part.owe))} more — pay it with the amended return.` : part.refund >= 1 ? `${esc(money(part.refund))} more comes back.` : "No money changes hands."}</p>`;
     return `<div class="tax-amend-body">
-      ${amend.federal.needed ? table("Form 1040-X", amend.federal) : ""}
-      ${amend.minnesota.needed ? table("Minnesota M1X", amend.minnesota) : ""}
-      ${amend.partial ? `<p class="tax-note">Marked filed before Liv kept every line — column A shows only the totals; fill the rest from the filed return.</p>` : ""}
+      ${live.map(([who, amend]) => `${amend.federal.needed ? table(`Form 1040-X${who}`, amend.federal) : ""}${amend.minnesota.needed ? table(`Minnesota M1X${who}`, amend.minnesota) : ""}`).join("")}
+      ${live.some(([, a]) => a.partial) ? `<p class="tax-note">Marked filed before Liv kept every line — column A shows only the totals; fill the rest from the filed return.</p>` : ""}
     </div>`;
   }
   // The error check (taxes/diagnostics.js): must fix, worth a second look, have ready.

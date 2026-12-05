@@ -1,4 +1,5 @@
 // taxes/carryovers.js — PURE: what one year's return carries to the next, and the
+import { midQuarter } from "./depreciation.js";
 // next year picking it up (Luke, 2026-12-05: "tracking carryovers year to year").
 //
 // Each year's federal result has `carryoversOut` (taxes/rules/federal-2026.js): capital
@@ -129,7 +130,10 @@ export function adoptFromLastYear(facts = {}, lastFacts = null, year) {
     const j = nowList.findIndex((x) => (x?.name || "") === (name || "") );
     return j >= 0 ? `${k}:${j}` : "";
   };
-  keep("assets", (a) => (a?.sold?.date && Number(String(a.sold.date).slice(0, 4)) < year ? null : { ...a, activity: where(null, a.activity) }));
+  // Each kept asset carries its year's mid-quarter decision, made while the whole list
+  // (assets sold since included) was still there.
+  const mqOf = (a) => (typeof a.midQuarter === "boolean" ? a.midQuarter : midQuarter(lastFacts.assets || [], Number(String(a.placed || "").slice(0, 4))));
+  keep("assets", (a) => (a?.sold?.date && Number(String(a.sold.date).slice(0, 4)) < year ? null : { ...a, activity: where(null, a.activity), midQuarter: mqOf(a) }));
   return changed ? out : null;
 }
 

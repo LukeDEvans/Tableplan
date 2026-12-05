@@ -53,6 +53,11 @@ export function splitInputs(h, who, allocation = {}) {
   }).filter(Boolean);
   const dep = allocation.dependents || {};
   out.dependents = (h.dependents || []).filter((_, i) => (dep[i] || "taxpayer") === who);
+  // A child's Form 8814 goes on one parent's return only: the one claiming that child
+  // (matched by name; otherwise the taxpayer). Strictly it's the parent with the higher
+  // taxable income — the diagnostics flag a split where that's the other spouse.
+  const claimedBy = (name) => { const i = (h.dependents || []).findIndex((d) => d.name && d.name === name); return i >= 0 ? dep[i] || "taxpayer" : "taxpayer"; };
+  out.childInvestments = (h.childInvestments || []).filter((c) => claimedBy(c.name) === who);
   out.capitalGains = scale(h.capitalGains, share("capitalGains"));
   out.itemized = { ...scale(h.itemized, share("itemized")), stateIncomeTax: h.itemized?.stateIncomeTax == null ? null : round2(h.itemized.stateIncomeTax * share("itemized")) };
   out.adjustments = scale(h.adjustments, share("adjustments"));

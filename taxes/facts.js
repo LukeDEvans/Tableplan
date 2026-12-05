@@ -76,7 +76,7 @@ function farmFormTotals(f, fm, i, all, sources) {
   const first = all.findIndex((x) => (x.owner || "taxpayer") === owner) === i;
   const forms = first ? Object.values(f.farmForms || {}).filter((x) => (x.owner || "taxpayer") === owner) : [];
   const out = {};
-  for (const k of ["coop", "coopDeduction", "agPayments"]) {
+  for (const k of ["coop", "coopDeduction", "agPayments", "withheld"]) {
     if (has(fm[k])) { out[k] = num(fm[k]) || 0; continue; }
     const total = Math.round(forms.reduce((t, x) => t + (Number(x[k]) || 0), 0) * 100) / 100;
     out[k] = total;
@@ -333,9 +333,9 @@ export const NOT_COVERED_TEXT = Object.freeze({
   foreignEarned: "Pay for work done abroad — the foreign earned income exclusion (Form 2555) or credit",
   scheduleJ: "Farm income averaging (Schedule J) may lower tax in a strong farm year — needs your 2023–2025 taxable incomes",
   farmLoss: "A farm loss can be carried back 2 years instead of forward (farming loss election)",
-  midQuarter: "Over 40% of this year's equipment was bought in October–December — the mid-quarter convention applies (Liv used half-year)",
   section179DollarLimit: "Equipment expensing (§179) over the $2,560,000 limit",
   excessBusinessLoss: "Business losses over $256,000 ($512,000 jointly) — the rest carries as a net operating loss",
+  iraSameYearByWages: "An IRA contribution counted as after-tax because wages are past the deduction limit, with money taken out the same year — if business losses bring income under the limit, mark how much was deducted (Pub. 590-A worksheet 1-1)",
   iraNondeductibleSameYear: "An IRA contribution that isn't fully deductible and money taken out the same year — mark the after-tax part (Form 8606)", amtCreditCarryover: "Minimum tax credit carried over (Form 8801)", foreignTaxCarryover: "Foreign tax credit carried over",
   mnAmtCredit: "Minnesota AMT paid this year may come back as a credit in later years (Schedule M1MTC)",
   mnPartYear: "Minnesota part of the year — credits taken by the same share (check Schedule M1NR's rules)",
