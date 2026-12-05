@@ -24,6 +24,7 @@
 // dependent's own return.
 
 import { bracketTax, taxTableIncome, sum, clamp0, dollars, round2 } from "../engine.js";
+import { depreciationFor, salesSummary } from "../depreciation.js";
 
 export const TAX_YEAR = 2026;
 
@@ -199,6 +200,23 @@ export function qdcgTax(taxable, preferential, status, ordinaryTax = ordinaryTax
   return round2(Math.min(tax, ordinaryTax(ti, status)));
 }
 
+// Schedule D Tax Worksheet, for unrecaptured §1250 gain (depreciation on a building
+// sold): that part of the gain is taxed at ordinary rates but never over 25%; it sits
+// just above ordinary income, below the 0/15/20% gains.
+export function qdcgTaxWith1250(taxable, preferential, unrecaptured, status) {
+  const u = Math.min(clamp0(unrecaptured), clamp0(preferential), clamp0(taxable));
+  if (!u) return qdcgTax(taxable, preferential, status);
+  const asOrdinary = qdcgTax(taxable, preferential - u, status);
+  const lo = clamp0(taxable) - clamp0(Math.min(preferential, taxable));
+  let excess = 0; let lower = 0;
+  for (const [upTo, rate] of P.brackets[fs(status)]) {
+    const a = Math.max(lo, lower); const b = Math.min(lo + u, upTo);
+    if (b > a && rate > 0.25) excess += (b - a) * (rate - 0.25);
+    lower = upTo;
+  }
+  return round2(Math.min(asOrdinary - excess, ordinaryTax(taxable, status)));
+}
+
 // §195: { startupCosts, startYear, startMonth (1–12) } → this year's start-up deduction.
 export function startupDeduction(b, R, year) {
   const costs = clamp0(b?.startupCosts);
@@ -263,6 +281,9 @@ export const dictionary = {
   // spouse's or employer's plan), employerContribution (SEP / solo 401(k) employer part),
   // deferral (solo 401(k) elective deferral), age50 }
   businesses: W({ default: [] }),
+  farms: W({ default: [] }),               // Schedule F (see scheduleFsBefore179)
+  // Things a business, farm or rental depreciates (taxes/depreciation.js has the shape).
+  assets: W({ default: [] }),
   taxYear: W({ default: 2026 }),
   marketplace: W({ default: null }),       // 1095-A totals { premiums (col A), slcsp (col B), advance (col C) }
   // IRA contributions for the year per person: { owner, traditional, roth, covered (by a
@@ -347,7 +368,7 @@ export const dictionary = {
     compute: (g) => round2(sum(g("retirement").filter((r) => String(r.code || "").includes("1")), retirementTaxable) * P.earlyDistributionRate),
   },
   netShortTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.shortTerm || 0) - clamp0(c.carryoverShort) + sum(g("k1s"), (k) => k.shortTerm)); } },
-  netLongTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.longTerm || 0) - clamp0(c.carryoverLong) + sum(g("dividends"), (d) => d.capGainDist) + g("homeSaleGain") + sum(g("k1s"), (k) => k.longTerm)); } },
+  netLongTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.longTerm || 0) - clamp0(c.carryoverLong) + sum(g("dividends"), (d) => d.capGainDist) + g("homeSaleGain") + sum(g("k1s"), (k) => k.longTerm) + g("assetSales").longTerm); } },
   capitalGainLine: {                                                                          // 7 (Schedule D line 16 / 21)
     compute: (g) => {
       const net = g("netShortTerm") + g("netLongTerm");
@@ -357,15 +378,45 @@ export const dictionary = {
   },
   // Preferential income for the worksheet: qualified dividends + the smaller of net LTCG and net gain.
   preferentialIncome: { compute: (g) => round2(g("qualifiedDividends") + clamp0(Math.min(g("netLongTerm"), g("netShortTerm") + g("netLongTerm")))) },
-  scheduleCs: {
+  // Form 4562 for the year (and the sales for Form 4797).
+  depreciation: { compute: (g) => depreciationFor(g("assets"), g("taxYear")) },
+  depreciationOf: { compute: (g) => (key) => g("depreciation").byActivity[key] || { s179: 0, other: 0 } },
+  scheduleCsBefore179: {
     compute: (g) => {
       const S = P.selfEmployment;
-      return g("businesses").map((b) => {
+      const dep = g("depreciationOf");
+      return g("businesses").map((b, i) => {
         const startup = startupDeduction(b, S.startup, g("taxYear"));
-        const gross = clamp0(b.income) - clamp0(b.expenses) - startup - clamp0(b.milesH1) * S.mileage[0] - clamp0(b.milesH2) * S.mileage[1];
+        const gross = clamp0(b.income) - clamp0(b.expenses) - startup - clamp0(b.milesH1) * S.mileage[0] - clamp0(b.milesH2) * S.mileage[1] - dep(`business:${i}`).other;
         const office = Math.min(Math.min(clamp0(b.homeOfficeSqFt), S.homeOfficeMax) * S.homeOfficeRate, clamp0(gross));
-        return { owner: b.owner || "taxpayer", profit: round2(gross - office), homeOffice: round2(office), b };
+        return { key: `business:${i}`, owner: b.owner || "taxpayer", profit: round2(gross - office), homeOffice: round2(office), b };
       });
+    },
+  },
+  scheduleFsBefore179: { compute: () => [] },
+  // §179 (Form 4562 part I): this year's elected amount plus last year's carryover, up to
+  // the taxable income from all active work (wages and business profits before §179);
+  // the rest carries forward. Shared out to the activities by what each elected.
+  section179: {
+    compute: (g) => {
+      const d = g("depreciation");
+      const carryIn = clamp0((g("carryovers") || {}).section179);
+      const want = d.section179Elected + carryIn;
+      if (!want) return { allowed: 0, carryOut: 0, share: {} };
+      const active = g("wages") + sum(g("scheduleCsBefore179"), (c) => c.profit) + sum(g("scheduleFsBefore179"), (c) => c.profit) + g("k1Nonpassive");
+      const allowed = Math.min(want, clamp0(active));
+      const f = allowed / want;
+      const share = {};
+      for (const [k, v] of Object.entries(d.byActivity)) if (v.s179) share[k] = round2(v.s179 * f);
+      // A carryover with nothing elected this year lands on the first business or farm.
+      if (carryIn) { const k = Object.keys(share)[0] || (g("businesses").length ? "business:0" : g("farms").length ? "farm:0" : "business:0"); share[k] = round2((share[k] || 0) + carryIn * f); }
+      return { allowed: round2(allowed), carryOut: round2(want - allowed), share };
+    },
+  },
+  scheduleCs: {
+    compute: (g) => {
+      const share = g("section179").share;
+      return g("scheduleCsBefore179").map((c) => ({ ...c, profit: round2(c.profit - (share[c.key] || 0)) }));
     },
   },
   businessIncome: { compute: (g) => round2(sum(g("scheduleCs"), (c) => c.profit)) },                                     // Sch 1 line 3
@@ -446,12 +497,15 @@ export const dictionary = {
       return round2(clamp0(h.gain - ex));
     },
   },
-  rentalNet: { compute: (g) => round2(sum(g("rentals"), (r) => clamp0(r.rents) - clamp0(r.expenses)) - clamp0(g("passiveCarryover"))) },
+  rentalNet: { compute: (g) => { const dep = g("depreciationOf"); return round2(g("rentals").reduce((t, r, i) => t + clamp0(r.rents) - clamp0(r.expenses) - dep(`rental:${i}`).other - dep(`rental:${i}`).s179, 0) - clamp0(g("passiveCarryover"))); } },
+  // Form 4797: selling business, farm or rental property.
+  assetSales: { compute: (g) => salesSummary(g("depreciation").sales) },
+  otherGains: { compute: (g) => g("assetSales").ordinary },                                   // Sch 1 line 4
   // K-1 passive income can absorb passive losses; nonpassive K-1 income just adds.
   k1Nonpassive: { compute: (g) => round2(sum(g("k1s").filter((k) => !k.passive), (k) => (Number(k.ordinary) || 0) + (Number(k.rental) || 0) + clamp0(k.guaranteed))) },
   k1Passive: { compute: (g) => round2(sum(g("k1s").filter((k) => k.passive), (k) => (Number(k.ordinary) || 0) + (Number(k.rental) || 0))) },
   incomeBeforeScheduleE: {
-    compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome")),
+    compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome") + g("otherGains")),
   },
   // Form 8582 (simplified): passive income and losses net; a net loss from rentals with
   // active participation is allowed up to the $25,000 allowance; the rest waits.
@@ -471,7 +525,7 @@ export const dictionary = {
     },
   },
   scheduleEIncome: { compute: (g) => round2(g("passiveResult").allowed + g("k1Nonpassive")) },                        // Sch 1 line 5
-  schedule1BeforeNol: { compute: (g) => round2(g("scheduleEIncome") + g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome") + g("excessBusinessLoss")) },
+  schedule1BeforeNol: { compute: (g) => round2(g("scheduleEIncome") + g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome") + g("excessBusinessLoss") + g("otherGains")) },
   // §461(l): business losses (Schedules C and F, nonpassive K-1s) over the threshold are
   // added back (Schedule 1 line 8p) and carried as a net operating loss.
   netBusinessIncome: { compute: (g) => round2(g("businessIncome") + g("k1Nonpassive")) },
@@ -705,7 +759,7 @@ export const dictionary = {
   taxableIncome: { compute: (g) => round2(clamp0(g("taxableBeforeQbi") - g("qbiDeduction"))) },                                 // 15
 
   // Tax and credits (lines 16–24)
-  incomeTax: { compute: (g) => qdcgTax(g("taxableIncome"), g("preferentialIncome"), g("filingStatus")) },                                                    // 16
+  incomeTax: { compute: (g) => qdcgTaxWith1250(g("taxableIncome"), g("preferentialIncome"), g("assetSales").unrecaptured1250, g("filingStatus")) },          // 16
   qualifyingChildren: { compute: (g) => g("dependents").filter((d) => d.qualifyingChild).length },
   otherDependents: { compute: (g) => g("dependents").filter((d) => !d.qualifyingChild).length },
   // Wages plus net self-employment earnings (profit less half the SE tax).
@@ -944,7 +998,8 @@ export const dictionary = {
   niit: {                                                                                   // Form 8960
     compute: (g) => {
       const status = g("filingStatus");
-      const nii = clamp0(g("taxableInterest") + g("ordinaryDividends") + clamp0(g("capitalGainLine")));
+      // Gains on selling things used in a business or farm you work in aren't investment income.
+      const nii = clamp0(g("taxableInterest") + g("ordinaryDividends") + clamp0(g("capitalGainLine")) - g("assetSales").activeGain);
       const over = clamp0(g("magi") - P.niit.threshold[status] );
       return round2(Math.min(nii, over) * P.niit.rate);
     },
@@ -1021,6 +1076,7 @@ export const dictionary = {
         nol: g("nolCarryOut"),
         amtCredit: round2(clamp0(clamp0(co.amtCredit) - used.amtCredit) + g("amtCreditGenerated")),
         foreignTax: round2(clamp0(co.foreignTax)),
+        section179: g("section179").carryOut,
         iraBasis,
       };
     },
@@ -1034,6 +1090,10 @@ export const dictionary = {
       if (clamp0(co.nol) > 0 && g("itemizing")) out.push("nolItemizedLimit");
       if (clamp0(co.foreignTax) > 0) out.push("foreignTaxCarryover");
       if (g("excessBusinessLoss") > 0) out.push("excessBusinessLoss");
+      const dep = g("depreciation");
+      if (dep.midQuarterRisk) out.push("midQuarter");
+      if (dep.section179OverDollarLimit > 0) out.push("section179DollarLimit");
+      if (g("assetSales").longTerm > 0) out.push("section1231Lookback");
       const ftcLimit = P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single;
       if (clamp0(g("foreignTaxPaid")) > ftcLimit && g("foreignIncome") == null) out.push("form1116");
       if (g("retirement").some((r) => r.taxableNotDetermined && !/[GH]/.test(String(r.code || "").toUpperCase()))) out.push("retirementTaxableNotDetermined");

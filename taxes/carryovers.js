@@ -94,6 +94,27 @@ export function carriedIn(facts = {}, lastFacts = null) {
   return { facts: f, sources };
 }
 
+// A new year starts from last year's setup: the businesses, farms and rentals (names and
+// who owns them, start-up details — no amounts), household workers, and the assets still
+// owned (taxes/depreciation.js recomputes their depreciation for the new year).
+// → new facts, or null when there's nothing to bring.
+export function adoptFromLastYear(facts = {}, lastFacts = null, year) {
+  if (!lastFacts) return null;
+  const out = { ...facts };
+  let changed = false;
+  const keep = (key, pick) => {
+    if ((facts[key] || []).length || !(lastFacts[key] || []).length) return;
+    out[key] = lastFacts[key].map(pick).filter(Boolean);
+    if (out[key].length) changed = true; else delete out[key];
+  };
+  keep("businesses", (b) => ({ owner: b.owner || "taxpayer", name: b.name || "", startupCosts: b.startupCosts ?? null, startYear: b.startYear ?? null, startMonth: b.startMonth ?? null, employerPlan: Boolean(b.employerPlan), age50: Boolean(b.age50), fromLastYear: true }));
+  keep("farms", (b) => ({ owner: b.owner || "taxpayer", name: b.name || "", accrual: false, fromLastYear: true }));
+  keep("rentals", (r) => ({ owner: r.owner || "taxpayer", name: r.name || "", active: r.active !== false, fromLastYear: true }));
+  keep("householdEmployees", (e) => ({ name: e.name || "", kind: e.kind || "household", fromLastYear: true }));
+  keep("assets", (a) => (a?.sold?.date && Number(String(a.sold.date).slice(0, 4)) < year ? null : { ...a }));
+  return changed ? out : null;
+}
+
 // Plain lines for the screen: "Capital loss: $3,200 short-term".
 export function carryoverLines(c, { year, money = (x) => `$${Math.round(x).toLocaleString("en-US")}` } = {}) {
   if (!c) return [];

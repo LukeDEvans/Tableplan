@@ -69,6 +69,13 @@ export function capitalGainsFrom(f = {}) {
   return { shortTerm: r2(st), longTerm: r2(lt), carryoverShort: num(co.shortTerm) || 0, carryoverLong: num(co.longTerm) || 0, marketDiscount: r2(marketDiscount) };
 }
 
+// Whose an asset is: the business, farm or rental it's used in.
+function activityOwner(f, activity) {
+  const [kind, i] = String(activity || "business:0").split(":");
+  const list = { business: f.businesses, farm: f.farms, rental: f.rentals }[kind] || [];
+  return list?.[Number(i)]?.owner || "taxpayer";
+}
+
 export function householdInputs(saved = {}, { financeTotals = {}, filingStatus = "undecided", lastYear = null } = {}) {
   // Last year's carryovers fill this year's carry-in fields nobody typed (taxes/carryovers.js).
   const carried = carriedIn(saved || {}, lastYear);
@@ -150,6 +157,14 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       employerContribution: num(b.employerContribution) || 0, deferral: num(b.deferral) || 0, age50: Boolean(b.age50),
       startupCosts: num(b.startupCosts) || 0, startYear: num(b.startYear) || null, startMonth: num(b.startMonth) || null,
     })),
+    // Things a business, farm or rental depreciates (taxes/depreciation.js).
+    assets: (f.assets || []).filter((a) => a && (num(a.cost) || 0) > 0 && a.placed).map((a) => ({
+      id: a.id || "", name: a.name || "", activity: a.activity || "business:0", kind: a.kind || "equipment", cost: num(a.cost) || 0, placed: String(a.placed),
+      businessPct: has(a.businessPct) ? Math.min(100, Math.max(0, num(a.businessPct))) : 100, method: ["bonus", "179", "macrs"].includes(a.method) ? a.method : "bonus",
+      ...(has(a.section179) ? { section179: num(a.section179) } : {}),
+      ...(a.sold?.date && a.sold.on !== false ? { sold: { date: String(a.sold.date), price: num(a.sold.price) || 0, costs: num(a.sold.costs) || 0 } } : {}),
+      owner: activityOwner(f, a.activity || "business:0"),
+    })),
     marketplace: f.marketplace && (num(f.marketplace.premiums) || 0) > 0 ? { premiums: num(f.marketplace.premiums) || 0, slcsp: num(f.marketplace.slcsp) || 0, advance: num(f.marketplace.advance) || 0 } : null,
     // IRA contributions for the year: typed per person, else the 5498s read.
     iraContributions: ["taxpayer", "spouse"].map((owner) => {
@@ -204,6 +219,8 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       // Minnesota first-time homebuyer savings account (Schedule M1HOME): the interest it
       // earned is subtracted; earnings taken out not for a first home are added back + 10%.
       homeBuyerAccount: { interest: num(f.homeBuyerAccount?.interest) || 0, nonqualified: num(f.homeBuyerAccount?.nonqualified) || 0 },
+      // Minnesota bonus depreciation added back in earlier years (subtracted a fifth a year).
+      bonusHistory: (f.mnBonus || []).filter((b) => Number(b?.year) && Number(b?.addition) > 0).map((b) => ({ year: Number(b.year), addition: Number(b.addition) })),
       usBondInterest: (num(f.mn?.usBondInterest) || 0) + (f.interest || []).reduce((s, i) => s + (num(i.usBondInterest) || 0), 0),
       otherWithholding: (f.retirement || []).reduce((s, r) => s + (num(r.stateWithheld) || 0), 0),
       housing: (() => {
@@ -271,6 +288,9 @@ export const NOT_COVERED_TEXT = Object.freeze({
   rothEarlyDistribution: "An early Roth distribution (code J) — Form 8606",
   amtCreditNextYear: "AMT from stock options becomes a credit in later years (Form 8801)", passiveSuspended: "Rental or passive losses held back for later years (Form 8582)",
   nolCarryover: "A net operating loss carried over", nolItemizedLimit: "Net operating loss limit when itemizing (Liv uses the standard deduction for the 80% limit)",
+  midQuarter: "Over 40% of this year's equipment was bought in October–December — the mid-quarter convention applies (Liv used half-year)",
+  section179DollarLimit: "Equipment expensing (§179) over the $2,560,000 limit",
+  section1231Lookback: "Gain on selling business property: if you had business-property losses in the last 5 years, part of it is ordinary (Form 4797 line 8)",
   excessBusinessLoss: "Business losses over $256,000 ($512,000 jointly) — the rest carries as a net operating loss",
   iraNondeductibleSameYear: "An IRA contribution that isn't fully deductible and money taken out the same year — mark the after-tax part (Form 8606)", amtCreditCarryover: "Minimum tax credit carried over (Form 8801)", foreignTaxCarryover: "Foreign tax credit carried over",
   mnAmt: "Minnesota alternative minimum tax (Schedule M1MT)",

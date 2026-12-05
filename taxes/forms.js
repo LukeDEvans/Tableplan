@@ -73,10 +73,13 @@ export function federalForms(result) {
   out.push(form("Schedule 1", "Schedule 1 — Additional income and adjustments", [
     L("1", "Taxable state refund", v("taxableStateRefund")),
     L("3", "Business income (Schedule C)", v("businessIncome")),
+    L("4", "Other gains or (losses) (Form 4797)", v("otherGains")),
     L("5", "Rental, partnerships, S corps (Schedule E)", v("scheduleEIncome")),
     L("7", "Unemployment", v("unemploymentTotal")),
     L("8b", "Gambling winnings", v("gamblingWinnings")),
     L("8c", "Canceled debt", v("cancelledDebtIncome")),
+    L("8a", "Net operating loss", v("nolDeduction") ? -v("nolDeduction") : null),
+    L("8p", "Excess business loss (Form 461)", v("excessBusinessLoss")),
     L("8f", "HSA distributions not for medical care", v("hsaTaxable")),
     L("8z", "Other income (incl. paid family leave)", num((v("otherIncome") || 0) + (v("paidLeaveIncome") || 0))),
     L("13", "HSA deduction (Form 8889)", v("hsaDeduction")),
@@ -150,6 +153,34 @@ export function federalForms(result) {
       L("41", "Total", v("scheduleEIncome"), true),
     ]));
   }
+  const dep = raw("depreciation");
+  const s179 = raw("section179") || {};
+  if (dep && (dep.rows || []).length) {
+    out.push(form("4562", "Form 4562 — Depreciation", [
+      L("9", "Section 179 elected (tentative)", dep.section179Elected),
+      L("10", "Section 179 carried from last year", num(raw("carryovers")?.section179)),
+      L("12", "Section 179 deduction", s179.allowed),
+      L("13", "Section 179 carried to next year", s179.carryOut),
+      L("14", "Bonus depreciation", dep.bonus),
+      L("17+19", "MACRS depreciation", dep.regular),
+      L("22", "Total", num((s179.allowed || 0) + dep.bonus + dep.regular), true),
+    ]));
+  }
+  if (dep && (dep.sales || []).length) {
+    const sa = raw("assetSales") || {};
+    out.push(form("4797", "Form 4797 — Sales of business property", [
+      ...dep.sales.map((x) => L("2", `${x.name}: sold for $${Math.round(x.amount).toLocaleString("en-US")}, basis left $${Math.round(x.adjusted).toLocaleString("en-US")} — gain`, x.gain, true)),
+      L("7", "Net section 1231 gain (to Schedule D)", sa.longTerm),
+      L("18", "Ordinary gain or (loss) (to Schedule 1 line 4)", sa.ordinary),
+      L("U1250", "Unrecaptured section 1250 gain (25% at most)", sa.unrecaptured1250),
+    ]));
+  }
+  const ib = raw("iraBasisUse") || {};
+  for (const [who, u] of Object.entries(ib)) {
+    if (!u?.hasBasis) continue;
+    out.push(form(`8606${who === "spouse" ? " (spouse)" : ""}`, "Form 8606 — Nondeductible IRAs", [L("3", "Basis", u.basis, true), L("13", "Nontaxable part of what was taken out", u.nontaxable, true), L("14", "Basis carried forward", num((raw("carryoversOut")?.iraBasis || {})[who] || 0), true)]));
+  }
+  if (num(raw("creditStack")?.amtCredit)) out.push(form("8801", "Form 8801 — Minimum tax credit", [L("25", "Credit used", num(raw("creditStack").amtCredit), true)]));
   if (v("hsaDeduction") || v("hsaTaxable")) out.push(form("8889", "Form 8889 — HSA", [L("13", "HSA deduction", v("hsaDeduction"), true), L("16", "Taxable distributions", v("hsaTaxable")), L("17b", "Additional 20% tax", v("hsaExtraTax"))]));
   if (ptc.advance || ptc.ptc) out.push(form("8962", "Form 8962 — Premium tax credit", [L("5", "Household income, % of poverty line", ptc.pct, true), L("7", "Applicable figure", ptc.figure ?? null), L("24", "Premium tax credit", num(ptc.ptc), true), L("25", "Advance credit paid", num(ptc.advance), true), L("26", "Net premium tax credit", v("netPremiumTaxCredit")), L("29", "Excess advance credit to repay", v("excessAdvancePtc"))]));
   if (stack.education || v("aotcRefundable")) out.push(form("8863", "Form 8863 — Education credits", [L("8", "Refundable American opportunity credit", v("aotcRefundable")), L("19", "Nonrefundable education credits", num(stack.education))]));
@@ -191,7 +222,9 @@ export function minnesotaForms(result) {
     L("17", "529 subtraction", v("subtraction529")),
     L("18", "U.S. bond interest", v("usBondInterest")),
     L("19", "K-12 education subtraction", num(k12.subtraction)),
+    L("MB", "Bonus depreciation subtraction (M1MB)", v("bonusSubtraction")),
   ]));
+  if (v("bonusAddition") || v("bonusSubtraction")) out.push(form("M1MB", "Schedule M1MB — Business income additions and subtractions", [L("1", "Bonus depreciation addition (80%)", v("bonusAddition")), L("10", "Bonus depreciation subtraction (a fifth of earlier years')", v("bonusSubtraction"))]));
   if (raw("mnItemizing")) out.push(form("M1SA", "Schedule M1SA — Itemized deductions", [L("total", "Minnesota itemized deductions", v("itemizedDeductions"), true)]));
   out.push(form("M1C", "Schedule M1C — Nonrefundable credits", [L("1", "Marriage credit", v("marriageCredit")), L("7", "529 credit", v("credit529")), L("SLC", "Student loan credit (M1SLC)", v("studentLoanCredit"))]));
   out.push(form("M1CWFC", "Schedule M1CWFC — Child and working family credits", [L("child", "Child tax credit", v("childCredit")), L("wfc", "Working family credit", v("workingFamilyCredit")), L("total", "Total", num(cw.total))]));
