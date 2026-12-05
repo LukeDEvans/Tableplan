@@ -72,6 +72,7 @@ export function computeOne(inputs) {
     k12Children: deps.filter((d) => d.k12Band).map((d) => ({ band: d.k12Band, expenses: d.k12Expenses || 0, tuition: d.k12Tuition || 0 })),
     mnUnsupported: inputs.mn?.unsupported || {},
     housing: inputs.mn?.housing || { type: "none" },
+    residency: inputs.mn?.residency || { fullYear: true },
     fromFederal: fedReady ? {
       agi: v("agi"), ssBenefits: v("ssBenefits"), itemizing: v("itemizing"), earnedIncome: v("earnedIncome"),
       dependents: deps.length, qualifyingChildrenMN: deps.filter((d) => d.mnChild ?? d.qualifyingChild).length,

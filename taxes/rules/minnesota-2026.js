@@ -211,7 +211,10 @@ export const dictionary = {
   mnEstimatedPayments: W({ default: 0 }),
   contributions529: W({ default: 0 }),
   usBondInterest: W({ default: 0 }),
-  k12Children: W({ default: [] }),   // [{ band: "k6"|"7-12", expenses (credit-eligible), tuition }]
+  k12Children: W({ default: [] }),
+  // Part-year residents (Schedule M1NR): { fullYear: false, mnIncome } — Minnesota-source
+  // income, including everything earned while living here.
+  residency: W({ default: { fullYear: true } }),   // [{ band: "k6"|"7-12", expenses (credit-eligible), tuition }]
   mnUnsupported: W({ default: {} }), // { workingFamilyCredit, dependentCare, k12, mnItemized }
   // Home (Luke, 2026-12-04): renters claim M1RENT on the M1; owners file M1PR apart.
   housing: W({ default: { type: "none" } }), // { type: "rent"|"own"|"none", rentPaid, crpLineA, propertyTax, priorPropertyTax, nontaxableIncome, pretaxRetirement, retirementContributions, disabled }
@@ -339,7 +342,19 @@ export const dictionary = {
       return dollars(clamp0(expenses * rate - D.phaseRate * clamp0(agi - D.phaseStart)));
     },
   },
-  tax: { compute: (g) => minnesotaTax(g("taxableIncome"), g("filingStatus")) },              // M1 line 10
+  taxFullYear: { compute: (g) => minnesotaTax(g("taxableIncome"), g("filingStatus")) },     // M1 line 10
+  // M1NR: Minnesota's share = Minnesota income ÷ federal AGI (0–100%). Credits are
+  // taken by the same share here (M1NR's own credit rules are flagged).
+  residencyRatio: {
+    compute: (g) => {
+      const r = g("residency") || {};
+      if (r.fullYear !== false) return 1;
+      const agi = g("agi");
+      if (agi <= 0) return 1;
+      return Math.min(1, Math.max(0, Math.round((Number(r.mnIncome) || 0) / agi * 10000) / 10000));
+    },
+  },
+  tax: { compute: (g) => dollars(g("taxFullYear") * g("residencyRatio")) },                // M1 line 10 / M1NR
   // The marriage credit as a function of taxable income (the 529 choice tries two).
   marriageCreditFor: {
     compute: (g) => {
@@ -351,7 +366,7 @@ export const dictionary = {
     },
   },
   marriageCredit: { compute: (g) => g("marriageCreditFor")(g("taxableIncome")) },           // M1C line 1
-  nonrefundableCredits: { compute: (g) => Math.min(g("tax"), g("marriageCredit") + g("credit529")) },
+  nonrefundableCredits: { compute: (g) => Math.min(g("tax"), dollars((g("marriageCredit") + g("credit529")) * g("residencyRatio"))) },
   // Schedule M1CWFC (refundable): the child credit and the working family credit,
   // phased out together by 12% of the greater of AGI or earned income over $38,770
   // (joint) / $32,680.
@@ -420,7 +435,8 @@ export const dictionary = {
     },
   },
   totalTax: { compute: (g) => round2(g("tax") - g("nonrefundableCredits")) },             // M1 line 17-ish
-  payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("childAndWorkingFamily").total + g("rentersCredit") + g("k12Credit") + g("dependentCareCredit")) },
+  refundableCredits: { compute: (g) => dollars((g("childAndWorkingFamily").total + g("k12Credit") + g("dependentCareCredit")) * g("residencyRatio") + g("rentersCredit")) },
+  payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("refundableCredits")) },
   refund: { compute: (g) => round2(clamp0(g("payments") - g("totalTax"))) },
   owed: { compute: (g) => round2(clamp0(g("totalTax") - g("payments"))) },
 
@@ -431,6 +447,7 @@ export const dictionary = {
       const agi = g("agi");
       const out = Object.entries(g("mnUnsupported") || {}).filter(([, v]) => v).map(([k]) => k);
       if (!g("mnItemizing") && f.charityCash > 500) out.push("mnCharitableSubtraction");
+      if (g("residencyRatio") < 1) out.push("mnPartYear");
       return out;
     },
   },

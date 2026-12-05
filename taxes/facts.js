@@ -160,6 +160,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     mn: {
       contributions529: pick("mn.contributions529", f.mn?.contributions529, financeTotals["529"]),
       mnEstimatedPayments: num(f.mn?.mnEstimatedPayments) || 0,
+      residency: f.residency?.fullYear === false ? { fullYear: false, mnIncome: num(f.residency.mnIncome) || 0 } : { fullYear: true },
       usBondInterest: (num(f.mn?.usBondInterest) || 0) + (f.interest || []).reduce((s, i) => s + (num(i.usBondInterest) || 0), 0),
       otherWithholding: (f.retirement || []).reduce((s, r) => s + (num(r.stateWithheld) || 0), 0),
       housing: (() => {
@@ -225,6 +226,7 @@ export const NOT_COVERED_TEXT = Object.freeze({
   form1116: "Foreign tax over $300 ($600 joint) — needs Form 1116",
   retirementTaxableNotDetermined: "A 1099-R whose taxable amount wasn't determined — Liv used the full amount",
   rothEarlyDistribution: "An early Roth distribution (code J) — Form 8606",
+  mnPartYear: "Minnesota part of the year — credits taken by the same share (check Schedule M1NR's rules)",
   kiddieTax: "A child's investment income over $2,700 (Form 8615)", householdEmployee: "Household employee taxes (Schedule H)",
   adoptionCarryforward: "Adoption credit carried to next year", homeSalePartial: "Home sale without the full exclusion (partial exclusion rules)",
   marketDiscount: "Accrued market discount on a bond sale (ordinary income)", itemizedLimit37: "Itemized deduction limit in the top bracket",

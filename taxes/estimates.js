@@ -112,7 +112,7 @@ export function payingDuringYear(one, { prior = null, filingStatus = "mfj", toda
   const fedTax = v(f, "totalTax") - v(f, "earnedIncomeCredit") - v(f, "additionalChildCredit") - v(f, "aotcRefundable") - v(f, "netPremiumTaxCredit") - v(f, "adoptionRefundable");
   const fedWith = v(f, "withholding");
   // M15 line 1–2: M1 tax, less refundable credits.
-  const mnTax = v(m, "totalTax") - (m.value("childAndWorkingFamily")?.total || 0) - v(m, "rentersCredit") - v(m, "k12Credit") - v(m, "dependentCareCredit");
+  const mnTax = v(m, "totalTax") - v(m, "refundableCredits");
   const mnWith = v(m, "mnWithholding");
   const federal = underpaymentPenalty({ jurisdiction: "federal", tax: fedTax, withholding: fedWith, estimated: estimatedFederal, priorTax: prior?.federalTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });
   const minnesota = underpaymentPenalty({ jurisdiction: "minnesota", tax: mnTax, withholding: mnWith, estimated: estimatedMN, priorTax: prior?.mnTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });
