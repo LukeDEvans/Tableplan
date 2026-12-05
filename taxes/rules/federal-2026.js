@@ -221,6 +221,9 @@ export const dictionary = {
   // excluded). Reported on a 1099-G, not as wages — so it isn't earned income.
   // [{ owner, amount, withheld, stateWithheld, kind: "family"|"medical", employeeShare }]
   paidLeave: W({ default: [] }),
+  // Student loans per person (for Minnesota's credit and the payment comparison; the
+  // federal interest deduction reads adjustments.studentLoanInterest).
+  studentLoans: W({ default: [] }),
   // Form 8889 per person: { owner, coverage: "self"|"family", age55, personal (contributions
   // made outside payroll), employer (W-2 box 12 W), distributions (1099-SA box 1),
   // qualified (the part spent on medical care) }

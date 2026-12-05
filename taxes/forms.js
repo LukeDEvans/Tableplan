@@ -192,7 +192,7 @@ export function minnesotaForms(result) {
     L("19", "K-12 education subtraction", num(k12.subtraction)),
   ]));
   if (raw("mnItemizing")) out.push(form("M1SA", "Schedule M1SA — Itemized deductions", [L("total", "Minnesota itemized deductions", v("itemizedDeductions"), true)]));
-  out.push(form("M1C", "Schedule M1C — Nonrefundable credits", [L("1", "Marriage credit", v("marriageCredit")), L("7", "529 credit", v("credit529"))]));
+  out.push(form("M1C", "Schedule M1C — Nonrefundable credits", [L("1", "Marriage credit", v("marriageCredit")), L("7", "529 credit", v("credit529")), L("SLC", "Student loan credit (M1SLC)", v("studentLoanCredit"))]));
   out.push(form("M1CWFC", "Schedule M1CWFC — Child and working family credits", [L("child", "Child tax credit", v("childCredit")), L("wfc", "Working family credit", v("workingFamilyCredit")), L("total", "Total", num(cw.total))]));
   out.push(form("M1REF", "Schedule M1REF — Refundable credits", [L("K-12", "K-12 education credit (M1ED)", v("k12Credit")), L("care", "Dependent care credit (M1CD)", v("dependentCareCredit")), L("rent", "Renter's credit (M1RENT)", v("rentersCredit"))]));
   if ((v("residencyRatio") ?? 1) < 1) out.push(form("M1NR", "Schedule M1NR — Part-year", [L("ratio", "Minnesota share", v("residencyRatio"), true)]));
