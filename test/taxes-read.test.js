@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { readPrompt, parseReading, readingToFacts, ownerFor, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "../taxes/read.js";
+import { capitalGainsFrom } from "../taxes/facts.js";
 import { linesFromItems } from "../taxes/pdf-text.js";
 import { bundleTaxRead } from "../scripts/build-tax-read.mjs";
 import { readFileSync } from "node:fs";
@@ -207,5 +208,22 @@ describe("1095-A, W-2G, 1099-C", () => {
     const c = parseReading("1099-C", JSON.stringify({ reading: { creditor: "Bank", debtorName: "Luke", amount: 800 }, confidence: 0.9 }));
     f = readingToFacts(f, "1099-C", c, { docId: "c1" });
     expect(f.cancelledDebt[0]).toMatchObject({ amount: 800 });
+  });
+});
+
+describe("1099-DA and K-1", () => {
+  it("digital-asset sales count by term; a K-1 lands in the list", () => {
+    const da = parseReading("1099-DA", JSON.stringify({ reading: { broker: "Coinbase", recipientName: "Luke", sales: [{ category: "G", proceeds: 1000, basis: 600 }, { category: "J", proceeds: 3000, basis: 1000 }, { category: "A", proceeds: 1, basis: 0 }] }, confidence: 0.9 }));
+    expect(da.reading.sales).toHaveLength(2);
+    const f = readingToFacts({}, "1099-DA", da, { docId: "d1" });
+    expect(f.sales[0]).toMatchObject({ payer: "Coinbase", digital: true });
+    const k = parseReading("K-1", JSON.stringify({ reading: { entity: "Fund LP", partnerName: "Luke", kind: "1065", ordinary: -500, interest: 40, longTerm: 1200, qbi: -500 }, confidence: 0.9 }));
+    const g = readingToFacts(f, "K-1", k, { docId: "k1" });
+    expect(g.k1s[0]).toMatchObject({ entity: "Fund LP", ordinary: -500, longTerm: 1200 });
+  });
+});
+describe("digital-asset boxes", () => {
+  it("J–L are long-term", () => {
+    expect(capitalGainsFrom({ sales: [{ rows: [{ category: "G", proceeds: 1000, basis: 600 }, { category: "J", proceeds: 3000, basis: 1000 }] }] })).toMatchObject({ shortTerm: 400, longTerm: 2000 });
   });
 });

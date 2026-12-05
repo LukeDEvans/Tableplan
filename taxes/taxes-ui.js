@@ -148,6 +148,8 @@ export function createTaxesModule(deps) {
         const fr = c?.federal?.result;
         const ptc = fr?.value("premiumTaxCredit");
         if (ptc && typeof ptc === "object" && ptc.advance + ptc.ptc > 0) parts.push(ptc.ptc >= ptc.advance ? `Marketplace credit ${money(ptc.ptc - ptc.advance)} more than the advance` : `${money(ptc.advance - ptc.ptc)} of advance marketplace credit to pay back`);
+        const amt = numOr0(fr?.value("amt"));
+        if (amt > 0) parts.push(`Alternative minimum tax ${money(amt)}`);
         const sv = numOr0(fr?.value("saversCreditUsed"));
         if (sv > 0) parts.push(`Saver's credit ${money(sv)}`);
         const mncd = numOr0(mn.value("dependentCareCredit"));
@@ -323,9 +325,36 @@ export function createTaxesModule(deps) {
       }).join("")}
       ${field("capitalGains.shortTerm", "Other short-term gain or loss")}
       ${field("capitalGains.longTerm", "Other long-term gain or loss")}
+      <div class="tax-two">${field("basisAdjustment.shortTerm", "Stock from work: basis left off, short-term")}${field("basisAdjustment.longTerm", "Stock from work: basis left off, long-term")}</div>
       ${field("capitalLossCarryover.shortTerm", "Short-term loss carried over from last year")}
       ${field("capitalLossCarryover.longTerm", "Long-term loss carried over from last year")}
       ${f.capitalLossCarryover?.fromReturn ? `<p class="tax-note">Carryover from your imported return.</p>` : ""}
+    </section>
+    <section class="tax-section">
+      <h3 class="tax-h">Rentals and K-1s</h3>
+      ${(f.rentals || []).map((r, i) => `<div class="tax-card">
+        <div class="tax-card-head">${field(`rentals.${i}.name`, "Rental (Schedule E)", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="rentals.${i}" aria-label="Remove">×</button></div>
+        <div class="tax-two">${field(`rentals.${i}.rents`, "Rent received")}${field(`rentals.${i}.expenses`, "Expenses, incl. depreciation")}</div>
+      </div>`).join("")}
+      ${(f.k1s || []).map((k, i) => `<div class="tax-card">
+        <div class="tax-card-head">${field(`k1s.${i}.entity`, "K-1 from", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="k1s.${i}" aria-label="Remove">×</button></div>
+        ${married ? select(`k1s.${i}.owner`, "Whose", owners, "taxpayer") : ""}
+        <div class="tax-two">${field(`k1s.${i}.ordinary`, "Ordinary business income")}${field(`k1s.${i}.rental`, "Rental income")}</div>
+        <div class="tax-two">${field(`k1s.${i}.interest`, "Interest")}${field(`k1s.${i}.dividends`, "Dividends")}</div>
+        <div class="tax-two">${field(`k1s.${i}.qualified`, "Qualified dividends")}${field(`k1s.${i}.guaranteed`, "Guaranteed payments")}</div>
+        <div class="tax-two">${field(`k1s.${i}.shortTerm`, "Short-term gain")}${field(`k1s.${i}.longTerm`, "Long-term gain")}</div>
+        <div class="tax-two">${field(`k1s.${i}.seEarnings`, "Self-employment earnings (box 14 A)")}${field(`k1s.${i}.qbi`, "Qualified business income")}</div>
+        ${check(`k1s.${i}.passive`, "I don't work in this business (passive)")}
+      </div>`).join("")}
+      <div class="tax-two"><button type="button" class="secondary-btn tax-add" data-tax-add="rentals">Add a rental</button><button type="button" class="secondary-btn tax-add" data-tax-add="k1s">Add a K-1</button></div>
+    </section>
+    <section class="tax-section">
+      <h3 class="tax-h">Less common</h3>
+      <div class="tax-two">${field("amtItems.iso", "Stock options exercised and held (ISO spread)")}${field("amtItems.privateBonds", "Private activity bond interest")}</div>
+      ${field("foreignIncome", "Foreign income (for the foreign tax credit, if over $300 / $600 of tax)")}
+      <div class="tax-two">${field("carryovers.charity", "Charity carried over")}${field("carryovers.passive", "Rental losses carried over")}</div>
+      <div class="tax-two">${field("carryovers.nol", "Net operating loss carried over")}${field("carryovers.amtCredit", "Minimum tax credit carried over")}</div>
+      ${field("carryovers.foreignTax", "Foreign tax credit carried over")}
     </section>
     <section class="tax-section">
       <h3 class="tax-h">Retirement</h3>
@@ -565,7 +594,7 @@ export function createTaxesModule(deps) {
     const add = t.closest("[data-tax-add]")?.dataset.taxAdd;
     if (add) {
       const list = [...(row.facts?.[add] || [])];
-      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : add === "students" ? { who: "taxpayer", aotc: true } : add === "hsa" ? { owner: "taxpayer", coverage: "self" } : add === "businesses" ? { owner: "taxpayer", name: "" } : add === "adoptions" ? { expenses: null } : { owner: "taxpayer" });
+      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : add === "students" ? { who: "taxpayer", aotc: true } : add === "hsa" ? { owner: "taxpayer", coverage: "self" } : add === "businesses" ? { owner: "taxpayer", name: "" } : add === "adoptions" ? { expenses: null } : add === "rentals" ? { owner: "taxpayer", name: "", active: true } : add === "k1s" ? { owner: "taxpayer", entity: "" } : { owner: "taxpayer" });
       row = { ...row, facts: { ...(row.facts || {}), [add]: list } };
       scheduleSave(); render(); return;
     }

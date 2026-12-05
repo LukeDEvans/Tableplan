@@ -2,7 +2,7 @@
 // Minnesota 2026 inflation-adjusted amounts and it-algorithm-26). Each comment shows
 // the arithmetic so a reviewer can follow it without the code.
 import { describe, it, expect } from "vitest";
-import { evaluate, UNKNOWN, taxTableIncome, bracketTax } from "../taxes/engine.js";
+import { evaluate, UNKNOWN, taxTableIncome, bracketTax, round2 } from "../taxes/engine.js";
 import { dictionary as fed, ordinaryTax, qdcgTax, P } from "../taxes/rules/federal-2026.js";
 import { minnesotaTax, marriageCredit, credit529Max } from "../taxes/rules/minnesota-2026.js";
 import { computeOne, computeReturns, splitInputs } from "../taxes/return.js";
@@ -470,5 +470,47 @@ describe("item 6: PTC, IRA, saver's, adoption, other income, Minnesota itemizing
     // HOH, 1 child, AGI 30,000, $4,000 paid: 3,000 × (35% − 8 points = 27%) = 810
     const r = run({ dependents: [{ name: "A", under17: true, daycare: true }], dependentCareExpenses: 4000, w2s: [{ wages: 30000 }] }, "hoh").minnesota.result;
     expect(r.value("dependentCareCredit")).toBe(810);
+  });
+});
+
+describe("investors and high income (2026)", () => {
+  const run = (saved, status) => computeOne(householdInputs(saved, { filingStatus: status }).inputs);
+  it("AMT from an ISO exercise", () => {
+    // single, wages 150,000, ISO spread 200,000. Taxable 133,900; regular tax 26,410.
+    // AMTI = 133,900 + 16,100 + 200,000 = 350,000; exemption 90,100; base 259,900
+    // TMT = 0.28 × 259,900 − 4,890 = 67,882; AMT = 67,882 − regular tax
+    const r = run({ w2s: [{ wages: 150000 }], amtItems: { iso: 200000 } }, "single").federal.result;
+    expect(r.value("amti")).toBe(350000);
+    expect(r.value("amtExemption")).toBe(90100);
+    expect(r.value("tentativeMinimumTax")).toBe(67882);
+    expect(r.value("amt")).toBe(round2(67882 - r.value("incomeTax")));
+    expect(run({ w2s: [{ wages: 150000 }] }, "single").federal.result.value("amt")).toBe(0);
+  });
+  it("exemption phases out at 50¢ per dollar", () => {
+    const r = run({ w2s: [{ wages: 600000 }] }, "single").federal.result;
+    // AMTI = taxable + standard = 600,000 → exemption 90,100 − 50,000 = 40,100
+    expect(r.value("amtExemption")).toBe(40100);
+  });
+  it("rental loss: $25,000 allowance phased out over $100,000", () => {
+    // MAGI 120,000 → allowance 25,000 − 10,000 = 15,000; loss 20,000 → 15,000 allowed, 5,000 waits
+    const r = run({ w2s: [{ wages: 120000 }], rentals: [{ rents: 10000, expenses: 30000 }] }, "single").federal.result;
+    expect(r.value("passiveResult")).toEqual({ allowed: -15000, suspended: 5000 });
+    expect(r.value("agi")).toBe(105000);
+  });
+  it("K-1s flow to their lines; SE earnings get SE tax", () => {
+    const r = run({ w2s: [{ wages: 50000 }], k1s: [{ ordinary: 10000, interest: 200, dividends: 300, qualified: 300, longTerm: 1000, seEarnings: 10000, qbi: 10000 }] }, "single").federal.result;
+    expect(r.value("scheduleEIncome")).toBe(10000);
+    expect(r.value("taxableInterest")).toBe(200);
+    expect(r.value("seTax")).toBe(1412.96); // 10,000 × 0.9235 × 15.3%
+    expect(r.value("qbiDeduction")).toBeGreaterThan(0);
+  });
+  it("Form 1116 limit; stock-from-work basis", () => {
+    const r = run({ w2s: [{ wages: 100000 }], dividends: [{ ordinary: 10000, qualified: 0, foreignTax: 1000 }], foreignIncome: 10000 }, "single").federal.result;
+    // credit = min(1,000, tax × 10,000 / taxable)
+    const expected = round2(Math.min(1000, r.value("incomeTax") * 10000 / r.value("taxableIncome")));
+    expect(r.value("foreignTaxCredit")).toBe(expected);
+    expect(r.value("notCovered")).not.toContain("form1116");
+    const s = run({ w2s: [{ wages: 100000 }], capitalGains: { shortTerm: 5000 }, basisAdjustment: { shortTerm: 4000 } }, "single").federal.result;
+    expect(s.value("netShortTerm")).toBe(1000);
   });
 });
