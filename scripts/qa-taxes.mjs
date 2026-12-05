@@ -144,6 +144,7 @@ async function run(browser, { width, height, dark }) {
   await type("w2s.0.wages", 90001); await page.waitForTimeout(80);
   check(await page.evaluate(() => document.querySelector(".tax-lines")?.open === true), "line by line stays open while typing");
   check(Boolean(await page.$("[data-tax-filed]")), "Mark as filed offered");
+  check(/Have ready when you file/.test(await page.textContent("body")) && /(Nothing stops you from filing|Not ready to file yet)/.test(await page.textContent("body")), "the error check shows in Filing");
   // A business with a computer: depreciation shows and lowers the estimate.
   await ev("business");
   await add("businesses"); await type("businesses.0.name", "Prairie Acres"); await type("businesses.0.income", 20000);
