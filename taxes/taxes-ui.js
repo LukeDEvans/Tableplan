@@ -28,6 +28,7 @@ import { householdInputs, capitalGainsFrom, openQuestions, setPath, getPath, NOT
 import { expectedDocuments, checklist } from "./checklist.js";
 import { taxFormLabel } from "./tax-forms.js";
 import { payingDuringYear } from "./estimates.js";
+import { deadlines, extensionAdvice, snapshotOf, amendedDifference, checks } from "./filing.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
 import { maskText, hasUnmasked } from "./mask.js";
 import { nudges } from "./nudges.js";
@@ -208,6 +209,29 @@ export function createTaxesModule(deps) {
       <div class="tax-two">${field("priorYear.federalTax", `${year - 1} federal total tax`)}${field("priorYear.mnTax", `${year - 1} Minnesota tax`)}</div>
       ${field("priorYear.agi", `${year - 1} income (AGI)`)}
     </section>`;
+  }
+
+  // Filing: deadlines, the extension, marking filed (and what changed since), checks.
+  function filingTimeHtml(est) {
+    const one = est.result?.chosen;
+    const d = deadlines(year);
+    if (!d || !(row.facts?.w2s || []).length) return "";
+    const fmt = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+    const snap = row.facts?.filed || null;
+    const parts = [];
+    if (snap) {
+      const diff = one?.federal ? amendedDifference(snap, one) : null;
+      parts.push(`<p class="tax-note"><b>Filed ${esc(fmt(snap.date))}.</b>${diff?.changed ? ` Numbers changed since: ${[diff.federal ? `federal ${diff.federal > 0 ? `${money(diff.federal)} more back` : `${money(diff.federal)} more owed`}` : "", diff.minnesota ? `Minnesota ${diff.minnesota > 0 ? `${money(diff.minnesota)} more back` : `${money(diff.minnesota)} more owed`}` : ""].filter(Boolean).map(esc).join(", ")} — that's an amended return (1040-X by ${esc(fmt(d.amendFederal))}${diff.minnesota ? `, M1X by ${esc(fmt(d.amendMN))}` : ""}).` : " Nothing has changed since."}</p>`);
+      parts.push(`<button type="button" class="secondary-btn tax-add" data-tax-unfile>Not filed after all</button>`);
+    } else {
+      const ext = extensionAdvice({ federalNet: one?.federal?.net, minnesotaNet: one?.minnesota?.net, year });
+      parts.push(`<p class="tax-note">Due ${esc(fmt(d.file))}${row.facts?.housing?.type === "own" ? `; Homestead Credit Refund by ${esc(fmt(d.homestead))}` : ""}.${ext && (ext.federal || ext.minnesota) ? ` Need more time? File Form 4868 by then and pay about ${esc(money(ext.federal))} federal; Minnesota extends to ${esc(fmt(ext.until))} on its own, but pay about ${esc(money(ext.minnesota))} by ${esc(fmt(ext.by))}.` : ` Need more time? Form 4868 moves filing to ${esc(fmt(d.extended))}; Minnesota extends on its own.`}</p>`);
+      if (one?.federal) parts.push(`<button type="button" class="secondary-btn tax-add" data-tax-filed>Mark as filed</button>`);
+    }
+    const list = checks({ facts: row.facts || {}, inputs: est.inputs, one: one?.federal ? one : null, status: est.statusFor, lastYear: lastYearFacts?.facts?.filedReturn || null })
+      .filter((c) => !(row.dismissed || []).includes(`check:${c.id}`));
+    if (list.length) parts.push(`<div class="tax-needs"><span class="tax-needs-h">Worth a second look</span><ul>${list.map((c) => `<li>${esc(c.text)} <button type="button" class="tax-x" data-tax-dismiss="check:${esc(c.id)}" aria-label="Fine as is">×</button></li>`).join("")}</ul></div>`);
+    return `<section class="tax-section"><h3 class="tax-h">Filing</h3>${parts.join("")}</section>`;
   }
 
   function waitingHtml() {
@@ -427,6 +451,12 @@ export function createTaxesModule(deps) {
     </section>
     ${payingInputsHtml()}
     <section class="tax-section">
+      <h3 class="tax-h">Refund deposit</h3>
+      <p class="tax-note">Liv keeps only the bank's name and the last four digits here. The full routing and account numbers go in when you file — or keep them in the Safe.</p>
+      <div class="tax-two">${field("deposit.bank", "Bank", { type: "text" })}${field("deposit.last4", "Account ends in", { type: "text" })}</div>
+      ${select("deposit.type", "Account", [["checking", "Checking"], ["savings", "Savings"]], "checking")}
+    </section>
+    <section class="tax-section">
       <h3 class="tax-h">Past returns</h3>
       ${imported ? `<div class="tax-card"><p class="tax-note"><b>${esc(String(imported.reading.taxYear || "Past"))} return read.</b> Income ${esc(money(imported.reading.lines.agi))}; federal ${esc(imported.reading.lines.refund ? `${money(imported.reading.lines.refund)} back` : `${money(imported.reading.lines.owed)} owed`)}. Liv will expect forms from ${esc(String(expectedFromReturn(imported.reading).length))} payers.</p>
         ${keepInSafe ? `<button type="button" class="secondary-btn tax-add" data-tax-safe>Keep the PDF in the Safe</button>` : ""}</div>` : ""}
@@ -436,6 +466,8 @@ export function createTaxesModule(deps) {
       <h3 class="tax-h">About you</h3>
       ${check("taxpayer.age65", "I'm 65 or older")}
       ${check("taxpayer.under25", "I'm under 25")}
+      ${check("residency.partYear", "Lived in Minnesota only part of the year (or not at all)")}
+      ${f.residency?.partYear ? field("residency.mnIncome", "Income earned while living in Minnesota, or from Minnesota work") : ""}
       ${(f.students || []).some((st) => (st.who || "taxpayer") === "taxpayer") && row.facts?.taxpayer?.under25 ? check("taxpayer.aotcNoRefund", "I'm a student whose parents provide over half my support") : ""}
       ${married ? check("spouse.age65", "My spouse is 65 or older") : ""}
     </section>`;
@@ -477,7 +509,7 @@ export function createTaxesModule(deps) {
     if (!dialog) return;
     const est = estimate();
     financeCache = est.totals;
-    dialog.querySelector(".tax-body").innerHTML = `${filingHtml()}${estimateHtml(est)}${tipsHtml(est)}${reviewHtml()}${ipPinHtml()}${waitingHtml()}${numbersHtml(est)}
+    dialog.querySelector(".tax-body").innerHTML = `${filingHtml()}${estimateHtml(est)}${tipsHtml(est)}${reviewHtml()}${filingTimeHtml(est)}${ipPinHtml()}${waitingHtml()}${numbersHtml(est)}
       <p class="tax-foot">An estimate from what's here, for ${year}. Liv prepares returns; it isn't tax advice.</p>`;
     onChanged?.();
   }
@@ -502,6 +534,8 @@ export function createTaxesModule(deps) {
     if (path.startsWith("capitalLossCarryover.")) row = { ...row, facts: setPath(row.facts, "capitalLossCarryover.typed", true) };
     if (path.startsWith("capitalLossCarryover.") && row.facts.capitalLossCarryover?.fromReturn) row = { ...row, facts: setPath(row.facts, "capitalLossCarryover.fromReturn", false) };
     if (/^businesses\.\d+\.income$/.test(path)) row = { ...row, facts: setPath(row.facts, path.replace(/income$/, "incomeTyped"), value != null && value !== "") };
+    if (path === "deposit.last4") row = { ...row, facts: setPath(row.facts, path, String(value || "").replace(/\D/g, "").slice(-4)) };
+    if (path === "residency.partYear") row = { ...row, facts: setPath(row.facts, "residency.fullYear", !value) };
     if (path === "adjustments.studentLoanInterest") row = { ...row, facts: setPath(row.facts, "adjustments.studentLoanTyped", value != null && value !== "") };
     if (path === "itemized.mortgageInterest") row = { ...row, facts: setPath(row.facts, "itemized.mortgageInterestTyped", value != null && value !== "") };
     scheduleSave();
@@ -541,6 +575,17 @@ export function createTaxesModule(deps) {
       const list = [...(row.facts?.[key] || [])];
       list.splice(Number(idx), 1);
       row = { ...row, facts: { ...(row.facts || {}), [key]: list } };
+      scheduleSave(); render(); return;
+    }
+    if (t.closest("[data-tax-filed]")) {
+      const one = estimate().result?.chosen;
+      const snap = one?.federal ? snapshotOf(one, { status: row.filing_status }) : null;
+      if (snap) { row = { ...row, facts: { ...(row.facts || {}), filed: snap } }; scheduleSave(); render(); }
+      return;
+    }
+    if (t.closest("[data-tax-unfile]")) {
+      const { filed, ...rest } = row.facts || {};
+      row = { ...row, facts: rest };
       scheduleSave(); render(); return;
     }
     if (t.closest("[data-tax-review]")) {
