@@ -35,7 +35,7 @@ export const VIEW_LABELS = Object.freeze({
 export const VIEW_PAGES = Object.freeze({
   personal: Object.freeze(["plan", "news", "finance", "documents", "watch", "read", "photos", "mail", "play", "recreate"]),
   household: Object.freeze(["plan", "eat", "finance", "shop", "documents", "watch", "read", "explore"]),
-  business: Object.freeze(["plan"]),
+  business: Object.freeze(["plan", "documents"]),
 });
 
 export const DEFAULT_VIEW = "personal";
@@ -192,7 +192,8 @@ export const VIEW_TOGGLE_SECTIONS = Object.freeze(["grocery", "do", "watch", "me
 //   Personal  → the person's own rows, except Shop: the shopping list is the
 //               household's (the meal plan fills it), as it has always opened.
 //   Business  → the business row for the Calendar; the rest as in Personal
-//               (Business has no other pages yet).
+//               (Business's Document reads the space's own document
+//               scope, not a state row — app.js documentsScopeForView).
 // `hasBusiness` is false until the business space has loaded (or for someone
 // with none); the Calendar then stays personal rather than pointing nowhere.
 export function scopeForView(view, section, { hasBusiness = false, hasPersonalFinance = false } = {}) {

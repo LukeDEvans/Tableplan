@@ -8,7 +8,7 @@ import { createTestDatabase as createMessagingDatabase, pgliteTransport, USERS }
 
 export { pgliteTransport, USERS };
 
-export const DOC_MIGRATIONS = ["2026-11-03-documents.sql", "2026-11-03b-documents-v2.sql", "2026-11-04-documents-everyday.sql", "2026-11-09-documents-editor.sql", "2026-11-09b-documents-sheet-versions.sql", "2026-11-22-safe-logins.sql"];
+export const DOC_MIGRATIONS = ["2026-11-03-documents.sql", "2026-11-03b-documents-v2.sql", "2026-11-04-documents-everyday.sql", "2026-11-09-documents-editor.sql", "2026-11-09b-documents-sheet-versions.sql", "2026-11-22-safe-logins.sql", "2026-12-05-documents-business.sql"];
 // Supabase provides realtime.messages / realtime.topic(); the word processor's
 // migration adds policies to it, so stand them in here.
 const REALTIME_STUB = `
@@ -31,6 +31,8 @@ const SQL = DOC_MIGRATIONS
   .join("\n");
 
 export const GROUP = "7aa1feaf-4c11-4b20-a1b4-234082e90c97";
+// The business space Luke and the coworker share (messaging harness).
+export const SPACE = "55555555-5555-5555-5555-555555555555";
 
 export async function createDocumentsDatabase() {
   const db = await createMessagingDatabase();

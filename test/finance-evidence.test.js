@@ -124,3 +124,11 @@ describe("a failed read still makes a receipt", () => {
     expect(kept.imports).toEqual([]);
   });
 });
+describe("the page picked at Scan (Luke, 2026-12-05)", () => {
+  it("an unread receipt from a scan sorted into Personal is a Personal purchase", () => {
+    const at = "2026-12-05T18:00:00.000Z";
+    expect(unreadReceiptFromQueueItem({ id: "r1", at, state: "failed", view: "personal" }).view).toBe("personal");
+    expect(unreadReceiptFromQueueItem({ id: "r2", at, state: "failed" }).view).toBeUndefined();
+    expect(unreadReceiptFromQueueItem({ id: "r3", at, state: "failed", view: "business" }).view).toBeUndefined();
+  });
+});

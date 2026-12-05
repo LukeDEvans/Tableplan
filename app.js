@@ -9806,7 +9806,14 @@ function showWatchApp(event) {
 function documentsScopeForView(view = currentViewKey()) {
   const uid = authSession?.user?.id;
   if (view === "personal") return uid ? `u-${uid}` : null;
+  // Business (Luke, 2026-12-05): the business space's own papers (live_spaces id).
+  if (view === "business") return businessSpace?.id || null;
   return userGroup?.id || null;
+}
+
+// Document's kind and title for a view ("household" | "personal" | "business").
+function documentsKindForView(view = currentViewKey()) {
+  return view === "personal" || view === "business" ? view : "household";
 }
 
 function documentsDeps() {
@@ -9907,7 +9914,8 @@ async function showDocumentsApp(event) {
   elements.weekLabel.closest(".week-tools").hidden = true;
   elements.activeCookingSection.hidden = true;
   const view = currentViewKey();
-  const title = view === "personal" ? "Personal documents" : "Household documents";
+  const kind = documentsKindForView(view);
+  const title = kind === "personal" ? "Personal documents" : kind === "business" ? "Business documents" : "Household documents";
   setPageTitle("Document");
   setPageHash("documents");
   closePageTitleMenu();
@@ -9923,7 +9931,7 @@ async function showDocumentsApp(event) {
       documentsUiLoading ||= import("./documents/page.js").then((m) => m.mountDocumentPage(root, documentsDeps()));
       documentsUi = await documentsUiLoading;
     }
-    if (activeAppArea === "documents") await documentsUi.show(documentsScopeForView(view), { kind: view === "personal" ? "personal" : "household", title });
+    if (activeAppArea === "documents") await documentsUi.show(documentsScopeForView(view), { kind, title });
   } catch (e) {
     documentsUiLoading = null;
     root.innerHTML = `<div class="msg-pane"><p class="msg-error">Document couldn't open: ${escapeHtml(e?.message || String(e))}</p></div>`;
@@ -19595,7 +19603,16 @@ function runScanDestination(dest, images, { raw, plain, camera, sheet, taxForm =
   if (dest === "tax") {
     fileTaxScan(images, { plain, camera, taxForm: taxForm || recognizeTaxForm({ text: plain }) });
   } else if (dest === "receipt") {
-    scanReceiptFromHeader(images, { ocrPages: ocrPagesFromNative(Array.isArray(raw) ? raw : null), camera });
+    const ocrPages = ocrPagesFromNative(Array.isArray(raw) ? raw : null);
+    const pages = scanPageChoices();
+    if (pages.length > 1) {
+      showScanPageStep(sheet, pages, {
+        question: "Which page is this receipt for?",
+        onPick: (page) => scanReceiptFromHeader(images, { ocrPages, camera, page }),
+      });
+      return "keep-open";
+    }
+    scanReceiptFromHeader(images, { ocrPages, camera, page: pages[0] || null });
   } else if (dest === "recipe") {
     openRecipeScanWithFiles(images);
   } else if (dest === "article") {
@@ -19613,19 +19630,62 @@ function openArticleScanWithFiles(files) {
   renderArticleScanPreviews();
 }
 
-// The Document step: which library (Household / Personal), which folder, a name.
+// The pages a scan can be sorted into (Luke, 2026-12-05): each of the person's
+// views that has Document and a place to keep it — { view, scope, label }.
+// The page on screen comes first. Empty when Document isn't available.
+function scanPageChoices() {
+  if (!canFileScanDocuments()) return [];
+  const here = currentViewKey();
+  return currentViewList().filter((v) => viewHasPage(v, "documents"))
+    .map((v) => ({ view: v, scope: documentsScopeForView(v), label: viewLabel(v) || VIEW_LABELS[v] }))
+    .filter((p) => p.scope)
+    .sort((a, b) => (b.view === here) - (a.view === here));
+}
+
+// Scan's "which page?" step: one button per page, the one on screen marked.
+// Back returns to the destinations.
+function showScanPageStep(sheet, pages, { question, onPick }) {
+  const host = sheet.body.querySelector(".scan-dest-step");
+  const options = sheet.body.querySelector(".scan-dest-options");
+  const q = sheet.body.querySelector(".scan-dest-question");
+  options.hidden = true;
+  q.textContent = question;
+  host.hidden = false;
+  const here = currentViewKey();
+  host.innerHTML = `
+    <div class="scan-dest-options scan-page-options">
+      ${pages.map((p) => `<button type="button" class="scan-dest-option${p.view === here ? " is-suggested" : ""}" data-page="${escapeHtml(p.view)}">${escapeHtml(p.label)}${p.view === here ? "<small>This page</small>" : ""}</button>`).join("")}
+    </div>
+    <div class="scan-doc-actions"><button type="button" class="secondary-btn" data-act="scan-page-back">Back</button></div>`;
+  host.addEventListener("click", function onClick(e) {
+    if (e.target.closest("[data-act=scan-page-back]")) {
+      host.removeEventListener("click", onClick);
+      host.hidden = true; host.innerHTML = "";
+      options.hidden = false;
+      q.textContent = "Where should this go?";
+      return;
+    }
+    const view = e.target.closest("[data-page]")?.dataset.page;
+    const page = pages.find((p) => p.view === view);
+    if (!page) return;
+    host.removeEventListener("click", onClick);
+    sheet.close();
+    onPick(page);
+  });
+}
+
+// The Document step: which page (Household / Personal / Business), which folder, a name.
 async function showScanDocumentStep(sheet, images, { plain = "", camera = false } = {}) {
   const host = sheet.body.querySelector(".scan-dest-step");
   sheet.body.querySelector(".scan-dest-options").hidden = true;
   sheet.body.querySelector(".scan-dest-question").textContent = "Save to Document";
   host.hidden = false;
-  const uid = authSession?.user?.id;
-  const scopes = [{ id: userGroup.id, label: viewLabel("household") || "Household" }];
-  if (uid && currentViewList().includes("personal")) scopes.push({ id: `u-${uid}`, label: viewLabel("personal") || "Personal" });
-  const preferred = currentViewKey() === "personal" && scopes[1] ? scopes[1].id : scopes[0].id;
+  const scopes = scanPageChoices().map((p) => ({ id: p.scope, label: p.label }));
+  if (!scopes.length) scopes.push({ id: userGroup.id, label: viewLabel("household") || "Household" });
+  const preferred = scopes[0].id; // the page on screen
   host.innerHTML = `
     <label class="scan-doc-field">Name<input type="text" id="scanDocName" value="${escapeHtml(scanDocumentName(plain))}" maxlength="120"></label>
-    ${scopes.length > 1 ? `<label class="scan-doc-field">Library<select id="scanDocScope">${scopes.map((sc) => `<option value="${escapeHtml(sc.id)}"${sc.id === preferred ? " selected" : ""}>${escapeHtml(sc.label)}</option>`).join("")}</select></label>` : ""}
+    ${scopes.length > 1 ? `<label class="scan-doc-field">Page<select id="scanDocScope">${scopes.map((sc) => `<option value="${escapeHtml(sc.id)}"${sc.id === preferred ? " selected" : ""}>${escapeHtml(sc.label)}</option>`).join("")}</select></label>` : ""}
     <label class="scan-doc-field">Folder<select id="scanDocFolder"><option value="">Loading…</option></select></label>
     <p class="scan-doc-status" id="scanDocStatus"></p>
     <div class="scan-doc-actions"><button type="button" class="secondary-btn" id="scanDocBack">Back</button><button type="button" class="primary-btn" id="scanDocSave">Save</button></div>`;
@@ -19882,12 +19942,42 @@ async function fileScanToDocuments(library, scope, { images, camera, name, folde
 // Scan → Receipt: Shop's scan dialog opens already reading the receipt; one read
 // fills in grocery items AND budget categories. Saved, it joins the one receipts
 // list (state.receipts — RECEIPTS.md) and is also filed in Document › Receipts.
+//
+// page ({ view, scope } from scanPageChoices; Luke, 2026-12-05) is the page picked
+// at Scan. Household: as before. Personal: a Personal purchase in Finance, and its
+// file goes straight to Personal › Receipts. Business: there are no Business books
+// yet, so it's kept only as a document in Business › Receipts (not in Finance).
 function scanReceiptFromHeader(files, options = {}) {
   const images = files.filter((f) => /^image\//.test(f.type || ""));
   if (!images.length) return;
-  const { camera = false, ...scanOptions } = options;
-  const receiptId = openReceiptScanWithFiles(images, scanOptions);
-  queueReceiptForDocuments(images, { camera, receiptId });
+  const { camera = false, page = null, ...scanOptions } = options;
+  if (page?.view === "business") { fileBusinessReceipt(images, { camera, scope: page.scope }); return; }
+  const view = page?.view === "personal" ? "personal" : "";
+  const receiptId = openReceiptScanWithFiles(images, { ...scanOptions, view });
+  queueReceiptForDocuments(images, { camera, receiptId, scope: page?.scope || null });
+}
+
+// Scan → Receipt → Business: filed at once into Business › Receipts, one toast with Undo.
+async function fileBusinessReceipt(images, { camera = false, scope } = {}) {
+  if (!scope) return;
+  try {
+    const library = await everydayDocumentsLibrary();
+    const folderId = await library.folderNamed(scope, "Receipts", { kind: "receipts" });
+    const ids = [];
+    const d = new Date();
+    await fileScanToDocuments(library, scope, {
+      images, camera, folderId, tags: ["receipt", "scan"], onAdded: (id) => ids.push(id),
+      name: `Receipt ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`,
+    });
+    if (activeAppArea === "documents") documentsUi?.reload?.();
+    showMailToast(`Saved to ${viewLabel("business") || "Business"} › Receipts`, async () => {
+      for (const id of ids) { try { await library.trash(scope, id); } catch { /* already gone */ } }
+      if (activeAppArea === "documents") documentsUi?.reload?.();
+      showMailToast("Receipt removed");
+    }, { durationMs: 8000 });
+  } catch (err) {
+    showMailToast(`Couldn't save the receipt: ${err?.message || "error"}`);
+  }
 }
 
 // Every scanned receipt is also kept in Household's Document › Receipts, an everyday
@@ -19907,9 +19997,10 @@ function receiptOutbox() {
   })().catch((e) => { receiptOutboxPromise = null; throw e; });
   return receiptOutboxPromise.then((o) => o.outbox);
 }
-async function queueReceiptForDocuments(files, { camera = false, receiptId = "" } = {}) {
+async function queueReceiptForDocuments(files, { camera = false, receiptId = "", scope: picked = null } = {}) {
   if (localDevMode || !authSession?.user?.id || !userGroup?.id || !isPageEnabled("documents")) return;
-  const scope = userGroup.id; // filed only into the household it was scanned in
+  // The page picked at Scan; otherwise the household it was scanned in.
+  const scope = picked && receiptFilingScopes().includes(picked) ? picked : userGroup.id;
   try {
     const pages = await Promise.all(files.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), type: f.type })));
     await (await receiptOutbox()).queue(pages, { scope, camera, receiptId });
@@ -19961,12 +20052,19 @@ async function loadReceiptDocumentFile(receiptId) {
   return null;
 }
 
-// Files this device's waiting receipts into the household's everyday Receipts folder.
+// The Document scopes this person's scanned receipts may be filed into: the
+// household, their Personal and the business space (Luke, 2026-12-05).
+function receiptFilingScopes() {
+  const uid = authSession?.user?.id;
+  return [userGroup?.id, uid ? `u-${uid}` : null, businessSpace?.id || null].filter(Boolean);
+}
+
+// Files this device's waiting receipts into a page's everyday Receipts folder.
 // One run at a time (Web Locks keep a second tab out too). Returns { filed, failed, dropped }.
 let receiptFiling = null;
 function fileWaitingReceipts(scope) {
   receiptFiling ||= (async () => {
-    if (!scope || scope !== userGroup?.id || !authSession?.user?.id) return { filed: 0, failed: 0, dropped: 0 };
+    if (!scope || !receiptFilingScopes().includes(scope) || !authSession?.user?.id) return { filed: 0, failed: 0, dropped: 0 };
     const [{ fileReceipts, OUTBOX_LOCK }, { createEverydayLibrary }, { createDocumentsStorage, edgePresigner }, { createRestTransport }, { withLock }, { MIME_TYPES, makeThumb }] = await Promise.all([
       import("./documents/outbox.js"), import("./documents/everyday.js"), import("./documents/storage.js"),
       import("./messaging/server.js"), import("./messaging/keystore.js"), import("./documents/common.js"),

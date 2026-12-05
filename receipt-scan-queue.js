@@ -133,6 +133,7 @@ export function unreadReceiptFromQueueItem(item, { scannedBy = "" } = {}) {
     fileRef: item.fileRef || "",
     createdAt: at || new Date().toISOString(),
     ...(Array.isArray(item.refs) && item.refs.length ? { imageRefs: item.refs } : {}),
+    ...(item.view === "personal" ? { view: "personal" } : {}), // the page picked at Scan
     extraction: { engine: "claude-vision", kind: "receipt", status: "unread", rawOutput: String(item.error || "").slice(0, 300), extractedAt: new Date().toISOString() },
   };
 }

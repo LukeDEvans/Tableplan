@@ -287,7 +287,7 @@ var VIEW_LABELS = Object.freeze({
 var VIEW_PAGES = Object.freeze({
   personal: Object.freeze(["plan", "news", "finance", "documents", "watch", "read", "photos", "mail", "play", "recreate"]),
   household: Object.freeze(["plan", "eat", "finance", "shop", "documents", "watch", "read", "explore"]),
-  business: Object.freeze(["plan"])
+  business: Object.freeze(["plan", "documents"])
 });
 var VIEW_DEFAULT_THEME = Object.freeze({
   household: "household",

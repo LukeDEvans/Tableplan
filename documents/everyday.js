@@ -21,6 +21,7 @@ export const EVERYDAY_KINDS = Object.freeze(["file", "doc", "sheet", "slides"]);
 export const EVERYDAY_STARTING_FOLDERS = Object.freeze({
   household: Object.freeze(["Home", "Vehicles"]),
   personal: Object.freeze([]),
+  business: Object.freeze([]),
 });
 
 const FILE_COLS = "id,folder_id,kind,name,mime,doc_date,tags,page_count,parts,size,source,added_by,created_at,updated_at,deleted_at";

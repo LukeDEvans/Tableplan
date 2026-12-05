@@ -1921,12 +1921,14 @@ function receiptScanIntro() {
 // Returns the id the receipt will have when the read comes back ("" when the scan
 // goes through the review dialog instead, where the id isn't known yet), so the
 // copy kept in Document can point at it.
-function openReceiptScanWithFiles(files, { ocrPages = null } = {}) {
+// view: the page picked at Scan (Luke, 2026-12-05) — "personal" makes it a
+// Personal purchase when the read arrives; anything else stays Household's.
+function openReceiptScanWithFiles(files, { ocrPages = null, view = "" } = {}) {
   const list = [...(files || [])].filter((f) => f && /^image\//.test(f.type || "")).slice(0, 6);
   if (!list.length) return "";
   if (scanAndGoAvailable()) {
     const id = createId("receipt");
-    sendReceiptForReading(list, { ocrPages, id }).catch(() => {});
+    sendReceiptForReading(list, { ocrPages, id, view }).catch(() => {});
     return id;
   }
   openReceiptScanDialog();
@@ -2068,7 +2070,7 @@ function boundedOcrPages(pages) {
   return out.some((rows) => rows.length) ? out : null;
 }
 
-async function sendReceiptForReading(files, { ocrPages = null, edits = null, id: presetId = "" } = {}) {
+async function sendReceiptForReading(files, { ocrPages = null, edits = null, id: presetId = "", view = "" } = {}) {
   const list = [...(files || [])].filter((f) => f && /^image\//.test(f.type || "")).slice(0, 6);
   if (!list.length) return false;
   trackUsage("claude_receipt_scan");
@@ -2079,6 +2081,7 @@ async function sendReceiptForReading(files, { ocrPages = null, edits = null, id:
     state: "uploading",
     pages: list.length,
     fileRef: list.map((f) => f.name).join(", ").slice(0, 200),
+    ...(view === "personal" ? { view: "personal" } : {}),
   }));
   showMailToast("Sending receipt…");
   try {
@@ -2209,6 +2212,8 @@ async function refreshReceiptScanResults({ force = false } = {}) {
 
 // { scans, latest } from receipt-scans → the queue and the receipts list.
 function handleReceiptScanResults(data) {
+  // The page each scan was sorted into at Scan, read before the queue drops it.
+  const queuedViews = new Map((readReceiptQueue().items || []).filter((i) => i.view === "personal").map((i) => [i.id, i.view]));
   const out = ReceiptQueue.applyScanResults(readReceiptQueue(), data?.scans || [], {
     existingIds: new Set((state.receipts || []).map((r) => r.id)),
     deletedIds: new Set((state.tombstones?.receipts || []).map(String)),
@@ -2216,7 +2221,7 @@ function handleReceiptScanResults(data) {
     latest: data?.latest || "",
   });
   writeReceiptQueue(out.queue);
-  const added = importScannedReceipts(out.imports, out.attach);
+  const added = importScannedReceipts(out.imports, out.attach, queuedViews);
   const unread = addUnreadReceipts();
   if (out.failed.length) {
     // A damaged photo is repaired on its own (photos again from this phone); say so
@@ -2248,7 +2253,7 @@ function addUnreadReceipts() {
 
 // Finished reads join the one list. A receipt that adds up feeds price history
 // right away; one marked for a look does when it's saved from Receipts.
-function importScannedReceipts(imports, attach = []) {
+function importScannedReceipts(imports, attach = [], queuedViews = new Map()) {
   const attachById = new Map((attach || []).map((a) => [a.id, a.refs]));
   if (!(imports || []).length && !attachById.size) return [];
   // A read that replaces an unread receipt keeps what was decided on it meanwhile:
@@ -2264,6 +2269,7 @@ function importScannedReceipts(imports, attach = []) {
       if ((before.notDuplicateOf || []).length) receipt.notDuplicateOf = before.notDuplicateOf;
       if (before.createdAt) receipt.createdAt = before.createdAt;
     }
+    if (!receipt.view && queuedViews.get(scan.id) === "personal") receipt.view = "personal";
     if (!receipt.storeId) receipt.storeId = matchReceiptStoreId(receipt.storeName);
     if (!receipt.scannedBy) receipt.scannedBy = before?.scannedBy || getAuthSession()?.user?.id || ""; // who scanned it (FINANCE_AUDIT D5)
     return LiveReceiptDomain.applyReceiptMappings(receipt, receiptItemMappings());

@@ -94,3 +94,24 @@ describe("everyday files", () => {
     expect(await asUser(db, stranger, `select public.doc_usage_all($1) n`, [GROUP])).toEqual([{ n: null }]);
   });
 });
+
+// Document in the Business view (migrations/2026-12-05-documents-business.sql):
+// the business space's members use its id as the scope; nothing else opens up.
+describe("business documents", () => {
+  const SPACE = "55555555-5555-5555-5555-555555555555";
+  it("business members keep papers in the space; household-only and strangers can't", async () => {
+    const f = await asUser(db, luke, `insert into public.doc_pfolders (id, scope, name, kind) values ($1, $2, 'Receipts', 'receipts') returning id`, [id(950), SPACE]);
+    expect(isErr(f)).toBe(false);
+    expect(isErr(await addFile(coworker, 951, SPACE, { folder: f[0].id, name: "Invoice" }))).toBe(false);
+    expect(isErr(await addFile(wife, 952, SPACE))).toBe(true);
+    expect(isErr(await addFile(stranger, 953, SPACE))).toBe(true);
+    expect((await asUser(db, luke, `select name from public.doc_pfiles where scope = $1`, [SPACE])).map((r) => r.name)).toEqual(["Invoice"]);
+    expect(await asUser(db, wife, `select id from public.doc_pfiles where scope = $1`, [SPACE])).toEqual([]);
+    expect(await asUser(db, stranger, `select id from public.doc_pfolders where scope = $1`, [SPACE])).toEqual([]);
+  });
+  it("a business member still can't reach the household's or Luke's Personal papers", async () => {
+    expect(await asUser(db, coworker, `select id from public.doc_pfiles where scope <> $1`, [SPACE])).toEqual([]);
+    expect(await asUser(db, coworker, `select public.doc_can_access($1) ok`, [GROUP])).toEqual([{ ok: false }]);
+    expect(await asUser(db, coworker, `select public.doc_can_access($1) ok`, [SPACE])).toEqual([{ ok: true }]);
+  });
+});

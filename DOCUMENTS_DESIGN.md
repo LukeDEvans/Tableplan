@@ -660,3 +660,25 @@ After a review (ISSUES.md, 2026-11-03): the re-key is marked pending in the same
 - The live `doc-storage` signing everyday links: this session can't reach Supabase over HTTP. First use on the phone checks it.
 - Face ID and scanning on the phone, which need a TestFlight build.
 - The web pages, which need a deploy.
+
+
+## 26. Business Document and "which page?" at Scan (Luke, 2026-12-05)
+
+- **Business gets Document.** The Business view lists Document beside its Calendar. Its
+  scope is the business space's id (live_spaces), so its papers are the space's, not the
+  household's. `doc_scope_allows` (behind `doc_can_access`, which every doc_ policy, the
+  doc-storage function and the realtime policies ask) now also lets a space's members use
+  the space id — migration `2026-12-05-documents-business.sql`. Household and Personal
+  rules are unchanged; a business member outside the household still sees nothing of it
+  (test/documents-everyday-migration.test.js, "business documents").
+- **Everyday only, for now.** Business has a Receipts folder, no starting folders, and **no
+  Safe**: the Safe's device grants are made for household members.
+- **Scan asks which page.** Receipt → "Which page is this receipt for?" (one button per
+  view the person has, the page on screen first and marked). Household: as before.
+  Personal: the receipt arrives as a Personal purchase (the choice rides on the device's
+  receipt queue item until the read lands) and its photo is filed straight into Personal ›
+  Receipts. Business: there are no Business books, so it's filed only as a document in
+  Business › Receipts and never reaches Finance. Document → the old Library choice is now
+  **Page** and includes Business. Tax forms still file themselves into Household.
+- Known edge: a Personal pick is remembered on the scanning phone; if another device
+  happens to pick up the read first, that receipt lands as Household's.
