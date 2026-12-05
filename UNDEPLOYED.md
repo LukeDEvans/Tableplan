@@ -36,3 +36,4 @@ Each entry: what shipped · PR · post-deploy steps.
 - **Taxes: education credits** (PR pending) — AOTC / lifetime learning, Minnesota K-12 credit + subtraction, 1098-T / 1098-E reading (the tax-read Supabase function redeploys on merge). No post-deploy steps.
 - **Taxes: paying during the year** (PR pending) — underpayment penalty (2210 / M15), next year's estimates, W-4 / W-4MN per-paycheck check. No post-deploy steps.
 - **Taxes: HSA, Social Security, unemployment** (PR pending) — Form 8889, SSA-1099 / 1099-G screens and reading, 1099-SA, Minnesota Social Security subtraction. tax-read redeploys on merge. No post-deploy steps.
+- **Taxes: self-employment** (PR pending) — Schedule C / SE, retirement, SE health insurance, QBI, 1099-NEC / 1099-K reading. tax-read redeploys on merge. No post-deploy steps.

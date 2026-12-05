@@ -391,3 +391,35 @@ describe("HSA, Social Security and unemployment (2026)", () => {
     expect(hi.minnesota.result.value("socialSecuritySubtraction")).toBe(17850);
   });
 });
+
+describe("self-employment (2026)", () => {
+  const run = (saved, status) => computeOne(householdInputs(saved, { filingStatus: status }).inputs);
+  it("Schedule C, SE tax, half deducted, QBI", () => {
+    // profit 50,000 − 1,000 mi × 0.725 − 1,000 × 0.76 − 200 sq ft × $5 = 47,515
+    const r = run({ businesses: [{ income: 60000, expenses: 10000, milesH1: 1000, milesH2: 1000, homeOfficeSqFt: 200 }] }, "single").federal.result;
+    expect(r.value("businessIncome")).toBe(47515);
+    // SE: 47,515 × 0.9235 = 43,880.10; × 15.3% = 6,713.66
+    expect(r.value("seTax")).toBe(6713.66);
+    expect(r.value("halfSeTax")).toBe(3356.83);
+    // AGI 44,158.17; taxable before QBI 44,158.17 − 16,100 = 28,058.17
+    // QBI 44,158.17 × 20% = 8,831.63 vs 20% × 28,058.17 = 5,611.63 → 5,611.63
+    expect(r.value("qbiDeduction")).toBe(5611.63);
+    expect(r.value("earnedIncome")).toBe(44158.17);
+  });
+  it("W-2 wages use up the Social Security base first", () => {
+    const r = run({ w2s: [{ wages: 180000 }], businesses: [{ income: 20000 }] }, "single").federal.result;
+    // net 18,470; SS on 184,500 − 180,000 = 4,500 → 558; Medicare 535.63 → 1,093.63
+    expect(r.value("seTax")).toBe(1093.63);
+  });
+  it("SE health insurance and the SEP are capped by the profit", () => {
+    const r = run({ businesses: [{ income: 30000, healthPremiums: 6000, employerContribution: 10000 }] }, "single").federal.result;
+    // net 27,705; SE 4,238.87; half 2,119.43(5); base 27,880.57 → SEP 20% = 5,576.11
+    expect(r.value("seRetirement")).toBe(5576.11);
+    expect(r.value("seHealth")).toBe(6000);
+    expect(r.value("notCovered")).toContain("seRetirementOver");
+    expect(run({ businesses: [{ income: 30000, healthPremiums: 6000, employerPlan: true }] }, "single").federal.result.value("seHealth")).toBe(0);
+  });
+  it("under $400 of net earnings, no SE tax", () => {
+    expect(run({ w2s: [{ wages: 40000 }], businesses: [{ income: 400 }] }, "single").federal.result.value("seTax")).toBe(0);
+  });
+});

@@ -86,6 +86,24 @@ export const P = Object.freeze({
   // student, 40% refundable; lifetime learning 20% of up to $10,000 per return. Both
   // phase out over MAGI $80,000–$90,000 ($160,000–$180,000 joint; not indexed); none
   // for married filing separately.
+  // Self-employment (Schedule C / SE, Form 8995).
+  //  mileage: 72.5¢ to June 30, 76¢ from July 1, 2026 (Notice 2026-10, Ann. 2026-11);
+  //  simplified home office $5 a square foot up to 300, not more than the profit;
+  //  SE tax 92.35% of profit, 12.4% to the $184,500 wage base less W-2 Social Security
+  //  wages, 2.9% Medicare, nothing under $400; half deductible.
+  //  Retirement (Notice 2025-67): employer part (SEP / solo 401(k)) 20% of profit less
+  //  half the SE tax, $72,000 cap; elective deferrals $24,500 (+$8,000 at 50+) less
+  //  deferrals at other jobs.
+  //  QBI (Rev. Proc. 2025-32 §4.26; OBBBA): 20% of QBI, at most 20% of taxable income
+  //  less net capital gain; at least $400 with $1,000+ of QBI; above $201,750 /
+  //  $403,500 the wage and specified-service limits start — flagged, not figured.
+  socialSecurityWageBase: 184500,                     // SSA, 2026
+  selfEmployment: {
+    mileage: [0.725, 0.76], homeOfficeRate: 5, homeOfficeMax: 300,
+    seFactor: 0.9235, ssRate: 0.124, medicareRate: 0.029, seFloor: 400,
+    employerRate: 0.20, annualAdditions: 72000, deferral: 24500, catchUp50: 8000,
+    qbiRate: 0.20, qbiMinimum: 400, qbiMinimumFloor: 1000, qbiThreshold: { mfj: 403500, other: 201750, mfs: 201775 },
+  },
   // Form 8889 (Rev. Proc. 2025-19): $4,400 self-only / $8,750 family, +$1,000 at 55+.
   // Spouses who both have family coverage share one family limit (split evenly here).
   // Withdrawals not spent on medical care are income plus 20% (none at 65+).
@@ -165,6 +183,12 @@ export const dictionary = {
   // made outside payroll), employer (W-2 box 12 W), distributions (1099-SA box 1),
   // qualified (the part spent on medical care) }
   hsa: W({ default: [] }),
+  // Schedule C per business: { owner, income (gross receipts incl. 1099-NEC / 1099-K),
+  // expenses, milesH1 / milesH2 (business miles before / from July 1), homeOfficeSqFt,
+  // healthPremiums (self-employed health insurance), employerPlan (could join a
+  // spouse's or employer's plan), employerContribution (SEP / solo 401(k) employer part),
+  // deferral (solo 401(k) elective deferral), age50 }
+  businesses: W({ default: [] }),
   taxableStateRefund: W({ default: 0 }),   // 1099-G box 2, only the taxable part
   otherIncome: W({ default: 0 }),
   livedApartAllYear: W({ default: false }),// MFS: Social Security base amounts
@@ -205,6 +229,51 @@ export const dictionary = {
   },
   // Preferential income for the worksheet: qualified dividends + the smaller of net LTCG and net gain.
   preferentialIncome: { compute: (g) => round2(g("qualifiedDividends") + clamp0(Math.min(g("netLongTerm"), g("netShortTerm") + g("netLongTerm")))) },
+  scheduleCs: {
+    compute: (g) => {
+      const S = P.selfEmployment;
+      return g("businesses").map((b) => {
+        const gross = clamp0(b.income) - clamp0(b.expenses) - clamp0(b.milesH1) * S.mileage[0] - clamp0(b.milesH2) * S.mileage[1];
+        const office = Math.min(Math.min(clamp0(b.homeOfficeSqFt), S.homeOfficeMax) * S.homeOfficeRate, clamp0(gross));
+        return { owner: b.owner || "taxpayer", profit: round2(gross - office), homeOffice: round2(office), b };
+      });
+    },
+  },
+  businessIncome: { compute: (g) => round2(sum(g("scheduleCs"), (c) => c.profit)) },                                     // Sch 1 line 3
+  // Schedule SE for each person, and what follows from it (retirement, health insurance).
+  selfEmploymentByPerson: {
+    compute: (g) => {
+      const S = P.selfEmployment;
+      const out = {};
+      for (const c of g("scheduleCs")) {
+        const o = c.owner === "spouse" ? "spouse" : "taxpayer";
+        out[o] ||= { profit: 0, premiums: 0, employerPlan: false, employer: 0, deferral: 0, age50: false };
+        const p = out[o];
+        p.profit += c.profit; p.premiums += clamp0(c.b.healthPremiums); p.employerPlan ||= Boolean(c.b.employerPlan);
+        p.employer += clamp0(c.b.employerContribution); p.deferral += clamp0(c.b.deferral); p.age50 ||= Boolean(c.b.age50);
+      }
+      for (const [o, p] of Object.entries(out)) {
+        const net = p.profit * S.seFactor;
+        const ssWages = sum(g("w2s").filter((w) => (w.owner || "taxpayer") === o), (w) => w.ssWages ?? w.wages);
+        p.net = round2(net);
+        p.seTax = net < S.seFloor ? 0 : round2(S.ssRate * Math.min(net, clamp0(P.socialSecurityWageBase - ssWages)) + S.medicareRate * net);
+        p.halfSE = round2(p.seTax / 2);
+        const base = clamp0(p.profit - p.halfSE);
+        const employer = Math.min(p.employer, S.employerRate * base, S.annualAdditions);
+        const otherDeferrals = sum(g("w2s").filter((w) => (w.owner || "taxpayer") === o), (w) => sum((w.box12 || []).filter((x) => ["D", "E", "G", "S", "AA", "BB"].includes(x?.code)), (x) => x.amount));
+        const deferral = Math.min(p.deferral, clamp0(S.deferral + (p.age50 ? S.catchUp50 : 0) - otherDeferrals), clamp0(base - employer), clamp0(S.annualAdditions - employer));
+        p.retirement = round2(employer + deferral);
+        p.retirementOver = round2(p.employer + p.deferral - p.retirement);
+        p.health = p.employerPlan ? 0 : round2(Math.min(p.premiums, clamp0(p.profit - p.halfSE - p.retirement)));
+      }
+      return out;
+    },
+  },
+  seTax: { compute: (g) => round2(Object.values(g("selfEmploymentByPerson")).reduce((t, p) => t + p.seTax, 0)) },         // Sch 2 line 4
+  halfSeTax: { compute: (g) => round2(Object.values(g("selfEmploymentByPerson")).reduce((t, p) => t + p.halfSE, 0)) },    // Sch 1 line 15
+  seRetirement: { compute: (g) => round2(Object.values(g("selfEmploymentByPerson")).reduce((t, p) => t + p.retirement, 0)) }, // Sch 1 line 16
+  seHealth: { compute: (g) => round2(Object.values(g("selfEmploymentByPerson")).reduce((t, p) => t + p.health, 0)) },     // Sch 1 line 17
+  seNetEarnings: { compute: (g) => round2(Object.values(g("selfEmploymentByPerson")).reduce((t, p) => t + (p.seTax ? p.net : 0), 0)) },
   unemploymentTotal: { compute: (g) => round2(g("unemployment") + sum(g("unemploymentForms"), (u) => u.amount)) },       // Sch 1 line 7
   hsaForms: {
     compute: (g) => {
@@ -229,13 +298,13 @@ export const dictionary = {
   hsaDeduction: { compute: (g) => round2(sum(g("hsaForms"), (h) => h.deduction)) },                                        // Sch 1 line 13
   hsaTaxable: { compute: (g) => round2(sum(g("hsaForms"), (h) => h.taxable)) },                                            // Sch 1 line 8f
   hsaExtraTax: { compute: (g) => round2(sum(g("hsaForms"), (h) => h.extraTax)) },                                          // Sch 2 line 17c
-  schedule1Income: { compute: (g) => round2(g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable")) },          // 8
+  schedule1Income: { compute: (g) => round2(g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable")) },          // 8
   incomeBeforeSS: { compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("schedule1Income")) },
   ssBenefits: { compute: (g) => round2(sum(g("socialSecurity"), (s) => s.benefits)) },     // 6a
   otherAdjustments: {
     compute: (g) => {
       const a = g("adjustments");
-      return round2(clamp0(a.hsa) + g("hsaDeduction") + Math.min(clamp0(a.educator), g("filingStatus") === "mfj" ? P.educatorMax * 2 : P.educatorMax) + clamp0(a.ira));
+      return round2(clamp0(a.hsa) + g("hsaDeduction") + g("halfSeTax") + g("seRetirement") + g("seHealth") + Math.min(clamp0(a.educator), g("filingStatus") === "mfj" ? P.educatorMax * 2 : P.educatorMax) + clamp0(a.ira));
     },
   },
   // Student Loan Interest Deduction Worksheet: MAGI is income before this deduction.
@@ -361,13 +430,34 @@ export const dictionary = {
     },
   },
   schedule1A: { compute: (g) => round2(g("seniorDeduction") + g("tipsDeduction") + g("overtimeDeduction") + g("carLoanDeduction")) },                       // 13b
-  taxableIncome: { compute: (g) => round2(clamp0(g("agi") - g("deduction") - g("nonItemizerCharity") - g("schedule1A"))) },                                 // 15
+  taxableBeforeQbi: { compute: (g) => round2(clamp0(g("agi") - g("deduction") - g("nonItemizerCharity") - g("schedule1A"))) },
+  qbi: { compute: (g) => round2(g("businessIncome") - g("halfSeTax") - g("seHealth") - g("seRetirement")) },
+  qbiDeduction: {                                                                           // 13a (Form 8995)
+    compute: (g) => {
+      const S = P.selfEmployment;
+      const q = g("qbi");
+      if (q <= 0) return 0;
+      const cap = S.qbiRate * clamp0(g("taxableBeforeQbi") - g("preferentialIncome"));
+      let d = Math.min(S.qbiRate * q, cap);
+      if (q >= S.qbiMinimumFloor) d = Math.max(d, Math.min(S.qbiMinimum, g("taxableBeforeQbi")));
+      return round2(d);
+    },
+  },
+  taxableIncome: { compute: (g) => round2(clamp0(g("taxableBeforeQbi") - g("qbiDeduction"))) },                                 // 15
 
   // Tax and credits (lines 16–24)
   incomeTax: { compute: (g) => qdcgTax(g("taxableIncome"), g("preferentialIncome"), g("filingStatus")) },                                                    // 16
   qualifyingChildren: { compute: (g) => g("dependents").filter((d) => d.qualifyingChild).length },
   otherDependents: { compute: (g) => g("dependents").filter((d) => !d.qualifyingChild).length },
-  earnedIncome: { compute: (g) => g("wages") },
+  // Wages plus net self-employment earnings (profit less half the SE tax).
+  earnedIncome: { compute: (g) => round2(g("wages") + Object.values(g("selfEmploymentByPerson")).reduce((t, p) => t + p.profit - p.halfSE, 0)) },
+  earnedByPerson: {
+    compute: (g) => {
+      const m = g("w2s").reduce((acc, w) => { const o = w.owner === "spouse" ? "spouse" : "taxpayer"; acc[o] += Number(w.wages) || 0; return acc; }, { taxpayer: 0, spouse: 0 });
+      for (const [o, p] of Object.entries(g("selfEmploymentByPerson"))) m[o] += p.profit - p.halfSE;
+      return m;
+    },
+  },
   childCreditBeforeLimit: {
     compute: (g) => {
       const status = g("filingStatus");
@@ -387,7 +477,7 @@ export const dictionary = {
       const benefits = sum(g("w2s"), (w) => w.dependentCareBenefits);
       const excluded = Math.min(clamp0(benefits), status === "mfs" ? P.dependentCare.benefitExclusion.mfs : P.dependentCare.benefitExclusion.other);
       const limit = clamp0((people >= 2 ? P.dependentCare.limitTwo : P.dependentCare.limitOne) - excluded);
-      const earners = g("w2s").reduce((m, w) => { m[w.owner || "taxpayer"] = (m[w.owner || "taxpayer"] || 0) + (Number(w.wages) || 0); return m; }, {});
+      const earners = g("earnedByPerson");
       const lowestEarned = status === "mfj" ? Math.min(earners.taxpayer || 0, earners.spouse || 0) : (earners.taxpayer || 0);
       // Form 2441 line 3: the smaller of expenses, the limit less excluded benefits, and earned income.
       const expenses = Math.min(clamp0(g("dependentCareExpenses")), limit, lowestEarned);
@@ -494,14 +584,15 @@ export const dictionary = {
   additionalMedicare: {                                                                     // Form 8959 part I
     compute: (g) => {
       const status = g("filingStatus");
+      // Form 8959 parts I and II together: wages plus SE earnings over the threshold.
       const medWages = sum(g("w2s"), (w) => w.medicareWages ?? w.wages);
-      return round2(clamp0(medWages - P.addlMedicare.threshold[fs(status)]) * P.addlMedicare.rate);
+      return round2(clamp0(medWages + g("seNetEarnings") - P.addlMedicare.threshold[fs(status)]) * P.addlMedicare.rate);
     },
   },
   additionalMedicareWithheld: {                                                             // Form 8959 part V
     compute: (g) => round2(sum(g("w2s").filter((w) => w.medicareWithheld != null), (w) => clamp0(w.medicareWithheld - P.addlMedicare.regularRate * (w.medicareWages ?? w.wages)))),
   },
-  otherTaxes: { compute: (g) => round2(g("niit") + g("additionalMedicare") + g("earlyDistributionTax") + g("hsaExtraTax")) }, // 23
+  otherTaxes: { compute: (g) => round2(g("niit") + g("additionalMedicare") + g("earlyDistributionTax") + g("hsaExtraTax") + g("seTax")) }, // 23
   totalTax: { compute: (g) => round2(clamp0(g("incomeTax") - g("nonrefundableCredits")) + g("otherTaxes")) }, // 24
 
   // Payments (lines 25–33)
@@ -526,6 +617,9 @@ export const dictionary = {
       if (g("w2s").some((w) => (w.dependentCareBenefits || 0) > (g("filingStatus") === "mfs" ? P.dependentCare.benefitExclusion.mfs : P.dependentCare.benefitExclusion.other))) out.push("dependentCareBenefitsOverLimit");
       if (g("taxableIncome") > P.brackets.mfj[5][0] && g("itemizing")) out.push("itemizedLimit37");
       if (g("hsaForms").some((h) => h.excess > 0)) out.push("hsaExcess");
+      if (g("businesses").length && g("taxableBeforeQbi") > byStatus(P.selfEmployment.qbiThreshold, g("filingStatus"), "other")) out.push("qbiLimits");
+      if (Object.values(g("selfEmploymentByPerson")).some((p) => p.retirementOver > 0)) out.push("seRetirementOver");
+      if (g("businessIncome") < 0) out.push("businessLoss");
       return out;
     },
   },
@@ -536,7 +630,7 @@ export const dictionary = {
 export const LINES = Object.freeze({
   "1z": "wages", "2a": "taxExemptInterest", "2b": "taxableInterest", "3a": "qualifiedDividends", "3b": "ordinaryDividends",
   "4b": "iraTaxable", "5b": "pensionTaxable", "6a": "ssBenefits", "6b": "ssTaxable", "7": "capitalGainLine", "8": "schedule1Income",
-  "9": "totalIncome", "10": "adjustmentsTotal", "11": "agi", "12": "deduction", "13b": "schedule1A", "15": "taxableIncome",
+  "9": "totalIncome", "10": "adjustmentsTotal", "11": "agi", "12": "deduction", "13a": "qbiDeduction", "13b": "schedule1A", "15": "taxableIncome",
   "16": "incomeTax", "23": "otherTaxes", "24": "totalTax", "25d": "withholding", "27": "earnedIncomeCredit", "28": "additionalChildCredit", "29": "aotcRefundable",
   "33": "totalPayments", "34": "refund", "37": "owed",
 });
