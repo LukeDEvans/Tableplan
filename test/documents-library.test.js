@@ -192,9 +192,11 @@ describe("Recently deleted", () => {
     expect(await luke.library.purge(GROUP, id)).toBe(false); // too early: nothing goes
     expect((await luke.library.files(GROUP, { includeDeleted: true })).length).toBe(1);
     expect([...objects.objects.keys()].filter((k) => k.includes(id)).length).toBe(2);
-    clock += 31 * 24 * 3600 * 1000;
-    // The database checks the 30 days by its own clock: age the row there too.
+    // The database checks the 30 days by its own (real) clock: age the row there,
+    // and move the library's clock to real time so both agree. (A fixed test clock
+    // plus 31 days stopped matching the database's now() after 2026-12-04.)
     await db.query(`update public.doc_files set deleted_at = now() - interval '31 days'`);
+    clock = Date.now();
     expect(await luke.library.purgeExpired(GROUP)).toBe(1);
     expect((await db.query(`select count(*)::int n from public.doc_files`)).rows[0].n).toBe(0);
     expect([...objects.objects.keys()].filter((k) => k.includes(id))).toEqual([]);
