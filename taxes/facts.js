@@ -17,6 +17,8 @@
 //     housing: { type: "rent"|"own"|"none", rentPaid, crpLineA, propertyTax, priorPropertyTax,
 //                iraContributions, nontaxableIncome, disabled } }
 
+import { carriedIn } from "./carryovers.js";
+
 // W-2 box 12 codes for Minnesota household income (M1PR): pre-tax deferrals are added
 // back as nontaxable income; every retirement contribution (pre-tax and Roth) is then
 // subtracted up to the cap.
@@ -67,9 +69,11 @@ export function capitalGainsFrom(f = {}) {
   return { shortTerm: r2(st), longTerm: r2(lt), carryoverShort: num(co.shortTerm) || 0, carryoverLong: num(co.longTerm) || 0, marketDiscount: r2(marketDiscount) };
 }
 
-export function householdInputs(saved = {}, { financeTotals = {}, filingStatus = "undecided" } = {}) {
-  const f = saved || {};
-  const sources = {};
+export function householdInputs(saved = {}, { financeTotals = {}, filingStatus = "undecided", lastYear = null } = {}) {
+  // Last year's carryovers fill this year's carry-in fields nobody typed (taxes/carryovers.js).
+  const carried = carriedIn(saved || {}, lastYear);
+  const f = carried.facts || {};
+  const sources = { ...carried.sources };
   const pick = (path, entered, fromFinance) => {
     if (has(entered)) { sources[path] = "entered"; return num(entered); }
     if (has(fromFinance) && Number(fromFinance) > 0) { sources[path] = "finance"; return Math.round(Number(fromFinance) * 100) / 100; }
@@ -154,7 +158,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       const pick = (k) => (has(typed[k]) ? num(typed[k]) : read.reduce((t, a) => t + (num(a[k]) || 0), 0));
       // Covered by a plan at work: typed, else any W-2 retirement deferral (box 12 D/E/F/G/H/S/AA/BB/EE).
       const fromW2 = (f.w2s || []).some((w) => (w.owner || "taxpayer") === owner && (w.box12 || []).some((b) => ["D", "E", "F", "G", "H", "S", "AA", "BB", "EE"].includes(b?.code)));
-      return { owner, traditional: pick("traditional"), roth: pick("roth"), covered: typed.covered ?? fromW2, age50: Boolean(typed.age50) };
+      return { owner, traditional: pick("traditional"), roth: pick("roth"), covered: typed.covered ?? fromW2, age50: Boolean(typed.age50), nondeductible: typed.backdoor ? pick("traditional") : num(typed.nondeductible) || 0 };
     }).filter((c) => c.traditional > 0 || c.roth > 0),
     adoptions: (f.adoptions || []).map((a) => ({ expenses: num(a.expenses) || 0 })),
     gambling: (f.gambling || []).map((x) => ({ owner: x.owner || "taxpayer", winnings: num(x.winnings) || 0, withheld: num(x.withheld) || 0 })),
@@ -180,7 +184,9 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     })),
     amtItems: { iso: num(f.amtItems?.iso) || 0, privateBonds: num(f.amtItems?.privateBonds) || 0, other: num(f.amtItems?.other) || 0 },
     foreignIncome: has(f.foreignIncome) ? num(f.foreignIncome) : null,
-    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0 },
+    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0, section179: num(f.carryovers?.section179) || 0 },
+    // Form 8606: after-tax money already in traditional IRAs, and their Dec 31 value.
+    iraBasis: Object.fromEntries(["taxpayer", "spouse"].map((o) => [o, { prior: num(f.iraBasis?.[o]?.prior) || 0, yearEndValue: num(f.iraBasis?.[o]?.yearEndValue) || 0 }])),
     students: (f.students || []).filter((x) => x && (num(x.expenses) || 0) > 0).map((x) => ({
       who: x.who || "taxpayer", name: x.name || "", expenses: num(x.expenses) || 0, scholarships: num(x.scholarships) || 0, aotc: Boolean(x.aotc),
     })),
@@ -264,7 +270,9 @@ export const NOT_COVERED_TEXT = Object.freeze({
   retirementTaxableNotDetermined: "A 1099-R whose taxable amount wasn't determined — Liv used the full amount",
   rothEarlyDistribution: "An early Roth distribution (code J) — Form 8606",
   amtCreditNextYear: "AMT from stock options becomes a credit in later years (Form 8801)", passiveSuspended: "Rental or passive losses held back for later years (Form 8582)",
-  nolCarryover: "A net operating loss carried over", amtCreditCarryover: "Minimum tax credit carried over (Form 8801)", foreignTaxCarryover: "Foreign tax credit carried over",
+  nolCarryover: "A net operating loss carried over", nolItemizedLimit: "Net operating loss limit when itemizing (Liv uses the standard deduction for the 80% limit)",
+  excessBusinessLoss: "Business losses over $256,000 ($512,000 jointly) — the rest carries as a net operating loss",
+  iraNondeductibleSameYear: "An IRA contribution that isn't fully deductible and money taken out the same year — mark the after-tax part (Form 8606)", amtCreditCarryover: "Minimum tax credit carried over (Form 8801)", foreignTaxCarryover: "Foreign tax credit carried over",
   mnAmt: "Minnesota alternative minimum tax (Schedule M1MT)",
   mnPartYear: "Minnesota part of the year — credits taken by the same share (check Schedule M1NR's rules)",
   kiddieTax: "A child's investment income over $2,700 (Form 8615)", householdEmployee: "Household employee taxes (Schedule H)",

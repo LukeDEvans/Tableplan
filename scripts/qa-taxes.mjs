@@ -111,7 +111,13 @@ async function run(browser, { width, height, dark }) {
   await page.click('[data-tax-home="none"]'); await page.waitForTimeout(80);
   // Investments: a 1099-R card and a loss carryover show on the screen.
   await add("retirement"); await type("retirement.0.payer", "Vanguard"); await type("retirement.0.gross", 0);
-  check(Boolean(await page.$('[data-tax-path="capitalLossCarryover.shortTerm"]')) && Boolean(await page.$('[data-tax-path="retirement.0.code"]')), "investment and retirement fields on the screen");
+  check(Boolean(await page.$('[data-tax-path="retirement.0.code"]')), "retirement fields on the screen");
+  // Carried between years: hidden until checked; then the carry-ins and what carries out.
+  check(!(await page.$('[data-tax-path="capitalLossCarryover.shortTerm"]')), "carryovers hidden until they apply");
+  await ev("carried");
+  await type("capitalLossCarryover.shortTerm", 9000);
+  check(/Carries to \d{4}/.test(await page.textContent("body")) && /Capital losses: \$6,000 short-term/.test(await page.textContent("body")), "a $9,000 loss carried in: $3,000 used, $6,000 carries on");
+  await type("capitalLossCarryover.shortTerm", 0);
   await type("mn.contributions529", 3000);
   const big = (await page.textContent(".tax-big")).trim();
   check(/back$/.test(big), `estimate shows a refund (${big})`);

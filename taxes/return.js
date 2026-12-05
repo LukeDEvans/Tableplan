@@ -58,6 +58,8 @@ export function splitInputs(h, who, allocation = {}) {
   out.amtItems = scale(h.amtItems, share("amtItems"));
   out.foreignIncome = h.foreignIncome == null ? null : round2(h.foreignIncome * share("foreignIncome"));
   out.carryovers = scale(h.carryovers, share("carryovers"));
+  // IRA basis belongs to one person.
+  out.iraBasis = { taxpayer: h.iraBasis?.[who] || {} };
   out.foreignTaxPaid = round2((h.foreignTaxPaid || 0) * share("foreignTaxPaid"));
   // Rent or the homestead goes on one spouse's return (the one named in allocation.housing).
   const homeOwner = allocation.housing || "taxpayer";
