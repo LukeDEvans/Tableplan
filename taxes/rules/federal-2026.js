@@ -26,6 +26,7 @@
 import { bracketTax, taxTableIncome, sum, clamp0, dollars, round2 } from "../engine.js";
 import { depreciationFor, salesSummary, ubiaFor } from "../depreciation.js";
 import { bestElection } from "../schedule-j.js";
+import { form8814 } from "../kiddie.js";
 
 export const TAX_YEAR = 2026;
 
@@ -310,6 +311,9 @@ export const dictionary = {
   // Schedule H: [{ name, wages (cash), withheld (federal income tax withheld), exempt
   // ("spouse" | "child" | "parent" | "under18") }]; householdFutaQuarter: $1,000+ in a quarter.
   householdEmployees: W({ default: [] }),
+  // Form 8814: children's interest and dividends reported here, [{ name, interest,
+  // ordinary, qualified, capGainDist }] (taxes/kiddie.js).
+  childInvestments: W({ default: [] }),
   // Schedule J: { base: { 2023: taxable income, 2024: …, 2025: … } } from those returns.
   farmAveraging: W({ default: null }),
   householdFutaQuarter: W({ default: null }),
@@ -362,8 +366,16 @@ export const dictionary = {
   wages: { compute: (g) => round2(sum(g("w2s"), (w) => w.wages)) },                       // line 1z
   taxExemptInterest: { compute: (g) => round2(sum(g("interest"), (i) => i.taxExempt)) },  // 2a
   taxableInterest: { compute: (g) => round2(sum(g("interest"), (i) => i.amount) + sum(g("k1s"), (k) => k.interest)) },       // 2b
-  qualifiedDividends: { compute: (g) => round2(sum(g("dividends"), (d) => d.qualified) + sum(g("k1s"), (k) => k.qualified)) },// 3a
-  ordinaryDividends: { compute: (g) => round2(sum(g("dividends"), (d) => d.ordinary) + sum(g("k1s"), (k) => k.dividends)) },  // 3b
+  // Form 8814 per child, and the totals that land on this return.
+  form8814: {
+    compute: (g) => {
+      const kids = g("childInvestments").map((c) => ({ name: c.name || "", ...form8814(c) })).filter((x) => x.eligible && x.total > 0);
+      const add = (k) => round2(sum(kids, (x) => x[k]));
+      return { kids, tax: add("tax"), qualifiedPart: add("qualifiedPart"), capGainPart: add("capGainPart"), ordinaryPart: add("ordinaryPart") };
+    },
+  },
+  qualifiedDividends: { compute: (g) => round2(sum(g("dividends"), (d) => d.qualified) + sum(g("k1s"), (k) => k.qualified) + g("form8814").qualifiedPart) },// 3a
+  ordinaryDividends: { compute: (g) => round2(sum(g("dividends"), (d) => d.ordinary) + sum(g("k1s"), (k) => k.dividends) + g("form8814").qualifiedPart) },  // 3b
   // Form 8606 part I, per person: with basis, the nontaxable share of IRA money taken
   // out (including Roth conversions) is basis × out ÷ (Dec 31 value + out).
   iraBasisUse: {
@@ -408,7 +420,7 @@ export const dictionary = {
     compute: (g) => round2(sum(g("retirement").filter((r) => String(r.code || "").includes("1")), retirementTaxable) * P.earlyDistributionRate),
   },
   netShortTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.shortTerm || 0) - clamp0(c.carryoverShort) + sum(g("k1s"), (k) => k.shortTerm)); } },
-  netLongTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.longTerm || 0) - clamp0(c.carryoverLong) + sum(g("dividends"), (d) => d.capGainDist) + g("homeSaleGain") + sum(g("k1s"), (k) => k.longTerm) + g("assetSales").longTerm); } },
+  netLongTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.longTerm || 0) - clamp0(c.carryoverLong) + sum(g("dividends"), (d) => d.capGainDist) + g("homeSaleGain") + sum(g("k1s"), (k) => k.longTerm) + g("assetSales").longTerm + g("form8814").capGainPart); } },
   capitalGainLine: {                                                                          // 7 (Schedule D line 16 / 21)
     compute: (g) => {
       const net = g("netShortTerm") + g("netLongTerm");
@@ -664,7 +676,7 @@ export const dictionary = {
     },
   },
   scheduleEIncome: { compute: (g) => round2(g("passiveResult").allowed + g("k1Nonpassive")) },                        // Sch 1 line 5
-  schedule1BeforeNol: { compute: (g) => round2(g("scheduleEIncome") + g("businessIncome") + g("farmIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome") + g("excessBusinessLoss") + g("otherGains")) },
+  schedule1BeforeNol: { compute: (g) => round2(g("scheduleEIncome") + g("businessIncome") + g("farmIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome") + g("excessBusinessLoss") + g("otherGains") + g("form8814").ordinaryPart) },
   // §461(l): business losses (Schedules C and F, nonpassive K-1s) over the threshold are
   // added back (Schedule 1 line 8p) and carried as a net operating loss.
   netBusinessIncome: { compute: (g) => round2(g("businessIncome") + g("farmIncome") + g("k1Nonpassive")) },
@@ -1003,11 +1015,14 @@ export const dictionary = {
   foreignTaxCredit: {                                                                       // Schedule 3 line 1 (election, no 1116)
     compute: (g) => {
       const paid = clamp0(g("foreignTaxPaid"));
+      const carry = clamp0((g("carryovers") || {}).foreignTax);
       const limit = P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single;
-      if (paid > 0 && paid <= limit) return round2(Math.min(paid, g("incomeTax")));
-      // Form 1116 (one basket, simplified): US tax × foreign income ÷ taxable income.
+      // The election (no Form 1116) can't use a carryover.
+      if (paid > 0 && paid <= limit && !carry) return round2(Math.min(paid, g("incomeTax")));
+      // Form 1116 (one basket, simplified): US tax × foreign income ÷ taxable income; a
+      // carryover from the last 10 years fills any room left.
       const fi = g("foreignIncome");
-      if (paid > 0 && fi != null && g("taxableIncome") > 0) return round2(Math.min(paid, g("incomeTax") * Math.min(1, clamp0(fi) / g("taxableIncome"))));
+      if ((paid > 0 || carry > 0) && fi != null && g("taxableIncome") > 0) return round2(Math.min(paid + carry, g("incomeTax") * Math.min(1, clamp0(fi) / g("taxableIncome"))));
       return 0;
     },
   },
@@ -1055,7 +1070,9 @@ export const dictionary = {
     compute: (g) => {
       const A = P.adoption;
       const kids = g("adoptions").filter((a) => clamp0(a.expenses) > 0);
-      if (!kids.length || g("filingStatus") === "mfs") return { refundable: 0, nonrefundable: 0 };
+      const carry = clamp0((g("carryovers") || {}).adoption);
+      if (g("filingStatus") === "mfs") return { refundable: 0, nonrefundable: 0 };
+      if (!kids.length) return { refundable: 0, nonrefundable: round2(carry) };
       const [lo, hi] = A.phaseout;
       const factor = clamp0(1 - Math.round((clamp0(g("magi") - lo) / (hi - lo)) * 1000) / 1000);
       let refundable = 0; let total = 0;
@@ -1063,7 +1080,7 @@ export const dictionary = {
         const c = Math.min(clamp0(k.expenses), A.max) * factor;
         total += c; refundable += Math.min(c, A.refundable);
       }
-      return { refundable: round2(refundable), nonrefundable: round2(total - refundable) };
+      return { refundable: round2(refundable), nonrefundable: round2(total - refundable + carry) };
     },
   },
   adoptionRefundable: { compute: (g) => g("adoptionCredit").refundable },                   // Schedule 3-A
@@ -1130,7 +1147,8 @@ export const dictionary = {
       });
     },
   },
-  line16Tax: { compute: (g) => round2(g("incomeTax") - (g("scheduleJ")?.saving || 0)) },                                          // 16
+  // Line 16: tax, less any farm income averaging saving, plus Form 8814's tax on children's income.
+  line16Tax: { compute: (g) => round2(g("incomeTax") - (g("scheduleJ")?.saving || 0) + g("form8814").tax) },                       // 16
   taxBeforeCredits: { compute: (g) => round2(g("line16Tax") + g("amt") + g("excessAdvancePtc")) },
   nonrefundableCredits: { compute: (g) => { const c = g("creditStack"); return round2(c.ftc + c.care + c.education + c.savers + c.ctc + c.adoption + c.amtCredit); } },
   // Form 8801: minimum tax paid in earlier years on timing items (stock options) comes
@@ -1211,7 +1229,7 @@ export const dictionary = {
     compute: (g) => {
       const status = g("filingStatus");
       // Gains on selling things used in a business or farm you work in aren't investment income.
-      const nii = clamp0(g("taxableInterest") + g("ordinaryDividends") + clamp0(g("capitalGainLine")) - g("assetSales").activeGain);
+      const nii = clamp0(g("taxableInterest") + g("ordinaryDividends") + clamp0(g("capitalGainLine")) - g("assetSales").activeGain + g("form8814").ordinaryPart);
       const over = clamp0(g("magi") - P.niit.threshold[status] );
       return round2(Math.min(nii, over) * P.niit.rate);
     },
@@ -1289,7 +1307,16 @@ export const dictionary = {
         charity: g("charityCarryOut"),
         nol: g("nolCarryOut"),
         amtCredit: round2(clamp0(clamp0(co.amtCredit) - used.amtCredit) + g("amtCreditGenerated")),
-        foreignTax: round2(clamp0(co.foreignTax)),
+        // Foreign tax not used this year (Form 1116 only; 10 years forward).
+        foreignTax: (() => {
+          const paid = clamp0(g("foreignTaxPaid")); const carry = clamp0(co.foreignTax);
+          const elected = paid > 0 && paid <= (P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single) && !carry;
+          if (elected) return 0;
+          if (g("foreignIncome") == null) return round2(carry);
+          return round2(clamp0(paid + carry - used.ftc));
+        })(),
+        // Adoption credit not usable this year (5 years forward).
+        adoption: round2(clamp0(g("adoptionCredit").nonrefundable - used.adoption)),
         section179: g("section179").carryOut,
         qbiLoss: g("qbiBusinesses").lossOut,
         section1231Losses: g("assetSales").lossesLeft,
@@ -1306,7 +1333,7 @@ export const dictionary = {
       const out = Object.entries(u).filter(([, v]) => v).map(([k]) => k);
       const co = g("carryovers") || {};
       if (clamp0(co.nol) > 0 && g("itemizing")) out.push("nolItemizedLimit");
-      if (clamp0(co.foreignTax) > 0) out.push("foreignTaxCarryover");
+      if (clamp0(co.foreignTax) > 0 && g("foreignIncome") == null) out.push("foreignTaxCarryover");
       if (g("excessBusinessLoss") > 0) out.push("excessBusinessLoss");
       const dep = g("depreciation");
       if (dep.section179OverDollarLimit > 0) out.push("section179DollarLimit");
@@ -1322,7 +1349,6 @@ export const dictionary = {
       if (Object.values(g("selfEmploymentByPerson")).some((p) => p.retirementOver > 0)) out.push("seRetirementOver");
       if (g("businessIncome") < 0) out.push("businessLoss");
       if (g("iraContributions").some((c) => clamp0(c.traditional) > 0) && g("retirement").some((r) => r.ira) && !Object.values(g("iraBasisUse")).some((u) => u.hasBasis) && g("iraDeduction") < sum(g("iraContributions"), (c) => c.traditional)) out.push("iraNondeductibleSameYear");
-      if (g("adoptionCredit").nonrefundable > g("creditStack").adoption) out.push("adoptionCarryforward");
       const h = g("homeSale");
       if (h && h.gain > 0 && !h.qualifies) out.push("homeSalePartial");
       return out;

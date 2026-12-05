@@ -44,6 +44,9 @@ export const P = Object.freeze({
   // first two amounts separately).
   deductionLimitSecond: { mfs: 168900, other: 337800 },
   deductionLimitTop: 1107750,
+  // Schedule M1MT (2026 final draft, 11/13/26; Minn. Stat. 290.091): 6.75% of Minnesota
+  // AMTI less the exemption, which shrinks by 25% of AMTI over the phase-out start.
+  amt: { rate: 0.0675, exemption: { mfj: 97470, mfs: 48740, other: 73100 }, phaseStart: { mfj: 150000, mfs: 75000, other: 112500 } },
   // M1M line 13, for people who don't itemize on M1SA: 50% of gifts over 1% of AGI
   // plus $500.
   charitySubtraction: { floor: 500, rate: 0.5 },
@@ -497,7 +500,31 @@ export const dictionary = {
       return h.type === "own" ? specialRefund({ propertyTax: Number(h.propertyTax) || 0, priorPropertyTax: Number(h.priorPropertyTax) || 0 }) : 0;
     },
   },
-  totalTax: { compute: (g) => round2(g("tax") - g("nonrefundableCredits") + g("homeBuyerExtraTax")) },             // M1 line 17-ish
+  // Schedule M1MT. AMTI (simplified — lines 1–20): federal AGI, plus the federal AMT
+  // adjustments (Form 6251 lines 2c–3: stock options, private activity bonds, others) and
+  // Minnesota additions, less the itemized deductions Minnesota AMT allows (medical,
+  // charity), the state refund and Minnesota's subtractions. Compared with the tax from
+  // the table (M1 line 10) on a full-year basis, then the part-year share.
+  mnAmti: {
+    compute: (g) => {
+      const f = g("fromFederal");
+      const r = g("itemizedRaw");
+      const allowed = g("mnItemizing") ? r.medical + r.charity : 0;
+      return round2(g("agi") + clamp0(f.amtAdjustments) + g("bonusAddition") + g("homeBuyerAddition") - allowed - clamp0(f.taxableStateRefund) - g("subtractions"));
+    },
+  },
+  mnAmt: {                                                                                  // M1 line 11
+    compute: (g) => {
+      const A = P.amt;
+      const s = g("filingStatus");
+      const k = s === "mfj" || s === "qss" ? "mfj" : s === "mfs" ? "mfs" : "other";
+      const amti = clamp0(g("mnAmti"));
+      const exemption = clamp0(A.exemption[k] - 0.25 * clamp0(amti - A.phaseStart[k]));
+      const tentative = A.rate * clamp0(amti - exemption);
+      return dollars(clamp0(tentative - g("taxFullYear")) * g("residencyRatio"));
+    },
+  },
+  totalTax: { compute: (g) => round2(g("tax") + g("mnAmt") - g("nonrefundableCredits") + g("homeBuyerExtraTax")) },             // M1 line 17-ish
   refundableCredits: { compute: (g) => dollars((g("childAndWorkingFamily").total + g("k12Credit") + g("dependentCareCredit")) * g("residencyRatio") + g("rentersCredit")) },
   payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("refundableCredits")) },
   refund: { compute: (g) => round2(clamp0(g("payments") - g("totalTax"))) },
@@ -510,10 +537,10 @@ export const dictionary = {
       const agi = g("agi");
       const out = Object.entries(g("mnUnsupported") || {}).filter(([, v]) => v).map(([k]) => k);
       if (g("residencyRatio") < 1) out.push("mnPartYear");
-      if ((f.federalAmt || 0) > 0 || (f.isoSpread || 0) > 0) out.push("mnAmt");
+      if (g("mnAmt") > 0) out.push("mnAmtCredit");
       return out;
     },
   },
 };
 
-export const LINES = Object.freeze({ "1": "agi", "6": "subtractions", "4": "deduction", "9": "taxableIncome", "M1CD": "dependentCareCredit", "10": "tax", "M1C-1": "marriageCredit", "M1C-7": "credit529", "M1REF-4": "rentersCredit", "M1CWFC": "childAndWorkingFamily", "M1ED": "k12Credit", "refund": "refund", "owed": "owed", "M1PR-17": "homesteadRefund", "M1PR-SR": "homesteadSpecialRefund" });
+export const LINES = Object.freeze({ "1": "agi", "6": "subtractions", "4": "deduction", "9": "taxableIncome", "M1CD": "dependentCareCredit", "10": "tax", "11": "mnAmt", "M1C-1": "marriageCredit", "M1C-7": "credit529", "M1REF-4": "rentersCredit", "M1CWFC": "childAndWorkingFamily", "M1ED": "k12Credit", "refund": "refund", "owed": "owed", "M1PR-17": "homesteadRefund", "M1PR-SR": "homesteadSpecialRefund" });
