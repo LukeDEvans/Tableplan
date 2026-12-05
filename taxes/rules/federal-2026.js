@@ -926,11 +926,14 @@ export const dictionary = {
       return { list, lossOut: round2(clamp0(losses - gains)) };
     },
   },
+  // Qualified REIT dividends (1099-DIV box 5; held over 45 days — Liv assumes so).
+  reitDividends: { compute: (g) => round2(sum(g("dividends"), (d) => d.section199A)) },
   qbiDeduction: {                                                                           // 13a (Form 8995 / 8995-A)
     compute: (g) => {
       const S = P.selfEmployment;
       const q = g("qbi");
-      if (q <= 0 && !g("qbiBusinesses").list.some((b) => b.net > 0) && !sum(g("farms"), (f) => clamp0(f.coopDeduction))) return 0;
+      const reit = g("reitDividends");
+      if (q <= 0 && !g("qbiBusinesses").list.some((b) => b.net > 0) && !sum(g("farms"), (f) => clamp0(f.coopDeduction)) && !reit) return 0;
       const ti = g("taxableBeforeQbi");
       const status = g("filingStatus");
       const th = byStatus(S.qbiThreshold, status, "other");
@@ -954,6 +957,8 @@ export const dictionary = {
         if (b.coopShare > 0) part = Math.max(0, part - Math.min(0.09 * qb * b.coopShare, 0.5 * w * b.coopShare));
         combined += part;
       }
+      // REIT dividends (1099-DIV box 5): 20%, with no wage or property limit (Form 8995 line 6).
+      combined += S.qbiRate * reit;
       const cap = S.qbiRate * clamp0(ti - g("preferentialIncome"));
       let d = Math.min(combined, cap);
       // §199A(i) (OBBBA): at least $400 with $1,000+ of QBI from active businesses — the

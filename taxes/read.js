@@ -22,7 +22,7 @@ const SALES = `"sales": [{"category": "A|B|C|D|E|F", "proceeds": 0, "basis": 0, 
 const FORM_FIELDS = {
   "W-2": `{"employer": "...", "employeeName": "first and last name as printed", "wages": 0, "fedWithheld": 0, "ssWages": 0, "medicareWages": 0, "medicareWithheld": 0, "dependentCareBenefits": 0, "state": "MN", "stateWages": 0, "stateWithheld": 0, "box12": [{"code": "DD", "amount": 0}], "paidLeavePremium": 0}  (paidLeavePremium = a box 14 amount labeled MN PFL, MN Paid Leave or similar (the employee's paid leave premium), else 0; wages = box 1, fedWithheld = box 2, ssWages = box 3, medicareWages = box 5, medicareWithheld = box 6, dependentCareBenefits = box 10, state = box 15, stateWages = box 16, stateWithheld = box 17)`,
   "1099-INT": `{"payer": "...", "recipientName": "...", "amount": 0, "usBondInterest": 0, "withheld": 0, "taxExempt": 0}  (amount = box 1, usBondInterest = box 3, withheld = box 4, taxExempt = box 8)`,
-  "1099-DIV": `{"payer": "...", "recipientName": "...", "ordinary": 0, "qualified": 0, "capGainDist": 0, "withheld": 0}  (ordinary = box 1a, qualified = box 1b, capGainDist = box 2a, withheld = box 4)`,
+  "1099-DIV": `{"payer": "...", "recipientName": "...", "ordinary": 0, "qualified": 0, "capGainDist": 0, "section199A": 0, "withheld": 0}  (ordinary = box 1a, qualified = box 1b, capGainDist = box 2a, section199A = box 5 section 199A dividends, withheld = box 4)`,
   "1099-composite": `{"payer": "...", "recipientName": "...", "interest": {"amount": 0, "usBondInterest": 0, "withheld": 0, "taxExempt": 0, "foreignTax": 0}, "dividends": {"ordinary": 0, "qualified": 0, "capGainDist": 0, "section199A": 0, "withheld": 0, "foreignTax": 0, "foreignCountry": "..."}, ${SALES}, "withheld": 0}  (a broker's consolidated 1099. interest = 1099-INT boxes 1, 3, 4, 8, 6; dividends = 1099-DIV boxes 1a, 1b, 2a, 5, 4, 7, 8. sales = the 1099-B summary, one row per Form 8949 category: A short-term basis reported, B short-term basis not reported, D long-term basis reported, E long-term basis not reported, C/F when no 1099-B; proceeds, cost basis, wash sale loss disallowed (box 1g), accrued market discount (box 1f). Leave a section with zeros when the document doesn't have it.)`,
   "1099-B": `{"payer": "...", "recipientName": "...", ${SALES}, "withheld": 0}  (one row per Form 8949 category summarizing the sales: A/B short-term basis reported/not reported, D/E long-term basis reported/not reported; washSale = box 1g, marketDiscount = box 1f)`,
   "1099-R": `{"payer": "...", "recipientName": "...", "gross": 0, "taxable": 0, "taxableNotDetermined": false, "withheld": 0, "distributionCode": "7", "iraSepSimple": false, "stateWithheld": 0, "state": "MN"}  (gross = box 1, taxable = box 2a, taxableNotDetermined = box 2b first checkbox, withheld = box 4, distributionCode = box 7 code(s), iraSepSimple = the IRA/SEP/SIMPLE box, stateWithheld = box 14, state = box 15)`,
@@ -93,7 +93,7 @@ export function parseReading(kind, reply) {
   } else if (kind === "1099-INT") {
     reading = { payer: text(r.payer), recipientName: text(r.recipientName), amount: money(r.amount), usBondInterest: money(r.usBondInterest), withheld: money(r.withheld), taxExempt: money(r.taxExempt) };
   } else if (kind === "1099-DIV") {
-    reading = { payer: text(r.payer), recipientName: text(r.recipientName), ordinary: money(r.ordinary), qualified: money(r.qualified), capGainDist: money(r.capGainDist), withheld: money(r.withheld) };
+    reading = { payer: text(r.payer), recipientName: text(r.recipientName), ordinary: money(r.ordinary), qualified: money(r.qualified), capGainDist: money(r.capGainDist), section199A: money(r.section199A), withheld: money(r.withheld) };
   } else if (kind === "1099-composite" || kind === "1099-B") {
     const sales = (Array.isArray(r.sales) ? r.sales : []).slice(0, 12).map((x) => ({
       category: SALE_CATEGORIES.includes(String(x?.category || "").toUpperCase()) ? String(x.category).toUpperCase() : "",
@@ -206,13 +206,13 @@ export function readingToFacts(facts = {}, kind, { reading, confidence }, { docI
   } else if (kind === "1099-INT") {
     upsert("interest", { owner: ownerFor(reading.recipientName, f), payer: reading.payer, amount: reading.amount, withheld: reading.withheld, taxExempt: reading.taxExempt, usBondInterest: reading.usBondInterest });
   } else if (kind === "1099-DIV") {
-    upsert("dividends", { owner: ownerFor(reading.recipientName, f), payer: reading.payer, ordinary: reading.ordinary, qualified: reading.qualified, capGainDist: reading.capGainDist, withheld: reading.withheld });
+    upsert("dividends", { owner: ownerFor(reading.recipientName, f), payer: reading.payer, ordinary: reading.ordinary, qualified: reading.qualified, capGainDist: reading.capGainDist, section199A: reading.section199A, withheld: reading.withheld });
   } else if (kind === "1099-composite" || kind === "1099-B") {
     const owner = ownerFor(reading.recipientName, f);
     if (kind === "1099-composite") {
       const i = reading.interest; const d = reading.dividends;
       if (i.amount || i.taxExempt || i.withheld) upsert("interest", { owner, payer: reading.payer, amount: i.amount, withheld: i.withheld, taxExempt: i.taxExempt, foreignTax: i.foreignTax, usBondInterest: i.usBondInterest });
-      if (d.ordinary || d.capGainDist || d.withheld) upsert("dividends", { owner, payer: reading.payer, ordinary: d.ordinary, qualified: d.qualified, capGainDist: d.capGainDist, withheld: d.withheld, foreignTax: d.foreignTax });
+      if (d.ordinary || d.capGainDist || d.withheld) upsert("dividends", { owner, payer: reading.payer, ordinary: d.ordinary, qualified: d.qualified, capGainDist: d.capGainDist, section199A: d.section199A, withheld: d.withheld, foreignTax: d.foreignTax });
     }
     if (reading.sales.length) upsert("sales", { owner, payer: reading.payer, rows: reading.sales, withheld: reading.withheld });
   } else if (kind === "1099-R") {
