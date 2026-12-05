@@ -64,6 +64,7 @@ const SHARED_FILES = {
   "assistant-suggestions.js": "assistant",
   "assistant-tools.js": "assistant",
   "assistant-gateway.js": "assistant (model gateway, AI_ASSISTANT_DESIGN.md)",
+  "assistant-web.js": "assistant (read-only web: search + page reader, liv-web Edge Function)",
   "assistant-undo.js": "assistant",
   "diagnostics.js": "app diagnostics",
   "data-export.js": "whole-app export",

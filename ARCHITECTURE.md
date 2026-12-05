@@ -246,6 +246,19 @@ per-notification unbounded reads.
   runaway pause) read from `assistant_usage` (tokens + cost per call, never content).
   `netlify/functions/chat.js` is the fallback while the gateway beds in. Change the
   gateway or the tool registry → `npm run build:liv-assistant` (a test checks the bundle).
+- **Read-only web (2026-12-05, decision 19):** `web_search` and `read_web_page` are
+  ordinary read tools (ungated, no confirmation). The client calls the Supabase Edge
+  Function `liv-web`; all logic is the pure `assistant-web.js` (bundled by
+  `npm run build:liv-web`). Liv builds the page reader herself (regex HTML → text with
+  headings/lists/tables, JSON-LD bodies, no parser library), the SSRF guard (URL +
+  DNS on every redirect hop, an ESM twin of `_import-url.js`), size/time caps and the
+  untrusted-content fence (web text is wrapped and its fence markers defused). Only
+  search results are imported, through one adapter seam (`SEARCH_PROVIDERS`): Brave
+  (`BRAVE_SEARCH_API_KEY`) now, a self-hosted SearXNG (`LIV_SEARXNG_URL`, preferred
+  when set) on the home server later. Never a provider's built-in server tool, so any
+  model can use them. Each call logs a content-free `assistant_usage` row (tier `web`;
+  $0.005 per Brave search), so web costs count toward the monthly cap; 60 calls per
+  person per hour; GET only, no cookies, never signs in. Off switch: `LIV_WEB_DISABLED=1`.
 - **Improvement log (2026-12-03):** the `log_improvement` tool (access `"log"`: no undo,
   no confirmation) adds a row to `assistant_improvements` when something went wrong or
   the person asks; the owner sees it in Settings › Assistant, and coding sessions read

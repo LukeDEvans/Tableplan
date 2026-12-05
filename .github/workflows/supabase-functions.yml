@@ -34,7 +34,7 @@ permissions:
 
 env:
   PROJECT_REF: noyocjcltrenwdovqrql
-  VERIFY_JWT: "liv-assistant spike-podcast-upcoming tax-read"
+  VERIFY_JWT: "liv-assistant liv-web spike-podcast-upcoming tax-read"
 
 jobs:
   deploy:

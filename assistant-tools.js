@@ -540,6 +540,34 @@ const EXTRA_TOOLS = [
       },
       required: ["thread_id"]
     }
+  },
+  // Read-only web (AI_ASSISTANT_DESIGN.md decision 19; assistant-web.js, the
+  // liv-web Edge Function): searches and reads public pages; never signs in,
+  // fills forms or buys.
+  {
+    name: "web_search",
+    description: "Search the public web for things outside Liv: news, current events, schedules (who's hosting SNL tonight, when a game starts), opening hours, prices, facts that change. Returns titles, links, sites, dates and snippets. Put dates and places in the query when they matter (e.g. \"SNL host December 6 2026\", \"Minneapolis farmers market hours\"), and use freshness for recent news. Don't use it for anything already in Liv (use search and the other lookups).",
+    input_schema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "What to search for, as you'd type it into a search engine" },
+        freshness: { type: "string", enum: ["day", "week", "month", "year"], description: "Only results from this recent period (optional)" },
+        count: { type: "number", description: "Number of results (default 6, max 10)" }
+      },
+      required: ["query"]
+    }
+  },
+  {
+    name: "read_web_page",
+    description: "Read the text of one public web page by its address (from web_search, or one the person gives you). Returns the title, site, published date, the page's text in parts, and its links. Use it to confirm a fact before stating it. It can't sign in, so pages behind a login won't work.",
+    input_schema: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "The page's full http(s) address" },
+        page: { type: "number", description: "Which part of a long page to read (default 1)" }
+      },
+      required: ["url"]
+    }
   }
 ];
 
@@ -555,6 +583,8 @@ const TOOL_META = {
   query_transactions: { access: "read", gate: "finance" },
   search_mail: { access: "read", gate: "mail" },
   read_mail_thread: { access: "read", gate: "mail" },
+  web_search: { access: "read" },
+  read_web_page: { access: "read" },
   // Writes to the improvement log (a server table), never to the person's data —
   // nothing to undo, so it's neither "read" nor "write" (AI_ASSISTANT_DESIGN.md).
   log_improvement: { access: "log" },
