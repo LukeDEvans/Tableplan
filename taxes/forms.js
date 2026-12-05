@@ -206,7 +206,16 @@ export function federalForms(result) {
   if (v("amt")) out.push(form("6251", "Form 6251 — Alternative minimum tax", [L("4", "Alternative minimum taxable income", v("amti"), true), L("5", "Exemption", v("amtExemption"), true), L("9", "Tentative minimum tax", v("tentativeMinimumTax"), true), L("11", "AMT", v("amt"), true)]));
   if (v("additionalMedicare")) out.push(form("8959", "Form 8959 — Additional Medicare tax", [L("18", "Additional Medicare tax", v("additionalMedicare"), true)]));
   if (v("niit")) out.push(form("8960", "Form 8960 — Net investment income tax", [L("17", "Net investment income tax", v("niit"), true)]));
-  if (v("qbiDeduction")) out.push(form("8995", "Form 8995 — Qualified business income", [L("2", "Qualified business income", v("qbi"), true), L("15", "Deduction", v("qbiDeduction"), true)]));
+  if (v("qbiDeduction")) {
+    const qb = raw("qbiBusinesses") || { list: [] };
+    const th = { mfj: 403500, qss: 403500, mfs: 201775 }[raw("filingStatus")] ?? 201750;
+    if (num(raw("taxableBeforeQbi")) > th) {
+      out.push(form("8995-A", "Form 8995-A — Qualified business income (above the threshold)", [
+        ...qb.list.flatMap((b, i) => [L(`2${"ABCDEFGH"[i] || ""}`, `${b.name}: qualified business income${b.sstb ? " (specified service)" : ""}`, b.net, true), L(`4${"ABCDEFGH"[i] || ""}`, `${b.name}: W-2 wages`, b.wages), L(`7${"ABCDEFGH"[i] || ""}`, `${b.name}: UBIA of qualified property`, b.ubia)]),
+        L("39", "Deduction", v("qbiDeduction"), true),
+      ]));
+    } else out.push(form("8995", "Form 8995 — Qualified business income", [L("2", "Qualified business income", v("qbi"), true), L("15", "Deduction", v("qbiDeduction"), true)]));
+  }
   return out.filter(Boolean);
 }
 

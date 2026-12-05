@@ -156,6 +156,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       homeOfficeSqFt: num(b.homeOfficeSqFt) || 0, healthPremiums: num(b.healthPremiums) || 0, employerPlan: Boolean(b.employerPlan),
       employerContribution: num(b.employerContribution) || 0, deferral: num(b.deferral) || 0, age50: Boolean(b.age50),
       startupCosts: num(b.startupCosts) || 0, startYear: num(b.startYear) || null, startMonth: num(b.startMonth) || null,
+      wagesPaid: num(b.wagesPaid) || 0, sstb: Boolean(b.sstb),
     })),
     // Schedule F (taxes/rules/federal-2026.js has the shape).
     farms: (f.farms || []).map((fm) => ({
@@ -205,10 +206,11 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       owner: k.owner || "taxpayer", ordinary: num(k.ordinary) || 0, rental: num(k.rental) || 0, interest: num(k.interest) || 0,
       dividends: num(k.dividends) || 0, qualified: num(k.qualified) || 0, shortTerm: num(k.shortTerm) || 0, longTerm: num(k.longTerm) || 0,
       guaranteed: num(k.guaranteed) || 0, seEarnings: num(k.seEarnings) || 0, qbi: num(k.qbi) || 0, passive: Boolean(k.passive),
+      entity: k.entity || "", w2Wages: num(k.w2Wages) || 0, ubia: num(k.ubia) || 0, sstb: Boolean(k.sstb),
     })),
     amtItems: { iso: num(f.amtItems?.iso) || 0, privateBonds: num(f.amtItems?.privateBonds) || 0, other: num(f.amtItems?.other) || 0 },
     foreignIncome: has(f.foreignIncome) ? num(f.foreignIncome) : null,
-    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0, section179: num(f.carryovers?.section179) || 0, cropInsurance: num(f.carryovers?.cropInsurance) || 0, conservation: num(f.carryovers?.conservation) || 0 },
+    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0, section179: num(f.carryovers?.section179) || 0, qbiLoss: num(f.carryovers?.qbiLoss) || 0, cropInsurance: num(f.carryovers?.cropInsurance) || 0, conservation: num(f.carryovers?.conservation) || 0 },
     // Form 8606: after-tax money already in traditional IRAs, and their Dec 31 value.
     iraBasis: Object.fromEntries(["taxpayer", "spouse"].map((o) => [o, { prior: num(f.iraBasis?.[o]?.prior) || 0, yearEndValue: num(f.iraBasis?.[o]?.yearEndValue) || 0 }])),
     students: (f.students || []).filter((x) => x && (num(x.expenses) || 0) > 0).map((x) => ({
@@ -318,7 +320,7 @@ export const NOT_COVERED_TEXT = Object.freeze({
   marketDiscount: "Accrued market discount on a bond sale (ordinary income)", itemizedLimit37: "Itemized deduction limit in the top bracket",
   dependentCareBenefitsOverLimit: "Dependent care benefits over the tax-free limit",
   mnDeductionLimit: "Minnesota's deduction limit at higher incomes", mnExemptionLimit: "Minnesota's dependent exemption limit",
-  hsaExcess: "HSA contributions over the limit (6% a year until withdrawn)", qbiLimits: "Business income deduction limits above $201,750 ($403,500 jointly)", seRetirementOver: "Business retirement contributions over the limit", businessLoss: "A business loss (at-risk and excess-loss rules)", mnItemized: "Minnesota itemized deductions",
+  hsaExcess: "HSA contributions over the limit (6% a year until withdrawn)", seRetirementOver: "Business retirement contributions over the limit", businessLoss: "A business loss (at-risk and excess-loss rules)", mnItemized: "Minnesota itemized deductions",
   mnCharitableSubtraction: "Minnesota's charitable subtraction for people who don't itemize",
   mn529CreditCheck: "Minnesota 529 credit — it may beat the subtraction Liv used",
   marriageCredit: "Minnesota marriage credit",

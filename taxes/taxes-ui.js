@@ -405,6 +405,8 @@ export function createTaxesModule(deps) {
         <div class="tax-two">${field(`k1s.${i}.qualified`, "Qualified dividends")}${field(`k1s.${i}.guaranteed`, "Guaranteed payments")}</div>
         <div class="tax-two">${field(`k1s.${i}.shortTerm`, "Short-term gain")}${field(`k1s.${i}.longTerm`, "Long-term gain")}</div>
         <div class="tax-two">${field(`k1s.${i}.seEarnings`, "Self-employment earnings (box 14 A)")}${field(`k1s.${i}.qbi`, "Qualified business income")}</div>
+        <div class="tax-two">${field(`k1s.${i}.w2Wages`, "W-2 wages for the deduction (§199A)")}${field(`k1s.${i}.ubia`, "UBIA of qualified property")}</div>
+        ${check(`k1s.${i}.sstb`, "A specified service business (shown on the K-1)")}
         ${check(`k1s.${i}.passive`, "I don't work in this business (passive)")}
       </div>`).join("")}
       <div class="tax-two"><button type="button" class="secondary-btn tax-add" data-tax-add="rentals">Add a rental</button><button type="button" class="secondary-btn tax-add" data-tax-add="k1s">Add a K-1</button></div>
@@ -461,6 +463,7 @@ export function createTaxesModule(deps) {
         ${field(`businesses.${i}.homeOfficeSqFt`, "Home office, square feet (used only for work)")}
         <div class="tax-two">${field(`businesses.${i}.healthPremiums`, "Health insurance you paid")}${field(`businesses.${i}.employerContribution`, "SEP or solo 401(k) employer part")}</div>
         ${field(`businesses.${i}.deferral`, "Solo 401(k) contributions from your pay")}
+        <div class="tax-two">${field(`businesses.${i}.wagesPaid`, "Wages paid to employees (W-2s)")}${check(`businesses.${i}.sstb`, "Health, law, accounting, consulting, finance or performing work (a specified service business)")}</div>
         <div class="tax-two">${field(`businesses.${i}.startupCosts`, "Start-up costs before opening")}${field(`businesses.${i}.startMonth`, "Month it opened (1–12)")}</div>
         ${field(`businesses.${i}.startYear`, "Year it opened", { type: "text" })}
         ${check(`businesses.${i}.employerPlan`, "Could have joined a job's health plan (yours or your spouse's)")}
@@ -611,6 +614,7 @@ export function createTaxesModule(deps) {
       <div class="tax-two">${field("carryovers.charity", "Gifts over the limit, carried in", { sources })}${field("carryovers.passive", "Rental / passive losses held back", { sources })}</div>
       <div class="tax-two">${field("carryovers.nol", "Net operating loss", { sources })}${field("carryovers.amtCredit", "Minimum tax credit (Form 8801)", { sources })}</div>
       <div class="tax-two">${field("carryovers.foreignTax", "Foreign tax credit", { sources })}${field("carryovers.section179", "Equipment write-off over the limit (§179)", { sources })}</div>
+      ${field("carryovers.qbiLoss", "Business loss for the business income deduction (QBI)", { sources })}
       ${people.map(([o, l]) => `<div class="tax-two">${field(`iraBasis.${o}.prior`, `${l}: after-tax money in IRAs (Form 8606 line 14)`, { sources })}${field(`iraBasis.${o}.yearEndValue`, `${l}: all traditional IRAs on Dec 31`)}</div>`).join("")}
       ${carriesHtml()}
     </section>`;

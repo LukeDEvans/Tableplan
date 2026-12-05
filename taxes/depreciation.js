@@ -243,3 +243,17 @@ export function salesSummary(sales = []) {
 
 // Next year's asset list: anything sold before `year` drops off.
 export const assetsForYear = (assets = [], year) => (assets || []).filter((a) => !(a?.sold?.date && yearOf(a.sold.date) < year));
+
+// §199A UBIA: the cost (business share) of property held at year end and still in its
+// "depreciable period" — the later of 10 years or the last full year of its recovery
+// period (Treas. Reg. §1.199A-2(c)). Sold during the year → not held at year end.
+export function ubiaFor(a, year) {
+  const start = yearOf(a?.placed);
+  if (!start || start > year) return 0;
+  const soldYear = a.sold?.date && a.sold.on !== false ? yearOf(a.sold.date) : null;
+  if (soldYear && soldYear <= year) return 0;
+  const cls = CLASSES[a.kind] || CLASSES.equipment;
+  const life = Math.ceil(Number(cls.life) || 7);
+  if (year - start > Math.max(10, life)) return 0;
+  return businessBasis(a);
+}

@@ -33,7 +33,7 @@ export function carryoversFrom(chosen) {
   return tidy({
     capitalLoss: { shortTerm: r2(a.capitalLoss.shortTerm + b.capitalLoss.shortTerm), longTerm: r2(a.capitalLoss.longTerm + b.capitalLoss.longTerm) },
     passive: add("passive"), charity: add("charity"), nol: add("nol"), amtCredit: add("amtCredit"), foreignTax: add("foreignTax"), section179: add("section179"),
-    cropInsurance: add("cropInsurance"), conservation: add("conservation"),
+    cropInsurance: add("cropInsurance"), conservation: add("conservation"), qbiLoss: add("qbiLoss"),
     // On a separate return "taxpayer" is the person filing it.
     iraBasis: { ...(a.iraBasis?.taxpayer ? { taxpayer: a.iraBasis.taxpayer } : {}), ...(b.iraBasis?.taxpayer ? { spouse: b.iraBasis.taxpayer } : {}) },
     mnBonus: mergeBonus([...(a.mnBonus || []), ...(b.mnBonus || [])]),
@@ -51,11 +51,11 @@ function tidy(c) {
   return {
     capitalLoss: { shortTerm: r2(c.capitalLoss?.shortTerm), longTerm: r2(c.capitalLoss?.longTerm) },
     passive: r2(c.passive), charity: r2(c.charity), nol: r2(c.nol), amtCredit: r2(c.amtCredit), foreignTax: r2(c.foreignTax),
-    section179: r2(c.section179), cropInsurance: r2(c.cropInsurance), conservation: r2(c.conservation), iraBasis: c.iraBasis || {}, mnBonus: c.mnBonus || [],
+    section179: r2(c.section179), qbiLoss: r2(c.qbiLoss), cropInsurance: r2(c.cropInsurance), conservation: r2(c.conservation), iraBasis: c.iraBasis || {}, mnBonus: c.mnBonus || [],
   };
 }
 
-export const anyCarryover = (c) => Boolean(c) && (c.capitalLoss?.shortTerm > 0 || c.capitalLoss?.longTerm > 0 || c.passive > 0 || c.charity > 0 || c.nol > 0 || c.amtCredit > 0 || c.foreignTax > 0 || c.section179 > 0 || c.cropInsurance > 0 || c.conservation > 0 || Object.values(c.iraBasis || {}).some((v) => v > 0) || (c.mnBonus || []).some((b) => b.addition > 0));
+export const anyCarryover = (c) => Boolean(c) && (c.capitalLoss?.shortTerm > 0 || c.capitalLoss?.longTerm > 0 || c.passive > 0 || c.charity > 0 || c.nol > 0 || c.amtCredit > 0 || c.foreignTax > 0 || c.section179 > 0 || c.qbiLoss > 0 || c.cropInsurance > 0 || c.conservation > 0 || Object.values(c.iraBasis || {}).some((v) => v > 0) || (c.mnBonus || []).some((b) => b.addition > 0));
 
 // Last year's row → what it carried out: the filed snapshot first (what was actually
 // filed), then the latest working figure, then what Liv read from an imported return.
@@ -82,7 +82,7 @@ export function carriedIn(facts = {}, lastFacts = null) {
     f.capitalLossCarryover = { shortTerm: r2(last.capitalLoss.shortTerm), longTerm: r2(last.capitalLoss.longTerm), fromLastYear: true };
     sources["capitalLossCarryover.shortTerm"] = "lastYear"; sources["capitalLossCarryover.longTerm"] = "lastYear";
   }
-  for (const k of ["passive", "charity", "nol", "amtCredit", "foreignTax", "section179", "cropInsurance", "conservation"]) fill(f.carryovers, k, last[k], `carryovers.${k}`);
+  for (const k of ["passive", "charity", "nol", "amtCredit", "foreignTax", "section179", "qbiLoss", "cropInsurance", "conservation"]) fill(f.carryovers, k, last[k], `carryovers.${k}`);
   for (const o of ["taxpayer", "spouse"]) {
     const v = last.iraBasis?.[o];
     if (!(Number(v) > 0)) continue;
@@ -125,6 +125,7 @@ export function carryoverLines(c, { year, money = (x) => `$${Math.round(x).toLoc
   if (c.nol > 0) out.push(`Net operating loss: ${money(c.nol)}`);
   if (c.amtCredit > 0) out.push(`Minimum tax credit: ${money(c.amtCredit)}`);
   if (c.foreignTax > 0) out.push(`Foreign tax credit: ${money(c.foreignTax)}`);
+  if (c.qbiLoss > 0) out.push(`Business loss for the business income deduction (QBI): ${money(c.qbiLoss)}`);
   if (c.cropInsurance > 0) out.push(`Crop insurance put off to next year: ${money(c.cropInsurance)}`);
   if (c.conservation > 0) out.push(`Soil and water conservation over the 25% limit: ${money(c.conservation)}`);
   if (c.section179 > 0) out.push(`Equipment write-off over the income limit (§179): ${money(c.section179)}`);
