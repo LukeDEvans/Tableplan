@@ -1,0 +1,21 @@
+name: Widget preview (temporary)
+on:
+  push:
+    branches: [claude/weather-glyph-preview]
+jobs:
+  render:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_2[7-9]*.app /Applications/Xcode_[3-9]*.app 2>/dev/null | grep -viE "beta|_rc" | sort -V | tail -1)
+          sudo xcode-select -s "$XC/Contents/Developer"
+      - name: Render
+        run: |
+          swiftc -parse-as-library ios/App/LivWidget/WeatherGlyph.swift scripts/widget-preview/render.swift -o /tmp/render
+          /tmp/render out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: weather-glyphs
+          path: out/
