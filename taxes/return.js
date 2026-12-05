@@ -62,6 +62,7 @@ export function splitInputs(h, who, allocation = {}) {
   // Rent or the homestead goes on one spouse's return (the one named in allocation.housing).
   const homeOwner = allocation.housing || "taxpayer";
   out.mn = { ...(h.mn || {}), housing: who === homeOwner ? h.mn?.housing : { type: "none" }, contributions529: round2((h.mn?.contributions529 || 0) * share("contributions529")), mnEstimatedPayments: round2((h.mn?.mnEstimatedPayments || 0) * share("mnEstimatedPayments")),
+    homeBuyerAccount: h.mn?.homeBuyerAccount ? scale(h.mn.homeBuyerAccount, share("homeBuyerAccount")) : { interest: 0, nonqualified: 0 },
     residency: h.mn?.residency?.fullYear === false ? { fullYear: false, mnIncome: round2((h.mn.residency.mnIncome || 0) * share("residency")) } : { fullYear: true } };
   return out;
 }
