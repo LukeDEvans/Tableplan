@@ -30,6 +30,7 @@ import { taxFormLabel } from "./tax-forms.js";
 import { payingDuringYear } from "./estimates.js";
 import { returnForms } from "./forms.js";
 import { paymentByStatus } from "./loans.js";
+import { planning } from "./planning.js";
 import { deadlines, extensionAdvice, snapshotOf, amendedDifference, checks } from "./filing.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
 import { maskText, hasUnmasked } from "./mask.js";
@@ -508,6 +509,8 @@ export function createTaxesModule(deps) {
         ${check(`dependents.${i}.under17`, "Under 17 at the end of the year")}
         ${!d.under17 ? check(`dependents.${i}.eitcChild`, "Under 19, or a full-time student under 24, and lived with you over half the year") : ""}
         ${check(`dependents.${i}.daycare`, "Paid for daycare or childcare")}
+        ${check(`dependents.${i}.newborn`, "Born in 2025 or later")}
+        ${d.newborn ? check(`dependents.${i}.trumpElected`, "Trump account elected (Form 4547)") : ""}
         ${select(`dependents.${i}.k12Band`, "In school (Minnesota K-12 credit)", [["", "Not in K–12"], ["k6", "Kindergarten–grade 6"], ["7-12", "Grades 7–12"]])}
         ${d.k12Band ? `<div class="tax-two">${field(`dependents.${i}.k12Expenses`, "School supplies, fees, tutoring, lessons")}${field(`dependents.${i}.k12Tuition`, "Private school tuition")}</div>` : ""}
       </div>`).join("")}
@@ -580,6 +583,27 @@ export function createTaxesModule(deps) {
     </section>`;
   }
 
+  // "What would change if…": another child, a home, a business, a raise (taxes/planning.js).
+  function planningHtml(est) {
+    const off = row.dismissed || [];
+    if (off.includes("planning") || !(row.facts?.w2s || []).length) return "";
+    const c = est.result?.chosen;
+    const fv = (id) => { const x = c?.federal?.result?.value(id); return typeof x === "number" ? x : null; };
+    const list = planning({ inputs: est.inputs, compute: est.compute, standardDeduction: fv("standardDeduction"), itemizedNow: fv("itemizedDeductions"), year });
+    const deps = row.facts?.dependents || [];
+    const newborns = deps.filter((d) => d.newborn && !d.trumpElected && d.name);
+    const items = [
+      ...newborns.map((d) => ({ id: `trump-${d.name}`, text: `${d.name} can get $1,000 from the government in a Trump account: elect it on Form 4547 (with the return or online). Family and employers can add up to $5,000 a year from July 2026; it isn't deductible.` })),
+      ...list,
+    ];
+    if (!items.length) return "";
+    return `<section class="tax-section">
+      <h3 class="tax-h">Planning ahead</h3>
+      <ul class="tax-list tax-plan">${items.map((t) => `<li class="tax-row"><span>${esc(t.text)}</span></li>`).join("")}</ul>
+      <button type="button" class="tax-link" data-tax-dismiss="planning">Hide planning</button>
+    </section>`;
+  }
+
   // Each person checks their own part (Luke, 2026-12-04: Marijane reviews her W-2s and details).
   function reviewHtml() {
     const who = me?.();
@@ -598,7 +622,7 @@ export function createTaxesModule(deps) {
     if (!dialog) return;
     const est = estimate();
     financeCache = est.totals;
-    dialog.querySelector(".tax-body").innerHTML = `${filingHtml()}${estimateHtml(est)}${tipsHtml(est)}${reviewHtml()}${filingTimeHtml(est)}${ipPinHtml()}${waitingHtml()}${numbersHtml(est)}
+    dialog.querySelector(".tax-body").innerHTML = `${filingHtml()}${estimateHtml(est)}${tipsHtml(est)}${planningHtml(est)}${reviewHtml()}${filingTimeHtml(est)}${ipPinHtml()}${waitingHtml()}${numbersHtml(est)}
       <p class="tax-foot">An estimate from what's here, for ${year}. Liv prepares returns; it isn't tax advice.</p>`;
     onChanged?.();
   }
