@@ -1,0 +1,131 @@
+// taxes/estimates.js — PURE: paying during the year (TAX_DESIGN.md item 3).
+//
+// - underpaymentPenalty: Form 2210 / Minnesota Schedule M15, regular method. Each of
+//   the four installments is a quarter of the required annual payment — the smaller of
+//   90% of this year's tax and 100% of last year's (110% when last year's AGI was over
+//   $150,000, $75,000 married separately). Withholding counts as paid evenly on the four
+//   due dates (the forms' default); estimated payments are taken as paid in equal parts
+//   on the due dates unless dated. The penalty is the day-by-day shortfall times the
+//   rate for that day, through the return's due date — which equals the forms' "apply
+//   each payment to the earliest underpayment" rule because the rate is the same for
+//   every dollar on a given day.
+// - nextYearEstimates: quarterly payments that meet the 100% / 110% safe harbor.
+// - w4Extra: extra withholding per paycheck to land near zero.
+//
+// Rates (to update each year with the rules task):
+//   federal (§6621, per quarter): 2026 Q1 7%, Q2–Q4 6%; 2027 Q1 8% (Rev. Rul. 2026-25);
+//   2027 Q2 not out yet — 8% assumed.
+//   Minnesota (270C.40, per calendar year): 2026 7%; 2027 not out yet — 7% assumed.
+
+export const ESTIMATE_RULES = Object.freeze({
+  2026: {
+    due: ["2026-04-15", "2026-06-15", "2026-09-15", "2027-01-15"],
+    returnDue: "2027-04-15",
+    federal: { floor: 1000, rates: [["2026-01-01", 0.07], ["2026-04-01", 0.06], ["2027-01-01", 0.08], ["2027-04-01", 0.08]] },
+    minnesota: { floor: 500, rates: [["2026-01-01", 0.07], ["2027-01-01", 0.07]] },
+    highAgi: { other: 150000, mfs: 75000 },
+    nextDue: ["2027-04-15", "2027-06-15", "2027-09-15", "2028-01-18"],
+  },
+});
+
+const DAY = 86400000;
+const t = (iso) => Date.parse(`${iso}T00:00:00Z`);
+const r2 = (n) => Math.round(n * 100) / 100;
+const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+// Required annual payment: the smaller of 90% now and 100%/110% of last year.
+export function requiredAnnualPayment({ tax, priorTax, priorAgi, filingStatus, year = 2026 }) {
+  const R = ESTIMATE_RULES[year];
+  const ninety = 0.9 * Math.max(0, tax);
+  if (priorTax == null || !Number.isFinite(Number(priorTax))) return r2(ninety);
+  const high = Number(priorAgi) > (filingStatus === "mfs" ? R.highAgi.mfs : R.highAgi.other);
+  return r2(Math.min(ninety, Math.max(0, priorTax) * (high ? 1.1 : 1)));
+}
+
+// { penalty, required, shortBy, reason } — reason when there's none: "under-floor",
+// "safe-harbor", "no-tax".
+export function underpaymentPenalty({ jurisdiction = "federal", tax, withholding = 0, estimated = 0, estimatedDated = null, priorTax = null, priorAgi = null, filingStatus = "mfj", year = 2026 }) {
+  const R = ESTIMATE_RULES[year];
+  const J = R[jurisdiction];
+  if (!J) throw new Error(`taxes: no ${jurisdiction} estimate rules for ${year}`);
+  const paidAll = withholding + (estimatedDated ? estimatedDated.reduce((s, p) => s + (Number(p.amount) || 0), 0) : estimated);
+  if (tax <= 0) return { penalty: 0, required: 0, shortBy: 0, reason: "no-tax" };
+  if (tax - paidAll < J.floor) return { penalty: 0, required: 0, shortBy: 0, reason: "under-floor" };
+  const required = requiredAnnualPayment({ tax, priorTax, priorAgi, filingStatus, year });
+  if (paidAll >= required && required <= 0) return { penalty: 0, required, shortBy: 0, reason: "safe-harbor" };
+  // Cumulative required and paid, by date.
+  const events = [];
+  R.due.forEach((d) => { events.push({ at: t(d), req: required / 4, paid: withholding / 4 }); });
+  if (estimatedDated) for (const p of estimatedDated) events.push({ at: t(p.date), req: 0, paid: Number(p.amount) || 0 });
+  else R.due.forEach((d) => events.push({ at: t(d), req: 0, paid: estimated / 4 }));
+  events.sort((a, b) => a.at - b.at);
+  const end = t(R.returnDue);
+  const rateOn = (ms) => { let r = 0; for (const [from, rate] of J.rates) if (ms >= t(from)) r = rate; return r; };
+  let req = 0; let paid = 0; let i = 0; let penalty = 0;
+  for (let day = events[0].at; day < end; day += DAY) {
+    while (i < events.length && events[i].at <= day) { req += events[i].req; paid += events[i].paid; i++; }
+    const short = req - paid;
+    if (short > 0) penalty += short * rateOn(day) / 365;
+  }
+  const shortBy = r2(Math.max(0, required - paidAll));
+  if (penalty < 0.5) return { penalty: 0, required, shortBy, reason: "safe-harbor" };
+  return { penalty: Math.round(penalty), required, shortBy };
+}
+
+// Next year's quarterly payments to be safe: 100% (110% over $150k AGI) of this year's
+// tax, less the withholding expected (this year's, unless given).
+export function nextYearEstimates({ tax, agi, withholding, filingStatus = "mfj", year = 2026 }) {
+  const R = ESTIMATE_RULES[year];
+  const high = agi > (filingStatus === "mfs" ? R.highAgi.mfs : R.highAgi.other);
+  const target = Math.max(0, tax) * (high ? 1.1 : 1);
+  const need = Math.max(0, target - withholding);
+  const each = Math.ceil(need / 4);
+  return { target: r2(target), each, dates: R.nextDue, rate: high ? 1.1 : 1 };
+}
+
+// Extra (positive) or less (negative) withholding per paycheck to end near zero.
+export function w4Extra({ net, paychecksLeft }) {
+  const n = Math.max(1, Math.floor(paychecksLeft || 0));
+  if (!Number.isFinite(net)) return null;
+  return Math.round(-net / n);
+}
+
+// Paychecks left in the year from today, by pay frequency.
+export function paychecksLeft(today, frequency = "biweekly") {
+  const per = { weekly: 52, biweekly: 26, semimonthly: 24, monthly: 12 }[frequency] || 26;
+  const end = Date.UTC(today.getUTCFullYear(), 11, 31);
+  const start = Date.UTC(today.getUTCFullYear(), 0, 1);
+  const left = (end - Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())) / (end - start);
+  return Math.max(0, Math.floor(per * left));
+}
+
+export { iso as isoDate };
+
+// Everything the "Paying during the year" card shows, for one return (computeOne's
+// shape). prior: { federalTax, agi, mnTax } from last year's return or typed; null
+// leaves only the 90% test.
+export function payingDuringYear(one, { prior = null, filingStatus = "mfj", today = new Date(), frequency = "biweekly", estimatedFederal = 0, estimatedMN = 0, year = 2026 } = {}) {
+  const f = one?.federal?.result; const m = one?.minnesota?.result;
+  if (!f || !m) return null;
+  const v = (r, id) => { const x = r.value(id); return typeof x === "number" ? x : 0; };
+  // Form 2210 line 1–3: tax after credits plus other taxes, less refundable credits.
+  const fedTax = v(f, "totalTax") - v(f, "earnedIncomeCredit") - v(f, "additionalChildCredit") - v(f, "aotcRefundable");
+  const fedWith = v(f, "withholding");
+  // M15 line 1–2: M1 tax, less refundable credits.
+  const mnTax = v(m, "totalTax") - (m.value("childAndWorkingFamily")?.total || 0) - v(m, "rentersCredit") - v(m, "k12Credit");
+  const mnWith = v(m, "mnWithholding");
+  const federal = underpaymentPenalty({ jurisdiction: "federal", tax: fedTax, withholding: fedWith, estimated: estimatedFederal, priorTax: prior?.federalTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });
+  const minnesota = underpaymentPenalty({ jurisdiction: "minnesota", tax: mnTax, withholding: mnWith, estimated: estimatedMN, priorTax: prior?.mnTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });
+  const paychecks = paychecksLeft(today, frequency);
+  const fedNet = typeof one.federal.net === "number" ? one.federal.net : null;
+  const mnNet = typeof one.minnesota.net === "number" ? one.minnesota.net : null;
+  const w4 = today.getUTCFullYear() === year && paychecks >= 1
+    ? { paychecks, federal: fedNet == null ? null : w4Extra({ net: fedNet, paychecksLeft: paychecks }), minnesota: mnNet == null ? null : w4Extra({ net: mnNet, paychecksLeft: paychecks }) }
+    : null;
+  const agi = v(f, "agi");
+  const next = {
+    federal: nextYearEstimates({ tax: fedTax, agi, withholding: fedWith, filingStatus, year }),
+    minnesota: nextYearEstimates({ tax: mnTax, agi, withholding: mnWith, filingStatus, year }),
+  };
+  return { federal, minnesota, w4, next, fedTax: r2(fedTax), mnTax: r2(mnTax) };
+}

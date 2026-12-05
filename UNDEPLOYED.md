@@ -34,3 +34,4 @@ Each entry: what shipped · PR · post-deploy steps.
 
 - **Taxes: earned income credits + student loan phase-out** (PR pending) — federal EITC, Minnesota working family credit with the child credit on M1CWFC, the student-loan MAGI phase-out, educator $350; new inputs: student loan interest, classroom supplies, "under 25", EITC child check. No post-deploy steps (rides the web build / TestFlight).
 - **Taxes: education credits** (PR pending) — AOTC / lifetime learning, Minnesota K-12 credit + subtraction, 1098-T / 1098-E reading (the tax-read Supabase function redeploys on merge). No post-deploy steps.
+- **Taxes: paying during the year** (PR pending) — underpayment penalty (2210 / M15), next year's estimates, W-4 / W-4MN per-paycheck check. No post-deploy steps.
