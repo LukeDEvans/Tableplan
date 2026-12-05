@@ -105,6 +105,7 @@ enum LivWidgetInbox {
 // nativeLivWidget()). calendar/widget-snapshot.js builds the snapshot.
 //   • set({ view, json })  → stores that view's snapshot (WidgetSnapshotStore)
 //                            and asks iOS to redraw the widgets
+//   • setWeather({ json }) → the Lock Screen weather widget's place and reading
 //   • clearAll()           → removes every snapshot (sign-out)
 //   • takePendingOpen()    → { url } of a widget tap that launched the app, once
 //   • "widgetOpen" event   → { url } for a tap while the app is running
@@ -115,6 +116,7 @@ public class LivWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "LivWidget"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "set", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setWeather", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearAll", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "takePendingOpen", returnType: CAPPluginReturnPromise)
     ]
@@ -144,6 +146,21 @@ public class LivWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         WidgetCenter.shared.reloadAllTimelines()
+        call.resolve()
+    }
+
+    // The Lock Screen weather widget: the dock ticker's place and reading.
+    @objc func setWeather(_ call: CAPPluginCall) {
+        guard let json = call.getString("json"), !json.isEmpty, json.utf8.count < 8 * 1024 else {
+            call.reject("json required", "INVALID")
+            return
+        }
+        let status = WidgetSnapshotStore.saveWeather(json: json)
+        guard status == errSecSuccess else {
+            call.reject("Keychain refused the weather (\(status))", "KEYCHAIN")
+            return
+        }
+        WidgetCenter.shared.reloadTimelines(ofKind: "LivWeather")
         call.resolve()
     }
 

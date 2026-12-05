@@ -1947,6 +1947,8 @@ const _weather = createWeatherModule({
   ensureLeaflet,
   // The bottom dock's weather ticker follows the weather page's chosen place.
   onLocationChosen: () => renderWeatherTicker(document.getElementById("weatherTicker")),
+  // …and so does the Lock Screen weather widget (iPhone only).
+  onCurrentWeather: (payload) => saveWidgetWeather(payload),
 });
 const { initWeatherPage, stopWeatherRefreshLoop, getCurrentConditions, getAssistantWeatherReport, renderWeatherTicker, ensureLocationConsent, searchWeatherLocations } = _weather;
 
@@ -3790,8 +3792,22 @@ async function writeWidgetSnapshot() {
   last[view] = fp;
 }
 
+// The Lock Screen weather widget (weather-condition.js widgetWeatherPayload): the
+// ticker's place and reading. Written when the place or reading changes, else at
+// most every 15 minutes (the widget fetches NWS on its own between).
+function saveWidgetWeather(payload) {
+  const plugin = nativeLivWidget();
+  if (!plugin || !payload) return;
+  const key = JSON.stringify({ ...payload, at: undefined });
+  const last = saveWidgetWeather.last || {};
+  if (last.key === key && Date.now() - (last.time || 0) < 15 * 60 * 1000) return;
+  saveWidgetWeather.last = { key, time: Date.now() };
+  plugin.setWeather({ json: JSON.stringify(payload) }).catch(() => { saveWidgetWeather.last = null; });
+}
+
 async function clearWidgetSnapshots() {
   writeWidgetSnapshot.last = {};
+  saveWidgetWeather.last = null;
   try { await nativeLivWidget()?.clearAll(); } catch { /* older build */ }
 }
 
@@ -3817,6 +3833,7 @@ async function openFromWidget(url) {
   for (let i = 0; i < 60 && !(sharedStorageReady || localDevMode); i++) await new Promise((r) => setTimeout(r, 300));
   if (!(sharedStorageReady || localDevMode)) return;
   if (target.home) { showHomeApp(); return; } // the Lock Screen sailboat
+  if (target.weather) { showWeatherApp(); return; } // the Lock Screen weather
   if (target.view && target.view !== currentViewKey() && currentViewList().includes(target.view)) {
     applyView(target.view, { keepPage: true });
   }

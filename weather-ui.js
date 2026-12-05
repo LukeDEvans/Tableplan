@@ -24,12 +24,12 @@
 // Travel Mode's map (see above).
 
 import { createWeatherCache } from './weather-cache.js';
-import { conditionFor, conditionLabel, weatherEmphasis } from './weather-condition.js';
+import { conditionFor, conditionLabel, weatherEmphasis, widgetWeatherPayload } from './weather-condition.js';
 import { heroArtSvg, iconSvg } from './weather-art.js';
 import { locationPermission, getDevicePosition } from './device-location.js';
 
 export function createWeatherModule(deps) {
-  const { state, elements, persist, escapeHtml, canUseLocalBackend, isNativeApp, getActiveAppArea, ensureLeaflet, onLocationChosen } = deps;
+  const { state, elements, persist, escapeHtml, canUseLocalBackend, isNativeApp, getActiveAppArea, ensureLeaflet, onLocationChosen, onCurrentWeather } = deps;
 
 function weatherApiUrl(params) {
   const qs = new URLSearchParams(params).toString();
@@ -888,6 +888,11 @@ async function renderWeatherTicker(el) {
   const alert = (snap.alerts || [])[0];
   // Wind and UV, each left out when the reading is missing (never a made-up value).
   const stats = tickerStats(c);
+  // The Lock Screen weather widget shows the same place and reading.
+  try {
+    const payload = widgetWeatherPayload({ location: snap.location?.latitude != null ? snap.location : loc, temperatureF: c.temperatureF, key: cond.key, isDay: cond.isDay, label: condLabel, at: c.provenance?.observedAt || snap.fetchedAt });
+    if (payload) onCurrentWeather?.(payload);
+  } catch { /* the widget is a nicety; never break the ticker */ }
   el.dataset.loaded = "1";
   el.className = "dock-slide weather-ticker"; // one colour for every dock slide — no weather mood here
   el.setAttribute("aria-label", `Weather in ${place}: ${c.temperatureF != null ? Math.round(c.temperatureF) + "°, " : ""}${condLabel}${stats.length ? `, ${stats.map((t) => t.spoken).join(", ")}` : ""}. Open the weather page.`);
