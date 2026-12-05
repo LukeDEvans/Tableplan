@@ -68,6 +68,8 @@ Weather domain only.
   function), not a Supabase table — that's fine; do NOT add short-cadence polling of
   Supabase tables (see CLAUDE.md).
 
+- **Lock Screen weather widget (Luke, 2026-12-05):** the dock ticker hands its place and reading to the iPhone widget through the injected `onCurrentWeather` (`widgetWeatherPayload` in weather-condition.js → app.js `saveWidgetWeather` → LivWidget plugin). The widget (`ios/App/LivWidget/LivWidget.swift`, `LivWeather`) refreshes from NWS itself between app visits. Keep the payload's shape in step with `StoredWeather` there.
+
 ## Out of scope — flag, don't touch silently
 `app.js` is ONE shared file; other agents may be editing it. Changes to **shared
 infrastructure** — auth, state+sync (`STATE_SECTIONS`, `mergeStates`, tombstones),

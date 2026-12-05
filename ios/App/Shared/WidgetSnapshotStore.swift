@@ -69,7 +69,15 @@ enum WidgetSnapshotStore {
         return view
     }
 
+    /// The Lock Screen weather widget's place and last reading (weather-condition.js
+    /// widgetWeatherPayload). Not tied to a view.
+    @discardableResult
+    static func saveWeather(json: String) -> OSStatus { write("weather", Data(json.utf8)) }
+
+    static func loadWeather() -> Data? { read("weather") }
+
     static func clearAll() {
+        SecItemDelete(query("weather") as CFDictionary)
         for view in views { SecItemDelete(query("snapshot-\(view)") as CFDictionary) }
         SecItemDelete(query(lastViewAccount) as CFDictionary)
     }

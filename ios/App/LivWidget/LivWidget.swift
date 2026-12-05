@@ -650,10 +650,232 @@ struct LivLogoWidget: Widget {
     }
 }
 
+// MARK: - Lock Screen weather (Luke, 2026-12-05)
+
+// A Lock Screen circle the size of the sailboat: the condition's symbol over the
+// temperature. The place is the one Liv's dock ticker uses (the app writes it,
+// with its latest reading, through LivWidgetPlugin.setWeather). Between app
+// visits the widget asks the National Weather Service itself (the same source as
+// Liv's Weather page; no key, nothing through Liv's servers), about every 30
+// minutes. A tap opens Liv's Weather page.
+
+struct StoredWeather: Codable {
+    let v: Int
+    let lat: Double
+    let lon: Double
+    let place: String
+    let tempF: Int?
+    let cond: String?
+    let day: Bool
+    let text: String
+    let at: String
+}
+
+struct WeatherReading {
+    let tempF: Int?
+    let cond: String?
+    let day: Bool
+    let at: Date
+}
+
+struct WeatherEntry: TimelineEntry {
+    let date: Date
+    let reading: WeatherReading?
+    let hasPlace: Bool
+}
+
+enum NWS {
+    static let base = "https://api.weather.gov"
+    static let userAgent = "LDE Personal App (https://effervescent-malabi-e0af55.netlify.app)"
+
+    static func get(_ url: String) async throws -> [String: Any] {
+        guard let u = URL(string: url) else { throw URLError(.badURL) }
+        var req = URLRequest(url: u, timeoutInterval: 8)
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue("application/geo+json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw URLError(.badServerResponse) }
+        return obj
+    }
+
+    /// Same tokens as weather-condition.js ICON_MAP (api.weather.gov/icons):
+    /// .../icons/land/{day|night}/{cond}[,{pop}][/{cond2}...]
+    static func condition(fromIcon icon: String?) -> (cond: String?, day: Bool?) {
+        guard let icon, let path = URL(string: icon)?.path else { return (nil, nil) }
+        let parts = path.split(separator: "/").map(String.init)
+        guard let i = parts.firstIndex(of: "land"), i + 2 < parts.count else { return (nil, nil) }
+        let day = parts[i + 1] == "day"
+        let map: [String: String] = [
+            "skc": "clear", "few": "clear", "sct": "partly-cloudy", "bkn": "cloudy", "ovc": "overcast",
+            "wind_skc": "wind", "wind_few": "wind", "wind_sct": "wind", "wind_bkn": "wind", "wind_ovc": "wind",
+            "rain": "rain", "rain_showers": "rain", "rain_showers_hi": "rain",
+            "tsra": "thunderstorm", "tsra_sct": "thunderstorm", "tsra_hi": "thunderstorm",
+            "snow": "snow", "blizzard": "heavy-snow",
+            "rain_snow": "sleet", "rain_sleet": "sleet", "snow_sleet": "sleet", "sleet": "sleet",
+            "fzra": "sleet", "rain_fzra": "sleet", "snow_fzra": "sleet",
+            "fog": "fog", "haze": "haze", "smoke": "haze", "dust": "haze",
+            "hot": "clear", "cold": "clear",
+            "tornado": "thunderstorm", "hurricane": "thunderstorm", "tropical_storm": "thunderstorm"
+        ]
+        // The more serious of up to two conditions, as the app does.
+        let order = ["clear", "partly-cloudy", "cloudy", "overcast", "haze", "fog", "wind",
+                     "rain", "sleet", "snow", "heavy-rain", "heavy-snow", "thunderstorm"]
+        var best: String?
+        for token in parts[(i + 2)...] {
+            let name = String(token.split(separator: ",").first ?? "")
+            guard let c = map[name] else { continue }
+            if let b = best, (order.firstIndex(of: b) ?? 0) >= (order.firstIndex(of: c) ?? 0) { continue }
+            best = c
+        }
+        return (best, day)
+    }
+
+    /// The nearest station's latest observation, else the hourly forecast's first hour.
+    static func reading(lat: Double, lon: Double) async throws -> WeatherReading {
+        let point = try await get("\(base)/points/\(String(format: "%.4f", lat)),\(String(format: "%.4f", lon))")
+        let props = point["properties"] as? [String: Any] ?? [:]
+        if let stationsUrl = props["observationStations"] as? String,
+           let stations = try? await get(stationsUrl),
+           let features = stations["features"] as? [[String: Any]] {
+            for feature in features.prefix(3) {
+                guard let id = (feature["properties"] as? [String: Any])?["stationIdentifier"] as? String,
+                      let obs = try? await get("\(base)/stations/\(id)/observations/latest"),
+                      let op = obs["properties"] as? [String: Any],
+                      let celsius = (op["temperature"] as? [String: Any])?["value"] as? Double else { continue }
+                let c = condition(fromIcon: op["icon"] as? String)
+                // An observation over 2 hours old isn't "now"; try the forecast.
+                let stamp = (op["timestamp"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) } ?? Date()
+                if Date().timeIntervalSince(stamp) > 2 * 3600 { break }
+                return WeatherReading(tempF: Int((celsius * 9 / 5 + 32).rounded()), cond: c.cond, day: c.day ?? true, at: stamp)
+            }
+        }
+        guard let hourlyUrl = props["forecastHourly"] as? String else { throw URLError(.cannotParseResponse) }
+        let hourly = try await get(hourlyUrl)
+        guard let first = ((hourly["properties"] as? [String: Any])?["periods"] as? [[String: Any]])?.first else {
+            throw URLError(.cannotParseResponse)
+        }
+        let c = condition(fromIcon: first["icon"] as? String)
+        let temp = (first["temperature"] as? NSNumber)?.intValue
+        return WeatherReading(tempF: temp, cond: c.cond, day: (first["isDaytime"] as? Bool) ?? c.day ?? true, at: Date())
+    }
+}
+
+struct WeatherProvider: TimelineProvider {
+    private func stored() -> StoredWeather? {
+        guard let data = WidgetSnapshotStore.loadWeather(),
+              let w = try? JSONDecoder().decode(StoredWeather.self, from: data), w.v == 1 else { return nil }
+        return w
+    }
+
+    private func storedReading(_ w: StoredWeather) -> WeatherReading {
+        let at = ISO8601DateFormatter.withFractions.date(from: w.at) ?? ISO8601DateFormatter().date(from: w.at) ?? .distantPast
+        return WeatherReading(tempF: w.tempF, cond: w.cond, day: w.day, at: at)
+    }
+
+    func placeholder(in context: Context) -> WeatherEntry {
+        WeatherEntry(date: Date(), reading: WeatherReading(tempF: 32, cond: "partly-cloudy", day: true, at: Date()), hasPlace: true)
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (WeatherEntry) -> Void) {
+        guard let w = stored() else { completion(placeholder(in: context)); return }
+        completion(WeatherEntry(date: Date(), reading: storedReading(w), hasPlace: true))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<WeatherEntry>) -> Void) {
+        let next = Date().addingTimeInterval(30 * 60)
+        guard let w = stored() else {
+            completion(Timeline(entries: [WeatherEntry(date: Date(), reading: nil, hasPlace: false)], policy: .after(next)))
+            return
+        }
+        let saved = storedReading(w)
+        // The app's reading is fresh enough: no network.
+        if Date().timeIntervalSince(saved.at) < 20 * 60 {
+            completion(Timeline(entries: [WeatherEntry(date: Date(), reading: saved, hasPlace: true)], policy: .after(next)))
+            return
+        }
+        Task {
+            var reading = saved
+            if let fresh = try? await NWS.reading(lat: w.lat, lon: w.lon) { reading = fresh }
+            // A reading more than 3 hours old says nothing about now.
+            let shown: WeatherReading? = Date().timeIntervalSince(reading.at) < 3 * 3600 ? reading : nil
+            completion(Timeline(entries: [WeatherEntry(date: Date(), reading: shown, hasPlace: true)], policy: .after(next)))
+        }
+    }
+}
+
+extension ISO8601DateFormatter {
+    static let withFractions: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+}
+
+enum WeatherSymbol {
+    static func name(_ cond: String?, day: Bool) -> String {
+        switch cond {
+        case "clear": return day ? "sun.max.fill" : "moon.stars.fill"
+        case "partly-cloudy": return day ? "cloud.sun.fill" : "cloud.moon.fill"
+        case "cloudy", "overcast": return "cloud.fill"
+        case "rain": return "cloud.rain.fill"
+        case "heavy-rain": return "cloud.heavyrain.fill"
+        case "thunderstorm": return "cloud.bolt.rain.fill"
+        case "snow", "heavy-snow": return "cloud.snow.fill"
+        case "sleet": return "cloud.sleet.fill"
+        case "fog": return "cloud.fog.fill"
+        case "haze": return day ? "sun.haze.fill" : "moon.haze.fill"
+        case "wind": return "wind"
+        default: return "thermometer.medium"
+        }
+    }
+}
+
+struct LivWeatherView: View {
+    let entry: WeatherEntry
+
+    var body: some View {
+        VStack(spacing: 1) {
+            if let r = entry.reading {
+                Image(systemName: WeatherSymbol.name(r.cond, day: r.day))
+                    .font(.system(size: 20, weight: .medium))
+                    .symbolRenderingMode(.hierarchical)
+                    .widgetAccentable()
+                Text(r.tempF.map { "\($0)°" } ?? "—")
+                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .minimumScaleFactor(0.7)
+            } else {
+                Image(systemName: "cloud.sun")
+                    .font(.system(size: 20, weight: .medium))
+                    .widgetAccentable()
+                Text(entry.hasPlace ? "—" : "Open")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+        }
+        .unredacted()
+        .widgetURL(URL(string: "liv-widget://weather"))
+    }
+}
+
+struct LivWeatherWidget: Widget {
+    let kind = "LivWeather"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: WeatherProvider()) { entry in
+            LivWeatherView(entry: entry)
+                .containerBackground(for: .widget) { Color.clear }
+        }
+        .configurationDisplayName("Liv Weather")
+        .description("The temperature and sky where Liv's weather is set.")
+        .supportedFamilies([.accessoryCircular])
+    }
+}
+
 @main
 struct LivWidgetBundle: WidgetBundle {
     var body: some Widget {
         LivCalendarWidget()
         LivLogoWidget()
+        LivWeatherWidget()
     }
 }

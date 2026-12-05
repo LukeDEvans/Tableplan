@@ -232,6 +232,7 @@ inline. Long-press → Edit Widget picks the view (Personal / Household / Busine
   or `takePendingOpen()` → app.js `openFromWidget` switches view, opens the Calendar on
   that day and, for an event the Calendar edits, the event.
 - **Lock Screen sailboat (Luke, 2026-12-04):** a second widget in the same extension, `LivLogo` (accessory circular only): the sailboat as a vector shape (`LivLogoShape`, traced from `home-logo.png` with the strokes thickened; an image showed as a blank square on the Lock Screen) and `liv-widget://home`, which opens the landing page. No data, never refreshes.
+- **Lock Screen weather (Luke, 2026-12-05):** `LivWeather` (accessory circular, the sailboat's size): the condition's SF Symbol over the temperature; a tap opens the Weather page (`liv-widget://weather`). The place and latest reading come from the dock ticker (`weather-ui.js` → `widgetWeatherPayload` → plugin `setWeather` → keychain `weather`). When that reading is over 20 minutes old the widget asks NWS directly (points → nearest station's latest observation, else the first hourly period; no key, no Netlify/Supabase), about every 30 minutes; nothing older than 3 hours is shown.
 - **Refresh:** iOS decides; the timeline also redraws at each event's start and end and
   at midnight, so "next up" moves along without the app.
 

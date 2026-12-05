@@ -247,6 +247,7 @@ export function nativeShareToken() {
 
 // Calendar widget (LivWidget plugin — the keychain group the widget extension
 // shares): set({ view, json }) stores one view's snapshot and redraws the widget,
+// setWeather({ json }) the Lock Screen weather widget's place and reading,
 // clearAll() empties them (sign-out), takePendingOpen() → { url } for a widget tap
 // that launched the app, and a "widgetOpen" event ({ url }) for taps while it runs.
 // null in a browser/PWA or an app build from before the widget existed.

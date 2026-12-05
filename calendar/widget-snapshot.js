@@ -106,6 +106,8 @@ export function parseWidgetUrl(url) {
     if (u.protocol !== "liv-widget:") return null;
     // The Lock Screen sailboat (Luke, 2026-12-04): liv-widget://home → the landing page.
     if (u.hostname === "home") return { home: true, view: "", date: "", event: "" };
+    // The Lock Screen weather (2026-12-05): liv-widget://weather → the Weather page.
+    if (u.hostname === "weather") return { weather: true, view: "", date: "", event: "" };
     const date = u.searchParams.get("date") || "";
     return {
       view: u.searchParams.get("view") || "",
