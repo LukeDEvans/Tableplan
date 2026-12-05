@@ -39,10 +39,14 @@ export const P = Object.freeze({
   deductionLimitStart: { mfs: 122200, other: 244400 },
   // 290.0122 / 290.0123: deductions over the start are cut by the lesser of 3% of AGI
   // over the start (+ another 10% of AGI over the second amount) or 80% of the
-  // deduction; over $1,000,000, by 80%. The second amount for 2026 isn't in Liv's
-  // sources yet — $304,970 (2023) indexed like the start ($220,650 → $244,400) gives
-  // $337,800 (to confirm).
+  // deduction; over $1,107,750 (any status), by 80% (2026 M1 instructions, Worksheets A
+  // and B: 3% of AGI between $244,400 and $337,800, plus 10% above $337,800; half the
+  // first two amounts separately).
   deductionLimitSecond: { mfs: 168900, other: 337800 },
+  deductionLimitTop: 1107750,
+  // M1M line 13, for people who don't itemize on M1SA: 50% of gifts over 1% of AGI
+  // plus $500.
+  charitySubtraction: { floor: 500, rate: 0.5 },
   // M1SA (290.0122): medical over 10% of AGI; real estate + personal property taxes up
   // to $10,000 ($5,000 separately), no state income or sales tax; mortgage interest as
   // federal; charity over 1% of AGI (from 2026).
@@ -245,9 +249,10 @@ export const dictionary = {
       const key = isJoint(status) ? "mfj" : status === "mfs" ? "mfs" : "other";
       const S = P.socialSecurity;
       const over = clamp0(g("agi") - S.simplified[key]);
-      const steps = Math.ceil(over / (status === "mfs" ? S.step.mfs : S.step.other));
+      const steps = Math.min(10, Math.ceil(over / (status === "mfs" ? S.step.mfs : S.step.other)));
       const simplified = clamp0(taxable * (1 - 0.1 * steps));
-      const provisional = g("agi") - taxable + clamp0(f.taxExemptInterest) + benefits / 2;
+      // Worksheet for line 14 steps 9–19: AGI with the student loan deduction added back.
+      const provisional = g("agi") + clamp0(f.studentLoanDeduction) - taxable + clamp0(f.taxExemptInterest) + benefits / 2;
       const alternate = clamp0(Math.min(taxable, S.alternateMax[key]) - 0.2 * clamp0(provisional - S.alternateStart[key]));
       return dollars(Math.max(simplified, alternate));
     },
@@ -271,7 +276,18 @@ export const dictionary = {
     },
   },
   k12Credit: { compute: (g) => g("k12").credit },
-  subtractions: { compute: (g) => round2(g("subtraction529") + clamp0(g("usBondInterest")) + g("k12").subtraction + g("socialSecuritySubtraction")) }, // M1M → M1 line 6
+  charitySubtraction: {                                                                     // M1M line 13
+    compute: (g) => {
+      const it = g("fromFederal").itemized || {};
+      const gifts = clamp0(it.charityCash) + clamp0(it.charityNonCash);
+      if (gifts <= P.charitySubtraction.floor) return 0;
+      return dollars(P.charitySubtraction.rate * clamp0(gifts - 0.01 * clamp0(g("agi")) - P.charitySubtraction.floor));
+    },
+  },
+  // The charity subtraction only applies without M1SA — taken from the standard-deduction
+  // side so the itemizing choice doesn't loop on itself.
+  subtractionsBeforeCharity: { compute: (g) => round2(g("subtraction529") + clamp0(g("usBondInterest")) + g("k12").subtraction + g("socialSecuritySubtraction")) },
+  subtractions: { compute: (g) => round2(g("subtractionsBeforeCharity") + (g("mnItemizing") ? 0 : g("charitySubtraction"))) }, // M1M → M1 line 6
   standardDeduction: {
     compute: (g) => {
       const status = g("filingStatus");
@@ -309,10 +325,10 @@ export const dictionary = {
     compute: (g) => (limited) => {
       const status = g("filingStatus");
       const agi = g("agi");
-      if (agi > (status === "mfs" ? 500000 : 1000000)) return 0.8 * limited;
+      if (agi > P.deductionLimitTop) return 0.8 * limited;
       const start = status === "mfs" ? P.deductionLimitStart.mfs : P.deductionLimitStart.other;
       const second = status === "mfs" ? P.deductionLimitSecond.mfs : P.deductionLimitSecond.other;
-      const cut = 0.03 * clamp0(agi - start) + 0.10 * clamp0(agi - second);
+      const cut = 0.03 * Math.min(clamp0(agi - start), second - start) + 0.10 * clamp0(agi - second);
       return Math.min(cut, 0.8 * limited);
     },
   },
@@ -325,7 +341,7 @@ export const dictionary = {
   },
   standardAfterLimit: { compute: (g) => round2(g("standardDeduction") - g("deductionCut")(g("standardDeduction"))) },
   // Minnesota may itemize whether or not the federal return did.
-  mnItemizing: { compute: (g) => g("itemizedDeductions") > g("standardAfterLimit") },
+  mnItemizing: { compute: (g) => g("itemizedDeductions") > g("standardAfterLimit") + g("charitySubtraction") },
   deduction: { compute: (g) => (g("mnItemizing") ? g("itemizedDeductions") : g("standardAfterLimit")) },                      // M1 line 4
   taxableIncome: { compute: (g) => round2(clamp0(g("agi") - g("subtractions") - g("deduction") - g("exemptions"))) }, // M1 line 9
   dependentCareCredit: {                                                                    // M1CD (refundable)
@@ -446,7 +462,6 @@ export const dictionary = {
       const f = g("fromFederal");
       const agi = g("agi");
       const out = Object.entries(g("mnUnsupported") || {}).filter(([, v]) => v).map(([k]) => k);
-      if (!g("mnItemizing") && f.charityCash > 500) out.push("mnCharitableSubtraction");
       if (g("residencyRatio") < 1) out.push("mnPartYear");
       if ((f.federalAmt || 0) > 0 || (f.isoSpread || 0) > 0) out.push("mnAmt");
       return out;
