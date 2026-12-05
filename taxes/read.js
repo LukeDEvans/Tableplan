@@ -11,7 +11,7 @@
 // Used by the client (prompt-free: parse + merge) and bundled into
 // supabase/functions/tax-read (prompt + parse) — keep it dependency-free.
 
-export const READ_KINDS = Object.freeze(["W-2", "1099-INT", "1099-DIV", "1099-composite", "1099-B", "1099-R", "5498", "1098", "MN-CRP", "MN-PTR", "return"]);
+export const READ_KINDS = Object.freeze(["W-2", "1099-INT", "1099-DIV", "1099-composite", "1099-B", "1099-R", "5498", "1098", "1098-T", "1098-E", "MN-CRP", "MN-PTR", "return"]);
 
 // Form 8949 boxes: A/B/C short-term (basis reported / not reported / no 1099-B),
 // D/E/F long-term likewise. Most brokers' 1099-B summaries group sales this way.
@@ -28,6 +28,8 @@ const FORM_FIELDS = {
   "1099-R": `{"payer": "...", "recipientName": "...", "gross": 0, "taxable": 0, "taxableNotDetermined": false, "withheld": 0, "distributionCode": "7", "iraSepSimple": false, "stateWithheld": 0, "state": "MN"}  (gross = box 1, taxable = box 2a, taxableNotDetermined = box 2b first checkbox, withheld = box 4, distributionCode = box 7 code(s), iraSepSimple = the IRA/SEP/SIMPLE box, stateWithheld = box 14, state = box 15)`,
   "5498": `{"trustee": "...", "participantName": "...", "iraContributions": 0, "rothContributions": 0, "rolloverContributions": 0, "rothConversion": 0, "taxYear": 2026}  (iraContributions = box 1, rolloverContributions = box 2, rothConversion = box 3, rothContributions = box 10; taxYear = the year the contributions are for)`,
   "1098": `{"lender": "...", "borrowerName": "...", "mortgageInterest": 0, "balance": 0, "points": 0, "realEstateTax": 0}  (mortgageInterest = box 1, balance = box 2 outstanding principal, points = box 6, realEstateTax = box 10 when it says property tax; else 0)`,
+  "1098-T": `{"school": "...", "studentName": "...", "paymentsReceived": 0, "scholarships": 0, "atLeastHalfTime": true, "graduate": false}  (paymentsReceived = box 1, scholarships = box 5, atLeastHalfTime = box 8 checked, graduate = box 9 checked)`,
+  "1098-E": `{"lender": "...", "borrowerName": "...", "interest": 0}  (interest = box 1 student loan interest received by lender)`,
   "MN-CRP": `{"landlord": "...", "renterName": "...", "rentYear": 2026, "rentPaid": 0, "lineA": 0}  (Minnesota Certificate of Rent Paid: rentPaid = line 3, the rent paid for occupancy; lineA = line A if filled in, else 0)`,
   "MN-PTR": `{"payableYear": 2027, "propertyTax": 0, "priorYearTax": 0}  (Minnesota Statement of Property Taxes Payable: payableYear = the year the taxes are payable; propertyTax = line 1, property tax to use for your homestead credit refund, for that year; priorYearTax = the same line for the previous year's column if shown, else 0)`,
   "return": `{"taxYear": 2025, "filingStatus": "mfj|mfs|single|hoh|qss", "taxpayerFirstName": "...", "spouseFirstName": "..." or null, "dependents": [{"firstName": "...", "relationship": "...", "childTaxCredit": true}], "employers": ["..."], "payers": [{"form": "1099-INT|1099-DIV|1099-R|1099-B|SSA-1099", "name": "..."}], "lines": {"wages": 0, "taxableInterest": 0, "ordinaryDividends": 0, "qualifiedDividends": 0, "capitalGain": 0, "agi": 0, "deduction": 0, "itemized": false, "taxableIncome": 0, "totalTax": 0, "withholding": 0, "refund": 0, "owed": 0}, "itemizedDetail": {"mortgageInterest": 0, "realEstateTax": 0, "charity": 0, "medical": 0} or null, "minnesota": {"taxableIncome": 0, "tax": 0, "subtraction529": 0, "refund": 0, "owed": 0} or null, "estimatedPayments": 0, "appliedToNextYear": 0, "capitalLossCarryover": {"shortTerm": 0, "longTerm": 0}}  (capitalLossCarryover = the Capital Loss Carryover Worksheet's amounts carried to next year, as positive numbers; 0 when there's none)`,
@@ -103,6 +105,10 @@ export function parseReading(kind, reply) {
     reading = { trustee: text(r.trustee), participantName: text(r.participantName), iraContributions: money(r.iraContributions), rothContributions: money(r.rothContributions), rolloverContributions: money(r.rolloverContributions), rothConversion: money(r.rothConversion), taxYear: Number.isInteger(y) ? y : null };
   } else if (kind === "1098") {
     reading = { lender: text(r.lender), borrowerName: text(r.borrowerName), mortgageInterest: money(r.mortgageInterest), balance: money(r.balance), points: money(r.points), realEstateTax: money(r.realEstateTax) };
+  } else if (kind === "1098-T") {
+    reading = { school: text(r.school), studentName: text(r.studentName), paymentsReceived: money(r.paymentsReceived), scholarships: money(r.scholarships), atLeastHalfTime: Boolean(r.atLeastHalfTime), graduate: Boolean(r.graduate) };
+  } else if (kind === "1098-E") {
+    reading = { lender: text(r.lender), borrowerName: text(r.borrowerName), interest: money(r.interest) };
   } else if (kind === "MN-CRP") {
     const y = Number(r.rentYear);
     reading = { landlord: text(r.landlord), renterName: text(r.renterName), rentYear: Number.isInteger(y) ? y : null, rentPaid: money(r.rentPaid), lineA: money(r.lineA) };
@@ -170,6 +176,17 @@ export function readingToFacts(facts = {}, kind, { reading, confidence }, { docI
     upsert("retirement", { owner: ownerFor(reading.recipientName, f), payer: reading.payer, gross: reading.gross, taxable: reading.taxable, taxableNotDetermined: reading.taxableNotDetermined, withheld: reading.withheld, code: reading.distributionCode, ira: reading.iraSepSimple, stateWithheld: reading.state && reading.state !== "MN" ? 0 : reading.stateWithheld });
   } else if (kind === "5498") {
     upsert("iraAccounts", { owner: ownerFor(reading.participantName, f), trustee: reading.trustee, traditional: reading.iraContributions, roth: reading.rothContributions, rollover: reading.rolloverContributions, conversion: reading.rothConversion, forYear: reading.taxYear });
+  } else if (kind === "1098-T") {
+    // The student may be a dependent; the AOTC guess (undergraduate, at least half-time)
+    // shows on the card to check.
+    const first = String(reading.studentName || "").trim().toLowerCase().split(/\s+/)[0];
+    const dep = (f.dependents || []).find((d) => d.name && String(d.name).trim().toLowerCase().split(/\s+/)[0] === first);
+    upsert("students", { who: dep ? `dep:${dep.name}` : ownerFor(reading.studentName, f), school: reading.school, expenses: reading.paymentsReceived, scholarships: reading.scholarships, aotc: reading.atLeastHalfTime && !reading.graduate });
+  } else if (kind === "1098-E") {
+    // Interest from every lender adds up; one entry per Document file.
+    const loans = { ...(f.loans1098E || {}), [docId || `e-${Object.keys(f.loans1098E || {}).length}`]: { lender: reading.lender, interest: reading.interest, ...mark } };
+    f.loans1098E = loans;
+    if (!f.adjustments?.studentLoanTyped) f.adjustments = { ...(f.adjustments || {}), studentLoanInterest: Math.round(Object.values(loans).reduce((t, l) => t + (Number(l.interest) || 0), 0) * 100) / 100 };
   } else if (kind === "MN-CRP") {
     // Several CRPs in a year (a move) add up; one per Document file.
     const crps = { ...(f.crps || {}), [docId || `crp-${Object.keys(f.crps || {}).length}`]: { landlord: reading.landlord, rentPaid: reading.rentPaid, lineA: reading.lineA, ...mark } };

@@ -148,3 +148,17 @@ describe("investments", () => {
     expect(pastReturnToFacts({}, ret).capitalLossCarryover).toMatchObject({ shortTerm: 1200, longTerm: 0, fromReturn: true });
   });
 });
+
+describe("1098-T and 1098-E", () => {
+  it("a dependent's tuition statement becomes a student; 1098-Es add up", () => {
+    const t = parseReading("1098-T", JSON.stringify({ reading: { school: "U of M", studentName: "Ann Evans", paymentsReceived: 6000, scholarships: 1000, atLeastHalfTime: true, graduate: false }, confidence: 0.9 }));
+    let f = readingToFacts({ dependents: [{ name: "Ann" }] }, "1098-T", t, { docId: "t1" });
+    expect(f.students[0]).toMatchObject({ who: "dep:Ann", expenses: 6000, scholarships: 1000, aotc: true });
+    const e1 = parseReading("1098-E", JSON.stringify({ reading: { lender: "A", interest: 800 }, confidence: 0.9 }));
+    const e2 = parseReading("1098-E", JSON.stringify({ reading: { lender: "B", interest: 450.5 }, confidence: 0.9 }));
+    f = readingToFacts(readingToFacts(f, "1098-E", e1, { docId: "e1" }), "1098-E", e2, { docId: "e2" });
+    expect(f.adjustments.studentLoanInterest).toBe(1250.5);
+    f = readingToFacts(f, "1098-E", e1, { docId: "e1" });
+    expect(f.adjustments.studentLoanInterest).toBe(1250.5);
+  });
+});

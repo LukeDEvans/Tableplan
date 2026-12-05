@@ -16,7 +16,7 @@
 // reported apart from the M1's refund.
 // Flagged in `notCovered` when they apply (never silently zero): Social Security
 // subtraction, Minnesota itemized deductions, deduction / exemption limits at high
-// income, dependent care credit, K-12 credit, charitable
+// income, dependent care credit, charitable
 // subtraction for non-itemizers.
 
 import { clamp0, round2, dollars, bracketTax } from "../engine.js";
@@ -47,6 +47,11 @@ export const P = Object.freeze({
   // (EITC-qualifying children 18 or older). Needs federal EITC eligibility (a childless
   // claimant may be 19–64). Phased out together with the child credit (12%), or at 9%
   // for older children alone when no child credit applies.
+  // 290.0674 K-12 education credit: 75% of education expenses (not private school
+  // tuition), up to $1,500 per K-12 child, reduced $1 ($2 with two or more children) per
+  // $4 of income over $77,550 (2026). 290.0132 subd. 4 subtraction: expenses the credit
+  // didn't use, up to $1,625 per child in K–6 and $2,500 in 7–12 (tuition counts here).
+  k12: { rate: 0.75, perChild: 1500, threshold: 77550, subtraction: { k6: 1625, "7-12": 2500 } },
   workingFamily: { rate: 0.04, earnedAmount: 9690, older: [0, 1020, 2330, 2770], olderOnlyRate: 0.09 },
   // 290.0684: subtraction up to $1,500 ($3,000 joint) OR a nonrefundable credit of
   // 50% of contributions, up to $500. The credit's maximum drops 2% of AGI over $98,410
@@ -180,6 +185,7 @@ export const dictionary = {
   mnEstimatedPayments: W({ default: 0 }),
   contributions529: W({ default: 0 }),
   usBondInterest: W({ default: 0 }),
+  k12Children: W({ default: [] }),   // [{ band: "k6"|"7-12", expenses (credit-eligible), tuition }]
   mnUnsupported: W({ default: {} }), // { workingFamilyCredit, dependentCare, k12, mnItemized }
   // Home (Luke, 2026-12-04): renters claim M1RENT on the M1; owners file M1PR apart.
   housing: W({ default: { type: "none" } }), // { type: "rent"|"own"|"none", rentPaid, crpLineA, propertyTax, priorPropertyTax, nontaxableIncome, pretaxRetirement, retirementContributions, disabled }
@@ -200,7 +206,26 @@ export const dictionary = {
   },
   subtraction529: { compute: (g) => (g("use529Credit") ? 0 : g("subtraction529Max")) },
   credit529: { compute: (g) => (g("use529Credit") ? dollars(g("credit529Possible")) : 0) },
-  subtractions: { compute: (g) => round2(g("subtraction529") + clamp0(g("usBondInterest"))) }, // M1M → M1 line 6
+  // Schedule M1ED: the credit first, then the subtraction for what's left.
+  k12: {
+    compute: (g) => {
+      const kids = g("k12Children").filter((k) => k && (k.band === "k6" || k.band === "7-12"));
+      if (!kids.length) return { credit: 0, subtraction: 0 };
+      const K = P.k12;
+      const over = clamp0(g("agi") - K.threshold);
+      const max = clamp0(K.perChild * kids.length - (kids.length === 1 ? 1 : 2) * Math.floor(over / 4));
+      let room = max; let credit = 0; let subtraction = 0;
+      for (const k of kids) {
+        const exp = clamp0(k.expenses);
+        const c = Math.min(K.rate * exp, room);
+        room -= c; credit += c;
+        subtraction += Math.min(clamp0(exp - c / K.rate) + clamp0(k.tuition), K.subtraction[k.band]);
+      }
+      return { credit: dollars(credit), subtraction: dollars(subtraction) };
+    },
+  },
+  k12Credit: { compute: (g) => g("k12").credit },
+  subtractions: { compute: (g) => round2(g("subtraction529") + clamp0(g("usBondInterest")) + g("k12").subtraction) }, // M1M → M1 line 6
   standardDeduction: {
     compute: (g) => {
       const status = g("filingStatus");
@@ -294,7 +319,7 @@ export const dictionary = {
     },
   },
   totalTax: { compute: (g) => round2(g("tax") - g("nonrefundableCredits")) },             // M1 line 17-ish
-  payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("childAndWorkingFamily").total + g("rentersCredit")) },
+  payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("childAndWorkingFamily").total + g("rentersCredit") + g("k12Credit")) },
   refund: { compute: (g) => round2(clamp0(g("payments") - g("totalTax"))) },
   owed: { compute: (g) => round2(clamp0(g("totalTax") - g("payments"))) },
 
@@ -314,4 +339,4 @@ export const dictionary = {
   },
 };
 
-export const LINES = Object.freeze({ "1": "agi", "6": "subtractions", "9": "taxableIncome", "10": "tax", "M1C-1": "marriageCredit", "M1C-7": "credit529", "M1REF-4": "rentersCredit", "M1CWFC": "childAndWorkingFamily", "refund": "refund", "owed": "owed", "M1PR-17": "homesteadRefund", "M1PR-SR": "homesteadSpecialRefund" });
+export const LINES = Object.freeze({ "1": "agi", "6": "subtractions", "9": "taxableIncome", "10": "tax", "M1C-1": "marriageCredit", "M1C-7": "credit529", "M1REF-4": "rentersCredit", "M1CWFC": "childAndWorkingFamily", "M1ED": "k12Credit", "refund": "refund", "owed": "owed", "M1PR-17": "homesteadRefund", "M1PR-SR": "homesteadSpecialRefund" });
