@@ -157,6 +157,8 @@ async function run(browser, { width, height, dark }) {
   await add("farms.0.workers"); await type("farms.0.workers.0.name", "Sam"); await type("farms.0.workers.0.wages", 3000);
   check(/Form 943 for Home place: wages \$3,000; Social Security and Medicare \$230/.test(await page.textContent(".tax-farm-sum")), "farm worker's payroll taxes shown");
   check(Boolean(await page.$('[data-tax-path="assets.0.activity"] option[value="farm:0"]')), "the farm can own equipment");
+  await type("farmAveraging.y2023", 20000); await type("farmAveraging.y2024", 20000); await type("farmAveraging.y2025", 20000);
+  check(/Farm income averaging/.test(await page.textContent(".tax-farm-sum")), "farm income averaging is worked out once the base years are in");
   await ev("household");
   await add("householdEmployees"); await type("householdEmployees.0.name", "Nanny"); await type("householdEmployees.0.wages", 20000);
   check(/Schedule H: Social Security and Medicare \$3,060/.test(await page.textContent(".tax-hh-sum")), "nanny taxes on Schedule H shown");

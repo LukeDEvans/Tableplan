@@ -24,7 +24,8 @@
 // dependent's own return.
 
 import { bracketTax, taxTableIncome, sum, clamp0, dollars, round2 } from "../engine.js";
-import { depreciationFor, salesSummary } from "../depreciation.js";
+import { depreciationFor, salesSummary, ubiaFor } from "../depreciation.js";
+import { bestElection } from "../schedule-j.js";
 
 export const TAX_YEAR = 2026;
 
@@ -96,8 +97,11 @@ export const P = Object.freeze({
   //  half the SE tax, $72,000 cap; elective deferrals $24,500 (+$8,000 at 50+) less
   //  deferrals at other jobs.
   //  QBI (Rev. Proc. 2025-32 §4.26; OBBBA): 20% of QBI, at most 20% of taxable income
-  //  less net capital gain; at least $400 with $1,000+ of QBI; above $201,750 /
-  //  $403,500 the wage and specified-service limits start — flagged, not figured.
+  //  less net capital gain; at least $400 with $1,000+ of QBI. Above $201,750 /
+  //  $403,500 (Form 8995-A) each business's 20% is limited to the larger of 50% of the
+  //  W-2 wages it paid or 25% of wages + 2.5% of its qualified property (UBIA), and a
+  //  specified service business (health, law, consulting, finance…) is phased out —
+  //  over the next $75,000 / $150,000 (OBBBA §70105, from 2026; was $50k / $100k).
   // Form 8962 (Rev. Proc. 2025-25; the 2021–2025 enhancement ended): household income
   // as % of the 2025 poverty line ($15,650 + $5,500 a person, 48 states), the share of
   // income expected toward the benchmark plan, nothing over 400%, and no cap on paying
@@ -161,7 +165,7 @@ export const P = Object.freeze({
     // §195 start-up costs: up to $5,000 deducted the year the business opens (less any
     // costs over $50,000), the rest over 180 months from the month it opens.
     startup: { first: 5000, ceiling: 50000, months: 180 },
-    qbiRate: 0.20, qbiMinimum: 400, qbiMinimumFloor: 1000, qbiThreshold: { mfj: 403500, other: 201750, mfs: 201775 },
+    qbiRate: 0.20, qbiMinimum: 400, qbiMinimumFloor: 1000, qbiThreshold: { mfj: 403500, other: 201750, mfs: 201775 }, qbiRange: { mfj: 150000, other: 75000 },
   },
   // Form 8889 (Rev. Proc. 2025-19): $4,400 self-only / $8,750 family, +$1,000 at 55+.
   // Spouses who both have family coverage share one family limit (split evenly here).
@@ -306,6 +310,8 @@ export const dictionary = {
   // Schedule H: [{ name, wages (cash), withheld (federal income tax withheld), exempt
   // ("spouse" | "child" | "parent" | "under18") }]; householdFutaQuarter: $1,000+ in a quarter.
   householdEmployees: W({ default: [] }),
+  // Schedule J: { base: { 2023: taxable income, 2024: …, 2025: … } } from those returns.
+  farmAveraging: W({ default: null }),
   householdFutaQuarter: W({ default: null }),
   // Things a business, farm or rental depreciates (taxes/depreciation.js has the shape).
   assets: W({ default: [] }),
@@ -365,7 +371,16 @@ export const dictionary = {
       const out = {};
       for (const o of ["taxpayer", "spouse"]) {
         const b = g("iraBasis")?.[o] || {};
-        const nondeductible = sum(g("iraContributions").filter((c) => (c.owner || "taxpayer") === o), (c) => c.nondeductible);
+        // After-tax contributions this year: marked ones, plus ones that can't be deductible
+        // whatever else happens — covered at work (or a covered spouse) with wages alone past
+        // the phase-out (checked without the IRA money itself, which the deduction depends on).
+        const status = g("filingStatus");
+        const anyCovered = g("iraContributions").some((c) => c.covered);
+        const sure = (c) => {
+          const range = c.covered ? (status === "mfj" ? P.ira.covered.mfj : status === "mfs" ? P.ira.covered.mfs : P.ira.covered.other) : anyCovered && status === "mfj" ? P.ira.spouseCovered : null;
+          return range && g("wages") >= range[1];
+        };
+        const nondeductible = sum(g("iraContributions").filter((c) => (c.owner || "taxpayer") === o), (c) => Math.max(clamp0(c.nondeductible), sure(c) ? clamp0(c.traditional) : 0));
         const basis = clamp0(b.prior) + clamp0(nondeductible);
         const dists = g("retirement").filter((r) => r.ira && (r.owner || "taxpayer") === o && !/[GH]/.test(String(r.code || "").toUpperCase()) && !/[Q]/.test(String(r.code || "").toUpperCase()));
         const taken = sum(dists, (r) => r.gross);
@@ -404,7 +419,15 @@ export const dictionary = {
   // Preferential income for the worksheet: qualified dividends + the smaller of net LTCG and net gain.
   preferentialIncome: { compute: (g) => round2(g("qualifiedDividends") + clamp0(Math.min(g("netLongTerm"), g("netShortTerm") + g("netLongTerm")))) },
   // Form 4562 for the year (and the sales for Form 4797).
-  depreciation: { compute: (g) => depreciationFor(g("assets"), g("taxYear")) },
+  // Only assets linked to a business, farm or rental on this return count (one whose
+  // business was removed waits until it's linked again).
+  depreciation: {
+    compute: (g) => {
+      const lists = { business: g("businesses"), farm: g("farms"), rental: g("rentals") };
+      const linked = g("assets").filter((a) => { const [k, i] = String(a.activity || "").split(":"); return Boolean(lists[k]?.[Number(i)]); });
+      return depreciationFor(linked, g("taxYear"));
+    },
+  },
   depreciationOf: { compute: (g) => (key) => g("depreciation").byActivity[key] || { s179: 0, other: 0 } },
   scheduleCsBefore179: {
     compute: (g) => {
@@ -615,7 +638,7 @@ export const dictionary = {
   },
   rentalNet: { compute: (g) => { const dep = g("depreciationOf"); return round2(g("rentals").reduce((t, r, i) => t + clamp0(r.rents) - clamp0(r.expenses) - dep(`rental:${i}`).other - dep(`rental:${i}`).s179, 0) - clamp0(g("passiveCarryover"))); } },
   // Form 4797: selling business, farm or rental property.
-  assetSales: { compute: (g) => salesSummary(g("depreciation").sales) },
+  assetSales: { compute: (g) => salesSummary(g("depreciation").sales, { year: g("taxYear"), lookback: (g("carryovers") || {}).section1231Losses || [] }) },
   otherGains: { compute: (g) => g("assetSales").ordinary },                                   // Sch 1 line 4
   // K-1 passive income can absorb passive losses; nonpassive K-1 income just adds.
   k1Nonpassive: { compute: (g) => round2(sum(g("k1s").filter((k) => !k.passive), (k) => (Number(k.ordinary) || 0) + (Number(k.rental) || 0) + clamp0(k.guaranteed))) },
@@ -861,14 +884,73 @@ export const dictionary = {
   schedule1A: { compute: (g) => round2(g("seniorDeduction") + g("tipsDeduction") + g("overtimeDeduction") + g("carLoanDeduction")) },                       // 13b
   taxableBeforeQbi: { compute: (g) => round2(clamp0(g("agi") - g("deduction") - g("nonItemizerCharity") - g("schedule1A"))) },
   qbi: { compute: (g) => round2(g("businessIncome") + g("farmIncome") + sum(g("k1s"), (k) => k.qbi) - g("halfSeTax") - g("seHealth") - g("seRetirement")) },
-  qbiDeduction: {                                                                           // 13a (Form 8995)
+  // Form 8995-A part by part. Each business: its QBI (profit less its share of half the
+  // SE tax, SE health insurance and SE retirement), the W-2 wages it paid, and the UBIA of
+  // its property still in its depreciable period (the later of 10 years or the recovery
+  // period). Losses (and a qualified business loss carried in) are shared out against
+  // the profitable businesses in proportion; a net loss carries forward.
+  qbiBusinesses: {
+    compute: (g) => {
+      const year = g("taxYear");
+      const ubiaOf = (key) => sum(g("assets").filter((a) => (a.activity || "business:0") === key), (a) => ubiaFor(a, year));
+      const list = [];
+      g("scheduleCs").forEach((c, i) => list.push({ key: c.key, name: c.b.name || `Business ${i + 1}`, profit: c.profit, wages: clamp0(c.b.wagesPaid), ubia: ubiaOf(c.key), sstb: Boolean(c.b.sstb), se: true }));
+      const pay = g("farmPayroll");
+      // A farm's share of income from co-op patronage (for the §199A(b)(7) patron reduction).
+      g("scheduleFs").forEach((c, i) => list.push({ key: c.key, name: c.b.name || `Farm ${i + 1}`, profit: c.profit, wages: clamp0(pay[i]?.wages), ubia: ubiaOf(c.key), sstb: false, se: true, coopShare: c.gross > 0 ? Math.min(1, clamp0(c.b.coop) / c.gross) : 0 }));
+      g("k1s").forEach((k, i) => { if (Number(k.qbi)) list.push({ key: `k1:${i}`, name: k.entity || `K-1 ${i + 1}`, profit: Number(k.qbi) || 0, wages: clamp0(k.w2Wages), ubia: clamp0(k.ubia), sstb: Boolean(k.sstb), se: false }); });
+      // Half the SE tax, SE health insurance and SE retirement come off the businesses that earn SE income.
+      const seLess = g("halfSeTax") + g("seHealth") + g("seRetirement");
+      const sePos = sum(list.filter((b) => b.se && b.profit > 0), (b) => b.profit);
+      for (const b of list) b.qbi = b.profit - (b.se && b.profit > 0 && sePos > 0 ? seLess * b.profit / sePos : 0);
+      const carriedLoss = clamp0((g("carryovers") || {}).qbiLoss);
+      const losses = sum(list.filter((b) => b.qbi < 0), (b) => -b.qbi) + carriedLoss;
+      const gains = sum(list.filter((b) => b.qbi > 0), (b) => b.qbi);
+      for (const b of list) {
+        if (b.qbi < 0) b.net = 0;
+        else b.net = gains > 0 ? b.qbi - Math.min(losses, gains) * b.qbi / gains : 0;
+        b.qbi = round2(b.qbi); b.net = round2(b.net); b.ubia = round2(b.ubia);
+      }
+      return { list, lossOut: round2(clamp0(losses - gains)) };
+    },
+  },
+  qbiDeduction: {                                                                           // 13a (Form 8995 / 8995-A)
     compute: (g) => {
       const S = P.selfEmployment;
       const q = g("qbi");
-      if (q <= 0) return 0;
-      const cap = S.qbiRate * clamp0(g("taxableBeforeQbi") - g("preferentialIncome"));
-      let d = Math.min(S.qbiRate * q, cap);
-      if (q >= S.qbiMinimumFloor) d = Math.max(d, Math.min(S.qbiMinimum, g("taxableBeforeQbi")));
+      if (q <= 0 && !g("qbiBusinesses").list.some((b) => b.net > 0) && !sum(g("farms"), (f) => clamp0(f.coopDeduction))) return 0;
+      const ti = g("taxableBeforeQbi");
+      const status = g("filingStatus");
+      const th = byStatus(S.qbiThreshold, status, "other");
+      const range = status === "mfj" || status === "qss" ? S.qbiRange.mfj : S.qbiRange.other;
+      const over = Math.min(1, clamp0(ti - th) / range);
+      let combined = 0;
+      let counted = 0;   // QBI still counted after the specified-service cut (for the $400 minimum)
+      for (const b of g("qbiBusinesses").list) {
+        if (!(b.net > 0)) continue;
+        // A specified service business only counts in part inside the range, not at all above it.
+        const share = b.sstb ? 1 - over : 1;
+        const qb = b.net * share; const w = b.wages * share; const u = b.ubia * share;
+        counted += qb;
+        const full = S.qbiRate * qb;
+        const limit = Math.max(0.5 * w, 0.25 * w + 0.025 * u);
+        let part = full;
+        if (over >= 1) part = Math.min(full, limit);
+        else if (over > 0 && full > limit) part = full - (full - limit) * over;
+        // §199A(b)(7): a co-op patron's part is cut by the lesser of 9% of the QBI from co-op
+        // payments or 50% of the wages that go with them.
+        if (b.coopShare > 0) part = Math.max(0, part - Math.min(0.09 * qb * b.coopShare, 0.5 * w * b.coopShare));
+        combined += part;
+      }
+      const cap = S.qbiRate * clamp0(ti - g("preferentialIncome"));
+      let d = Math.min(combined, cap);
+      // §199A(i) (OBBBA): at least $400 with $1,000+ of QBI from active businesses — the
+      // wage limits don't reduce it; a specified service business above the range has no QBI.
+      if (Math.min(q, counted) >= S.qbiMinimumFloor) d = Math.max(d, Math.min(S.qbiMinimum, ti));
+      // §199A(g) deduction a co-op passes through (1099-PATR box 6), within what's left of
+      // taxable income less net capital gain.
+      const passed = sum(g("farms"), (f) => clamp0(f.coopDeduction));
+      if (passed > 0) d += Math.min(passed, clamp0(ti - g("preferentialIncome") - d));
       return round2(d);
     },
   },
@@ -1022,25 +1104,39 @@ export const dictionary = {
       const savers = take(g("saversCredit"));
       const ctc = take(g("childCreditBeforeLimit"));
       const adoption = take(g("adoptionCredit").nonrefundable);
-      const amtCredit = take(g("amtCreditAllowed"));
+      // Form 8801 line 25: regular tax less the credits above, less tentative minimum tax.
+      const amtRoom = clamp0(g("incomeTax") - (ftc + care + education + savers + ctc + adoption) - g("tentativeMinimumTax"));
+      const amtCredit = take(Math.min(clamp0((g("carryovers") || {}).amtCredit), amtRoom));
       return { ftc, care, education, savers, ctc, adoption, amtCredit };
     },
   },
   educationCredit: { compute: (g) => g("creditStack").education },                          // Schedule 3 line 3
   saversCreditUsed: { compute: (g) => g("creditStack").savers },
   // Line 18: income tax plus Schedule 2 part I (excess advance premium credit).
-  taxBeforeCredits: { compute: (g) => round2(g("incomeTax") + g("amt") + g("excessAdvancePtc")) },
-  nonrefundableCredits: { compute: (g) => { const c = g("creditStack"); return round2(c.ftc + c.care + c.education + c.savers + c.ctc + c.adoption + c.amtCredit); } },
-  // Form 8801: minimum tax paid in earlier years on timing items (stock options) comes
-  // back as a credit, up to regular tax (less the foreign tax credit) over the tentative
-  // minimum tax.
-  amtCreditAllowed: {
+  // Schedule J (farm income averaging): the best election, used only when it saves. The
+  // minimum tax is figured on the regular tax without it (§55(c)(2)), so the saving comes
+  // off after the AMT comparison.
+  scheduleJ: {
     compute: (g) => {
-      const c = clamp0((g("carryovers") || {}).amtCredit);
-      if (!c) return 0;
-      return round2(Math.min(c, clamp0(g("incomeTax") - g("foreignTaxCredit") - g("tentativeMinimumTax"))));
+      const fa = g("farmAveraging");
+      const farm = g("farmIncome");   // elected farm income comes from Schedule F profit
+      if (!fa?.base || !(farm > 0)) return null;
+      const ti = g("taxableIncome"); const pref = g("preferentialIncome");
+      const max = Math.min(farm, clamp0(ti - pref));
+      const status = g("filingStatus");
+      return bestElection({
+        base: fa.base, status, year: g("taxYear"), max, normalTax: g("incomeTax"),
+        currentTax: (e) => qdcgTaxWith1250(ti - e, pref, g("assetSales").unrecaptured1250, status),
+      });
     },
   },
+  line16Tax: { compute: (g) => round2(g("incomeTax") - (g("scheduleJ")?.saving || 0)) },                                          // 16
+  taxBeforeCredits: { compute: (g) => round2(g("line16Tax") + g("amt") + g("excessAdvancePtc")) },
+  nonrefundableCredits: { compute: (g) => { const c = g("creditStack"); return round2(c.ftc + c.care + c.education + c.savers + c.ctc + c.adoption + c.amtCredit); } },
+  // Form 8801: minimum tax paid in earlier years on timing items (stock options) comes
+  // back as a credit, up to regular tax (less the other nonrefundable credits) over the tentative
+  // minimum tax.
+  amtCreditAllowed: { compute: (g) => g("creditStack").amtCredit },
   // This year's AMT from timing items becomes next year's credit (Liv credits the ISO
   // share of the AMT adjustments; SALT and other exclusion items never come back).
   amtCreditGenerated: {
@@ -1193,6 +1289,8 @@ export const dictionary = {
         amtCredit: round2(clamp0(clamp0(co.amtCredit) - used.amtCredit) + g("amtCreditGenerated")),
         foreignTax: round2(clamp0(co.foreignTax)),
         section179: g("section179").carryOut,
+        qbiLoss: g("qbiBusinesses").lossOut,
+        section1231Losses: g("assetSales").lossesLeft,
         cropInsurance: round2(sum(g("scheduleFs"), (c) => c.cropDeferred)),
         conservation: round2(sum(g("scheduleFs"), (c) => c.conservationOver)),
         iraBasis,
@@ -1209,11 +1307,8 @@ export const dictionary = {
       if (clamp0(co.foreignTax) > 0) out.push("foreignTaxCarryover");
       if (g("excessBusinessLoss") > 0) out.push("excessBusinessLoss");
       const dep = g("depreciation");
-      if (dep.midQuarterRisk) out.push("midQuarter");
       if (dep.section179OverDollarLimit > 0) out.push("section179DollarLimit");
-      if (g("assetSales").longTerm > 0) out.push("section1231Lookback");
-      if (g("farmIncome") > 25000) out.push("scheduleJ");
-      if (sum(g("farms"), (f) => clamp0(f.coop)) > 0 && g("qbiDeduction") > 0) out.push("coopQbi");
+      if (g("farmIncome") > 25000 && !g("farmAveraging")?.base) out.push("scheduleJ");
       if (g("farmIncome") < 0) out.push("farmLoss");
       const ftcLimit = P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single;
       if (clamp0(g("foreignTaxPaid")) > ftcLimit && g("foreignIncome") == null) out.push("form1116");
@@ -1222,7 +1317,6 @@ export const dictionary = {
       if (g("w2s").some((w) => (w.dependentCareBenefits || 0) > (g("filingStatus") === "mfs" ? P.dependentCare.benefitExclusion.mfs : P.dependentCare.benefitExclusion.other))) out.push("dependentCareBenefitsOverLimit");
       if (g("taxableIncome") > P.brackets.mfj[5][0] && g("itemizing")) out.push("itemizedLimit37");
       if (g("hsaForms").some((h) => h.excess > 0)) out.push("hsaExcess");
-      if ((g("businesses").length || g("k1s").some((k) => k.qbi)) && g("taxableBeforeQbi") > byStatus(P.selfEmployment.qbiThreshold, g("filingStatus"), "other")) out.push("qbiLimits");
       if (Object.values(g("selfEmploymentByPerson")).some((p) => p.retirementOver > 0)) out.push("seRetirementOver");
       if (g("businessIncome") < 0) out.push("businessLoss");
       if (g("iraContributions").some((c) => clamp0(c.traditional) > 0) && g("retirement").some((r) => r.ira) && !Object.values(g("iraBasisUse")).some((u) => u.hasBasis) && g("iraDeduction") < sum(g("iraContributions"), (c) => c.traditional)) out.push("iraNondeductibleSameYear");
@@ -1240,6 +1334,6 @@ export const LINES = Object.freeze({
   "1z": "wages", "2a": "taxExemptInterest", "2b": "taxableInterest", "3a": "qualifiedDividends", "3b": "ordinaryDividends",
   "4b": "iraTaxable", "5b": "pensionTaxable", "6a": "ssBenefits", "6b": "ssTaxable", "7": "capitalGainLine", "8": "schedule1Income",
   "9": "totalIncome", "10": "adjustmentsTotal", "11": "agi", "12": "deduction", "13a": "qbiDeduction", "13b": "schedule1A", "15": "taxableIncome",
-  "16": "incomeTax", "23": "otherTaxes", "24": "totalTax", "25d": "withholding", "27": "earnedIncomeCredit", "28": "additionalChildCredit", "29": "aotcRefundable",
+  "16": "line16Tax", "23": "otherTaxes", "24": "totalTax", "25d": "withholding", "27": "earnedIncomeCredit", "28": "additionalChildCredit", "29": "aotcRefundable",
   "33": "totalPayments", "34": "refund", "37": "owed",
 });

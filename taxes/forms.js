@@ -52,7 +52,7 @@ export function federalForms(result) {
     L("13a", "Qualified business income deduction", v("qbiDeduction")),
     L("13b", "Schedule 1-A deductions", v("schedule1A")),
     L("15", "Taxable income", v("taxableIncome"), true),
-    L("16", "Tax", v("incomeTax"), true),
+    L("16", "Tax", v("line16Tax"), true),
     L("17", "Schedule 2, line 3", num((v("amt") || 0) + (v("excessAdvancePtc") || 0))),
     L("19", "Child tax credit / credit for other dependents", num(stack.ctc)),
     L("20", "Schedule 3, line 8", num((stack.ftc || 0) + (stack.care || 0) + (stack.education || 0) + (stack.savers || 0) + (stack.adoption || 0))),
@@ -152,6 +152,13 @@ export function federalForms(result) {
     ]));
     if (pay.wages) out.push(form(`943${i ? ` (${i + 1})` : ""}`, `Form 943 — Farm employees (${c.b?.name || "farm"}, filed by the business)`, [L("2", "Wages subject to Social Security and Medicare", pay.ficaWages, true), L("employer", "Employer share", pay.employerFica, true), L("withheld", "Withheld from workers", pay.withholdFica, true)]));
   }
+  const sj = raw("scheduleJ");
+  if (sj?.saving > 0) out.push(form("Schedule J", "Schedule J — Farm income averaging", [
+    L("2a", "Elected farm income", sj.elected, true),
+    ...(sj.base || []).map((b, i) => L(["5", "9", "13"][i], `${b.year}: tax with a third added`, b.after)),
+    L("22", "Tax with averaging", sj.tax, true),
+    L("saving", "Saving over the normal tax", sj.saving),
+  ]));
   const hh = raw("householdTax");
   if (hh?.total) out.push(form("Schedule H", "Schedule H — Household employment taxes", [L("1", "Cash wages subject to Social Security and Medicare", hh.ficaWages, true), L("8a", "Social Security and Medicare tax", hh.fica, true), L("7", "Federal income tax withheld", hh.withheld), L("16", "FUTA tax", hh.futa), L("26", "Total household employment taxes", hh.total, true)]));
   for (const [who, p] of Object.entries(raw("selfEmploymentByPerson") || {})) {
@@ -206,7 +213,16 @@ export function federalForms(result) {
   if (v("amt")) out.push(form("6251", "Form 6251 — Alternative minimum tax", [L("4", "Alternative minimum taxable income", v("amti"), true), L("5", "Exemption", v("amtExemption"), true), L("9", "Tentative minimum tax", v("tentativeMinimumTax"), true), L("11", "AMT", v("amt"), true)]));
   if (v("additionalMedicare")) out.push(form("8959", "Form 8959 — Additional Medicare tax", [L("18", "Additional Medicare tax", v("additionalMedicare"), true)]));
   if (v("niit")) out.push(form("8960", "Form 8960 — Net investment income tax", [L("17", "Net investment income tax", v("niit"), true)]));
-  if (v("qbiDeduction")) out.push(form("8995", "Form 8995 — Qualified business income", [L("2", "Qualified business income", v("qbi"), true), L("15", "Deduction", v("qbiDeduction"), true)]));
+  if (v("qbiDeduction")) {
+    const qb = raw("qbiBusinesses") || { list: [] };
+    const th = { mfj: 403500, qss: 403500, mfs: 201775 }[raw("filingStatus")] ?? 201750;
+    if (num(raw("taxableBeforeQbi")) > th) {
+      out.push(form("8995-A", "Form 8995-A — Qualified business income (above the threshold)", [
+        ...qb.list.flatMap((b, i) => [L(`2${"ABCDEFGH"[i] || ""}`, `${b.name}: qualified business income${b.sstb ? " (specified service)" : ""}`, b.net, true), L(`4${"ABCDEFGH"[i] || ""}`, `${b.name}: W-2 wages`, b.wages), L(`7${"ABCDEFGH"[i] || ""}`, `${b.name}: UBIA of qualified property`, b.ubia)]),
+        L("39", "Deduction", v("qbiDeduction"), true),
+      ]));
+    } else out.push(form("8995", "Form 8995 — Qualified business income", [L("2", "Qualified business income", v("qbi"), true), L("15", "Deduction", v("qbiDeduction"), true)]));
+  }
   return out.filter(Boolean);
 }
 

@@ -75,6 +75,6 @@ export function foreignLines(c, { names = {}, money = (x) => `$${Math.round(x).t
   } else if (c.fbar.people.length) out.push(`No FBAR needed: foreign accounts stayed at ${money(LIMITS.fbar)} or under (counting each account's highest value).`);
   if (c.form8938.required) out.push("Form 8938 goes with the return: your foreign financial assets are over the reporting threshold.");
   if (c.scheduleBPart3) out.push("Schedule B part III: answer yes to foreign accounts (Schedule B is filed even if your interest is small).");
-  if (c.form3520) out.push("Form 3520: you received over $100,000 from a person abroad — report it (no tax on the gift itself; due with the return).");
+  if (c.form3520) out.push("Form 3520: you received over $100,000 from a person abroad — report it (no tax on the gift itself). It is filed separately from the return, by the return's due date (extensions included).");
   return out;
 }
