@@ -62,7 +62,9 @@ export function amendedDifference(snapshot, one) {
   const net = (x) => (x.refund ?? 0) - (x.owed ?? 0);
   const federal = Math.round((net(now.federal) - net(snapshot.federal)) * 100) / 100;
   const minnesota = Math.round((net(now.minnesota) - net(snapshot.minnesota)) * 100) / 100;
-  return { federal, minnesota, changed: Math.abs(federal) >= 1 || Math.abs(minnesota) >= 1 };
+  // Filed separately: a change on either spouse's return counts, even when the two cancel out.
+  const each = snapshot.separate && now.separate ? ["taxpayer", "spouse"].some((w) => ["federal", "minnesota"].some((p) => Math.abs(net(now.separate[w][p]) - net(snapshot.separate[w][p])) >= 1)) : false;
+  return { federal, minnesota, changed: each || Math.abs(federal) >= 1 || Math.abs(minnesota) >= 1 };
 }
 
 // Things to look at. facts: the saved facts; inputs: engine inputs; one: computeOne.

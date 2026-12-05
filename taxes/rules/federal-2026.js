@@ -378,6 +378,24 @@ export const dictionary = {
   ordinaryDividends: { compute: (g) => round2(sum(g("dividends"), (d) => d.ordinary) + sum(g("k1s"), (k) => k.dividends) + g("form8814").qualifiedPart) },  // 3b
   // Form 8606 part I, per person: with basis, the nontaxable share of IRA money taken
   // out (including Roth conversions) is basis × out ÷ (Dec 31 value + out).
+  // Contributions treated as after-tax in a year with IRA money taken out: wages alone are
+  // past the phase-out. The deduction (iraDeductionByPerson) skips the same ones, so a
+  // contribution is never both deducted and counted as basis. (MAGI can't be used here —
+  // it depends on the taxable part of the distribution; flag iraSameYearByWages says when
+  // MAGI would have allowed some deduction.)
+  iraSureNondeductible: {
+    compute: (g) => {
+      const status = g("filingStatus");
+      const list = g("iraContributions");
+      const anyCovered = list.some((c) => c.covered);
+      const takes = g("retirement").some((r) => r.ira && !/[GHQ]/.test(String(r.code || "").toUpperCase()));
+      return list.map((c) => {
+        if (!takes) return false;
+        const range = c.covered ? (status === "mfj" ? P.ira.covered.mfj : status === "mfs" ? P.ira.covered.mfs : P.ira.covered.other) : anyCovered && status === "mfj" ? P.ira.spouseCovered : null;
+        return Boolean(range && g("wages") >= range[1]);
+      });
+    },
+  },
   iraBasisUse: {
     compute: (g) => {
       const out = {};
@@ -386,13 +404,8 @@ export const dictionary = {
         // After-tax contributions this year: marked ones, plus ones that can't be deductible
         // whatever else happens — covered at work (or a covered spouse) with wages alone past
         // the phase-out (checked without the IRA money itself, which the deduction depends on).
-        const status = g("filingStatus");
-        const anyCovered = g("iraContributions").some((c) => c.covered);
-        const sure = (c) => {
-          const range = c.covered ? (status === "mfj" ? P.ira.covered.mfj : status === "mfs" ? P.ira.covered.mfs : P.ira.covered.other) : anyCovered && status === "mfj" ? P.ira.spouseCovered : null;
-          return range && g("wages") >= range[1];
-        };
-        const nondeductible = sum(g("iraContributions").filter((c) => (c.owner || "taxpayer") === o), (c) => Math.max(clamp0(c.nondeductible), sure(c) ? clamp0(c.traditional) : 0));
+        const sure = g("iraSureNondeductible");
+        const nondeductible = sum(g("iraContributions").map((c, i) => [c, i]).filter(([c]) => (c.owner || "taxpayer") === o), ([c, i]) => Math.max(clamp0(c.nondeductible), sure[i] ? clamp0(c.traditional) : 0));
         const basis = clamp0(b.prior) + clamp0(nondeductible);
         const dists = g("retirement").filter((r) => r.ira && (r.owner || "taxpayer") === o && !/[GH]/.test(String(r.code || "").toUpperCase()) && !/[Q]/.test(String(r.code || "").toUpperCase()));
         const taken = sum(dists, (r) => r.gross);
@@ -719,9 +732,10 @@ export const dictionary = {
       const earned = g("earnedByPerson");
       const magi = g("iraMagi");
       const anyCovered = list.some((c) => c.covered);
-      let total = 0;
-      for (const c of list) {
+      const sure = g("iraSureNondeductible");
+      for (const [i, c] of list.entries()) {
         const who = c.owner === "spouse" ? "spouse" : "taxpayer";
+        if (sure[i]) continue;
         const comp = status === "mfj" ? earned.taxpayer + earned.spouse : earned[who];
         const limit = Math.min(I.limit + (c.age50 ? I.catchUp : 0), clamp0(comp));
         let range = null;
@@ -895,7 +909,27 @@ export const dictionary = {
   },
   schedule1A: { compute: (g) => round2(g("seniorDeduction") + g("tipsDeduction") + g("overtimeDeduction") + g("carLoanDeduction")) },                       // 13b
   taxableBeforeQbi: { compute: (g) => round2(clamp0(g("agi") - g("deduction") - g("nonItemizerCharity") - g("schedule1A"))) },
-  qbi: { compute: (g) => round2(g("businessIncome") + g("farmIncome") + sum(g("k1s"), (k) => k.qbi) - g("halfSeTax") - g("seHealth") - g("seRetirement")) },
+  // Form 4797 ordinary income from a business's or farm's equipment counts as its QBI
+  // (§1245 recapture, a net §1231 loss, the §1231 look-back amount — Reg. §1.199A-3(b)(2)(ii)(A));
+  // only gain treated as capital is left out. By activity key.
+  qbiSaleOrdinary: {
+    compute: (g) => {
+      const sales = g("depreciation").sales.filter((x) => !x.rental);
+      const all = g("depreciation").sales;
+      const net1231 = sum(all, (x) => x.section1231);
+      const pos = sum(all, (x) => clamp0(x.section1231));
+      const recaptured = g("assetSales").recaptured1231;
+      const out = {};
+      for (const x of sales) {
+        let v = x.ordinary;
+        if (net1231 < 0) v += Math.min(0, x.section1231);
+        else if (recaptured > 0 && pos > 0) v += recaptured * clamp0(x.section1231) / pos;
+        out[x.activity] = round2((out[x.activity] || 0) + v);
+      }
+      return out;
+    },
+  },
+  qbi: { compute: (g) => round2(g("businessIncome") + g("farmIncome") + sum(g("k1s"), (k) => k.qbi) + sum(g("qbiBusinesses").list.filter((b) => b.key), (b) => b.saleOrdinary || 0) - g("halfSeTax") - g("seHealth") - g("seRetirement")) },
   // Form 8995-A part by part. Each business: its QBI (profit less its share of half the
   // SE tax, SE health insurance and SE retirement), the W-2 wages it paid, and the UBIA of
   // its property still in its depreciable period (the later of 10 years or the recovery
@@ -911,10 +945,19 @@ export const dictionary = {
       // A farm's share of income from co-op patronage (for the §199A(b)(7) patron reduction).
       g("scheduleFs").forEach((c, i) => list.push({ key: c.key, name: c.b.name || `Farm ${i + 1}`, profit: c.profit, wages: clamp0(pay[i]?.wages), ubia: ubiaOf(c.key), sstb: false, se: true, coopShare: c.gross > 0 ? Math.min(1, clamp0(c.b.coop) / c.gross) : 0 }));
       g("k1s").forEach((k, i) => { if (Number(k.qbi)) list.push({ key: `k1:${i}`, name: k.entity || `K-1 ${i + 1}`, profit: Number(k.qbi) || 0, wages: clamp0(k.w2Wages), ubia: clamp0(k.ubia), sstb: Boolean(k.sstb), se: false }); });
+      const saleOrd = g("qbiSaleOrdinary");
+      for (const b of list) b.seProfit = b.profit;
+      for (const b of list) if (saleOrd[b.key]) { b.saleOrdinary = saleOrd[b.key]; b.profit = round2(b.profit + saleOrd[b.key]); }
       // Half the SE tax, SE health insurance and SE retirement come off the businesses that earn SE income.
       const seLess = g("halfSeTax") + g("seHealth") + g("seRetirement");
-      const sePos = sum(list.filter((b) => b.se && b.profit > 0), (b) => b.profit);
-      for (const b of list) b.qbi = b.profit - (b.se && b.profit > 0 && sePos > 0 ? seLess * b.profit / sePos : 0);
+      const sePos = sum(list.filter((b) => b.se && b.seProfit > 0), (b) => b.seProfit);
+      for (const b of list) b.qbi = b.profit - (b.se && b.seProfit > 0 && sePos > 0 ? seLess * b.seProfit / sePos : 0);
+      // A specified service business counts only in part inside the phase-in range and not
+      // at all above it — its loss as well as its profit (§199A(d)(3)).
+      const S = P.selfEmployment; const st = g("filingStatus");
+      const th = st === "mfj" ? S.qbiThreshold.mfj : st === "mfs" ? S.qbiThreshold.mfs : S.qbiThreshold.other;
+      const over = Math.min(1, clamp0(g("taxableBeforeQbi") - th) / (st === "mfj" ? S.qbiRange.mfj : S.qbiRange.other));
+      for (const b of list) { b.share = b.sstb ? 1 - over : 1; b.qbi *= b.share; }
       const carriedLoss = clamp0((g("carryovers") || {}).qbiLoss);
       const losses = sum(list.filter((b) => b.qbi < 0), (b) => -b.qbi) + carriedLoss;
       const gains = sum(list.filter((b) => b.qbi > 0), (b) => b.qbi);
@@ -936,16 +979,18 @@ export const dictionary = {
       if (q <= 0 && !g("qbiBusinesses").list.some((b) => b.net > 0) && !sum(g("farms"), (f) => clamp0(f.coopDeduction)) && !reit) return 0;
       const ti = g("taxableBeforeQbi");
       const status = g("filingStatus");
-      const th = byStatus(S.qbiThreshold, status, "other");
-      const range = status === "mfj" || status === "qss" ? S.qbiRange.mfj : S.qbiRange.other;
+      // §199A(e)(2): only a joint return gets the doubled amounts (not a surviving spouse).
+      const th = status === "mfj" ? S.qbiThreshold.mfj : status === "mfs" ? S.qbiThreshold.mfs : S.qbiThreshold.other;
+      const range = status === "mfj" ? S.qbiRange.mfj : S.qbiRange.other;
       const over = Math.min(1, clamp0(ti - th) / range);
       let combined = 0;
       let counted = 0;   // QBI still counted after the specified-service cut (for the $400 minimum)
       for (const b of g("qbiBusinesses").list) {
         if (!(b.net > 0)) continue;
-        // A specified service business only counts in part inside the range, not at all above it.
-        const share = b.sstb ? 1 - over : 1;
-        const qb = b.net * share; const w = b.wages * share; const u = b.ubia * share;
+        // A specified service business only counts in part inside the range, not at all above
+        // it (its QBI was already cut in qbiBusinesses; the wages and UBIA are cut here).
+        const share = b.share ?? 1;
+        const qb = b.net; const w = b.wages * share; const u = b.ubia * share;
         counted += qb;
         const full = S.qbiRate * qb;
         const limit = Math.max(0.5 * w, 0.25 * w + 0.025 * u);
@@ -1076,7 +1121,8 @@ export const dictionary = {
       const A = P.adoption;
       const kids = g("adoptions").filter((a) => clamp0(a.expenses) > 0);
       const carry = clamp0((g("carryovers") || {}).adoption);
-      if (g("filingStatus") === "mfs") return { refundable: 0, nonrefundable: 0 };
+      // Filing separately: no credit this year, but a carryforward isn't lost — it waits.
+      if (g("filingStatus") === "mfs") return { refundable: 0, nonrefundable: 0, held: round2(carry) };
       if (!kids.length) return { refundable: 0, nonrefundable: round2(carry) };
       const [lo, hi] = A.phaseout;
       const factor = clamp0(1 - Math.round((clamp0(g("magi") - lo) / (hi - lo)) * 1000) / 1000);
@@ -1257,7 +1303,7 @@ export const dictionary = {
   withholding: {
     compute: (g) => round2(
       sum(g("w2s"), (w) => w.fedWithheld) + sum(g("interest"), (i) => i.withheld) + sum(g("dividends"), (d) => d.withheld)
-      + sum(g("retirement"), (r) => r.withheld) + sum(g("socialSecurity"), (s) => s.withheld) + sum(g("unemploymentForms"), (u) => u.withheld) + sum(g("gambling"), (w) => w.withheld) + sum(g("paidLeave"), (p) => p.withheld) + g("additionalMedicareWithheld")),
+      + sum(g("retirement"), (r) => r.withheld) + sum(g("socialSecurity"), (s) => s.withheld) + sum(g("unemploymentForms"), (u) => u.withheld) + sum(g("gambling"), (w) => w.withheld) + sum(g("paidLeave"), (p) => p.withheld) + sum(g("farms"), (f) => f.withheld) + g("additionalMedicareWithheld")),
   },
   // 1040-X line 15: refundable credits other than the EITC.
   refundableOther: { compute: (g) => round2(g("additionalChildCredit") + g("aotcRefundable") + g("netPremiumTaxCredit") + g("adoptionRefundable")) },
@@ -1321,7 +1367,7 @@ export const dictionary = {
           return round2(clamp0(paid + carry - used.ftc));
         })(),
         // Adoption credit not usable this year (5 years forward).
-        adoption: round2(clamp0(g("adoptionCredit").nonrefundable - used.adoption)),
+        adoption: round2(clamp0(g("adoptionCredit").nonrefundable - used.adoption) + (g("adoptionCredit").held || 0)),
         section179: g("section179").carryOut,
         qbiLoss: g("qbiBusinesses").lossOut,
         section1231Losses: g("assetSales").lossesLeft,
@@ -1353,6 +1399,7 @@ export const dictionary = {
       if (g("hsaForms").some((h) => h.excess > 0)) out.push("hsaExcess");
       if (Object.values(g("selfEmploymentByPerson")).some((p) => p.retirementOver > 0)) out.push("seRetirementOver");
       if (g("businessIncome") < 0) out.push("businessLoss");
+      { const sure = g("iraSureNondeductible"); const c0 = g("iraContributions"); if (sure.some(Boolean)) { const st = g("filingStatus"); const anyC = c0.some((c) => c.covered); if (c0.some((c, i) => { if (!sure[i]) return false; const r = c.covered ? (st === "mfj" ? P.ira.covered.mfj : st === "mfs" ? P.ira.covered.mfs : P.ira.covered.other) : anyC && st === "mfj" ? P.ira.spouseCovered : null; return r && g("iraMagi") < r[1]; })) out.push("iraSameYearByWages"); } }
       if (g("iraContributions").some((c) => clamp0(c.traditional) > 0) && g("retirement").some((r) => r.ira) && !Object.values(g("iraBasisUse")).some((u) => u.hasBasis) && g("iraDeduction") < sum(g("iraContributions"), (c) => c.traditional)) out.push("iraNondeductibleSameYear");
       const h = g("homeSale");
       if (h && h.gain > 0 && !h.qualifies) out.push("homeSalePartial");

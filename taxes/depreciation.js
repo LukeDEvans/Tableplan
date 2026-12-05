@@ -209,7 +209,7 @@ export function depreciationFor(assets = [], year) {
     if (start > year || (soldYear && soldYear < year)) continue;
     // §179 isn't allowed for rental buildings or property used in a rental (lodging):
     // there it falls back to bonus.
-    const sch = schedule(String(a.activity || "").startsWith("rental:") && a.method === "179" ? { ...a, method: "bonus" } : a, { midQuarter: mqYears.has(start) });
+    const sch = schedule(String(a.activity || "").startsWith("rental:") && a.method === "179" ? { ...a, method: "bonus" } : a, { midQuarter: typeof a.midQuarter === "boolean" ? a.midQuarter : mqYears.has(start) });
     const e = sch[year] || { s179: 0, bonus: 0, regular: 0, total: 0 };
     const cls = CLASSES[a.kind] || CLASSES.equipment;
     if (start === year && !cls.real) placedCost += businessBasis(a);
@@ -253,11 +253,13 @@ export function depreciationFor(assets = [], year) {
 }
 
 // More than 40% of the year's (non-building) cost placed in Oct–Dec → mid-quarter convention.
-function midQuarter(assets, year) {
+// Property placed in service and disposed of the same year is left out (Reg. §1.168(d)-1(b)(3)).
+export function midQuarter(assets, year) {
   let all = 0; let q4 = 0;
   for (const a of assets || []) {
     const cls = CLASSES[a.kind] || CLASSES.equipment;
     if (cls.real || yearOf(a.placed) !== year) continue;
+    if (a.sold?.date && yearOf(a.sold.date) === year) continue;
     const b = businessBasis(a) - (a.method === "179" ? Math.min(businessBasis(a), Number(a.section179 ?? businessBasis(a)) || 0) : 0);
     all += b; if (monthOf(a.placed) >= 10) q4 += b;
   }
@@ -313,6 +315,8 @@ export function ubiaFor(a, year) {
   if (soldYear && soldYear <= year) return 0;
   const cls = CLASSES[a.kind] || CLASSES.equipment;
   const life = Math.ceil(Number(cls.life) || 7);
-  if (year - start > Math.max(10, life)) return 0;
+  // The period ends 10 years after placed in service, or at the last full year of recovery —
+  // by the end of either year it is over.
+  if (year - start >= Math.max(10, life)) return 0;
   return businessBasis(a);
 }
