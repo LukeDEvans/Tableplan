@@ -82,6 +82,10 @@ export const P = Object.freeze({
     simplified: { mfj: 110780, other: 86410, mfs: 55390 }, step: { mfs: 2000, other: 4000 },
     alternateMax: { mfj: 5840, other: 4560, mfs: 2920 }, alternateStart: { mfj: 88630, other: 69250, mfs: 44315 },
   },
+  // 290.0682 student loan credit, per person (each spouse separately): the least of
+  // payments less 10% of AGI over $10,000; earned income; interest paid + 10% of the
+  // original loan amount; $500. Nonrefundable (to confirm).
+  studentLoan: { max: 500, agiFloor: 10000, rate: 0.10, originalRate: 0.10 },
   workingFamily: { rate: 0.04, earnedAmount: 9690, older: [0, 1020, 2330, 2770], olderOnlyRate: 0.09 },
   // 290.0684: subtraction up to $1,500 ($3,000 joint) OR a nonrefundable credit of
   // 50% of contributions, up to $500. The credit's maximum drops 2% of AGI over $98,410
@@ -218,7 +222,8 @@ export const dictionary = {
   k12Children: W({ default: [] }),
   // Part-year residents (Schedule M1NR): { fullYear: false, mnIncome } — Minnesota-source
   // income, including everything earned while living here.
-  residency: W({ default: { fullYear: true } }),   // [{ band: "k6"|"7-12", expenses (credit-eligible), tuition }]
+  residency: W({ default: { fullYear: true } }),
+  studentLoans: W({ default: [] }),   // [{ owner, payments, interest, originalAmount }]   // [{ band: "k6"|"7-12", expenses (credit-eligible), tuition }]
   mnUnsupported: W({ default: {} }), // { workingFamilyCredit, dependentCare, k12, mnItemized }
   // Home (Luke, 2026-12-04): renters claim M1RENT on the M1; owners file M1PR apart.
   housing: W({ default: { type: "none" } }), // { type: "rent"|"own"|"none", rentPaid, crpLineA, propertyTax, priorPropertyTax, nontaxableIncome, pretaxRetirement, retirementContributions, disabled }
@@ -382,7 +387,22 @@ export const dictionary = {
     },
   },
   marriageCredit: { compute: (g) => g("marriageCreditFor")(g("taxableIncome")) },           // M1C line 1
-  nonrefundableCredits: { compute: (g) => Math.min(g("tax"), dollars((g("marriageCredit") + g("credit529")) * g("residencyRatio"))) },
+  studentLoanCredit: {                                                                      // M1SLC
+    compute: (g) => {
+      const S = P.studentLoan;
+      const earned = g("fromFederal").earnedBySpouse || {};
+      const agi = g("agi");
+      let total = 0;
+      for (const l of g("studentLoans")) {
+        const who = l.owner === "spouse" ? "spouse" : "taxpayer";
+        const a = clamp0(clamp0(l.payments) - S.rate * clamp0(agi - S.agiFloor));
+        const c = Math.min(a, clamp0(earned[who]), clamp0(l.interest) + S.originalRate * clamp0(l.originalAmount), S.max);
+        total += clamp0(c);
+      }
+      return dollars(total);
+    },
+  },
+  nonrefundableCredits: { compute: (g) => Math.min(g("tax"), dollars((g("marriageCredit") + g("credit529") + g("studentLoanCredit")) * g("residencyRatio"))) },
   // Schedule M1CWFC (refundable): the child credit and the working family credit,
   // phased out together by 12% of the greater of AGI or earned income over $38,770
   // (joint) / $32,680.

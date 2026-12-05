@@ -153,7 +153,16 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     adoptions: (f.adoptions || []).map((a) => ({ expenses: num(a.expenses) || 0 })),
     gambling: (f.gambling || []).map((x) => ({ owner: x.owner || "taxpayer", winnings: num(x.winnings) || 0, withheld: num(x.withheld) || 0 })),
     gamblingLosses: num(f.gamblingLosses) || 0,
-    cancelledDebt: (f.cancelledDebt || []).map((x) => ({ owner: x.owner || "taxpayer", amount: num(x.amount) || 0, excluded: num(x.excluded) || 0 })),
+    // Forgiven student loans: PSLF and death/disability discharges aren't income; other
+    // forgiveness (income-driven plans) is, from 2026 (the 2021–2025 exclusion ended).
+    cancelledDebt: [
+      ...(f.cancelledDebt || []).map((x) => ({ owner: x.owner || "taxpayer", amount: num(x.amount) || 0, excluded: num(x.excluded) || 0 })),
+      ...(f.studentLoans || []).filter((l) => (num(l.forgiven) || 0) > 0).map((l) => ({ owner: l.owner || "taxpayer", amount: num(l.forgiven), excluded: l.forgivenTaxFree ? num(l.forgiven) : 0, studentLoan: true })),
+    ],
+    studentLoans: (f.studentLoans || []).map((l) => ({
+      owner: l.owner || "taxpayer", payments: num(l.payments) || 0, interest: num(l.interest) || 0, originalAmount: num(l.originalAmount) || 0,
+      balance: num(l.balance) || 0, plan: ["rap", "ibr", "ibrOld", "standard", "none"].includes(l.plan) ? l.plan : "rap", standardMonthly: num(l.standardMonthly) || null,
+    })),
     homeSale: (num(f.homeSale?.gain) || 0) > 0 ? { gain: num(f.homeSale.gain), qualifies: Boolean(f.homeSale.qualifies) } : null,
     rentals: (f.rentals || []).map((r) => ({ owner: r.owner || "taxpayer", rents: num(r.rents) || 0, expenses: num(r.expenses) || 0, active: r.active !== false })),
     passiveCarryover: num(f.carryovers?.passive) || 0,
@@ -169,7 +178,8 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       who: x.who || "taxpayer", name: x.name || "", expenses: num(x.expenses) || 0, scholarships: num(x.scholarships) || 0, aotc: Boolean(x.aotc),
     })),
     adjustments: {
-      studentLoanInterest: num(f.adjustments?.studentLoanInterest) || 0,
+      // The loans list (one card per person) wins over the single field it replaced.
+      studentLoanInterest: (f.studentLoans || []).length ? (f.studentLoans || []).reduce((t, l) => t + (num(l.interest) || 0), 0) : num(f.adjustments?.studentLoanInterest) || 0,
       educator: num(f.adjustments?.educator) || 0,
       hsa: num(f.adjustments?.hsa) || 0,
       ira: num(f.adjustments?.ira) || 0,
