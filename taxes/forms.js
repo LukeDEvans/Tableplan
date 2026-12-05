@@ -78,7 +78,7 @@ export function federalForms(result) {
     L("8b", "Gambling winnings", v("gamblingWinnings")),
     L("8c", "Canceled debt", v("cancelledDebtIncome")),
     L("8f", "HSA distributions not for medical care", v("hsaTaxable")),
-    L("8z", "Other income", v("otherIncome")),
+    L("8z", "Other income (incl. paid family leave)", num((v("otherIncome") || 0) + (v("paidLeaveIncome") || 0))),
     L("13", "HSA deduction (Form 8889)", v("hsaDeduction")),
     L("15", "Deductible part of self-employment tax", v("halfSeTax")),
     L("16", "SEP / solo 401(k)", v("seRetirement")),

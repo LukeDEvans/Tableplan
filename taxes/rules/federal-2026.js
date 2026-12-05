@@ -215,6 +215,12 @@ export const dictionary = {
   socialSecurity: W({ default: [] }),      // SSA-1099 [{ benefits, withheld }]
   unemployment: W({ default: 0 }),
   unemploymentForms: W({ default: [] }),   // 1099-G [{ owner, amount (box 1), withheld (box 4) }]
+  // State paid family / medical leave (Minnesota Paid Leave, from 2026; Rev. Rul. 2025-4,
+  // Notice 2026-6, DEED's tax fact sheet): family leave is taxable in full; medical
+  // leave only the share bought with employer premiums (employee-paid share is
+  // excluded). Reported on a 1099-G, not as wages — so it isn't earned income.
+  // [{ owner, amount, withheld, stateWithheld, kind: "family"|"medical", employeeShare }]
+  paidLeave: W({ default: [] }),
   // Form 8889 per person: { owner, coverage: "self"|"family", age55, personal (contributions
   // made outside payroll), employer (W-2 box 12 W), distributions (1099-SA box 1),
   // qualified (the part spent on medical care) }
@@ -338,6 +344,9 @@ export const dictionary = {
   seHealth: { compute: (g) => round2(Object.values(g("selfEmploymentByPerson")).reduce((t, p) => t + p.health, 0)) },     // Sch 1 line 17
   seNetEarnings: { compute: (g) => round2(Object.values(g("selfEmploymentByPerson")).reduce((t, p) => t + (p.seTax ? p.net : 0), 0)) },
   unemploymentTotal: { compute: (g) => round2(g("unemployment") + sum(g("unemploymentForms"), (u) => u.amount)) },       // Sch 1 line 7
+  paidLeaveIncome: {                                                                       // Sch 1 line 8z
+    compute: (g) => round2(sum(g("paidLeave"), (p) => (p.kind === "medical" ? clamp0(p.amount) * (1 - Math.min(1, Math.max(0, p.employeeShare ?? 0.5))) : clamp0(p.amount)))),
+  },
   hsaForms: {
     compute: (g) => {
       const H = P.hsa;
@@ -376,7 +385,7 @@ export const dictionary = {
   k1Nonpassive: { compute: (g) => round2(sum(g("k1s").filter((k) => !k.passive), (k) => (Number(k.ordinary) || 0) + (Number(k.rental) || 0) + clamp0(k.guaranteed))) },
   k1Passive: { compute: (g) => round2(sum(g("k1s").filter((k) => k.passive), (k) => (Number(k.ordinary) || 0) + (Number(k.rental) || 0))) },
   incomeBeforeScheduleE: {
-    compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome")),
+    compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome")),
   },
   // Form 8582 (simplified): passive income and losses net; a net loss from rentals with
   // active participation is allowed up to the $25,000 allowance; the rest waits.
@@ -396,7 +405,7 @@ export const dictionary = {
     },
   },
   scheduleEIncome: { compute: (g) => round2(g("passiveResult").allowed + g("k1Nonpassive")) },                        // Sch 1 line 5
-  schedule1Income: { compute: (g) => round2(g("scheduleEIncome") + g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome")) },          // 8
+  schedule1Income: { compute: (g) => round2(g("scheduleEIncome") + g("businessIncome") + g("unemploymentTotal") + g("taxableStateRefund") + g("otherIncome") + g("hsaTaxable") + g("gamblingWinnings") + g("cancelledDebtIncome") + g("paidLeaveIncome")) },          // 8
   incomeBeforeSS: { compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("schedule1Income")) },
   ssBenefits: { compute: (g) => round2(sum(g("socialSecurity"), (s) => s.benefits)) },     // 6a
   baseAdjustments: {
@@ -492,7 +501,8 @@ export const dictionary = {
   saltDeduction: {
     compute: (g) => {
       const it = g("itemized");
-      const stateTax = it.stateIncomeTax ?? sum(g("w2s"), (w) => w.stateWithheld);
+      // Employee Paid Leave premiums count as state income tax (Rev. Rul. 2025-4).
+      const stateTax = it.stateIncomeTax ?? sum(g("w2s"), (w) => (w.stateWithheld || 0) + (w.paidLeavePremium || 0));
       const paid = clamp0(stateTax) + clamp0(it.realEstateTax) + clamp0(it.personalPropertyTax);
       const f = g("filingStatus") === "mfs" ? P.salt.mfsFactor : 1;
       const cap = Math.max(P.salt.floor * f, P.salt.cap * f - P.salt.rate * clamp0(g("magi") - P.salt.threshold * f));
@@ -814,7 +824,7 @@ export const dictionary = {
   withholding: {
     compute: (g) => round2(
       sum(g("w2s"), (w) => w.fedWithheld) + sum(g("interest"), (i) => i.withheld) + sum(g("dividends"), (d) => d.withheld)
-      + sum(g("retirement"), (r) => r.withheld) + sum(g("socialSecurity"), (s) => s.withheld) + sum(g("unemploymentForms"), (u) => u.withheld) + sum(g("gambling"), (w) => w.withheld) + g("additionalMedicareWithheld")),
+      + sum(g("retirement"), (r) => r.withheld) + sum(g("socialSecurity"), (s) => s.withheld) + sum(g("unemploymentForms"), (u) => u.withheld) + sum(g("gambling"), (w) => w.withheld) + sum(g("paidLeave"), (p) => p.withheld) + g("additionalMedicareWithheld")),
   },
   totalPayments: { compute: (g) => round2(g("withholding") + g("estimatedPayments") + g("additionalChildCredit") + g("earnedIncomeCredit") + g("aotcRefundable") + g("netPremiumTaxCredit") + g("adoptionRefundable")) },
   refund: { compute: (g) => round2(clamp0(g("totalPayments") - g("totalTax"))) },        // 34

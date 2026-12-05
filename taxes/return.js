@@ -16,7 +16,7 @@ import * as Fed from "./rules/federal-2026.js";
 import * as MN from "./rules/minnesota-2026.js";
 
 // Lists whose items carry an `owner`; each separate return keeps its own (a "joint" item splits by share).
-const ARRAYS = ["w2s", "interest", "dividends", "retirement", "socialSecurity", "unemploymentForms", "hsa", "businesses", "gambling", "cancelledDebt", "rentals", "k1s", "iraContributions"];
+const ARRAYS = ["paidLeave", "w2s", "interest", "dividends", "retirement", "socialSecurity", "unemploymentForms", "hsa", "businesses", "gambling", "cancelledDebt", "rentals", "k1s", "iraContributions"];
 
 function whose(item, who, share) {
   const o = item?.owner || "taxpayer";
@@ -76,7 +76,7 @@ export function computeOne(inputs) {
     filingStatus: inputs.filingStatus,
     taxpayer: inputs.taxpayer,
     spouse: inputs.spouse,
-    mnWithholding: (inputs.w2s || []).reduce((s, w) => s + (Number(w.stateWithheld) || 0), 0) + (inputs.mn?.otherWithholding || 0),
+    mnWithholding: (inputs.w2s || []).reduce((s, w) => s + (Number(w.stateWithheld) || 0), 0) + (inputs.mn?.otherWithholding || 0) + (inputs.paidLeave || []).reduce((s, p) => s + (Number(p.stateWithheld) || 0), 0),
     mnEstimatedPayments: inputs.mn?.mnEstimatedPayments || 0,
     contributions529: inputs.mn?.contributions529 || 0,
     usBondInterest: inputs.mn?.usBondInterest || 0,

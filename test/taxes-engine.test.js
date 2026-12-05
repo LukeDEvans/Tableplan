@@ -549,3 +549,19 @@ describe("separate returns don't count household items twice", () => {
     expect(t.value("foreignTaxPaid") + s.value("foreignTaxPaid")).toBe(100);
   });
 });
+
+describe("Minnesota Paid Leave (2026)", () => {
+  const run = (saved, status) => computeOne(householdInputs(saved, { filingStatus: status }).inputs);
+  it("family leave is taxable, not earned income; withholding counts on both returns", () => {
+    const r = run({ w2s: [{ wages: 30000 }], paidLeave: [{ amount: 9000, withheld: 900, stateWithheld: 400 }] }, "single");
+    expect(r.federal.result.value("paidLeaveIncome")).toBe(9000);
+    expect(r.federal.result.value("agi")).toBe(39000);
+    expect(r.federal.result.value("earnedIncome")).toBe(30000);
+    expect(r.federal.result.value("withholding")).toBe(900);
+    expect(r.minnesota.result.value("mnWithholding")).toBe(400);
+  });
+  it("medical leave: the employee-paid share is excluded", () => {
+    const r = run({ w2s: [{ wages: 30000 }], paidLeave: [{ amount: 8000, kind: "medical" }] }, "single");
+    expect(r.federal.result.value("paidLeaveIncome")).toBe(4000);
+  });
+});
