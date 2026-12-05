@@ -14,7 +14,7 @@ import { receiptOnlyPurchases, carryReceiptRowAnnotations, isReceiptRowId, recei
 import { financeOwedLedger, suggestSettlement, oweLabel, owedByLabel } from './finance-settle.js';
 import { merchantDecision, guessForMerchant, guessForLine, splitFromLines, addCount, itemKey, cleanMerchantName, financeMerchantFilterKey, lineFilesItself, categoryForKind, ITEM_PREFIX, AI_PREFIX } from './finance-guess.js';
 import { subscriptionReview, cashForecast, everydaySpendPerDay, goalProgress } from './finance-plan.js';
-import { TAX_KINDS, taxLabel, taxTagFor, taxYearSummary, taxYearCsv, tripCandidates, tripCharges } from './finance-tags.js';
+import { TAX_KINDS, estimatedPaymentsFrom, taxLabel, taxTagFor, taxYearSummary, taxYearCsv, tripCandidates, tripCharges } from './finance-tags.js';
 import { upcomingReturns, returnReminderInstances } from './receipt-returns.js';
 import { placeHandoff, matchPlace } from './out-catalog.js';
 
@@ -6973,7 +6973,10 @@ function refreshFinanceSettingsIfOpen() {
   // This year's tax-tagged totals for the Taxes screen (childcare, donations, 529, medical).
   function financeTaxTotals(year) {
     const txns = financeLabeledTxns().map((t) => ({ ...t, name: t.displayName || t.description || "" }));
-    return taxYearSummary(txns, { year, picked: state.financeTxnTax || {}, categoryNameOf: (t) => { const l = t.label === "split" ? (t.split?.[0]?.label || "") : (t.label || ""); return l.startsWith("cat:") ? financeTxnLabelName(l) : ""; } }).totals;
+    const totals = taxYearSummary(txns, { year, picked: state.financeTxnTax || {}, categoryNameOf: (t) => { const l = t.label === "split" ? (t.split?.[0]?.label || "") : (t.label || ""); return l.startsWith("cat:") ? financeTxnLabelName(l) : ""; } }).totals;
+    // Tax payments to the IRS and Minnesota, dated (estimated payments for the Taxes screen).
+    const est = estimatedPaymentsFrom(txns, year);
+    return { ...totals, fedEstimates: est.federal, mnEstimates: est.minnesota };
   }
   return { financeTaxTotals, financeAccountChoices, financeRememberItemCategories, openFinanceSettingsPanel, financePersonalAccountsAvailable, financeGroceryPace, financeMonthGlance, financePaydays, financeReturnReminders: () => returnReminderInstances(financeReceiptList()), financeReceiptInfo, financeToCategorizeCount, financeTripSpend, financeTagTrip, onFinanceScopeChanged, financeAssistantTxns, purgeLocalFinanceTxnStore, financeExportTransactions, checkFinanceLinkStatus, financeAlertPref, financeCurrentMonthKey, financePaydaysInRange, formatFinMoney, invalidateFinanceLabeled, jumpToFinanceMonth, navigateFinanceMonth, onFinanceGridChange, onFinanceGridClick, refreshFinanceLive, refreshFinanceSettingsIfOpen, renderFinanceAccountsPanel, renderFinanceMonthMenu, renderFinancePage, showFinAcctMenu, onEnterFinancePage, refreshFinanceInboxReceipts, resetFinanceViewMonth, getFinanceViewMonth, getFinanceLinkStatus };
 }

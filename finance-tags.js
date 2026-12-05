@@ -13,7 +13,41 @@ export const TAX_KINDS = [
   { key: "childcare", label: "Childcare", words: ["childcare", "daycare", "preschool", "babysitter", "babysitting", "nanny"] },
   { key: "529", label: "529 contribution", words: ["529", "college"] },
   { key: "business", label: "Business expense", words: ["business"] },
+  { key: "studentLoan", label: "Student loan payment", words: ["student"] },
+  { key: "propertyTax", label: "Property tax", words: [] }, // by payee or by hand ("property" alone could be insurance)
 ];
+
+// Payees that say what a charge is whatever its category (taxes/, Luke 2026-12-04:
+// "much of it taken care of preemptively"): student loan servicers, county property
+// tax, and tax payments to the IRS and Minnesota.
+const PAYEES = [
+  { kind: "studentLoan", re: /\b(mohela|nelnet|aidvantage|edfinancial|navient|sallie ?mae|fedloan|great lakes|dept (of )?ed(ucation)?|us ?dept ?ed|ecsi|firstmark)\b/i },
+  { kind: "propertyTax", re: /\b(property tax|prop tax|(hennepin|ramsey|dakota|anoka|washington|scott|carver) (cnty|county)( prop| tax)?)\b/i },
+];
+const IRS = /\b(irs|usataxpymt|us treasury tax|treas tax|eftps)\b/i;
+const MN_REV = /\b(mn dept (of )?rev(enue)?|minnesota (dept|department) (of )?revenue|mn revenue|mndor)\b/i;
+export function payeeKind(name) {
+  for (const p of PAYEES) if (p.re.test(String(name || ""))) return p.kind;
+  return "";
+}
+
+// Tax payments for a tax year: April 1 of the year through January 31 of the next —
+// the four estimate windows. (An April payment can be last year's balance instead; the
+// Taxes screen says these came from Finance so they get a look.)
+// → { federal: [{ date, amount }], minnesota: [{ date, amount }] }
+export function estimatedPaymentsFrom(txns, year) {
+  const from = `${year}-04-01`; const to = `${Number(year) + 1}-01-31`;
+  const out = { federal: [], minnesota: [] };
+  for (const t of txns || []) {
+    const d = String(t?.posted || "").slice(0, 10);
+    if (d < from || d > to || !(Number(t.amount) < 0)) continue;
+    const name = t.name || t.description || "";
+    const amt = Math.round(-Number(t.amount) * 100) / 100;
+    if (IRS.test(name)) out.federal.push({ date: d, amount: amt });
+    else if (MN_REV.test(name)) out.minnesota.push({ date: d, amount: amt });
+  }
+  return out;
+}
 const BY_KEY = new Map(TAX_KINDS.map((k) => [k.key, k]));
 export const taxLabel = (key) => BY_KEY.get(key)?.label || "";
 
@@ -31,7 +65,7 @@ export function taxTagFor(txn, { picked = {}, categoryName = "" } = {}) {
   const hand = picked?.[txn?.id];
   if (hand === "none") return { kind: "", source: "hand" };
   if (hand && BY_KEY.has(hand)) return { kind: hand, source: "hand" };
-  const rule = taxKindForCategory(categoryName);
+  const rule = taxKindForCategory(categoryName) || payeeKind(txn?.name || txn?.description);
   return rule ? { kind: rule, source: "rule" } : { kind: "", source: "" };
 }
 
