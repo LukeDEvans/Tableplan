@@ -252,6 +252,10 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
   // A traditional IRA contribution may be deductible (it depends on workplace plan
   // coverage and income); Liv doesn't work that out yet.
   if (f.kiddieTax) unsupported.kiddieTax = true;
+  // Situations Liv recognizes but doesn't prepare (TAX_DESIGN.md: "rarer situations").
+  if (f.residency?.nonresident) unsupported.nonresident = true;
+  if (f.fiduciary) unsupported.fiduciaryReturn = true;
+  if (f.foreignEarned) unsupported.foreignEarned = true;
   if (capitalGainsFrom(f).marketDiscount > 0) unsupported.marketDiscount = true;
   if (Object.keys(unsupported).length) inputs.unsupported = unsupported;
   return { inputs, sources };
@@ -296,6 +300,9 @@ export const NOT_COVERED_TEXT = Object.freeze({
   rothEarlyDistribution: "An early Roth distribution (code J) — Form 8606",
   amtCreditNextYear: "AMT from stock options becomes a credit in later years (Form 8801)", passiveSuspended: "Rental or passive losses held back for later years (Form 8582)",
   nolCarryover: "A net operating loss carried over", nolItemizedLimit: "Net operating loss limit when itemizing (Liv uses the standard deduction for the 80% limit)",
+  nonresident: "Someone on the return wasn't a U.S. citizen or resident all year — a dual-status or nonresident return (1040-NR) has different rules",
+  fiduciaryReturn: "An estate or trust files its own return (Form 1041) — Liv prepares yours, and reads the K-1 it gives you",
+  foreignEarned: "Pay for work done abroad — the foreign earned income exclusion (Form 2555) or credit",
   scheduleJ: "Farm income averaging (Schedule J) may lower tax in a strong farm year — needs your 2023–2025 taxable incomes",
   coopQbi: "Co-op patronage: the business income deduction is reduced for payments from a co-op (§199A(g))",
   farmLoss: "A farm loss can be carried back 2 years instead of forward (farming loss election)",

@@ -160,6 +160,11 @@ async function run(browser, { width, height, dark }) {
   await ev("household");
   await add("householdEmployees"); await type("householdEmployees.0.name", "Nanny"); await type("householdEmployees.0.wages", 20000);
   check(/Schedule H: Social Security and Medicare \$3,060/.test(await page.textContent(".tax-hh-sum")), "nanny taxes on Schedule H shown");
+  // A bank account abroad over $10,000: the FBAR, filed apart with FinCEN.
+  await ev("foreign");
+  await add("foreignAccounts"); await type("foreignAccounts.0.institution", "Rabobank"); await type("foreignAccounts.0.maxValue", 12000);
+  check(/FBAR \(FinCEN Form 114\)/.test(await page.textContent(".tax-foreign-sum")) && /Schedule B part III/.test(await page.textContent(".tax-foreign-sum")), "a $12,000 foreign account needs an FBAR");
+  await page.click('[data-tax-remove="foreignAccounts.0"]'); await page.waitForTimeout(60);
   await page.click('[data-tax-remove="householdEmployees.0"]'); await page.waitForTimeout(60);
   await page.click('[data-tax-remove="farms.0"]'); await page.waitForTimeout(60);
   await page.click('[data-tax-remove="assets.0"]'); await page.waitForTimeout(60);
