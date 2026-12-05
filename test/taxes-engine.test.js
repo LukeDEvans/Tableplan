@@ -320,3 +320,42 @@ describe("earned income credits and the student loan phase-out (2026)", () => {
     expect(run({ ...loan, w2s: [{ wages: 101000 }] }, "single").federal.result.value("studentLoanDeduction")).toBe(0);
   });
 });
+
+describe("education credits (2026)", () => {
+  const run = (saved, status) => computeOne(householdInputs(saved, { filingStatus: status }).inputs);
+  it("AOTC: $2,500 per student, 40% refundable, phased out over $160k–$180k joint", () => {
+    const base = { w2s: [{ wages: 100000, fedWithheld: 8000 }], students: [{ who: "taxpayer", expenses: 6000, scholarships: 1000, aotc: true }] };
+    const r = run(base, "mfj").federal.result;
+    // net 5,000 → 2,000 + 25% × 2,000 = 2,500; refundable 1,000; nonrefundable 1,500
+    expect(r.value("aotcAllowed")).toBe(2500);
+    expect(r.value("aotcRefundable")).toBe(1000);
+    expect(r.value("educationCredit")).toBe(1500);
+    // MAGI 170,000: factor (180,000 − 170,000) / 20,000 = 0.5 → 1,250; refundable 500
+    const half = run({ ...base, w2s: [{ wages: 170000 }] }, "mfj").federal.result;
+    expect(half.value("aotcAllowed")).toBe(1250);
+    expect(half.value("aotcRefundable")).toBe(500);
+    expect(run(base, "mfs").federal.result.value("aotcAllowed")).toBe(0);
+  });
+  it("lifetime learning: 20% of up to $10,000, nonrefundable", () => {
+    const r = run({ w2s: [{ wages: 60000 }], students: [{ who: "taxpayer", expenses: 12000 }] }, "single").federal.result;
+    expect(r.value("educationCredit")).toBe(2000);
+    expect(r.value("aotcRefundable")).toBe(0);
+  });
+});
+
+describe("Minnesota K-12 credit and subtraction (2026)", () => {
+  const run = (saved, status) => computeOne(householdInputs(saved, { filingStatus: status }).inputs);
+  const kid = (extra) => ({ name: "A", under17: true, k12Band: "k6", ...extra });
+  it("75% credit up to $1,500 under $77,550", () => {
+    const r = run({ dependents: [kid({ k12Expenses: 1000 })], w2s: [{ wages: 50000 }] }, "hoh").minnesota.result;
+    expect(r.value("k12Credit")).toBe(750);
+    expect(r.value("k12").subtraction).toBe(0);
+  });
+  it("over the limit, the credit shrinks and the rest is subtracted", () => {
+    // one child, AGI 79,550: max 1,500 − 2,000/4 = 1,000; expenses 2,000 → credit 1,000 (uses 1,333.33);
+    // subtraction min(666.67 + 3,000 tuition, 1,625) = 1,625
+    const r = run({ dependents: [kid({ k12Expenses: 2000, k12Tuition: 3000 })], w2s: [{ wages: 79550 }] }, "hoh").minnesota.result;
+    expect(r.value("k12Credit")).toBe(1000);
+    expect(r.value("k12").subtraction).toBe(1625);
+  });
+});

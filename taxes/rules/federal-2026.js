@@ -19,7 +19,7 @@
 // additional tax on early retirement distributions (1099-R code 1).
 //
 // Not covered yet → listed in `notCovered` when the inputs need them (never silently
-// zero): self-employment (Schedule C/SE), education credits, premium tax
+// zero): self-employment (Schedule C/SE), premium tax
 // credit, AMT, rental / K-1 income, Form 1116, the traditional IRA deduction, a
 // dependent's own return.
 
@@ -82,6 +82,12 @@ export const P = Object.freeze({
   // phase-in rate, earned income amount, maximum, phase-out rate, phase-out start
   // (other / joint). Investment income over $12,200 → none. The IRS EIC Table works on
   // $50 bands' midpoints, so Liv does too.
+  // Form 8863 (§25A): AOTC 100% of the first $2,000 + 25% of the next $2,000 per
+  // student, 40% refundable; lifetime learning 20% of up to $10,000 per return. Both
+  // phase out over MAGI $80,000–$90,000 ($160,000–$180,000 joint; not indexed); none
+  // for married filing separately.
+  education: { aotcFirst: 2000, aotcSecond: 2000, aotcSecondRate: 0.25, refundableRate: 0.40, llcRate: 0.20, llcMax: 10000,
+    phaseout: { other: [80000, 90000], mfj: [160000, 180000] } },
   eitc: {
     phaseIn: [0.0765, 0.34, 0.40, 0.45],
     earnedAmount: [8680, 13020, 18290, 18290],
@@ -154,6 +160,10 @@ export const dictionary = {
   otherIncome: W({ default: 0 }),
   livedApartAllYear: W({ default: false }),// MFS: Social Security base amounts
   adjustments: W({ default: { hsa: 0, studentLoanInterest: 0, educator: 0, ira: 0 } }),
+  // Form 8863, one entry per student: { who, expenses (1098-T box 1 + required books),
+  // scholarships (box 5 and other tax-free aid), aotc: eligible for the American
+  // opportunity credit (first four years, at least half-time, claimed ≤ 4 times) }.
+  students: W({ default: [] }),
   newDeductions: W({ default: { qualifiedTips: 0, qualifiedOvertime: 0, carLoanInterest: 0 } }),
   itemized: W({ default: { medical: 0, stateIncomeTax: null, realEstateTax: 0, personalPropertyTax: 0, mortgageInterest: 0, mortgagePoints: 0, mortgageBalance: 0, charityCash: 0, charityNonCash: 0 } }),
   forceItemize: W({ default: false }),     // MFS when the spouse itemizes
@@ -363,16 +373,47 @@ export const dictionary = {
       return paid > 0 && paid <= limit ? round2(Math.min(paid, g("incomeTax"))) : 0;
     },
   },
-  nonrefundableCredits: {
+  // Form 8863: tentative credits before the income limit.
+  educationTentative: {
     compute: (g) => {
-      const tax = g("incomeTax");
-      const ftc = g("foreignTaxCredit");
-      const care = Math.min(g("dependentCareCredit"), tax - ftc);
-      const ctc = Math.min(g("childCreditBeforeLimit"), tax - ftc - care);
-      return round2(ftc + care + ctc);
+      const E = P.education;
+      let aotc = 0; let llcBase = 0;
+      for (const st of g("students")) {
+        const net = clamp0(clamp0(st.expenses) - clamp0(st.scholarships));
+        if (st.aotc) aotc += Math.min(net, E.aotcFirst) + E.aotcSecondRate * Math.min(clamp0(net - E.aotcFirst), E.aotcSecond);
+        else llcBase += net;
+      }
+      return { aotc: round2(aotc), llc: round2(E.llcRate * Math.min(llcBase, E.llcMax)) };
     },
   },
-  childCreditUsed: { compute: (g) => round2(clamp0(g("nonrefundableCredits") - g("foreignTaxCredit") - Math.min(g("dependentCareCredit"), g("incomeTax") - g("foreignTaxCredit")))) },
+  educationFactor: {
+    compute: (g) => {
+      const status = g("filingStatus");
+      if (status === "mfs") return 0;
+      const [lo, hi] = status === "mfj" ? P.education.phaseout.mfj : P.education.phaseout.other;
+      return Math.min(1, Math.round(clamp0((hi - g("magi")) / (hi - lo)) * 1000) / 1000);
+    },
+  },
+  aotcAllowed: { compute: (g) => dollars(g("educationTentative").aotc * g("educationFactor")) },
+  // Line 8: 40% refundable — not for a filer under 24 whose earned income is under half
+  // their support (kiddie-tax rule), which Liv asks about.
+  aotcRefundable: { compute: (g) => (g("taxpayer").aotcNoRefund ? 0 : dollars(g("aotcAllowed") * P.education.refundableRate)) },
+  educationNonrefundableBeforeLimit: { compute: (g) => round2(g("aotcAllowed") - g("aotcRefundable") + dollars(g("educationTentative").llc * g("educationFactor"))) },
+  // Schedule 3 order: foreign tax, dependent care, education, then (8812) the child credit.
+  creditStack: {
+    compute: (g) => {
+      let room = g("incomeTax");
+      const take = (x) => { const used = Math.min(clamp0(x), clamp0(room)); room -= used; return round2(used); };
+      const ftc = take(g("foreignTaxCredit"));
+      const care = take(g("dependentCareCredit"));
+      const education = take(g("educationNonrefundableBeforeLimit"));
+      const ctc = take(g("childCreditBeforeLimit"));
+      return { ftc, care, education, ctc };
+    },
+  },
+  educationCredit: { compute: (g) => g("creditStack").education },                          // Schedule 3 line 3
+  nonrefundableCredits: { compute: (g) => { const c = g("creditStack"); return round2(c.ftc + c.care + c.education + c.ctc); } },
+  childCreditUsed: { compute: (g) => g("creditStack").ctc },
   additionalChildCredit: {                                                                  // Schedule 8812 → line 28
     compute: (g) => {
       const unused = clamp0(g("childCreditBeforeLimit") - g("childCreditUsed"));
@@ -436,7 +477,7 @@ export const dictionary = {
       sum(g("w2s"), (w) => w.fedWithheld) + sum(g("interest"), (i) => i.withheld) + sum(g("dividends"), (d) => d.withheld)
       + sum(g("retirement"), (r) => r.withheld) + sum(g("socialSecurity"), (s) => s.withheld) + g("additionalMedicareWithheld")),
   },
-  totalPayments: { compute: (g) => round2(g("withholding") + g("estimatedPayments") + g("additionalChildCredit") + g("earnedIncomeCredit")) },
+  totalPayments: { compute: (g) => round2(g("withholding") + g("estimatedPayments") + g("additionalChildCredit") + g("earnedIncomeCredit") + g("aotcRefundable")) },
   refund: { compute: (g) => round2(clamp0(g("totalPayments") - g("totalTax"))) },        // 34
   owed: { compute: (g) => round2(clamp0(g("totalTax") - g("totalPayments"))) },          // 37
 
@@ -462,6 +503,6 @@ export const LINES = Object.freeze({
   "1z": "wages", "2a": "taxExemptInterest", "2b": "taxableInterest", "3a": "qualifiedDividends", "3b": "ordinaryDividends",
   "4b": "iraTaxable", "5b": "pensionTaxable", "6a": "ssBenefits", "6b": "ssTaxable", "7": "capitalGainLine", "8": "schedule1Income",
   "9": "totalIncome", "10": "adjustmentsTotal", "11": "agi", "12": "deduction", "13b": "schedule1A", "15": "taxableIncome",
-  "16": "incomeTax", "23": "otherTaxes", "24": "totalTax", "25d": "withholding", "27": "earnedIncomeCredit", "28": "additionalChildCredit",
+  "16": "incomeTax", "23": "otherTaxes", "24": "totalTax", "25d": "withholding", "27": "earnedIncomeCredit", "28": "additionalChildCredit", "29": "aotcRefundable",
   "33": "totalPayments", "34": "refund", "37": "owed",
 });

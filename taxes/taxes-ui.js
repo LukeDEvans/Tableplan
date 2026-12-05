@@ -138,6 +138,11 @@ export function createTaxesModule(deps) {
         if (typeof rc === "number" && rc > 0) parts.push(`Renter's credit ${money(rc)} (in the Minnesota number)`);
         const eic = c?.federal?.result?.value("earnedIncomeCredit");
         if (typeof eic === "number" && eic > 0) parts.push(`Earned income credit ${money(eic)}`);
+        const numOr0 = (x) => (typeof x === "number" ? x : 0);
+        const edu = numOr0(c?.federal?.result?.value("educationCredit")) + numOr0(c?.federal?.result?.value("aotcRefundable"));
+        if (edu > 0) parts.push(`Education credits ${money(edu)}`);
+        const k12 = mn.value("k12Credit");
+        if (typeof k12 === "number" && k12 > 0) parts.push(`Minnesota K-12 credit ${money(k12)}`);
         const wfc = mn.value("workingFamilyCredit");
         if (typeof wfc === "number" && wfc > 0) parts.push(`Minnesota working family credit ${money(wfc)}`);
         if (row.facts?.housing?.type === "own" && typeof hs === "number") parts.push(`Homestead Credit Refund ≈ ${money(hs + (typeof sp === "number" ? sp : 0))}, filed apart by August 16, ${year + 1}`);
@@ -176,6 +181,7 @@ export function createTaxesModule(deps) {
   let financeCache = {};
   const sourcesValue = (path) => ({ "itemized.charityCash": financeCache.donation, "itemized.medical": financeCache.medical, dependentCareExpenses: financeCache.childcare, "mn.contributions529": financeCache["529"] }[path] ?? "");
 
+  const select = (path, label, options, fallback = "") => `<label class="tax-field"><span>${esc(label)}</span><select data-tax-path="${esc(path)}">${options.map(([id, l]) => `<option value="${esc(id)}"${(getPath(row.facts, path) ?? fallback) === id ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
   const check = (path, label) => `<label class="tax-check"><input type="checkbox" class="live-toggle" data-tax-path="${esc(path)}"${getPath(row.facts, path) ? " checked" : ""}><span>${esc(label)}</span></label>`;
 
   function numbersHtml({ sources }) {
@@ -264,9 +270,20 @@ export function createTaxesModule(deps) {
         ${check(`dependents.${i}.under17`, "Under 17 at the end of the year")}
         ${!d.under17 ? check(`dependents.${i}.eitcChild`, "Under 19, or a full-time student under 24, and lived with you over half the year") : ""}
         ${check(`dependents.${i}.daycare`, "Paid for daycare or childcare")}
+        ${select(`dependents.${i}.k12Band`, "In school (Minnesota K-12 credit)", [["", "Not in K–12"], ["k6", "Kindergarten–grade 6"], ["7-12", "Grades 7–12"]])}
+        ${d.k12Band ? `<div class="tax-two">${field(`dependents.${i}.k12Expenses`, "School supplies, fees, tutoring, lessons")}${field(`dependents.${i}.k12Tuition`, "Private school tuition")}</div>` : ""}
       </div>`).join("")}
       <button type="button" class="secondary-btn tax-add" data-tax-add="dependents">Add a dependent</button>
       ${!deps.length ? check("dependentsConfirmed", "No dependents this year") : ""}
+    </section>
+    <section class="tax-section">
+      <h3 class="tax-h">College (1098-T)</h3>
+      ${(f.students || []).map((st, i) => `<div class="tax-card">
+        <div class="tax-card-head">${select(`students.${i}.who`, "Student", [...owners, ...deps.filter((d) => d.name).map((d) => [`dep:${d.name}`, d.name])], "taxpayer")}<button type="button" class="tax-x" data-tax-remove="students.${i}" aria-label="Remove">×</button></div>
+        <div class="tax-two">${field(`students.${i}.expenses`, "Tuition and required books (box 1)")}${field(`students.${i}.scholarships`, "Scholarships and grants (box 5)")}</div>
+        ${check(`students.${i}.aotc`, "In the first four years of college, at least half-time")}
+      </div>`).join("")}
+      <button type="button" class="secondary-btn tax-add" data-tax-add="students">Add a student</button>
     </section>
     <section class="tax-section">
       <h3 class="tax-h">Home, gifts and savings</h3>
@@ -291,6 +308,7 @@ export function createTaxesModule(deps) {
       <h3 class="tax-h">About you</h3>
       ${check("taxpayer.age65", "I'm 65 or older")}
       ${check("taxpayer.under25", "I'm under 25")}
+      ${(f.students || []).some((st) => (st.who || "taxpayer") === "taxpayer") && row.facts?.taxpayer?.under25 ? check("taxpayer.aotcNoRefund", "I'm a student whose parents provide over half my support") : ""}
       ${married ? check("spouse.age65", "My spouse is 65 or older") : ""}
     </section>`;
   }
@@ -355,6 +373,7 @@ export function createTaxesModule(deps) {
     if (path === "housing.propertyTax") row = { ...row, facts: setPath(row.facts, "housing.taxTyped", value != null && value !== "") };
     if (path.startsWith("capitalLossCarryover.")) row = { ...row, facts: setPath(row.facts, "capitalLossCarryover.typed", true) };
     if (path.startsWith("capitalLossCarryover.") && row.facts.capitalLossCarryover?.fromReturn) row = { ...row, facts: setPath(row.facts, "capitalLossCarryover.fromReturn", false) };
+    if (path === "adjustments.studentLoanInterest") row = { ...row, facts: setPath(row.facts, "adjustments.studentLoanTyped", value != null && value !== "") };
     if (path === "itemized.mortgageInterest") row = { ...row, facts: setPath(row.facts, "itemized.mortgageInterestTyped", value != null && value !== "") };
     scheduleSave();
     full ? render() : renderEstimate();
@@ -383,7 +402,7 @@ export function createTaxesModule(deps) {
     const add = t.closest("[data-tax-add]")?.dataset.taxAdd;
     if (add) {
       const list = [...(row.facts?.[add] || [])];
-      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : { owner: "taxpayer" });
+      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : add === "students" ? { who: "taxpayer", aotc: true } : { owner: "taxpayer" });
       row = { ...row, facts: { ...(row.facts || {}), [add]: list } };
       scheduleSave(); render(); return;
     }

@@ -69,6 +69,7 @@ export function computeOne(inputs) {
     mnEstimatedPayments: inputs.mn?.mnEstimatedPayments || 0,
     contributions529: inputs.mn?.contributions529 || 0,
     usBondInterest: inputs.mn?.usBondInterest || 0,
+    k12Children: deps.filter((d) => d.k12Band).map((d) => ({ band: d.k12Band, expenses: d.k12Expenses || 0, tuition: d.k12Tuition || 0 })),
     mnUnsupported: inputs.mn?.unsupported || {},
     housing: inputs.mn?.housing || { type: "none" },
     fromFederal: fedReady ? {

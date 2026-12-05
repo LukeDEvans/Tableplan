@@ -74,7 +74,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
   const anyDaycare = deps.some((d) => d.daycare);
   const inputs = {
     filingStatus: filingStatus === "undecided" ? undefined : filingStatus,
-    taxpayer: { age65: Boolean(f.taxpayer?.age65), blind: Boolean(f.taxpayer?.blind), under25: Boolean(f.taxpayer?.under25), ssn: true },
+    taxpayer: { age65: Boolean(f.taxpayer?.age65), blind: Boolean(f.taxpayer?.blind), under25: Boolean(f.taxpayer?.under25), aotcNoRefund: Boolean(f.taxpayer?.aotcNoRefund), ssn: true },
     spouse: { age65: Boolean(f.spouse?.age65), blind: Boolean(f.spouse?.blind), under25: Boolean(f.spouse?.under25), ssn: true },
     dependents: deps.map((d) => ({
       name: d.name || "", qualifyingChild: Boolean(d.under17), mnChild: Boolean(d.under18 ?? d.under17),
@@ -82,6 +82,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       // you more than half the year). Defaults to the under-17 answer.
       eitcChild: Boolean(d.eitcChild ?? d.under17),
       careQualifying: Boolean(d.daycare), other: !d.under17,
+      ...(d.k12Band === "k6" || d.k12Band === "7-12" ? { k12Band: d.k12Band, k12Expenses: num(d.k12Expenses) || 0, k12Tuition: num(d.k12Tuition) || 0 } : {}),
     })),
     w2s: (f.w2s || []).map((w) => ({
       owner: w.owner || "taxpayer", wages: num(w.wages) || 0, fedWithheld: num(w.fedWithheld) || 0,
@@ -109,6 +110,9 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     foreignTaxPaid: [...(f.interest || []), ...(f.dividends || [])].reduce((s, x) => s + (num(x.foreignTax) || 0), 0),
     dependentCareExpenses: anyDaycare ? pick("dependentCareExpenses", f.dependentCareExpenses, financeTotals.childcare) : 0,
     estimatedPayments: num(f.estimatedPayments) || 0,
+    students: (f.students || []).filter((x) => x && (num(x.expenses) || 0) > 0).map((x) => ({
+      who: x.who || "taxpayer", name: x.name || "", expenses: num(x.expenses) || 0, scholarships: num(x.scholarships) || 0, aotc: Boolean(x.aotc),
+    })),
     adjustments: {
       studentLoanInterest: num(f.adjustments?.studentLoanInterest) || 0,
       educator: num(f.adjustments?.educator) || 0,
