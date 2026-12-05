@@ -269,33 +269,59 @@ export function createTaxesModule(deps) {
   }
 
   // Filing: deadlines, the extension, marking filed (and what changed since), checks.
-  function filingTimeHtml(est) {
+  // The Filing section. The filed note, the amended returns' figures and the error check
+  // are redrawn while typing (renderEstimate); the buttons and the reason box aren't.
+  function filingCtx(est) {
     const one = est.result?.chosen;
     // Separate returns: { taxpayer, spouse }, each with its own federal and Minnesota.
     const ready = Boolean(one?.federal || (one?.taxpayer?.federal && one?.spouse?.federal));
     const netOf = (part) => (one?.[part] ? one[part].net : typeof one?.taxpayer?.[part]?.net === "number" && typeof one?.spouse?.[part]?.net === "number" ? one.taxpayer[part].net + one.spouse[part].net : undefined);
-    const d = deadlines(year);
-    if (!d || !(row.facts?.w2s || []).length) return "";
     const fmt = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
-    const snap = row.facts?.filed || null;
+    return { one, ready, netOf, fmt, d: deadlines(year), snap: row.facts?.filed || null };
+  }
+  function filedNoteHtml(est) {
+    const { one, ready, fmt, d, snap } = filingCtx(est);
+    if (!snap) return "";
+    const diff = ready ? amendedDifference(snap, one) : null;
+    return `<p class="tax-note tax-filed-note"><b>Filed ${esc(fmt(snap.date))}.</b>${diff?.changed ? ` Numbers changed since: ${[diff.federal ? `federal ${diff.federal > 0 ? `${money(diff.federal)} more back` : `${money(diff.federal)} more owed`}` : "", diff.minnesota ? `Minnesota ${diff.minnesota > 0 ? `${money(diff.minnesota)} more back` : `${money(diff.minnesota)} more owed`}` : ""].filter(Boolean).map(esc).join(", ")} — that's an amended return (1040-X by ${esc(fmt(d.amendFederal))}${diff.minnesota ? `, M1X by ${esc(fmt(d.amendMN))}` : ""}).` : " Nothing has changed since."}</p>`;
+  }
+  // The amended returns, column by column (taxes/amend.js).
+  function amendBodyHtml(est) {
+    const { one, ready, snap } = filingCtx(est);
+    const amend = snap && ready ? amendedReturns(snap, snapshotOf(one, { status: snap.status })) : null;
+    if (!amend || !(amend.federal.needed || amend.minnesota.needed)) return `<div class="tax-amend-body"><p class="tax-note">Nothing to amend — the return matches what was filed.</p></div>`;
+    const cell = (x) => (x == null ? "—" : money(x));
+    const table = (title, part) => `<h4 class="tax-card-title">${esc(title)}</h4><table class="tax-x-table"><thead><tr><th>Line</th><th></th><th>A · filed</th><th>B · change</th><th>C · correct</th></tr></thead><tbody>${part.lines.map((l) => `<tr${l.b ? ' class="is-changed"' : ""}><td>${esc(l.line)}</td><td>${esc(l.label)}</td><td>${esc(cell(l.a))}</td><td>${esc(l.b == null ? "—" : `${l.b > 0 ? "+" : ""}${money(l.b)}`)}</td><td>${esc(cell(l.c))}</td></tr>`).join("")}</tbody></table>
+      <p class="tax-note">${part.owe >= 1 ? `You'd owe ${esc(money(part.owe))} more — pay it with the amended return.` : part.refund >= 1 ? `${esc(money(part.refund))} more comes back.` : "No money changes hands."}</p>`;
+    return `<div class="tax-amend-body">
+      ${amend.federal.needed ? table("Form 1040-X", amend.federal) : ""}
+      ${amend.minnesota.needed ? table("Minnesota M1X", amend.minnesota) : ""}
+      ${amend.partial ? `<p class="tax-note">Marked filed before Liv kept every line — column A shows only the totals; fill the rest from the filed return.</p>` : ""}
+    </div>`;
+  }
+  // The error check (taxes/diagnostics.js): must fix, worth a second look, have ready.
+  function diagHtml(est) {
+    const { one, ready } = filingCtx(est);
+    const notCovered = [...new Set([...(one?.federal?.notCovered || []), ...(one?.taxpayer?.federal?.notCovered || []), ...(one?.spouse?.federal?.notCovered || [])])];
+    const all = diagnose({ facts: row.facts || {}, inputs: est.inputs, one: ready ? one : null, status: row.filing_status === "undecided" ? "undecided" : est.statusFor, lastYear: lastYearFacts?.facts?.filedReturn || null, waiting: waitingList().list.waiting.map((w) => ({ ...w, form: taxFormLabel(w.form) })), year, notCovered });
+    const shown = all.filter((c) => c.level !== "check" || !(row.dismissed || []).includes(`check:${c.id}`));
+    const group = (level, title, dismiss) => {
+      const items = shown.filter((c) => c.level === level);
+      return items.length ? `<div class="tax-needs tax-diag-${level}"><span class="tax-needs-h">${esc(title)}</span><ul>${items.map((c) => `<li>${esc(c.text)}${c.where ? ` <em class="tax-src">${esc(c.where)}</em>` : ""}${dismiss ? ` <button type="button" class="tax-x" data-tax-dismiss="check:${esc(c.id)}" aria-label="Fine as is">×</button>` : ""}</li>`).join("")}</ul></div>` : "";
+    };
+    return `<div class="tax-diag"><p class="tax-note tax-ready">${readyToFile(all) ? "✓ Nothing stops you from filing." : "Not ready to file yet — fix the items below."}</p>${group("fix", "Fix before filing", false)}${group("check", "Worth a second look", true)}${group("note", "Have ready when you file", false)}</div>`;
+  }
+  function filingTimeHtml(est) {
+    const { ready, netOf, fmt, d, snap } = filingCtx(est);
+    if (!d || !(row.facts?.w2s || []).length) return "";
     const parts = [];
     if (snap) {
-      const diff = ready ? amendedDifference(snap, one) : null;
-      parts.push(`<p class="tax-note"><b>Filed ${esc(fmt(snap.date))}.</b>${diff?.changed ? ` Numbers changed since: ${[diff.federal ? `federal ${diff.federal > 0 ? `${money(diff.federal)} more back` : `${money(diff.federal)} more owed`}` : "", diff.minnesota ? `Minnesota ${diff.minnesota > 0 ? `${money(diff.minnesota)} more back` : `${money(diff.minnesota)} more owed`}` : ""].filter(Boolean).map(esc).join(", ")} — that's an amended return (1040-X by ${esc(fmt(d.amendFederal))}${diff.minnesota ? `, M1X by ${esc(fmt(d.amendMN))}` : ""}).` : " Nothing has changed since."}</p>`);
-      // The amended returns, column by column (taxes/amend.js), when something changed.
-      const amend = diff?.changed ? amendedReturns(snap, snapshotOf(one, { status: snap.status })) : null;
-      if (amend) {
-        const cell = (x) => (x == null ? "—" : money(x));
-        const table = (title, part) => `<h4 class="tax-card-title">${esc(title)}</h4><table class="tax-x-table"><thead><tr><th>Line</th><th></th><th>A · filed</th><th>B · change</th><th>C · correct</th></tr></thead><tbody>${part.lines.map((l) => `<tr${l.b ? ' class="is-changed"' : ""}><td>${esc(l.line)}</td><td>${esc(l.label)}</td><td>${esc(cell(l.a))}</td><td>${esc(l.b == null ? "—" : `${l.b > 0 ? "+" : ""}${money(l.b)}`)}</td><td>${esc(cell(l.c))}</td></tr>`).join("")}</tbody></table>
-          <p class="tax-note">${part.owe >= 1 ? `You'd owe ${esc(money(part.owe))} more — pay it with the amended return.` : part.refund >= 1 ? `${esc(money(part.refund))} more comes back.` : "No money changes hands."}</p>`;
-        parts.push(`<details class="tax-lines"${amendOpen ? " open" : ""} data-tax-amend><summary>The amended returns</summary>
-          ${amend.federal.needed ? table("Form 1040-X", amend.federal) : ""}
-          ${amend.minnesota.needed ? table("Minnesota M1X", amend.minnesota) : ""}
-          ${amend.partial ? `<p class="tax-note">Marked filed before Liv kept every line — column A shows only the totals; fill the rest from the filed return.</p>` : ""}
-          ${field("amendReason", "What changed and why (1040-X part II)", { type: "text" })}
-          <p class="tax-note">File the 1040-X electronically with tax software or on paper; the M1X goes to Minnesota the same way. A refund claim has to be in by ${esc(fmt(amendBy(snap.date) || d.amendFederal))}.</p>
-        </details>`);
-      }
+      parts.push(filedNoteHtml(est));
+      parts.push(`<details class="tax-lines"${amendOpen ? " open" : ""} data-tax-amend><summary>The amended returns</summary>
+        ${amendBodyHtml(est)}
+        ${field("amendReason", "What changed and why (1040-X part II)", { type: "text" })}
+        <p class="tax-note">File the 1040-X electronically with tax software or on paper; the M1X goes to Minnesota the same way. A refund claim has to be in by ${esc(fmt(amendBy(snap.date) || d.amendFederal))}.</p>
+      </details>`);
       parts.push(`<button type="button" class="secondary-btn tax-add" data-tax-unfile>Not filed after all</button>`);
     } else {
       const ext = extensionAdvice({ federalNet: netOf("federal"), minnesotaNet: netOf("minnesota"), year });
@@ -304,16 +330,7 @@ export function createTaxesModule(deps) {
     }
     const fg = foreignNow();
     if (fg.fbar.required) parts.push(`<p class="tax-note">FBAR (FinCEN Form 114) is due ${esc(fmt(fg.fbar.due))} too — filed online with FinCEN, separately (extended on its own to ${esc(fmt(fg.fbar.extended))}).</p>`);
-    // The error check (taxes/diagnostics.js): must fix, worth a second look, have ready.
-    const notCovered = [...new Set([...(one?.federal?.notCovered || []), ...(one?.taxpayer?.federal?.notCovered || []), ...(one?.spouse?.federal?.notCovered || [])])];
-    const all = diagnose({ facts: row.facts || {}, inputs: est.inputs, one: ready ? one : null, status: row.filing_status === "undecided" ? "undecided" : est.statusFor, lastYear: lastYearFacts?.facts?.filedReturn || null, waiting: waitingList().list.waiting.map((w) => ({ ...w, form: taxFormLabel(w.form) })), year, notCovered });
-    const shown = all.filter((c) => c.level !== "check" || !(row.dismissed || []).includes(`check:${c.id}`));
-    const group = (level, title, dismiss) => {
-      const items = shown.filter((c) => c.level === level);
-      return items.length ? `<div class="tax-needs tax-diag-${level}"><span class="tax-needs-h">${esc(title)}</span><ul>${items.map((c) => `<li>${esc(c.text)}${c.where ? ` <em class="tax-src">${esc(c.where)}</em>` : ""}${dismiss ? ` <button type="button" class="tax-x" data-tax-dismiss="check:${esc(c.id)}" aria-label="Fine as is">×</button>` : ""}</li>`).join("")}</ul></div>` : "";
-    };
-    parts.push(`<p class="tax-note tax-ready">${readyToFile(all) ? "✓ Nothing stops you from filing." : "Not ready to file yet — fix the items below."}</p>`);
-    parts.push(group("fix", "Fix before filing", false), group("check", "Worth a second look", true), group("note", "Have ready when you file", false));
+    parts.push(diagHtml(est));
     return `<section class="tax-section"><h3 class="tax-h">Filing</h3>${parts.join("")}</section>`;
   }
 
@@ -406,7 +423,7 @@ export function createTaxesModule(deps) {
         ${x.liv ? `<em class="tax-src">${x.confidence === "high" ? "Read by Liv" : "Read by Liv — check it"}</em>` : ""}
         ${field(`dividends.${i}.ordinary`, "Ordinary dividends (box 1a)")}
         ${field(`dividends.${i}.qualified`, "Qualified dividends (box 1b)")}
-        ${field(`dividends.${i}.capGainDist`, "Capital gain distributions (box 2a)")}
+        <div class="tax-two">${field(`dividends.${i}.capGainDist`, "Capital gain distributions (box 2a)")}${field(`dividends.${i}.section199A`, "Section 199A dividends (box 5)")}</div>
         ${field(`dividends.${i}.foreignTax`, "Foreign tax paid (box 7)")}
       </div>`).join("")}
       <div class="tax-two"><button type="button" class="secondary-btn tax-add" data-tax-add="interest">Add interest</button><button type="button" class="secondary-btn tax-add" data-tax-add="dividends">Add dividends</button></div>
@@ -989,6 +1006,13 @@ export function createTaxesModule(deps) {
     if (hsum) hsum.outerHTML = hhSumHtml();
     const fgn = dialog.querySelector(".tax-foreign-sum");
     if (fgn) fgn.outerHTML = foreignSumHtml();
+    // The Filing section's figures follow the typing too.
+    const filedNote = dialog.querySelector(".tax-filed-note");
+    if (filedNote) filedNote.outerHTML = filedNoteHtml(est);
+    const amendBody = dialog.querySelector(".tax-amend-body");
+    if (amendBody) amendBody.outerHTML = amendBodyHtml(est);
+    const diag = dialog.querySelector(".tax-diag");
+    if (diag) diag.outerHTML = diagHtml(est);
     dialog.querySelector(".tax-estimate")?.insertAdjacentHTML("afterend", tipsHtml(est));
     onChanged?.();
   }

@@ -150,9 +150,7 @@ async function run(browser, { width, height, dark }) {
   await ev("investments");
   const intN = (await page.$$('[data-tax-path$=".payer"][data-tax-path^="interest."]')).length;
   await add("interest"); await type(`interest.${intN}.amount`, 2000); await page.waitForTimeout(150);
-  // A full redraw (here: showing every section and back) brings the Filing section up to date.
-  await page.click("[data-tax-show-all]"); await page.waitForTimeout(120);
-  await page.click("[data-tax-show-all]"); await page.waitForTimeout(120);
+  // The Filing section follows the typing (no redraw needed).
   const hasAmend = await page.$("[data-tax-amend]");
   check(Boolean(hasAmend), "after filing, a change shows the amended returns (1040-X)");
   if (hasAmend) { await page.click("[data-tax-amend] summary"); await page.waitForTimeout(80); check(/Form 1040-X/.test(await page.textContent("[data-tax-amend]")), "the 1040-X columns are listed"); }

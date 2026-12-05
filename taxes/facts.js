@@ -125,7 +125,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       ...(has(w.paidLeavePremium) ? { paidLeavePremium: num(w.paidLeavePremium) } : {}),
     })),
     interest: (f.interest || []).map((i) => ({ owner: i.owner || "taxpayer", amount: num(i.amount) || 0, withheld: num(i.withheld) || 0, taxExempt: num(i.taxExempt) || 0, payer: i.payer || "" })),
-    dividends: (f.dividends || []).map((d) => ({ owner: d.owner || "taxpayer", ordinary: num(d.ordinary) || 0, qualified: num(d.qualified) || 0, capGainDist: num(d.capGainDist) || 0, withheld: num(d.withheld) || 0, payer: d.payer || "" })),
+    dividends: (f.dividends || []).map((d) => ({ owner: d.owner || "taxpayer", ordinary: num(d.ordinary) || 0, qualified: num(d.qualified) || 0, capGainDist: num(d.capGainDist) || 0, section199A: num(d.section199A) || 0, withheld: num(d.withheld) || 0, payer: d.payer || "" })),
     itemized: {
       mortgageInterest: pick("itemized.mortgageInterest", f.itemized?.mortgageInterest, null),
       mortgageBalance: num(f.itemized?.mortgageBalance) || 0,

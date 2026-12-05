@@ -223,7 +223,7 @@ export function federalForms(result) {
         ...qb.list.flatMap((b, i) => [L(`2${"ABCDEFGH"[i] || ""}`, `${b.name}: qualified business income${b.sstb ? " (specified service)" : ""}`, b.net, true), L(`4${"ABCDEFGH"[i] || ""}`, `${b.name}: W-2 wages`, b.wages), L(`7${"ABCDEFGH"[i] || ""}`, `${b.name}: UBIA of qualified property`, b.ubia)]),
         L("39", "Deduction", v("qbiDeduction"), true),
       ]));
-    } else out.push(form("8995", "Form 8995 — Qualified business income", [L("2", "Qualified business income", v("qbi"), true), L("15", "Deduction", v("qbiDeduction"), true)]));
+    } else out.push(form("8995", "Form 8995 — Qualified business income", [L("2", "Qualified business income", v("qbi"), true), L("6", "Qualified REIT dividends", v("reitDividends")), L("15", "Deduction", v("qbiDeduction"), true)]));
   }
   return out.filter(Boolean);
 }
