@@ -1236,6 +1236,8 @@ export const dictionary = {
       sum(g("w2s"), (w) => w.fedWithheld) + sum(g("interest"), (i) => i.withheld) + sum(g("dividends"), (d) => d.withheld)
       + sum(g("retirement"), (r) => r.withheld) + sum(g("socialSecurity"), (s) => s.withheld) + sum(g("unemploymentForms"), (u) => u.withheld) + sum(g("gambling"), (w) => w.withheld) + sum(g("paidLeave"), (p) => p.withheld) + g("additionalMedicareWithheld")),
   },
+  // 1040-X line 15: refundable credits other than the EITC.
+  refundableOther: { compute: (g) => round2(g("additionalChildCredit") + g("aotcRefundable") + g("netPremiumTaxCredit") + g("adoptionRefundable")) },
   totalPayments: { compute: (g) => round2(g("withholding") + g("estimatedPayments") + g("additionalChildCredit") + g("earnedIncomeCredit") + g("aotcRefundable") + g("netPremiumTaxCredit") + g("adoptionRefundable")) },
   refund: { compute: (g) => round2(clamp0(g("totalPayments") - g("totalTax"))) },        // 34
   owed: { compute: (g) => round2(clamp0(g("totalTax") - g("totalPayments"))) },          // 37
