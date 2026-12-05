@@ -134,6 +134,9 @@ export const P = Object.freeze({
     mileage: [0.725, 0.76], homeOfficeRate: 5, homeOfficeMax: 300,
     seFactor: 0.9235, ssRate: 0.124, medicareRate: 0.029, seFloor: 400,
     employerRate: 0.20, annualAdditions: 72000, deferral: 24500, catchUp50: 8000,
+    // §195 start-up costs: up to $5,000 deducted the year the business opens (less any
+    // costs over $50,000), the rest over 180 months from the month it opens.
+    startup: { first: 5000, ceiling: 50000, months: 180 },
     qbiRate: 0.20, qbiMinimum: 400, qbiMinimumFloor: 1000, qbiThreshold: { mfj: 403500, other: 201750, mfs: 201775 },
   },
   // Form 8889 (Rev. Proc. 2025-19): $4,400 self-only / $8,750 family, +$1,000 at 55+.
@@ -188,6 +191,20 @@ export function qdcgTax(taxable, preferential, status, ordinaryTax = ordinaryTax
   return round2(Math.min(tax, ordinaryTax(ti, status)));
 }
 
+// §195: { startupCosts, startYear, startMonth (1–12) } → this year's start-up deduction.
+export function startupDeduction(b, R, year) {
+  const costs = clamp0(b?.startupCosts);
+  const startYear = Number(b?.startYear) || year;
+  if (!costs || startYear > year) return 0;
+  const first = clamp0(Math.min(R.first, R.first - (costs - R.ceiling)));
+  const rest = clamp0(costs - first) / R.months;
+  const startMonth = Math.min(12, Math.max(1, Number(b?.startMonth) || 1));
+  if (startYear === year) return round2(first + rest * (13 - startMonth));
+  const monthsBefore = (year - startYear) * 12 - (startMonth - 1);
+  const monthsLeft = clamp0(R.months - monthsBefore);
+  return round2(rest * Math.min(12, monthsLeft));
+}
+
 // A 1099-R's taxable amount: a direct rollover (code G, or H to a Roth) is none; box 2a
 // when given; the gross when box 2a is blank or "not determined" (flagged below).
 function retirementTaxable(r) {
@@ -238,6 +255,7 @@ export const dictionary = {
   // spouse's or employer's plan), employerContribution (SEP / solo 401(k) employer part),
   // deferral (solo 401(k) elective deferral), age50 }
   businesses: W({ default: [] }),
+  taxYear: W({ default: 2026 }),
   marketplace: W({ default: null }),       // 1095-A totals { premiums (col A), slcsp (col B), advance (col C) }
   // IRA contributions for the year per person: { owner, traditional, roth, covered (by a
   // plan at work), age50 }
@@ -303,7 +321,8 @@ export const dictionary = {
     compute: (g) => {
       const S = P.selfEmployment;
       return g("businesses").map((b) => {
-        const gross = clamp0(b.income) - clamp0(b.expenses) - clamp0(b.milesH1) * S.mileage[0] - clamp0(b.milesH2) * S.mileage[1];
+        const startup = startupDeduction(b, S.startup, g("taxYear"));
+        const gross = clamp0(b.income) - clamp0(b.expenses) - startup - clamp0(b.milesH1) * S.mileage[0] - clamp0(b.milesH2) * S.mileage[1];
         const office = Math.min(Math.min(clamp0(b.homeOfficeSqFt), S.homeOfficeMax) * S.homeOfficeRate, clamp0(gross));
         return { owner: b.owner || "taxpayer", profit: round2(gross - office), homeOffice: round2(office), b };
       });

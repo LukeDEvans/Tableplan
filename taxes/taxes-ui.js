@@ -194,6 +194,7 @@ export function createTaxesModule(deps) {
     const lines = [];
     const pen = [pay.federal.penalty ? `federal ${money(pay.federal.penalty)}` : "", pay.minnesota.penalty ? `Minnesota ${money(pay.minnesota.penalty)}` : ""].filter(Boolean);
     if (pen.length) lines.push(`Underpayment penalty about ${pen.join(", ")} (not in the number above). Paid in time, ${money(pay.federal.required)} federal${pay.minnesota.required ? ` and ${money(pay.minnesota.required)} Minnesota` : ""} would have avoided it.`);
+    if (pay.installment) lines.push(`Next federal estimated payment: about ${money(pay.installment.amount)} by ${pay.installment.date.slice(5).replace("-", "/")}/${pay.installment.date.slice(0, 4)} (IRS Direct Pay or EFTPS).`);
     const w = pay.w4;
     if (w) {
       const say = (amt, form, line) => (Math.abs(amt) < 10 ? "" : amt > 0 ? `add ${money(amt)} per paycheck on ${form} ${line}` : `you could withhold ${money(-amt)} less per paycheck (${form})`);
@@ -443,6 +444,8 @@ export function createTaxesModule(deps) {
         ${field(`businesses.${i}.homeOfficeSqFt`, "Home office, square feet (used only for work)")}
         <div class="tax-two">${field(`businesses.${i}.healthPremiums`, "Health insurance you paid")}${field(`businesses.${i}.employerContribution`, "SEP or solo 401(k) employer part")}</div>
         ${field(`businesses.${i}.deferral`, "Solo 401(k) contributions from your pay")}
+        <div class="tax-two">${field(`businesses.${i}.startupCosts`, "Start-up costs before opening")}${field(`businesses.${i}.startMonth`, "Month it opened (1–12)")}</div>
+        ${field(`businesses.${i}.startYear`, "Year it opened", { type: "text" })}
         ${check(`businesses.${i}.employerPlan`, "Could have joined a job's health plan (yours or your spouse's)")}
         ${check(`businesses.${i}.age50`, "50 or older")}
       </div>`).join("")}

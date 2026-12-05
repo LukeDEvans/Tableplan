@@ -127,5 +127,17 @@ export function payingDuringYear(one, { prior = null, filingStatus = "mfj", toda
     federal: nextYearEstimates({ tax: fedTax, agi, withholding: fedWith, filingStatus, year }),
     minnesota: nextYearEstimates({ tax: mnTax, agi, withholding: mnWith, filingStatus, year }),
   };
-  return { federal, minnesota, w4, next, fedTax: r2(fedTax), mnTax: r2(mnTax) };
+  // Self-employed (no withholding on that income): the next quarterly payment due, so
+  // the screen can say what to send and when.
+  const R = ESTIMATE_RULES[year];
+  const upcoming = (R?.due || []).filter((d) => Date.parse(`${d}T23:59:59Z`) >= today.getTime());
+  let installment = null;
+  if (upcoming.length && (v(f, "seTax") > 0 || v(f, "businessIncome") > 0)) {
+    const estPaid = datedFederal ? datedFederal.reduce((t, p) => t + (Number(p.amount) || 0), 0) : estimatedFederal;
+    const need = requiredAnnualPayment({ tax: fedTax, priorTax: prior?.federalTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });
+    // Withholding counts as spread over the year; the remaining installments cover the rest.
+    const each = Math.max(0, Math.ceil((need - fedWith - estPaid) / upcoming.length));
+    if (each > 0) installment = { date: upcoming[0], amount: each };
+  }
+  return { federal, minnesota, w4, next, installment, fedTax: r2(fedTax), mnTax: r2(mnTax) };
 }

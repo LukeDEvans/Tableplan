@@ -42,3 +42,13 @@ describe("estimated tax and the underpayment penalty (2026)", () => {
     expect(pay.minnesota.penalty).toBeGreaterThan(0);
   });
 });
+
+describe("next quarterly payment for the self-employed", () => {
+  it("splits what's left over the remaining due dates", () => {
+    const one = computeOne(householdInputs({ businesses: [{ income: 60000 }] }, { filingStatus: "single" }).inputs);
+    const pay = payingDuringYear(one, { filingStatus: "single", today: new Date("2026-08-01T12:00:00Z") });
+    expect(pay.installment.date).toBe("2026-09-15");
+    // two installments left, nothing paid: 90% of the tax / 2
+    expect(pay.installment.amount).toBe(Math.ceil(0.9 * pay.fedTax / 2));
+  });
+});
