@@ -171,7 +171,7 @@ export const P = Object.freeze({
   // Form 8889 (Rev. Proc. 2025-19): $4,400 self-only / $8,750 family, +$1,000 at 55+.
   // Spouses who both have family coverage share one family limit (split evenly here).
   // Withdrawals not spent on medical care are income plus 20% (none at 65+).
-  hsa: { self: 4400, family: 8750, catchUp: 1000, extraTaxRate: 0.20 },
+  hsa: { self: 4400, family: 8750, catchUp: 1000, extraTaxRate: 0.20, excessRate: 0.06 },
   education: { aotcFirst: 2000, aotcSecond: 2000, aotcSecondRate: 0.25, refundableRate: 0.40, llcRate: 0.20, llcMax: 10000,
     phaseout: { other: [80000, 90000], mfj: [160000, 180000] } },
   eitc: {
@@ -328,7 +328,9 @@ export const dictionary = {
   gambling: W({ default: [] }),            // W-2G [{ owner, winnings, withheld }]
   gamblingLosses: W({ default: 0 }),
   cancelledDebt: W({ default: [] }),       // 1099-C [{ owner, amount, excluded }]
-  homeSale: W({ default: null }),          // { gain, qualifies (2 of 5 years) }
+  homeSale: W({ default: null }),          // { gain, qualifies (2 of 5 years), reason ("work"|"health"|"unforeseen"), months }
+  rothBasis: W({ default: {} }),           // { taxpayer: { contributions, conversions, recentConversions } } (Form 8606 part III)
+  farmLossCarryback: W({ default: false }), // carry this year's farming loss back 2 years (Form 1045) instead of forward
   // Schedule E rentals: [{ owner, rents, expenses (incl. depreciation, mortgage interest,
   // property tax for the rental), active (active participation) }]
   rentals: W({ default: [] }),
@@ -418,9 +420,12 @@ export const dictionary = {
   iraTaxable: {                                                                            // 4b
     compute: (g) => {
       const use = g("iraBasisUse");
+      const roth = g("rothEarly");
       let total = 0;
+      for (const o of ["taxpayer", "spouse"]) if (roth[o]) total += roth[o].taxable;
       for (const r of g("retirement").filter((x) => x.ira)) {
         const o = r.owner === "spouse" ? "spouse" : "taxpayer";
+        if (roth[o] && /J/.test(String(r.code || "").toUpperCase())) continue;
         const u = use[o];
         if (u.hasBasis && !/[GHQ]/.test(String(r.code || "").toUpperCase())) total += clamp0(r.gross) - (u.taken ? u.nontaxable * clamp0(r.gross) / u.taken : 0);
         else total += retirementTaxable(r);
@@ -429,8 +434,29 @@ export const dictionary = {
     },
   },
   pensionTaxable: { compute: (g) => round2(sum(g("retirement").filter((r) => !r.ira), retirementTaxable)) },// 5b
+  // Form 8606 part III: a Roth IRA distribution before 59½ (code J) comes out of your own
+  // contributions first, then conversions (oldest first), then earnings. Only earnings are
+  // taxable; the 10% applies to earnings and to conversions less than 5 years old.
+  // rothBasis: { taxpayer: { contributions, conversions, recentConversions } } (none → as reported).
+  rothEarly: {
+    compute: (g) => {
+      const out = {};
+      for (const o of ["taxpayer", "spouse"]) {
+        const b = g("rothBasis")?.[o];
+        const list = g("retirement").filter((r) => (r.owner || "taxpayer") === o && /J/.test(String(r.code || "").toUpperCase()));
+        const gross = sum(list, (r) => r.gross);
+        if (!b || !(gross > 0)) { out[o] = null; continue; }
+        const fromContrib = Math.min(gross, clamp0(b.contributions));
+        const fromConv = Math.min(gross - fromContrib, clamp0(b.conversions));
+        const earnings = clamp0(gross - fromContrib - fromConv);
+        const recent = Math.min(fromConv, clamp0(b.recentConversions));
+        out[o] = { gross: round2(gross), taxable: round2(earnings), penaltyBase: round2(earnings + recent) };
+      }
+      return out;
+    },
+  },
   earlyDistributionTax: {                                                                                  // Schedule 2 line 8 (Form 5329)
-    compute: (g) => round2(sum(g("retirement").filter((r) => String(r.code || "").includes("1")), retirementTaxable) * P.earlyDistributionRate),
+    compute: (g) => round2((sum(g("retirement").filter((r) => String(r.code || "").includes("1")), retirementTaxable) + sum(Object.values(g("rothEarly")).filter(Boolean), (x) => x.penaltyBase)) * P.earlyDistributionRate),
   },
   netShortTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.shortTerm || 0) - clamp0(c.carryoverShort) + sum(g("k1s"), (k) => k.shortTerm)); } },
   netLongTerm: { compute: (g) => { const c = g("capitalGains"); return round2((c.longTerm || 0) - clamp0(c.carryoverLong) + sum(g("dividends"), (d) => d.capGainDist) + g("homeSaleGain") + sum(g("k1s"), (k) => k.longTerm) + g("assetSales").longTerm + g("form8814").capGainPart); } },
@@ -641,23 +667,36 @@ export const dictionary = {
         const base = h.coverage === "family" ? (families > 1 ? H.family / 2 : H.family) : H.self;
         const limit = base + (h.age55 ? H.catchUp : 0);
         const employer = clamp0(h.employer); const personal = clamp0(h.personal);
-        const deduction = Math.min(personal, clamp0(limit - employer));
+        const room = clamp0(limit - employer);
+        // Excess from earlier years still in the account is used up by this year's unused
+        // room (and deducted); whatever's left is taxed 6% again (Form 5329 part VII).
+        const prior = clamp0(h.priorExcess);
+        const absorbed = Math.min(prior, clamp0(room - personal));
+        const deduction = Math.min(personal, room) + absorbed;
         const excess = clamp0(personal + employer - limit);
+        const employerExcess = clamp0(employer - limit);
+        // Taken out (with its earnings) by the due date → no 6%.
+        const kept = (h.excessWithdrawn ? 0 : excess) + prior - absorbed;
         const taxable = clamp0(clamp0(h.distributions) - clamp0(h.qualified));
-        return { deduction: round2(deduction), excess: round2(excess), taxable: round2(taxable), extraTax: round2(h.age65 || h.disabled ? 0 : taxable * H.extraTaxRate) };
+        return { deduction: round2(deduction), excess: round2(excess), employerExcess: round2(employerExcess), excessKept: round2(kept), excessTax: round2(H.excessRate * kept), taxable: round2(taxable), extraTax: round2(h.age65 || h.disabled ? 0 : taxable * H.extraTaxRate) };
       });
     },
   },
   hsaDeduction: { compute: (g) => round2(sum(g("hsaForms"), (h) => h.deduction)) },                                        // Sch 1 line 13
   hsaTaxable: { compute: (g) => round2(sum(g("hsaForms"), (h) => h.taxable)) },                                            // Sch 1 line 8f
   hsaExtraTax: { compute: (g) => round2(sum(g("hsaForms"), (h) => h.extraTax)) },                                          // Sch 2 line 17c
+  hsaExcessTax: { compute: (g) => round2(sum(g("hsaForms"), (h) => h.excessTax || 0)) },                                  // Form 5329 line 49 → Sch 2 line 8
   gamblingWinnings: { compute: (g) => round2(sum(g("gambling"), (w) => w.winnings)) },                                  // Sch 1 line 8b
   cancelledDebtIncome: { compute: (g) => round2(sum(g("cancelledDebt"), (d) => clamp0(clamp0(d.amount) - clamp0(d.excluded)))) }, // 8c
   homeSaleGain: {
     compute: (g) => {
       const h = g("homeSale");
       if (!h || !(h.gain > 0)) return 0;
-      const ex = h.qualifies ? (g("filingStatus") === "mfj" ? P.homeSaleExclusion.mfj : P.homeSaleExclusion.other) : 0;
+      const full = g("filingStatus") === "mfj" ? P.homeSaleExclusion.mfj : P.homeSaleExclusion.other;
+      // §121(c): selling early because of a job move, health or unforeseen circumstances
+      // gets the share of the exclusion for the months owned and lived there (of 24).
+      const partial = !h.qualifies && ["work", "health", "unforeseen"].includes(h.reason) && h.months > 0;
+      const ex = h.qualifies ? full : partial ? full * Math.min(24, h.months) / 24 : 0;
       return round2(clamp0(h.gain - ex));
     },
   },
@@ -866,8 +905,22 @@ export const dictionary = {
       return round2(medical + g("saltDeduction") + g("mortgageInterestDeduction") + g("mortgageInsuranceDeduction") + charity + gambling);
     },
   },
-  itemizing: { compute: (g) => Boolean(g("forceItemize")) || (!g("forceStandard") && g("itemizedDeductions") > g("standardDeduction")) },
-  deduction: { compute: (g) => (g("itemizing") ? g("itemizedDeductions") : g("standardDeduction")) },        // 12
+  // §68 (from 2026): itemized deductions are cut by 2/37 of the lesser of the deductions or
+  // the income above where the 37% bracket starts (taxable income figured without this cut,
+  // plus the itemized deductions — here AGI less Schedule 1-A; the QBI deduction is left
+  // out of that, which can only make the cut a little larger).
+  itemizedReduction: {
+    compute: (g) => {
+      const it = g("itemizedDeductions");
+      if (!(it > 0)) return 0;
+      const b = P.brackets[g("filingStatus") === "qss" ? "mfj" : g("filingStatus")] || P.brackets.single;
+      const start = b[b.length - 2][0];
+      return round2((2 / 37) * Math.min(it, clamp0(g("agi") - g("schedule1A") - start)));
+    },
+  },
+  itemizedAllowed: { compute: (g) => round2(g("itemizedDeductions") - g("itemizedReduction")) },
+  itemizing: { compute: (g) => Boolean(g("forceItemize")) || (!g("forceStandard") && g("itemizedAllowed") > g("standardDeduction")) },
+  deduction: { compute: (g) => (g("itemizing") ? g("itemizedAllowed") : g("standardDeduction")) },        // 12
   // Charity for people who don't itemize (from 2026), cash gifts only.
   nonItemizerCharity: {
     compute: (g) => (g("itemizing") ? 0 : Math.min(clamp0(g("itemized").charityCash), byStatus(P.charityNonItemizer, g("filingStatus"), "single"))),
@@ -1296,7 +1349,7 @@ export const dictionary = {
   additionalMedicareWithheld: {                                                             // Form 8959 part V
     compute: (g) => round2(sum(g("w2s").filter((w) => w.medicareWithheld != null), (w) => clamp0(w.medicareWithheld - P.addlMedicare.regularRate * (w.medicareWages ?? w.wages)))),
   },
-  otherTaxes: { compute: (g) => round2(g("niit") + g("additionalMedicare") + g("earlyDistributionTax") + g("hsaExtraTax") + g("seTax") + g("householdTax").total) }, // 23
+  otherTaxes: { compute: (g) => round2(g("niit") + g("additionalMedicare") + g("earlyDistributionTax") + g("hsaExtraTax") + g("hsaExcessTax") + g("seTax") + g("householdTax").total) }, // 23
   totalTax: { compute: (g) => round2(clamp0(g("taxBeforeCredits") - g("nonrefundableCredits")) + g("otherTaxes")) }, // 24
 
   // Payments (lines 25–33)
@@ -1335,7 +1388,17 @@ export const dictionary = {
       const left = clamp0(clamp0(co.nol) - g("nolDeduction"));
       const bizLoss = clamp0(-g("netBusinessIncome") - g("excessBusinessLoss"));
       const fresh = Math.min(clamp0(-g("agi")), bizLoss);
-      return round2(left + fresh + g("excessBusinessLoss"));
+      // A farming loss carried back 2 years (Form 1045 / 1040-X for those years) leaves the carryforward.
+      return round2(left + fresh + g("excessBusinessLoss") - (g("farmLossCarryback") ? g("farmingLoss") : 0));
+    },
+  },
+  // §172(b)(1)(B): the part of this year's net operating loss that comes from farming can go
+  // back 2 years (unless you choose to waive it). The smaller of the loss and the farm loss.
+  farmingLoss: {
+    compute: (g) => {
+      const bizLoss = clamp0(-g("netBusinessIncome") - g("excessBusinessLoss"));
+      const fresh = Math.min(clamp0(-g("agi")), bizLoss);
+      return round2(Math.min(fresh, clamp0(-g("farmIncome"))));
     },
   },
   carryoversOut: {
@@ -1393,16 +1456,16 @@ export const dictionary = {
       const ftcLimit = P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single;
       if (clamp0(g("foreignTaxPaid")) > ftcLimit && g("foreignIncome") == null) out.push("form1116");
       if (g("retirement").some((r) => r.taxableNotDetermined && !/[GH]/.test(String(r.code || "").toUpperCase()))) out.push("retirementTaxableNotDetermined");
-      if (g("retirement").some((r) => /[J]/.test(String(r.code || "").toUpperCase()))) out.push("rothEarlyDistribution");
+      if (g("retirement").some((r) => /[J]/.test(String(r.code || "").toUpperCase()) && !g("rothEarly")[(r.owner || "taxpayer") === "spouse" ? "spouse" : "taxpayer"])) out.push("rothEarlyDistribution");
       if (g("w2s").some((w) => (w.dependentCareBenefits || 0) > (g("filingStatus") === "mfs" ? P.dependentCare.benefitExclusion.mfs : P.dependentCare.benefitExclusion.other))) out.push("dependentCareBenefitsOverLimit");
-      if (g("taxableIncome") > P.brackets.mfj[5][0] && g("itemizing")) out.push("itemizedLimit37");
-      if (g("hsaForms").some((h) => h.excess > 0)) out.push("hsaExcess");
+      if (g("hsaForms").some((h) => h.employerExcess > 0)) out.push("hsaExcess");
+      if (g("farmingLoss") > 0) out.push(g("farmLossCarryback") ? "farmLossCarriedBack" : "farmLossCarryforward");
       if (Object.values(g("selfEmploymentByPerson")).some((p) => p.retirementOver > 0)) out.push("seRetirementOver");
       if (g("businessIncome") < 0) out.push("businessLoss");
       { const sure = g("iraSureNondeductible"); const c0 = g("iraContributions"); if (sure.some(Boolean)) { const st = g("filingStatus"); const anyC = c0.some((c) => c.covered); if (c0.some((c, i) => { if (!sure[i]) return false; const r = c.covered ? (st === "mfj" ? P.ira.covered.mfj : st === "mfs" ? P.ira.covered.mfs : P.ira.covered.other) : anyC && st === "mfj" ? P.ira.spouseCovered : null; return r && g("iraMagi") < r[1]; })) out.push("iraSameYearByWages"); } }
       if (g("iraContributions").some((c) => clamp0(c.traditional) > 0) && g("retirement").some((r) => r.ira) && !Object.values(g("iraBasisUse")).some((u) => u.hasBasis) && g("iraDeduction") < sum(g("iraContributions"), (c) => c.traditional)) out.push("iraNondeductibleSameYear");
       const h = g("homeSale");
-      if (h && h.gain > 0 && !h.qualifies) out.push("homeSalePartial");
+      if (h && h.gain > 0 && !h.qualifies && !(["work", "health", "unforeseen"].includes(h.reason) && h.months > 0)) out.push("homeSalePartial");
       return out;
     },
   },

@@ -163,6 +163,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
         owner, coverage: h.coverage === "family" || h.coverage === "self" ? h.coverage : "none", age55: Boolean(h.age55),
         personal: num(h.personal) || 0, employer: has(h.employer) ? num(h.employer) : Math.round(fromW2 * 100) / 100,
         distributions: num(h.distributions) || 0, qualified: has(h.qualified) ? num(h.qualified) : num(h.distributions) || 0,
+        priorExcess: num(h.priorExcess) || 0, excessWithdrawn: Boolean(h.excessWithdrawn),
         age65: Boolean(person?.age65),
       };
     }),
@@ -226,7 +227,10 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       owner: l.owner || "taxpayer", payments: has(l.payments) ? num(l.payments) : all.length === 1 ? Number(financeTotals.studentLoan) || 0 : 0, interest: num(l.interest) || 0, originalAmount: num(l.originalAmount) || 0,
       balance: num(l.balance) || 0, plan: ["rap", "ibr", "ibrOld", "standard", "none"].includes(l.plan) ? l.plan : "rap", standardMonthly: num(l.standardMonthly) || null,
     })),
-    homeSale: (num(f.homeSale?.gain) || 0) > 0 ? { gain: num(f.homeSale.gain), qualifies: Boolean(f.homeSale.qualifies) } : null,
+    homeSale: (num(f.homeSale?.gain) || 0) > 0 ? { gain: num(f.homeSale.gain), qualifies: Boolean(f.homeSale.qualifies), reason: ["work", "health", "unforeseen"].includes(f.homeSale.reason) ? f.homeSale.reason : "", months: num(f.homeSale.months) || 0 } : null,
+    // Roth IRA money in (Form 8606 part III), for an early Roth distribution (1099-R code J).
+    rothBasis: Object.fromEntries(["taxpayer", "spouse"].filter((o) => has(f.rothBasis?.[o]?.contributions) || has(f.rothBasis?.[o]?.conversions)).map((o) => [o, { contributions: num(f.rothBasis[o].contributions) || 0, conversions: num(f.rothBasis[o].conversions) || 0, recentConversions: num(f.rothBasis[o].recentConversions) || 0 }])),
+    farmLossCarryback: Boolean(f.farmLossCarryback),
     rentals: (f.rentals || []).map((r) => ({ owner: r.owner || "taxpayer", rents: num(r.rents) || 0, expenses: num(r.expenses) || 0, active: r.active !== false })),
     passiveCarryover: num(f.carryovers?.passive) || 0,
     k1s: (f.k1s || []).map((k) => ({
@@ -253,11 +257,12 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     mn: {
       contributions529: pick("mn.contributions529", f.mn?.contributions529, financeTotals["529"]),
       mnEstimatedPayments: pick("mn.mnEstimatedPayments", f.mn?.mnEstimatedPayments, (financeTotals.mnEstimates || []).reduce((t, p) => t + (Number(p.amount) || 0), 0)),
-      residency: f.residency?.fullYear === false ? { fullYear: false, mnIncome: num(f.residency.mnIncome) || 0 } : { fullYear: true },
+      residency: f.residency?.fullYear === false ? { fullYear: false, mnIncome: num(f.residency.mnIncome) || 0, ...(f.residency.mnNever ? { notResident: true } : {}) } : { fullYear: true },
       // Minnesota first-time homebuyer savings account (Schedule M1HOME): the interest it
       // earned is subtracted; earnings taken out not for a first home are added back + 10%.
       homeBuyerAccount: { interest: num(f.homeBuyerAccount?.interest) || 0, nonqualified: num(f.homeBuyerAccount?.nonqualified) || 0 },
       // Minnesota bonus depreciation added back in earlier years (subtracted a fifth a year).
+      amtCreditCarry: num(f.carryovers?.mnAmtCredit) || 0,
       bonusHistory: (f.mnBonus || []).filter((b) => Number(b?.year) && Number(b?.addition) > 0).map((b) => ({ year: Number(b.year), addition: Number(b.addition) })),
       usBondInterest: (num(f.mn?.usBondInterest) || 0) + (f.interest || []).reduce((s, i) => s + (num(i.usBondInterest) || 0), 0),
       otherWithholding: (f.retirement || []).reduce((s, r) => s + (num(r.stateWithheld) || 0), 0),
@@ -337,14 +342,16 @@ export const NOT_COVERED_TEXT = Object.freeze({
   excessBusinessLoss: "Business losses over $256,000 ($512,000 jointly) — the rest carries as a net operating loss",
   iraSameYearByWages: "An IRA contribution counted as after-tax because wages are past the deduction limit, with money taken out the same year — if business losses bring income under the limit, mark how much was deducted (Pub. 590-A worksheet 1-1)",
   iraNondeductibleSameYear: "An IRA contribution that isn't fully deductible and money taken out the same year — mark the after-tax part (Form 8606)", amtCreditCarryover: "Minimum tax credit carried over (Form 8801)", foreignTaxCarryover: "Foreign tax credit carried over",
-  mnAmtCredit: "Minnesota AMT paid this year may come back as a credit in later years (Schedule M1MTC)",
+  mnAmtCredit: "Minnesota minimum tax credit (Schedule M1MTC) — Liv carries the whole AMT forward; only the part from timing items (depreciation and the like) really counts",
   mnPartYear: "Minnesota part of the year — credits taken by the same share (check Schedule M1NR's rules)",
   kiddieTax: "A child's investment income over $2,700 (Form 8615)", householdEmployee: "Household employee taxes (Schedule H)",
   adoptionCarryforward: "Adoption credit carried to next year", homeSalePartial: "Home sale without the full exclusion (partial exclusion rules)",
   marketDiscount: "Accrued market discount on a bond sale (ordinary income)", itemizedLimit37: "Itemized deduction limit in the top bracket",
   dependentCareBenefitsOverLimit: "Dependent care benefits over the tax-free limit",
   mnDeductionLimit: "Minnesota's deduction limit at higher incomes", mnExemptionLimit: "Minnesota's dependent exemption limit",
-  hsaExcess: "HSA contributions over the limit (6% a year until withdrawn)", seRetirementOver: "Business retirement contributions over the limit", businessLoss: "A business loss (at-risk and excess-loss rules)", mnItemized: "Minnesota itemized deductions",
+  hsaExcess: "Employer HSA contributions over the limit — the extra is taxable income (W-2) and should come out of the account",
+  farmLossCarryforward: "A farming loss — kept going forward here; it could instead go back 2 years for a refund of those years' tax (Form 1045). Keeping it forward needs the waiver statement with the return",
+  farmLossCarriedBack: "A farming loss carried back 2 years — file Form 1045 (within a year) or amend those years; Liv doesn't figure that refund", seRetirementOver: "Business retirement contributions over the limit", businessLoss: "A business loss (at-risk and excess-loss rules)", mnItemized: "Minnesota itemized deductions",
   mnCharitableSubtraction: "Minnesota's charitable subtraction for people who don't itemize",
   mn529CreditCheck: "Minnesota 529 credit — it may beat the subtraction Liv used",
   marriageCredit: "Minnesota marriage credit",

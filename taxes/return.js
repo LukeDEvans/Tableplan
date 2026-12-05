@@ -94,13 +94,15 @@ export function splitInputs(h, who, allocation = {}) {
   }
   // IRA basis belongs to one person.
   out.iraBasis = { taxpayer: h.iraBasis?.[who] || {} };
+  out.rothBasis = h.rothBasis?.[who] ? { taxpayer: h.rothBasis[who] } : {};
   out.foreignTaxPaid = round2((h.foreignTaxPaid || 0) * share("foreignTaxPaid"));
   // Rent or the homestead goes on one spouse's return (the one named in allocation.housing).
   const homeOwner = allocation.housing || "taxpayer";
   out.mn = { ...(h.mn || {}), housing: who === homeOwner ? h.mn?.housing : { type: "none" }, contributions529: round2((h.mn?.contributions529 || 0) * share("contributions529")), mnEstimatedPayments: round2((h.mn?.mnEstimatedPayments || 0) * share("mnEstimatedPayments")),
     homeBuyerAccount: h.mn?.homeBuyerAccount ? scale(h.mn.homeBuyerAccount, share("homeBuyerAccount")) : { interest: 0, nonqualified: 0 },
     bonusHistory: (h.mn?.bonusHistory || []).map((b) => ({ ...b, addition: round2((b.addition || 0) * share("bonusHistory")) })),
-    residency: h.mn?.residency?.fullYear === false ? { fullYear: false, mnIncome: round2((h.mn.residency.mnIncome || 0) * share("residency")) } : { fullYear: true } };
+    amtCreditCarry: round2((h.mn?.amtCreditCarry || 0) * share("amtCredit")),
+    residency: h.mn?.residency?.fullYear === false ? { fullYear: false, mnIncome: round2((h.mn.residency.mnIncome || 0) * share("residency")), ...(h.mn.residency.notResident ? { notResident: true } : {}) } : { fullYear: true } };
   return out;
 }
 
@@ -126,6 +128,7 @@ export function computeOne(inputs) {
     homeBuyerAccount: inputs.mn?.homeBuyerAccount || { interest: 0, nonqualified: 0 },
     taxYear: inputs.taxYear || 2026,
     bonusHistory: inputs.mn?.bonusHistory || [],
+    amtCreditCarry: inputs.mn?.amtCreditCarry || 0,
     fromFederal: fedReady ? {
       agi: v("agi"), ssBenefits: v("ssBenefits"), itemizing: v("itemizing"), earnedIncome: v("earnedIncome"),
       dependents: deps.length, qualifyingChildrenMN: deps.filter((d) => d.mnChild ?? d.qualifyingChild).length,

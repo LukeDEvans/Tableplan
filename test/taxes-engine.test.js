@@ -366,7 +366,7 @@ describe("HSA, Social Security and unemployment (2026)", () => {
   it("Form 8889: the deduction is what's left of the limit after payroll money", () => {
     const r = run({ w2s: [{ wages: 80000, box12: [{ code: "W", amount: 2000 }] }], hsa: [{ coverage: "family", personal: 8000 }] }, "mfj").federal.result;
     expect(r.value("hsaDeduction")).toBe(6750);                       // 8,750 − 2,000
-    expect(r.value("notCovered")).toContain("hsaExcess");             // 10,000 put in
+    expect(r.value("hsaExcessTax")).toBe(75);                        // 10,000 put in: 6% of the 1,250 over
     const spent = run({ w2s: [{ wages: 80000 }], hsa: [{ coverage: "self", personal: 1000, distributions: 3000, qualified: 2000 }] }, "single").federal.result;
     expect(spent.value("hsaTaxable")).toBe(1000);
     expect(spent.value("hsaExtraTax")).toBe(200);
