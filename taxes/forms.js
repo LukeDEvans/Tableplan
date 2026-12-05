@@ -111,7 +111,8 @@ export function federalForms(result) {
   if (raw("itemizing")) {
     out.push(form("Schedule A", "Schedule A — Itemized deductions", [
       L("5e", "State and local taxes (capped)", v("saltDeduction")),
-      L("8", "Home mortgage interest", v("mortgageInterestDeduction")),
+      L("8", "Home mortgage interest and points", v("mortgageInterestDeduction")),
+      L("8d", "Mortgage insurance premiums", v("mortgageInsuranceDeduction")),
       L("17", "Total itemized deductions", v("itemizedDeductions"), true),
     ]));
   }

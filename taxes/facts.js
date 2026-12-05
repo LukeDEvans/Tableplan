@@ -102,6 +102,8 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     itemized: {
       mortgageInterest: pick("itemized.mortgageInterest", f.itemized?.mortgageInterest, null),
       mortgageBalance: num(f.itemized?.mortgageBalance) || 0,
+      mortgagePoints: num(f.itemized?.mortgagePoints) || 0,
+      mortgageInsurance: num(f.itemized?.mortgageInsurance) || 0,
       realEstateTax: pick("itemized.realEstateTax", f.itemized?.realEstateTax, null),
       charityCash: pick("itemized.charityCash", f.itemized?.charityCash, financeTotals.donation),
       medical: pick("itemized.medical", f.itemized?.medical, financeTotals.medical),
@@ -188,6 +190,9 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       contributions529: pick("mn.contributions529", f.mn?.contributions529, financeTotals["529"]),
       mnEstimatedPayments: num(f.mn?.mnEstimatedPayments) || 0,
       residency: f.residency?.fullYear === false ? { fullYear: false, mnIncome: num(f.residency.mnIncome) || 0 } : { fullYear: true },
+      // Minnesota first-time homebuyer savings account (Schedule M1HOME): the interest it
+      // earned is subtracted; earnings taken out not for a first home are added back + 10%.
+      homeBuyerAccount: { interest: num(f.homeBuyerAccount?.interest) || 0, nonqualified: num(f.homeBuyerAccount?.nonqualified) || 0 },
       usBondInterest: (num(f.mn?.usBondInterest) || 0) + (f.interest || []).reduce((s, i) => s + (num(i.usBondInterest) || 0), 0),
       otherWithholding: (f.retirement || []).reduce((s, r) => s + (num(r.stateWithheld) || 0), 0),
       housing: (() => {

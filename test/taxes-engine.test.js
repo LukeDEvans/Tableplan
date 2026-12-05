@@ -565,3 +565,22 @@ describe("Minnesota Paid Leave (2026)", () => {
     expect(r.federal.result.value("paidLeaveIncome")).toBe(4000);
   });
 });
+
+describe("buying a home (2026)", () => {
+  const run = (saved, status) => computeOne(householdInputs(saved, { filingStatus: status }).inputs);
+  it("points and mortgage insurance; PMI phases out over $100,000", () => {
+    const base = { housing: { type: "own" }, itemized: { mortgageInterest: 18000, mortgagePoints: 3000, mortgageInsurance: 1500, realEstateTax: 6000, mortgageBalance: 400000 } };
+    const r = run({ ...base, w2s: [{ wages: 90000 }] }, "mfj").federal.result;
+    expect(r.value("mortgageInterestDeduction")).toBe(21000);
+    expect(r.value("mortgageInsuranceDeduction")).toBe(1500);
+    // AGI 104,000 → 4 steps → 60% left = 900 (the Thomson Reuters example)
+    expect(run({ ...base, w2s: [{ wages: 104000 }] }, "mfj").federal.result.value("mortgageInsuranceDeduction")).toBe(900);
+    expect(run({ ...base, w2s: [{ wages: 110000 }] }, "mfj").federal.result.value("mortgageInsuranceDeduction")).toBe(0);
+  });
+  it("Minnesota first-time homebuyer account: interest subtracted; misuse added + 10%", () => {
+    const r = run({ w2s: [{ wages: 60000 }], homeBuyerAccount: { interest: 400 } }, "single").minnesota.result;
+    expect(r.value("homeBuyerSubtraction")).toBe(400);
+    const bad = run({ w2s: [{ wages: 60000 }], homeBuyerAccount: { nonqualified: 2000 } }, "single").minnesota.result;
+    expect(bad.value("homeBuyerExtraTax")).toBe(200);
+  });
+});
