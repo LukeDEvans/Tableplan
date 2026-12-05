@@ -324,6 +324,21 @@ export function createTaxesModule(deps) {
       ${field("taxableStateRefund", "Taxable state refund (1099-G box 2, if you itemized last year)")}
     </section>
     <section class="tax-section">
+      <h3 class="tax-h">Self-employment</h3>
+      ${(f.businesses || []).map((b, i) => `<div class="tax-card">
+        <div class="tax-card-head">${field(`businesses.${i}.name`, "Business (Schedule C)", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="businesses.${i}" aria-label="Remove">×</button></div>
+        ${married ? select(`businesses.${i}.owner`, "Whose", owners, "taxpayer") : ""}
+        <div class="tax-two">${field(`businesses.${i}.income`, "Income (1099-NEC, 1099-K, other)")}${field(`businesses.${i}.expenses`, "Expenses")}</div>
+        <div class="tax-two">${field(`businesses.${i}.milesH1`, "Business miles, Jan–Jun")}${field(`businesses.${i}.milesH2`, "Business miles, Jul–Dec")}</div>
+        ${field(`businesses.${i}.homeOfficeSqFt`, "Home office, square feet (used only for work)")}
+        <div class="tax-two">${field(`businesses.${i}.healthPremiums`, "Health insurance you paid")}${field(`businesses.${i}.employerContribution`, "SEP or solo 401(k) employer part")}</div>
+        ${field(`businesses.${i}.deferral`, "Solo 401(k) contributions from your pay")}
+        ${check(`businesses.${i}.employerPlan`, "Could have joined a job's health plan (yours or your spouse's)")}
+        ${check(`businesses.${i}.age50`, "50 or older")}
+      </div>`).join("")}
+      <button type="button" class="secondary-btn tax-add" data-tax-add="businesses">Add a business</button>
+    </section>
+    <section class="tax-section">
       <h3 class="tax-h">Health savings account</h3>
       ${(f.hsa || []).map((h, i) => `<div class="tax-card">
         <div class="tax-card-head">${select(`hsa.${i}.owner`, "HSA for", owners, "taxpayer")}<button type="button" class="tax-x" data-tax-remove="hsa.${i}" aria-label="Remove">×</button></div>
@@ -445,6 +460,7 @@ export function createTaxesModule(deps) {
     if (path === "housing.propertyTax") row = { ...row, facts: setPath(row.facts, "housing.taxTyped", value != null && value !== "") };
     if (path.startsWith("capitalLossCarryover.")) row = { ...row, facts: setPath(row.facts, "capitalLossCarryover.typed", true) };
     if (path.startsWith("capitalLossCarryover.") && row.facts.capitalLossCarryover?.fromReturn) row = { ...row, facts: setPath(row.facts, "capitalLossCarryover.fromReturn", false) };
+    if (/^businesses\.\d+\.income$/.test(path)) row = { ...row, facts: setPath(row.facts, path.replace(/income$/, "incomeTyped"), value != null && value !== "") };
     if (path === "adjustments.studentLoanInterest") row = { ...row, facts: setPath(row.facts, "adjustments.studentLoanTyped", value != null && value !== "") };
     if (path === "itemized.mortgageInterest") row = { ...row, facts: setPath(row.facts, "itemized.mortgageInterestTyped", value != null && value !== "") };
     scheduleSave();
@@ -474,7 +490,7 @@ export function createTaxesModule(deps) {
     const add = t.closest("[data-tax-add]")?.dataset.taxAdd;
     if (add) {
       const list = [...(row.facts?.[add] || [])];
-      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : add === "students" ? { who: "taxpayer", aotc: true } : add === "hsa" ? { owner: "taxpayer", coverage: "self" } : { owner: "taxpayer" });
+      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : add === "students" ? { who: "taxpayer", aotc: true } : add === "hsa" ? { owner: "taxpayer", coverage: "self" } : add === "businesses" ? { owner: "taxpayer", name: "" } : { owner: "taxpayer" });
       row = { ...row, facts: { ...(row.facts || {}), [add]: list } };
       scheduleSave(); render(); return;
     }

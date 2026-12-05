@@ -179,3 +179,17 @@ describe("SSA-1099, 1099-G, 1099-SA", () => {
     expect(f.hsa[0]).toMatchObject({ owner: "taxpayer", distributions: 1500, coverage: "self" });
   });
 });
+
+describe("1099-NEC and 1099-K", () => {
+  it("add up into the person's business unless the income was typed", () => {
+    const a = parseReading("1099-NEC", JSON.stringify({ reading: { payer: "Acme", recipientName: "Luke", amount: 3000 }, confidence: 0.9 }));
+    const b = parseReading("1099-K", JSON.stringify({ reading: { payer: "Stripe", recipientName: "Luke", amount: 2000 }, confidence: 0.9 }));
+    let f = readingToFacts({}, "1099-NEC", a, { docId: "n1" });
+    expect(f.businesses).toEqual([expect.objectContaining({ owner: "taxpayer", name: "Acme", income: 3000 })]);
+    f = readingToFacts(f, "1099-K", b, { docId: "k1" });
+    expect(f.businesses[0].income).toBe(5000);
+    f = { ...f, businesses: [{ ...f.businesses[0], income: 9000, incomeTyped: true }] };
+    f = readingToFacts(f, "1099-NEC", a, { docId: "n1" });
+    expect(f.businesses[0].income).toBe(9000);
+  });
+});

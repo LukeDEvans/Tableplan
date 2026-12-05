@@ -127,6 +127,12 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
         age65: Boolean(person?.age65),
       };
     }),
+    businesses: (f.businesses || []).map((b) => ({
+      owner: b.owner || "taxpayer", name: b.name || "",
+      income: num(b.income) || 0, expenses: num(b.expenses) || 0, milesH1: num(b.milesH1) || 0, milesH2: num(b.milesH2) || 0,
+      homeOfficeSqFt: num(b.homeOfficeSqFt) || 0, healthPremiums: num(b.healthPremiums) || 0, employerPlan: Boolean(b.employerPlan),
+      employerContribution: num(b.employerContribution) || 0, deferral: num(b.deferral) || 0, age50: Boolean(b.age50),
+    })),
     students: (f.students || []).filter((x) => x && (num(x.expenses) || 0) > 0).map((x) => ({
       who: x.who || "taxpayer", name: x.name || "", expenses: num(x.expenses) || 0, scholarships: num(x.scholarships) || 0, aotc: Boolean(x.aotc),
     })),
@@ -156,7 +162,8 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     },
   };
   const unsupported = {};
-  if (financeTotals.business > 0) unsupported.selfEmployment = true;
+  // Business money seen in Finance but no Schedule C entered yet.
+  if (financeTotals.business > 0 && !(f.businesses || []).length) unsupported.selfEmployment = true;
   // A traditional IRA contribution may be deductible (it depends on workplace plan
   // coverage and income); Liv doesn't work that out yet.
   if ((f.iraAccounts || []).some((a) => (num(a.traditional) || 0) > 0)) unsupported.iraDeductionCheck = true;
@@ -194,7 +201,7 @@ export const getPath = (obj, path) => String(path).split(".").reduce((o, k) => (
 
 // Plain words for the engine's notCovered keys (shown behind the screen's (i)).
 export const NOT_COVERED_TEXT = Object.freeze({
-  selfEmployment: "Business or self-employment income (Schedule C/SE)",
+  selfEmployment: "Business income seen in Finance — add it under Self-employment",
   rental: "Rental income", k1: "Schedule K-1 income", foreign: "Foreign income or taxes",
   eitcClaim: "Earned income credit",
   educationCredits: "Education credits", premiumTaxCredit: "Marketplace health insurance credit",
@@ -206,7 +213,7 @@ export const NOT_COVERED_TEXT = Object.freeze({
   marketDiscount: "Accrued market discount on a bond sale (ordinary income)", itemizedLimit37: "Itemized deduction limit in the top bracket",
   dependentCareBenefitsOverLimit: "Dependent care benefits over the tax-free limit",
   mnDeductionLimit: "Minnesota's deduction limit at higher incomes", mnExemptionLimit: "Minnesota's dependent exemption limit",
-  hsaExcess: "HSA contributions over the limit (6% a year until withdrawn)", mnItemized: "Minnesota itemized deductions",
+  hsaExcess: "HSA contributions over the limit (6% a year until withdrawn)", qbiLimits: "Business income deduction limits above $201,750 ($403,500 jointly)", seRetirementOver: "Business retirement contributions over the limit", businessLoss: "A business loss (at-risk and excess-loss rules)", mnItemized: "Minnesota itemized deductions",
   mnCharitableSubtraction: "Minnesota's charitable subtraction for people who don't itemize",
   mn529CreditCheck: "Minnesota 529 credit — it may beat the subtraction Liv used",
   marriageCredit: "Minnesota marriage credit",

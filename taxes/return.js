@@ -15,7 +15,7 @@ import { evaluate, UNKNOWN, round2 } from "./engine.js";
 import * as Fed from "./rules/federal-2026.js";
 import * as MN from "./rules/minnesota-2026.js";
 
-const ARRAYS = ["w2s", "interest", "dividends", "retirement", "socialSecurity", "unemploymentForms", "hsa"];
+const ARRAYS = ["w2s", "interest", "dividends", "retirement", "socialSecurity", "unemploymentForms", "hsa", "businesses"];
 
 function whose(item, who, share) {
   const o = item?.owner || "taxpayer";
@@ -82,7 +82,7 @@ export function computeOne(inputs) {
       olderChildrenMN: deps.filter((d) => (d.eitcChild ?? d.qualifyingChild) && !(d.mnChild ?? d.qualifyingChild)).length,
       nontaxableSS: Math.max(0, v("ssBenefits") - v("ssTaxable")),
       taxExemptInterest: v("taxExemptInterest"),
-      earnedBySpouse: (inputs.w2s || []).reduce((m, w) => { const o = w.owner === "spouse" ? "spouse" : "taxpayer"; m[o] += Number(w.wages) || 0; return m; }, { taxpayer: 0, spouse: 0 }),
+      earnedBySpouse: v("earnedByPerson"),
     } : undefined,
   };
   const mn = evaluate(MN.dictionary, mnInputs);
