@@ -121,6 +121,22 @@ async function run(browser, { width, height, dark }) {
   check(noSide, "no sideways scroll");
   await shot(page, "taxes-window", tag);
 
+  // Life ahead (PRs #399–#405): paid leave, student loans, a business, planning, line by line, filing.
+  await add("paidLeave"); await type("paidLeave.0.amount", 9000); await type("paidLeave.0.withheld", 900);
+  await add("studentLoans"); await page.selectOption('[data-tax-path="studentLoans.0.owner"]', "spouse"); await page.waitForTimeout(80);
+  await type("studentLoans.0.balance", 200000); await type("studentLoans.0.payments", 3000); await type("studentLoans.0.interest", 2000);
+  await page.click('[data-tax-status="mfs"]'); await page.waitForTimeout(150); await page.click('[data-tax-status="mfj"]'); await page.waitForTimeout(150);
+  const est2 = await page.textContent(".tax-estimate");
+  check(/loan payment \(RAP\): \$[\d,]+\/mo jointly, \$[\d,]+\/mo separately/.test(est2), "loan payment jointly vs separately shown");
+  check(Boolean(await page.$(".tax-plan")) && /Another child would change/.test(await page.textContent(".tax-plan")), "Planning ahead shows another child");
+  await page.click(".tax-lines summary"); await page.waitForTimeout(60);
+  check(/Form 1040/.test(await page.textContent(".tax-lines")) && /Paid family leave|paid family leave/.test(await page.textContent(".tax-lines")), "line by line lists Form 1040 with paid leave");
+  await type("w2s.0.wages", 90001); await page.waitForTimeout(80);
+  check(await page.evaluate(() => document.querySelector(".tax-lines")?.open === true), "line by line stays open while typing");
+  check(Boolean(await page.$("[data-tax-filed]")), "Mark as filed offered");
+  const noSide2 = await page.evaluate(() => { const d = document.querySelector(".taxes-dialog"); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1; });
+  check(noSide2, "no sideways scroll with the new sections");
+
   // Past-return import: the PDF's text is read on the device, the SSN is masked
   // before the request, and the reading comes back into the screen.
   let sent = "";
