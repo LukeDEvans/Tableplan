@@ -110,7 +110,8 @@ describe("a joint return, end to end", () => {
     expect(m("credit529")).toBe(250);
     expect(m("childCredit")).toBe(0);
     expect(m("refund")).toBe(923);
-    expect(r.minnesota.notCovered).toEqual(expect.arrayContaining(["mnCharitableSubtraction"]));
+    // the gifts don't clear 1% of AGI + $500, so no charitable subtraction
+    expect(m("charitySubtraction")).toBe(0);
   });
   it("totals both", () => {
     expect(r.total).toBe(3023);
@@ -512,6 +513,22 @@ describe("investors and high income (2026)", () => {
     expect(r.value("notCovered")).not.toContain("form1116");
     const s = run({ w2s: [{ wages: 100000 }], capitalGains: { shortTerm: 5000 }, basisAdjustment: { shortTerm: 4000 } }, "single").federal.result;
     expect(s.value("netShortTerm")).toBe(1000);
+  });
+});
+
+describe("Minnesota, checked against the 2026 M1 / M1M instructions", () => {
+  const run = (saved, status) => computeOne(householdInputs(saved, { filingStatus: status }).inputs);
+  it("Worksheet A: 3% between $244,400 and $337,800, 10% above", () => {
+    // AGI 400,000: 3% × 93,400 = 2,802 + 10% × 62,200 = 6,220 → 9,022; 80% of 30,600 = 24,480
+    expect(run({ w2s: [{ wages: 400000 }] }, "mfj").minnesota.result.value("standardAfterLimit")).toBe(21578);
+    // over $1,107,750: 80% off
+    expect(run({ w2s: [{ wages: 1200000 }] }, "mfj").minnesota.result.value("standardAfterLimit")).toBe(6120);
+  });
+  it("charitable subtraction without M1SA: 50% of gifts over 1% of AGI + $500", () => {
+    // AGI 100,000, gifts 3,000: 50% × (3,000 − 1,000 − 500) = 750
+    const r = run({ w2s: [{ wages: 100000 }], itemized: { charityCash: 3000 } }, "mfj").minnesota.result;
+    expect(r.value("mnItemizing")).toBe(false);
+    expect(r.value("charitySubtraction")).toBe(750);
   });
 });
 
