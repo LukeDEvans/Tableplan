@@ -111,7 +111,17 @@ export function adoptFromLastYear(facts = {}, lastFacts = null, year) {
   keep("farms", (b) => ({ owner: b.owner || "taxpayer", name: b.name || "", accrual: false, fromLastYear: true }));
   keep("rentals", (r) => ({ owner: r.owner || "taxpayer", name: r.name || "", active: r.active !== false, fromLastYear: true }));
   keep("householdEmployees", (e) => ({ name: e.name || "", kind: e.kind || "household", fromLastYear: true }));
-  keep("assets", (a) => (a?.sold?.date && Number(String(a.sold.date).slice(0, 4)) < year ? null : { ...a }));
+  // Assets point at their business, farm or rental by position: re-point each one at the
+  // same-named one in this year's lists (unlinked if there isn't one).
+  const where = (kind, key) => {
+    const [k, i] = String(key || "").split(":");
+    const lastList = lastFacts[{ business: "businesses", farm: "farms", rental: "rentals" }[k]] || [];
+    const name = lastList[Number(i)]?.name;
+    const nowList = out[{ business: "businesses", farm: "farms", rental: "rentals" }[k]] || [];
+    const j = nowList.findIndex((x) => (x?.name || "") === (name || "") );
+    return j >= 0 ? `${k}:${j}` : "";
+  };
+  keep("assets", (a) => (a?.sold?.date && Number(String(a.sold.date).slice(0, 4)) < year ? null : { ...a, activity: where(null, a.activity) }));
   return changed ? out : null;
 }
 

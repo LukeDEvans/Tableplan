@@ -62,7 +62,8 @@ describe("selling (Form 4797)", () => {
     // 10,000 tractor, all bonus in 2025 → basis 0; sold 2026 for 6,000 → 6,000 ordinary recapture
     const d = depreciationFor([{ kind: "farmMachinery", cost: 10000, placed: "2025-03-01", sold: { date: "2026-09-01", price: 6000 }, activity: "farm:0" }], 2026);
     expect(d.sales[0]).toMatchObject({ gain: 6000, ordinary: 6000, section1231: 0 });
-    expect(salesSummary(d.sales)).toMatchObject({ ordinary: 6000, longTerm: 0, activeGain: 6000 });
+    // Recapture is ordinary income — never in investment income, so nothing to take back for NIIT.
+    expect(salesSummary(d.sales)).toMatchObject({ ordinary: 6000, longTerm: 0, activeGain: 0 });
   });
   it("a building: depreciation taken is unrecaptured §1250 gain (25% max)", () => {
     const sale = depreciationFor([{ kind: "residential", cost: 275000, placed: "2020-01-15", sold: { date: "2026-07-01", price: 350000 }, activity: "rental:0" }], 2026).sales[0];

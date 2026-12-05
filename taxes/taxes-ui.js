@@ -738,7 +738,8 @@ export function createTaxesModule(deps) {
       ${(f.assets || []).map((a, i) => `<div class="tax-card">
         <div class="tax-card-head">${field(`assets.${i}.name`, "What it is", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="assets.${i}" aria-label="Remove">×</button></div>
         ${a.fromLastYear ? `<em class="tax-src">from ${year - 1}</em>` : ""}
-        ${acts.length ? select(`assets.${i}.activity`, "Used in", acts, acts[0][0]) : ""}
+        ${acts.length ? select(`assets.${i}.activity`, "Used in", acts.some(([k]) => k === a.activity) ? acts : [["", "Choose which one…"], ...acts], "") : ""}
+        ${acts.length && !acts.some(([k]) => k === a.activity) ? `<p class="tax-note">Not counted until you choose what it's used in.</p>` : ""}
         ${select(`assets.${i}.kind`, "Kind", CLASS_OPTIONS, "equipment")}
         <div class="tax-two">${field(`assets.${i}.cost`, "Cost")}${field(`assets.${i}.placed`, "Started using it", { type: "date" })}</div>
         <div class="tax-two">${field(`assets.${i}.businessPct`, "Business use, %")}${select(`assets.${i}.method`, "Write it off", [["bonus", "All the first year (bonus)"], ["179", "Section 179"], ["macrs", "Over its life"]], "bonus")}</div>
@@ -752,7 +753,8 @@ export function createTaxesModule(deps) {
   }
   // Redrawn while typing: this year's depreciation and sales.
   function depHtml() {
-    const list = (lastInputs?.assets || []);
+    const linked = new Set(activityOptions(row.facts || {}).map(([k]) => k));
+    const list = (lastInputs?.assets || []).filter((a) => linked.has(a.activity));
     if (!list.length) return `<div class="tax-dep"></div>`;
     const d = depreciationFor(list, year);
     const parts = [];
@@ -990,7 +992,19 @@ export function createTaxesModule(deps) {
       const at = parts.join(".");
       const list = [...(getPath(row.facts || {}, at) || [])];
       list.splice(idx, 1);
-      row = { ...row, facts: setPath(row.facts || {}, at, list) };
+      let facts = setPath(row.facts || {}, at, list);
+      // Equipment is linked to its business, farm or rental by position: keep the links
+      // right when one is removed (its own equipment waits to be linked again).
+      const kind = { businesses: "business", farms: "farm", rentals: "rental" }[at];
+      if (kind && (facts.assets || []).length) {
+        facts = { ...facts, assets: facts.assets.map((a) => {
+          const [k, j] = String(a.activity || "").split(":");
+          if (k !== kind) return a;
+          const n = Number(j);
+          return n === idx ? { ...a, activity: "" } : n > idx ? { ...a, activity: `${kind}:${n - 1}` } : a;
+        }) };
+      }
+      row = { ...row, facts };
       scheduleSave(); render(); return;
     }
     if (t.closest("[data-tax-show-all]")) { showAllSections = !showAllSections; render(); return; }

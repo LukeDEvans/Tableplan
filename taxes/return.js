@@ -47,7 +47,7 @@ export function splitInputs(h, who, allocation = {}) {
     (h[key] || []).forEach((x, i) => { if (whose(x, who, share(key))) remap[`${kind}:${i}`] = { key: `${kind}:${n++}`, f: whose(x, who, share(key)) }; });
   }
   out.assets = (h.assets || []).map((a) => {
-    const m = remap[a.activity || "business:0"];
+    const m = remap[a.activity ?? "business:0"];
     if (!m) return null;
     return { ...a, activity: m.key, cost: round2((Number(a.cost) || 0) * m.f), sold: a.sold ? { ...a.sold, price: round2((Number(a.sold.price) || 0) * m.f), costs: round2((Number(a.sold.costs) || 0) * m.f) } : a.sold, ...(a.section179 != null && a.section179 !== "" ? { section179: round2(Number(a.section179) * m.f) } : {}) };
   }).filter(Boolean);
@@ -70,6 +70,18 @@ export function splitInputs(h, who, allocation = {}) {
   out.amtItems = scale(h.amtItems, share("amtItems"));
   out.foreignIncome = h.foreignIncome == null ? null : round2(h.foreignIncome * share("foreignIncome"));
   out.carryovers = scale(h.carryovers, share("carryovers"));
+  // Farm and business carry-ins go with whoever has the farm or business (an even split
+  // would strand half on a return with none).
+  const partOf = (lists) => {
+    const items = lists.flatMap((k) => h[k] || []);
+    if (!items.length) return null;
+    return items.reduce((t, x) => t + whose(x, who, 0.5), 0) / items.length;
+  };
+  const farmPart = partOf(["farms"]);
+  const workPart = partOf(["businesses", "farms"]);
+  for (const [k, part] of [["cropInsurance", farmPart], ["conservation", farmPart], ["section179", workPart], ["qbiLoss", workPart]]) {
+    if (part != null && h.carryovers?.[k]) out.carryovers[k] = round2(h.carryovers[k] * part);
+  }
   // IRA basis belongs to one person.
   out.iraBasis = { taxpayer: h.iraBasis?.[who] || {} };
   out.foreignTaxPaid = round2((h.foreignTaxPaid || 0) * share("foreignTaxPaid"));

@@ -169,11 +169,11 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     householdFutaQuarter: f.householdFutaQuarter == null ? null : Boolean(f.householdFutaQuarter),
     // Things a business, farm or rental depreciates (taxes/depreciation.js).
     assets: (f.assets || []).filter((a) => a && (num(a.cost) || 0) > 0 && a.placed).map((a) => ({
-      id: a.id || "", name: a.name || "", activity: a.activity || "business:0", kind: a.kind || "equipment", cost: num(a.cost) || 0, placed: String(a.placed),
+      id: a.id || "", name: a.name || "", activity: a.activity ?? "business:0", kind: a.kind || "equipment", cost: num(a.cost) || 0, placed: String(a.placed),
       businessPct: has(a.businessPct) ? Math.min(100, Math.max(0, num(a.businessPct))) : 100, method: ["bonus", "179", "macrs"].includes(a.method) ? a.method : "bonus",
       ...(has(a.section179) ? { section179: num(a.section179) } : {}),
       ...(a.sold?.date && a.sold.on !== false ? { sold: { date: String(a.sold.date), price: num(a.sold.price) || 0, costs: num(a.sold.costs) || 0 } } : {}),
-      owner: activityOwner(f, a.activity || "business:0"),
+      owner: activityOwner(f, a.activity ?? "business:0"),
     })),
     marketplace: f.marketplace && (num(f.marketplace.premiums) || 0) > 0 ? { premiums: num(f.marketplace.premiums) || 0, slcsp: num(f.marketplace.slcsp) || 0, advance: num(f.marketplace.advance) || 0 } : null,
     // IRA contributions for the year: typed per person, else the 5498s read.

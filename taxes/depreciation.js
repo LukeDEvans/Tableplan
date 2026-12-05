@@ -48,7 +48,9 @@ export const CLASSES = Object.freeze({
   equipment: { label: "Furniture, tools or other equipment", life: "7" },
   farmMachinery: { label: "Farm machinery and equipment (tractor, combine)", life: "7", farm: true },
   grainBin: { label: "Grain bin or fence", life: "7", farm: true },
-  breedingCattle: { label: "Breeding or dairy cattle, sheep, goats", life: "5", farm: true },
+  breedingCattle: { label: "Breeding or dairy cattle", life: "5", farm: true, holdMonths: 24 },
+  breedingSheep: { label: "Breeding sheep or goats", life: "5", farm: true },
+  horses: { label: "Horses for breeding or work", life: "7", farm: true, holdMonths: 24 },
   breedingHogs: { label: "Breeding hogs", life: "3", farm: true },
   singlePurposeAg: { label: "Single-purpose farm structure (hog house, greenhouse)", life: "10", farm: true },
   orchard: { label: "Orchard trees or vines", life: "10", farm: true },
@@ -101,7 +103,10 @@ export function schedule(a) {
     return out;
   }
 
-  const method = listedLow ? "macrs" : a.method || "bonus";
+  // Bought and sold in the same year: no bonus or §179 (Treas. Reg. §1.168(k)-1(f)(1)) and
+  // no regular depreciation in the year sold → nothing.
+  const sameYear = soldYear && soldYear === start;
+  const method = listedLow || sameYear ? "macrs" : a.method || "bonus";
   if (cls.auto) return autoSchedule(a, { start, basis, soldYear, pct, method, listedLow });
 
   // §179 first, then bonus, then MACRS on what's left.
@@ -192,7 +197,11 @@ export function depreciationFor(assets = [], year) {
       const amount = r2(((Number(a.sold.price) || 0) - (Number(a.sold.costs) || 0)) * share);
       const adjusted = r2(basis - taken);
       const gain = r2(amount - adjusted);
-      const longHeld = new Date(`${a.sold.date}T12:00:00Z`) - new Date(`${a.placed}T12:00:00Z`) > 365 * 86400000;
+      // §1231(b)(3): cattle and horses held for breeding, draft, dairy or sport need 24
+      // months; everything else more than a year.
+      const months = cls.holdMonths || 12;
+      const sold = new Date(`${a.sold.date}T12:00:00Z`); const placed = new Date(`${a.placed}T12:00:00Z`);
+      const longHeld = sold > new Date(Date.UTC(placed.getUTCFullYear(), placed.getUTCMonth() + months, placed.getUTCDate(), 12));
       // §1245 (equipment, vehicles, livestock): gain up to the depreciation taken is
       // ordinary. §1250 buildings (straight line): that part is "unrecaptured" gain,
       // taxed at no more than 25%; the rest is §1231.
@@ -232,7 +241,11 @@ export function salesSummary(sales = []) {
   const net1231 = sales.reduce((t, s) => t + s.section1231, 0);
   const unrecaptured1250 = net1231 > 0 ? Math.min(net1231, sales.reduce((t, s) => t + s.unrecaptured1250, 0)) : 0;
   // Gains from a business or farm you work in aren't investment income (NIIT); rentals are.
-  const active = sales.filter((s) => !s.rental).reduce((t, s) => t + s.ordinary + Math.max(0, s.section1231), 0);
+  // Only the long-term (§1231) part reaches investment income through Schedule D; take
+  // back the share of it that came from a business or farm you work in.
+  const pos = sales.reduce((t, s) => t + Math.max(0, s.section1231), 0);
+  const activePos = sales.filter((s) => !s.rental).reduce((t, s) => t + Math.max(0, s.section1231), 0);
+  const active = net1231 > 0 && pos > 0 ? net1231 * activePos / pos : 0;
   return {
     ordinary: r2(ordinary + (net1231 < 0 ? net1231 : 0)),   // Form 4797 line 18 → Schedule 1 line 4
     longTerm: r2(Math.max(0, net1231)),                    // → Schedule D line 11

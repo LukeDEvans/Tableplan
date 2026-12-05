@@ -368,7 +368,16 @@ export const dictionary = {
       const out = {};
       for (const o of ["taxpayer", "spouse"]) {
         const b = g("iraBasis")?.[o] || {};
-        const nondeductible = sum(g("iraContributions").filter((c) => (c.owner || "taxpayer") === o), (c) => c.nondeductible);
+        // After-tax contributions this year: marked ones, plus ones that can't be deductible
+        // whatever else happens — covered at work (or a covered spouse) with wages alone past
+        // the phase-out (checked without the IRA money itself, which the deduction depends on).
+        const status = g("filingStatus");
+        const anyCovered = g("iraContributions").some((c) => c.covered);
+        const sure = (c) => {
+          const range = c.covered ? (status === "mfj" ? P.ira.covered.mfj : status === "mfs" ? P.ira.covered.mfs : P.ira.covered.other) : anyCovered && status === "mfj" ? P.ira.spouseCovered : null;
+          return range && g("wages") >= range[1];
+        };
+        const nondeductible = sum(g("iraContributions").filter((c) => (c.owner || "taxpayer") === o), (c) => Math.max(clamp0(c.nondeductible), sure(c) ? clamp0(c.traditional) : 0));
         const basis = clamp0(b.prior) + clamp0(nondeductible);
         const dists = g("retirement").filter((r) => r.ira && (r.owner || "taxpayer") === o && !/[GH]/.test(String(r.code || "").toUpperCase()) && !/[Q]/.test(String(r.code || "").toUpperCase()));
         const taken = sum(dists, (r) => r.gross);
@@ -407,7 +416,15 @@ export const dictionary = {
   // Preferential income for the worksheet: qualified dividends + the smaller of net LTCG and net gain.
   preferentialIncome: { compute: (g) => round2(g("qualifiedDividends") + clamp0(Math.min(g("netLongTerm"), g("netShortTerm") + g("netLongTerm")))) },
   // Form 4562 for the year (and the sales for Form 4797).
-  depreciation: { compute: (g) => depreciationFor(g("assets"), g("taxYear")) },
+  // Only assets linked to a business, farm or rental on this return count (one whose
+  // business was removed waits until it's linked again).
+  depreciation: {
+    compute: (g) => {
+      const lists = { business: g("businesses"), farm: g("farms"), rental: g("rentals") };
+      const linked = g("assets").filter((a) => { const [k, i] = String(a.activity || "").split(":"); return Boolean(lists[k]?.[Number(i)]); });
+      return depreciationFor(linked, g("taxYear"));
+    },
+  },
   depreciationOf: { compute: (g) => (key) => g("depreciation").byActivity[key] || { s179: 0, other: 0 } },
   scheduleCsBefore179: {
     compute: (g) => {
@@ -1076,7 +1093,9 @@ export const dictionary = {
       const savers = take(g("saversCredit"));
       const ctc = take(g("childCreditBeforeLimit"));
       const adoption = take(g("adoptionCredit").nonrefundable);
-      const amtCredit = take(g("amtCreditAllowed"));
+      // Form 8801 line 25: regular tax less the credits above, less tentative minimum tax.
+      const amtRoom = clamp0(g("incomeTax") - (ftc + care + education + savers + ctc + adoption) - g("tentativeMinimumTax"));
+      const amtCredit = take(Math.min(clamp0((g("carryovers") || {}).amtCredit), amtRoom));
       return { ftc, care, education, savers, ctc, adoption, amtCredit };
     },
   },
@@ -1086,15 +1105,9 @@ export const dictionary = {
   taxBeforeCredits: { compute: (g) => round2(g("incomeTax") + g("amt") + g("excessAdvancePtc")) },
   nonrefundableCredits: { compute: (g) => { const c = g("creditStack"); return round2(c.ftc + c.care + c.education + c.savers + c.ctc + c.adoption + c.amtCredit); } },
   // Form 8801: minimum tax paid in earlier years on timing items (stock options) comes
-  // back as a credit, up to regular tax (less the foreign tax credit) over the tentative
+  // back as a credit, up to regular tax (less the other nonrefundable credits) over the tentative
   // minimum tax.
-  amtCreditAllowed: {
-    compute: (g) => {
-      const c = clamp0((g("carryovers") || {}).amtCredit);
-      if (!c) return 0;
-      return round2(Math.min(c, clamp0(g("incomeTax") - g("foreignTaxCredit") - g("tentativeMinimumTax"))));
-    },
-  },
+  amtCreditAllowed: { compute: (g) => g("creditStack").amtCredit },
   // This year's AMT from timing items becomes next year's credit (Liv credits the ISO
   // share of the AMT adjustments; SALT and other exclusion items never come back).
   amtCreditGenerated: {
