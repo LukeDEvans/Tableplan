@@ -11,30 +11,31 @@ struct WeatherGlyphLayout {
     let x: CGFloat   // the number's centre, as a fraction of the side
     let y: CGFloat
     let size: CGFloat // font size, as a fraction of the side
+    let width: CGFloat // the widest the number may be (it shrinks to fit), as a fraction
 }
 
 enum WeatherGlyphs {
     static func layout(_ cond: String?, day: Bool) -> WeatherGlyphLayout {
         switch cond {
         case "clear":
-            return day ? .init(symbol: "sun.max.fill", x: 0.5, y: 0.5, size: 0.2)
-                       : .init(symbol: "moon.fill", x: 0.42, y: 0.55, size: 0.24)
+            return day ? .init(symbol: "sun.max.fill", x: 0.5, y: 0.5, size: 0.17, width: 0.3)
+                       : .init(symbol: "moon.fill", x: 0.34, y: 0.6, size: 0.17, width: 0.3)
         case "partly-cloudy":
-            return day ? .init(symbol: "cloud.sun.fill", x: 0.45, y: 0.62, size: 0.26)
-                       : .init(symbol: "cloud.moon.fill", x: 0.45, y: 0.62, size: 0.26)
+            return day ? .init(symbol: "cloud.sun.fill", x: 0.41, y: 0.64, size: 0.24, width: 0.46)
+                       : .init(symbol: "cloud.moon.fill", x: 0.42, y: 0.62, size: 0.25, width: 0.5)
         case "cloudy", "overcast", "wind", nil:
-            return .init(symbol: "cloud.fill", x: 0.5, y: 0.56, size: 0.3)
-        case "rain": return .init(symbol: "cloud.rain.fill", x: 0.5, y: 0.38, size: 0.26)
-        case "heavy-rain": return .init(symbol: "cloud.heavyrain.fill", x: 0.5, y: 0.38, size: 0.26)
-        case "thunderstorm": return .init(symbol: "cloud.bolt.rain.fill", x: 0.5, y: 0.38, size: 0.26)
-        case "snow", "heavy-snow": return .init(symbol: "cloud.snow.fill", x: 0.5, y: 0.38, size: 0.26)
-        case "sleet": return .init(symbol: "cloud.sleet.fill", x: 0.5, y: 0.38, size: 0.26)
-        case "fog": return .init(symbol: "cloud.fog.fill", x: 0.5, y: 0.36, size: 0.26)
+            return .init(symbol: "cloud.fill", x: 0.5, y: 0.56, size: 0.3, width: 0.7)
+        case "rain": return .init(symbol: "cloud.rain.fill", x: 0.5, y: 0.38, size: 0.26, width: 0.62)
+        case "heavy-rain": return .init(symbol: "cloud.heavyrain.fill", x: 0.5, y: 0.38, size: 0.26, width: 0.62)
+        case "thunderstorm": return .init(symbol: "cloud.bolt.rain.fill", x: 0.5, y: 0.38, size: 0.26, width: 0.62)
+        case "snow", "heavy-snow": return .init(symbol: "cloud.snow.fill", x: 0.5, y: 0.38, size: 0.26, width: 0.62)
+        case "sleet": return .init(symbol: "cloud.sleet.fill", x: 0.5, y: 0.38, size: 0.26, width: 0.62)
+        case "fog": return .init(symbol: "cloud.fog.fill", x: 0.5, y: 0.36, size: 0.26, width: 0.62)
         case "haze":
-            return day ? .init(symbol: "sun.haze.fill", x: 0.5, y: 0.42, size: 0.2)
-                       : .init(symbol: "moon.haze.fill", x: 0.42, y: 0.45, size: 0.22)
+            return day ? .init(symbol: "sun.haze.fill", x: 0.5, y: 0.45, size: 0.15, width: 0.26)
+                       : .init(symbol: "moon.haze.fill", x: 0.33, y: 0.47, size: 0.15, width: 0.26)
         default:
-            return .init(symbol: "cloud.fill", x: 0.5, y: 0.56, size: 0.3)
+            return .init(symbol: "cloud.fill", x: 0.5, y: 0.56, size: 0.3, width: 0.7)
         }
     }
 }
@@ -58,7 +59,8 @@ struct WeatherGlyph: View {
                         Text(text)
                             .font(.system(size: side * layout.size, weight: .heavy, design: .rounded))
                             .lineLimit(1)
-                            .fixedSize()
+                            .minimumScaleFactor(0.4)
+                            .frame(width: side * layout.width)
                             .position(x: side * layout.x, y: side * layout.y)
                             .blendMode(.destinationOut)
                     }
