@@ -48,7 +48,12 @@ the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.
   document camera; no Camera / Library step, 2026-11-20). A photo already taken goes to
   Receipts from the **Photos** page's photo view ("Receipt", `sendToReceipts`).
   Then Liv suggests (on-device text, no AI call) Receipt / Document /
-  Recipe / Article; Document asks Household or Personal, folder and name.
+  Recipe / Article; Document asks the page (Household / Personal / Business — the one on
+  screen first), folder and name. **Receipt asks which page it's for** (Luke, 2026-12-05;
+  `scanPageChoices` / `showScanPageStep`): Household as before; Personal makes it a
+  Personal purchase (`view: "personal"` rides on the receipt queue item) and files it
+  straight into Personal › Receipts; Business files it only as a document in
+  Business › Receipts (no Business books yet, so it never reaches Finance).
 - **Calculator and Clock look and work like the iPhone's** (2026-11-20). Calculator:
   black, round keys, the whole expression in the big line while typing and moved to the
   grey line after "=", ⌫ in place of AC while typing, History (list icon) and Basic /
@@ -77,7 +82,8 @@ the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.
 
 ## app.js glue (keep thin)
 - "Utilities menu" section: `bindUtilitiesMenuButton`, `openUtilitySheetFor`, Scan
-  routing (`routeScan`, `runScanDestination`, `showScanDocumentStep`,
+  routing (`routeScan`, `runScanDestination`, `scanPageChoices`, `showScanPageStep`,
+  `showScanDocumentStep`, `fileBusinessReceipt`,
   `fileScanToDocuments`), `systemClockTimer`, `walletDeps`, `shazamDeps`.
 - Chat section: talking (`startLivTalk` / `finishLivTalk` / `cancelLivTalk`,
   `speakLivReplyIfTalked`), instant search (`livSearch`, `renderChatSearch`,

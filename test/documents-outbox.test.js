@@ -203,12 +203,16 @@ describe("the outbox", () => {
 
 describe("the app's side (app.js)", () => {
   const app = readFileSync(fileURLToPath(new URL("../app.js", import.meta.url)), "utf8");
-  it("the header scanner queues every scan with its household, and the camera's as camera pages", () => {
+  it("the header scanner queues every scan with the page picked (else its household), and the camera's as camera pages", () => {
     const fn = app.slice(app.indexOf("function scanReceiptFromHeader("), app.indexOf("let receiptOutboxPromise"));
-    expect(fn).toMatch(/const receiptId = openReceiptScanWithFiles\(images, scanOptions\);\s+queueReceiptForDocuments\(images, \{ camera, receiptId \}\)/);
+    expect(fn).toMatch(/const receiptId = openReceiptScanWithFiles\(images, \{ \.\.\.scanOptions, view \}\);\s+queueReceiptForDocuments\(images, \{ camera, receiptId, scope: page\?\.scope \|\| null \}\)/);
+    // Business has no books yet: its receipts are only filed as documents.
+    expect(fn).toMatch(/page\?\.view === "business"\) \{ fileBusinessReceipt\(/);
+    // The picked scope is used only when it's one of this person's own.
+    expect(app).toMatch(/const scope = picked && receiptFilingScopes\(\)\.includes\(picked\) \? picked : userGroup\.id;/);
     // Scan now goes through the destination step (utilities menu): the camera flag rides along to the receipt path.
     expect(app).toMatch(/routeScan\(scannedPagesToFiles\(result\?\.pages\), \{[^}]*camera: true \}\)/);
-    expect(app).toMatch(/scanReceiptFromHeader\(images, \{[^}]*camera \}\)/);
+    expect(app).toMatch(/scanReceiptFromHeader\(images, \{[^}]*camera, page[^}]*\}\)/);
     expect(app).toMatch(/\.queue\(pages, \{ scope, camera, receiptId \}\)/);
   });
   it("sign-out deletes the outbox", () => {

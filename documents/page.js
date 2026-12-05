@@ -72,6 +72,7 @@ export async function mountDocumentPage(root, deps) {
   let safeLoading = null;
   let inSafe = false;
   async function openSafe() {
+    if (ui.kind === "business") return; // no Safe in Business yet (its grants are household-only)
     const scope = ui.scope;
     const kind = ui.kind;
     inSafe = true;
@@ -118,7 +119,9 @@ export async function mountDocumentPage(root, deps) {
     ui.view = "library";
     draw();
     library.purgeExpired(scope).catch(() => {});
-    if (ui.kind === "household") await fileWaitingReceipts(my, scope);
+    // Scan files a receipt into the page picked for it (Luke, 2026-12-05), so any
+    // page's Receipts may have scans waiting on this device.
+    await fileWaitingReceipts(my, scope);
     if (ui.kind === "personal") deps.movePersonalReceipts?.(); // reloads this page if anything moved
     if (my !== gen) return;
     await nameReceiptFiles(my, scope).catch(() => {});
@@ -131,7 +134,7 @@ export async function mountDocumentPage(root, deps) {
     let [folders, files] = await Promise.all([library.folders(scope), library.files(scope, { includeDeleted: true })]);
     if (my !== gen || scope !== ui.scope) return;
     // Household's Receipts, and Personal's for receipts marked Personal (Luke, 2026-11-12).
-    const wantReceipts = ui.kind === "household" || ui.kind === "personal";
+    const wantReceipts = ui.kind === "household" || ui.kind === "personal" || ui.kind === "business";
     if (!folders.length || (wantReceipts && !folders.some((f) => f.kind === "receipts"))) {
       folders = await library.ensureStartingFolders(scope, { receipts: wantReceipts, names: folders.length ? [] : EVERYDAY_STARTING_FOLDERS[ui.kind] || [] });
       if (my !== gen || scope !== ui.scope) return;
@@ -199,8 +202,8 @@ export async function mountDocumentPage(root, deps) {
       ${tab("all", ICON.all, "All documents")}
       ${ui.folders.map((f) => tab(f.id, f.kind === "receipts" ? ICON.receipt : ICON.folder, f.name)).join("")}
       <button class="article-sidebar-tab" type="button" data-act="new-folder">${ICON.plus}<span>New folder</span></button>
-      <div class="article-sidebar-divider"></div>
-      <button class="article-sidebar-tab docs-safe-tab" type="button" data-act="open-safe">${LOCK_ICON}<span>Safe</span></button>
+      ${ui.kind === "business" ? "" : `<div class="article-sidebar-divider"></div>
+      <button class="article-sidebar-tab docs-safe-tab" type="button" data-act="open-safe">${LOCK_ICON}<span>Safe</span></button>`}
       <div class="watch-sidebar-spacer"></div>
       <div class="article-sidebar-divider"></div>
       ${tab("trash", ICON.trash, "Recently deleted")}
@@ -945,7 +948,7 @@ export async function mountDocumentPage(root, deps) {
         thumbs.clear();
         Object.assign(ui, { scope, kind, title, view: "loading", folder: "all", query: "", hits: null, folders: [], files: [], banners: [], error: "", busy: "" });
       } else Object.assign(ui, { kind, title });
-      if (!scope) { ui.view = "error"; ui.error = kind === "household" ? "You're not in a household yet." : "Personal documents aren't available."; draw(); return; }
+      if (!scope) { ui.view = "error"; ui.error = kind === "household" ? "You're not in a household yet." : kind === "business" ? "Business documents aren't available yet — the business space hasn't loaded." : "Personal documents aren't available."; draw(); return; }
       if (inSafe) { await safe?.show(scope, { kind, title: kind === "personal" ? "Personal Safe" : "Household Safe" }); return; }
       draw();
       await load();

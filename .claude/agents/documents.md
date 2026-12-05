@@ -22,6 +22,11 @@ as security-critical. Everything below about vaults, keys and the lock is the Sa
 
 ## Decisions (Luke, 2026-11-03 — see DOCUMENTS_DESIGN.md §0)
 - **Two pages:** Household Documents (shared) and Personal Documents (Luke only).
+- **Business Document (Luke, 2026-12-05):** a third, everyday-only page in the Business
+  view, scoped to the business space's id (`documentsScopeForView`, kind `business`);
+  `doc_scope_allows` lets the space's members in (`migrations/2026-12-05-documents-business.sql`).
+  It has a Receipts folder but **no Safe** (the Safe's device grants are household-only).
+  Scanned receipts are filed into the page picked at Scan (`receiptFilingScopes`).
 - **Recovery:** a printed recovery code for Personal; Household is also backed up by
   the other person's devices. Marijane already has the TestFlight app.
 - **Receipts:** every receipt image is kept, encrypted, in Household › Receipts.
