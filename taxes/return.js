@@ -134,6 +134,8 @@ export function computeOne(inputs) {
       studentLoanDeduction: v("studentLoanDeduction"),
       bonusDepreciation: v("depreciation").bonus,
       federalAmt: v("amt"), isoSpread: (inputs.amtItems || {}).iso || 0,
+      amtAdjustments: ((inputs.amtItems || {}).iso || 0) + ((inputs.amtItems || {}).privateBonds || 0) + ((inputs.amtItems || {}).other || 0),
+      taxableStateRefund: v("taxableStateRefund"),
       // Schedule M1SA starts from the federal itemized amounts.
       itemized: inputs.itemized || {},
       mortgageInterestDeduction: v("mortgageInterestDeduction"),

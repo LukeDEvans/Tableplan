@@ -159,6 +159,8 @@ export function federalForms(result) {
     L("22", "Tax with averaging", sj.tax, true),
     L("saving", "Saving over the normal tax", sj.saving),
   ]));
+  const k14 = raw("form8814");
+  for (const k of k14?.kids || []) out.push(form(`8814${k.name ? ` (${k.name})` : ""}`, `Form 8814 — ${k.name || "Child"}'s interest and dividends`, [L("4", "Child's interest and dividends", k.total, true), L("12", "Added to your income", k.included), L("15", "Tax (10% of the second $1,350)", k.tax, true)]));
   const hh = raw("householdTax");
   if (hh?.total) out.push(form("Schedule H", "Schedule H — Household employment taxes", [L("1", "Cash wages subject to Social Security and Medicare", hh.ficaWages, true), L("8a", "Social Security and Medicare tax", hh.fica, true), L("7", "Federal income tax withheld", hh.withheld), L("16", "FUTA tax", hh.futa), L("26", "Total household employment taxes", hh.total, true)]));
   for (const [who, p] of Object.entries(raw("selfEmploymentByPerson") || {})) {
@@ -238,6 +240,7 @@ export function minnesotaForms(result) {
     L("7", "Subtractions (M1M)", v("subtractions")),
     L("9", "Minnesota taxable income", v("taxableIncome"), true),
     L("10", "Tax", v("tax"), true),
+    L("11", "Alternative minimum tax (Schedule M1MT)", v("mnAmt")),
     L("14", "Nonrefundable credits (M1C)", v("nonrefundableCredits")),
     L("17", "Total tax", v("totalTax"), true),
     L("20", "Minnesota tax withheld", v("mnWithholding"), true),

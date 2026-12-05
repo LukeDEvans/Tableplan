@@ -183,6 +183,9 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       employerPlan: Boolean(fm.employerPlan), optionalSE: Boolean(fm.optionalSE), futa: Boolean(fm.futa),
       workers: (fm.workers || []).map((w) => ({ name: w.name || "", wages: num(w.wages) || 0, ownChildUnder18: w.relation === "child18", ownChildUnder21: w.relation === "child18" || w.relation === "child21", spouse: w.relation === "spouse" })),
     })),
+    // Children's interest and dividends reported on this return (Form 8814), from the
+    // dependent cards that chose it.
+    childInvestments: deps.filter((d) => d.kidInvest?.on && d.kidInvest.report8814 && !(num(d.kidInvest.earned) > 0)).map((d) => ({ name: d.name || "", interest: num(d.kidInvest.interest) || 0, ordinary: num(d.kidInvest.ordinary) || 0, qualified: num(d.kidInvest.qualified) || 0, capGainDist: num(d.kidInvest.capGainDist) || 0 })),
     // Schedule J base years (taxable income from the 2023–2025 returns), all three or none.
     // (saved as y2023… — a number as a key would make the saved path an array)
     farmAveraging: (() => {
@@ -234,7 +237,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     })),
     amtItems: { iso: num(f.amtItems?.iso) || 0, privateBonds: num(f.amtItems?.privateBonds) || 0, other: num(f.amtItems?.other) || 0 },
     foreignIncome: has(f.foreignIncome) ? num(f.foreignIncome) : null,
-    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0, section179: num(f.carryovers?.section179) || 0, qbiLoss: num(f.carryovers?.qbiLoss) || 0, section1231Losses: (f.carryovers?.section1231Losses || []).filter((x) => Number(x?.year) && Number(x?.amount) > 0).map((x) => ({ year: Number(x.year), amount: Number(x.amount) })), cropInsurance: num(f.carryovers?.cropInsurance) || 0, conservation: num(f.carryovers?.conservation) || 0 },
+    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0, section179: num(f.carryovers?.section179) || 0, qbiLoss: num(f.carryovers?.qbiLoss) || 0, adoption: num(f.carryovers?.adoption) || 0, section1231Losses: (f.carryovers?.section1231Losses || []).filter((x) => Number(x?.year) && Number(x?.amount) > 0).map((x) => ({ year: Number(x.year), amount: Number(x.amount) })), cropInsurance: num(f.carryovers?.cropInsurance) || 0, conservation: num(f.carryovers?.conservation) || 0 },
     // Form 8606: after-tax money already in traditional IRAs, and their Dec 31 value.
     iraBasis: Object.fromEntries(["taxpayer", "spouse"].map((o) => [o, { prior: num(f.iraBasis?.[o]?.prior) || 0, yearEndValue: num(f.iraBasis?.[o]?.yearEndValue) || 0 }])),
     students: (f.students || []).filter((x) => x && (num(x.expenses) || 0) > 0).map((x) => ({
@@ -277,7 +280,6 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
   if (financeTotals.business > 0 && !(f.businesses || []).length) unsupported.selfEmployment = true;
   // A traditional IRA contribution may be deductible (it depends on workplace plan
   // coverage and income); Liv doesn't work that out yet.
-  if (f.kiddieTax) unsupported.kiddieTax = true;
   // Situations Liv recognizes but doesn't prepare (TAX_DESIGN.md: "rarer situations").
   if (f.residency?.nonresident) unsupported.nonresident = true;
   if (f.fiduciary) unsupported.fiduciaryReturn = true;
@@ -335,7 +337,7 @@ export const NOT_COVERED_TEXT = Object.freeze({
   section179DollarLimit: "Equipment expensing (§179) over the $2,560,000 limit",
   excessBusinessLoss: "Business losses over $256,000 ($512,000 jointly) — the rest carries as a net operating loss",
   iraNondeductibleSameYear: "An IRA contribution that isn't fully deductible and money taken out the same year — mark the after-tax part (Form 8606)", amtCreditCarryover: "Minimum tax credit carried over (Form 8801)", foreignTaxCarryover: "Foreign tax credit carried over",
-  mnAmt: "Minnesota alternative minimum tax (Schedule M1MT)",
+  mnAmtCredit: "Minnesota AMT paid this year may come back as a credit in later years (Schedule M1MTC)",
   mnPartYear: "Minnesota part of the year — credits taken by the same share (check Schedule M1NR's rules)",
   kiddieTax: "A child's investment income over $2,700 (Form 8615)", householdEmployee: "Household employee taxes (Schedule H)",
   adoptionCarryforward: "Adoption credit carried to next year", homeSalePartial: "Home sale without the full exclusion (partial exclusion rules)",

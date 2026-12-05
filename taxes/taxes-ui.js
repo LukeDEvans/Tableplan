@@ -37,6 +37,9 @@ import { depreciationFor, CLASS_OPTIONS } from "./depreciation.js";
 import { foreignChecks, foreignLines } from "./foreign.js";
 import { diagnose, readyToFile } from "./diagnostics.js";
 import { amendedReturns, amendBy } from "./amend.js";
+import { form8814, form8615, KIDDIE } from "./kiddie.js";
+import { P as FED_P } from "./rules/federal-2026.js";
+const FED_BRACKETS = FED_P.brackets;
 import { deadlines, extensionAdvice, snapshotOf, amendedDifference, checks } from "./filing.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
 import { maskText, hasUnmasked } from "./mask.js";
@@ -546,7 +549,6 @@ export function createTaxesModule(deps) {
       <div class="tax-two"><button type="button" class="secondary-btn tax-add" data-tax-add="gambling">Add a W-2G</button><button type="button" class="secondary-btn tax-add" data-tax-add="cancelledDebt">Add a 1099-C</button></div>
       <button type="button" class="secondary-btn tax-add" data-tax-add="adoptions">Add an adoption</button>
       <div class="tax-two">${field("homeSale.gain", "Gain on selling your home")}${check("homeSale.qualifies", "Owned and lived there 2 of the last 5 years")}</div>
-      ${check("kiddieTax", "A child had over $2,700 of investment income")}
     </section>
     <section class="tax-section">
       <h3 class="tax-h">Health savings account</h3>
@@ -570,6 +572,12 @@ export function createTaxesModule(deps) {
         ${d.newborn ? check(`dependents.${i}.trumpElected`, "Trump account elected (Form 4547)") : ""}
         ${select(`dependents.${i}.k12Band`, "In school (Minnesota K-12 credit)", [["", "Not in K–12"], ["k6", "Kindergarten–grade 6"], ["7-12", "Grades 7–12"]])}
         ${d.k12Band ? `<div class="tax-two">${field(`dependents.${i}.k12Expenses`, "School supplies, fees, tutoring, lessons")}${field(`dependents.${i}.k12Tuition`, "Private school tuition")}</div>` : ""}
+        ${check(`dependents.${i}.kidInvest.on`, "Has investment income in their own name (not a 529)")}
+        ${d.kidInvest?.on ? `<div class="tax-two">${field(`dependents.${i}.kidInvest.interest`, "Interest")}${field(`dependents.${i}.kidInvest.ordinary`, "Dividends (1a)")}</div>
+          <div class="tax-two">${field(`dependents.${i}.kidInvest.qualified`, "Qualified dividends (1b)")}${field(`dependents.${i}.kidInvest.capGainDist`, "Capital gain distributions")}</div>
+          ${field(`dependents.${i}.kidInvest.earned`, "Their own pay from work")}
+          ${check(`dependents.${i}.kidInvest.report8814`, "Report it on our return (Form 8814)")}
+          ${kidHtml(d)}` : ""}
       </div>`).join("")}
       <button type="button" class="secondary-btn tax-add" data-tax-add="dependents">Add a dependent</button>
       ${!deps.length ? check("dependentsConfirmed", "No dependents this year") : ""}
@@ -647,6 +655,26 @@ export function createTaxesModule(deps) {
       ${carriesHtml()}
     </section>`;
   }
+  // A child's investment income: Form 8814 on this return, or Form 8615 on theirs.
+  function kidHtml(d) {
+    const k = d.kidInvest || {};
+    const num = (v) => Number(v) || 0;
+    const f14 = form8814(k);
+    const unearned = num(k.interest) + num(k.ordinary) + num(k.capGainDist);
+    if (unearned <= KIDDIE.free && !num(k.earned)) return `<p class="tax-note">Under $1,350 of investment income: no tax and no return needed for it.</p>`;
+    const lines = [];
+    if (k.report8814) {
+      if (!f14.eligible || num(k.earned) > 0) lines.push("This can't go on your return (Form 8814 is only for a child whose income is interest and dividends under $13,500) — they file their own.");
+      else lines.push(`On your return: ${money(f14.tax)} of tax${f14.included ? ` plus ${money(f14.included)} added to your income` : ""}.`);
+    }
+    if (!k.report8814 || !f14.eligible || num(k.earned) > 0) {
+      const parentTaxable = safe(() => lastResult?.federal?.result?.value("taxableIncome"), 0) || 0;
+      const own = form8615({ unearned, earned: num(k.earned), parentTaxable, brackets: { single: FED_BRACKETS.single, parent: FED_BRACKETS[lastStatus === "mfs" ? "mfs" : lastStatus === "hoh" ? "hoh" : lastStatus === "single" ? "single" : "mfj"] } });
+      lines.push(`Their own return: about ${money(own.tax)} of tax${own.applies ? ` — ${money(own.nui)} of it taxed at your rate (Form 8615)` : ""}.`);
+    }
+    return lines.map((x) => `<p class="tax-note">${esc(x)}</p>`).join("");
+  }
+
   // Farming (Schedule F), with the people paid to work on the farm (Form 943).
   function farmsHtml(f, married, owners, sources = {}) {
     const rel = [["", "Not family"], ["spouse", "Your spouse"], ["child18", "Your child under 18"], ["child21", "Your child 18–20"]];
