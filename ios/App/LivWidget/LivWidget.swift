@@ -652,8 +652,8 @@ struct LivLogoWidget: Widget {
 
 // MARK: - Lock Screen weather (Luke, 2026-12-05)
 
-// A Lock Screen circle the size of the sailboat: the condition's symbol over the
-// temperature. The place is the one Liv's dock ticker uses (the app writes it,
+// A Lock Screen circle the size of the sailboat: the condition's picture fills it
+// with the temperature cut out of it (WeatherGlyph.swift). The place is the one Liv's dock ticker uses (the app writes it,
 // with its latest reading, through LivWidgetPlugin.setWeather). Between app
 // visits the widget asks the National Weather Service itself (the same source as
 // Liv's Weather page; no key, nothing through Liv's servers), about every 30
@@ -812,46 +812,24 @@ extension ISO8601DateFormatter {
     }()
 }
 
-enum WeatherSymbol {
-    static func name(_ cond: String?, day: Bool) -> String {
-        switch cond {
-        case "clear": return day ? "sun.max.fill" : "moon.stars.fill"
-        case "partly-cloudy": return day ? "cloud.sun.fill" : "cloud.moon.fill"
-        case "cloudy", "overcast": return "cloud.fill"
-        case "rain": return "cloud.rain.fill"
-        case "heavy-rain": return "cloud.heavyrain.fill"
-        case "thunderstorm": return "cloud.bolt.rain.fill"
-        case "snow", "heavy-snow": return "cloud.snow.fill"
-        case "sleet": return "cloud.sleet.fill"
-        case "fog": return "cloud.fog.fill"
-        case "haze": return day ? "sun.haze.fill" : "moon.haze.fill"
-        case "wind": return "wind"
-        default: return "thermometer.medium"
-        }
-    }
-}
-
 struct LivWeatherView: View {
     let entry: WeatherEntry
 
     var body: some View {
-        VStack(spacing: 1) {
+        Group {
             if let r = entry.reading {
-                Image(systemName: WeatherSymbol.name(r.cond, day: r.day))
-                    .font(.system(size: 20, weight: .medium))
-                    .symbolRenderingMode(.hierarchical)
-                    .widgetAccentable()
-                Text(r.tempF.map { "\($0)°" } ?? "—")
-                    .font(.system(size: 17, weight: .semibold, design: .rounded))
-                    .minimumScaleFactor(0.7)
+                // The picture fills the circle; the temperature is cut out of it
+                // (WeatherGlyph.swift; Luke, 2026-12-05).
+                WeatherGlyph(cond: r.cond, day: r.day, text: r.tempF.map { "\($0)°" } ?? "—")
+                    .foregroundStyle(.white)
+                    .padding(1)
             } else {
-                Image(systemName: "cloud.sun")
-                    .font(.system(size: 20, weight: .medium))
-                    .widgetAccentable()
-                Text(entry.hasPlace ? "—" : "Open")
-                    .font(.system(size: 11, weight: .semibold))
+                WeatherGlyph(cond: "cloudy", day: true, text: entry.hasPlace ? "—" : "Liv")
+                    .foregroundStyle(.white)
+                    .padding(1)
             }
         }
+        .widgetAccentable()
         .unredacted()
         .widgetURL(URL(string: "liv-widget://weather"))
     }

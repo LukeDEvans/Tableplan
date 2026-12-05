@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		9B1D6E232F20000100C0FFEE /* WeatherGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E222F20000100C0FFEE /* WeatherGlyph.swift */; };
 		9B1D6E012F20000100C0FFEE /* LivWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E072F20000100C0FFEE /* LivWidget.swift */; };
 		9B1D6E022F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E0A2F20000100C0FFEE /* WidgetSnapshotStore.swift */; };
 		9B1D6E032F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E0A2F20000100C0FFEE /* WidgetSnapshotStore.swift */; };
@@ -84,6 +85,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		9B1D6E222F20000100C0FFEE /* WeatherGlyph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherGlyph.swift; sourceTree = "<group>"; };
 		9B1D6E072F20000100C0FFEE /* LivWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivWidget.swift; sourceTree = "<group>"; };
 		9B1D6E082F20000100C0FFEE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		9B1D6E092F20000100C0FFEE /* LivWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LivWidget.entitlements; sourceTree = "<group>"; };
@@ -266,6 +268,7 @@
 			isa = PBXGroup;
 			children = (
 				9B1D6E072F20000100C0FFEE /* LivWidget.swift */,
+				9B1D6E222F20000100C0FFEE /* WeatherGlyph.swift */,
 				9B1D6E082F20000100C0FFEE /* Info.plist */,
 				9B1D6E092F20000100C0FFEE /* LivWidget.entitlements */,
 			);
@@ -494,6 +497,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9B1D6E012F20000100C0FFEE /* LivWidget.swift in Sources */,
+				9B1D6E232F20000100C0FFEE /* WeatherGlyph.swift in Sources */,
 				9B1D6E032F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
