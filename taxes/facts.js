@@ -110,6 +110,23 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     foreignTaxPaid: [...(f.interest || []), ...(f.dividends || [])].reduce((s, x) => s + (num(x.foreignTax) || 0), 0),
     dependentCareExpenses: anyDaycare ? pick("dependentCareExpenses", f.dependentCareExpenses, financeTotals.childcare) : 0,
     estimatedPayments: num(f.estimatedPayments) || 0,
+    socialSecurity: (f.socialSecurity || []).map((x) => ({ owner: x.owner || "taxpayer", benefits: num(x.benefits) || 0, withheld: num(x.withheld) || 0 })),
+    unemploymentForms: (f.unemploymentForms || []).map((x) => ({ owner: x.owner || "taxpayer", amount: num(x.amount) || 0, withheld: num(x.withheld) || 0 })),
+    // A state refund is taxable only to the extent last year's itemized state tax lowered
+    // last year's federal tax; Liv takes the typed taxable amount.
+    taxableStateRefund: num(f.taxableStateRefund) || 0,
+    hsa: (f.hsa || []).map((h) => {
+      const owner = h.owner || "taxpayer";
+      // Employer contributions (incl. through payroll) are W-2 box 12 code W.
+      const fromW2 = (f.w2s || []).filter((w) => (w.owner || "taxpayer") === owner).reduce((t, w) => t + (w.box12 || []).filter((b) => b?.code === "W").reduce((u, b) => u + (Number(b.amount) || 0), 0), 0);
+      const person = owner === "spouse" ? f.spouse : f.taxpayer;
+      return {
+        owner, coverage: h.coverage === "family" || h.coverage === "self" ? h.coverage : "none", age55: Boolean(h.age55),
+        personal: num(h.personal) || 0, employer: has(h.employer) ? num(h.employer) : Math.round(fromW2 * 100) / 100,
+        distributions: num(h.distributions) || 0, qualified: has(h.qualified) ? num(h.qualified) : num(h.distributions) || 0,
+        age65: Boolean(person?.age65),
+      };
+    }),
     students: (f.students || []).filter((x) => x && (num(x.expenses) || 0) > 0).map((x) => ({
       who: x.who || "taxpayer", name: x.name || "", expenses: num(x.expenses) || 0, scholarships: num(x.scholarships) || 0, aotc: Boolean(x.aotc),
     })),
@@ -189,7 +206,7 @@ export const NOT_COVERED_TEXT = Object.freeze({
   marketDiscount: "Accrued market discount on a bond sale (ordinary income)", itemizedLimit37: "Itemized deduction limit in the top bracket",
   dependentCareBenefitsOverLimit: "Dependent care benefits over the tax-free limit",
   mnDeductionLimit: "Minnesota's deduction limit at higher incomes", mnExemptionLimit: "Minnesota's dependent exemption limit",
-  mnSocialSecuritySubtraction: "Minnesota's Social Security subtraction", mnItemized: "Minnesota itemized deductions",
+  hsaExcess: "HSA contributions over the limit (6% a year until withdrawn)", mnItemized: "Minnesota itemized deductions",
   mnCharitableSubtraction: "Minnesota's charitable subtraction for people who don't itemize",
   mn529CreditCheck: "Minnesota 529 credit — it may beat the subtraction Liv used",
   marriageCredit: "Minnesota marriage credit",

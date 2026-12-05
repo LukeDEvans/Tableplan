@@ -311,6 +311,30 @@ export function createTaxesModule(deps) {
       ${(f.iraAccounts || []).length ? `<p class="tax-note">IRA contributions for ${year} (5498): ${(f.iraAccounts || []).map((a) => `${esc(a.trustee || "IRA")} — traditional ${esc(money(a.traditional || 0))}, Roth ${esc(money(a.roth || 0))}`).join("; ")}</p>` : ""}
     </section>
     <section class="tax-section">
+      <h3 class="tax-h">Social Security and unemployment</h3>
+      ${(f.socialSecurity || []).map((x, i) => `<div class="tax-card">
+        <div class="tax-card-head">${select(`socialSecurity.${i}.owner`, "SSA-1099 for", owners, "taxpayer")}<button type="button" class="tax-x" data-tax-remove="socialSecurity.${i}" aria-label="Remove">×</button></div>
+        <div class="tax-two">${field(`socialSecurity.${i}.benefits`, "Net benefits (box 5)")}${field(`socialSecurity.${i}.withheld`, "Tax withheld (box 6)")}</div>
+      </div>`).join("")}
+      ${(f.unemploymentForms || []).map((x, i) => `<div class="tax-card">
+        <div class="tax-card-head">${select(`unemploymentForms.${i}.owner`, "1099-G for", owners, "taxpayer")}<button type="button" class="tax-x" data-tax-remove="unemploymentForms.${i}" aria-label="Remove">×</button></div>
+        <div class="tax-two">${field(`unemploymentForms.${i}.amount`, "Unemployment (box 1)")}${field(`unemploymentForms.${i}.withheld`, "Tax withheld (box 4)")}</div>
+      </div>`).join("")}
+      <div class="tax-two"><button type="button" class="secondary-btn tax-add" data-tax-add="socialSecurity">Add an SSA-1099</button><button type="button" class="secondary-btn tax-add" data-tax-add="unemploymentForms">Add unemployment</button></div>
+      ${field("taxableStateRefund", "Taxable state refund (1099-G box 2, if you itemized last year)")}
+    </section>
+    <section class="tax-section">
+      <h3 class="tax-h">Health savings account</h3>
+      ${(f.hsa || []).map((h, i) => `<div class="tax-card">
+        <div class="tax-card-head">${select(`hsa.${i}.owner`, "HSA for", owners, "taxpayer")}<button type="button" class="tax-x" data-tax-remove="hsa.${i}" aria-label="Remove">×</button></div>
+        ${select(`hsa.${i}.coverage`, "High-deductible plan", [["self", "Just me"], ["family", "Family"], ["none", "None this year"]], "self")}
+        <div class="tax-two">${field(`hsa.${i}.personal`, "You put in yourself (not by payroll)")}${field(`hsa.${i}.employer`, "Through work (W-2 box 12 W)")}</div>
+        <div class="tax-two">${field(`hsa.${i}.distributions`, "Taken out (1099-SA box 1)")}${field(`hsa.${i}.qualified`, "Of that, spent on medical care")}</div>
+        ${check(`hsa.${i}.age55`, "55 or older")}
+      </div>`).join("")}
+      <button type="button" class="secondary-btn tax-add" data-tax-add="hsa">Add an HSA</button>
+    </section>
+    <section class="tax-section">
       <h3 class="tax-h">Dependents</h3>
       ${deps.map((d, i) => `<div class="tax-card">
         <div class="tax-card-head">${field(`dependents.${i}.name`, "Name", { type: "text" })}<button type="button" class="tax-x" data-tax-remove="dependents.${i}" aria-label="Remove">×</button></div>
@@ -450,7 +474,7 @@ export function createTaxesModule(deps) {
     const add = t.closest("[data-tax-add]")?.dataset.taxAdd;
     if (add) {
       const list = [...(row.facts?.[add] || [])];
-      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : add === "students" ? { who: "taxpayer", aotc: true } : { owner: "taxpayer" });
+      list.push(add === "w2s" ? { owner: list.some((w) => (w.owner || "taxpayer") === "taxpayer") ? "spouse" : "taxpayer" } : add === "dependents" ? { name: "", under17: true } : add === "students" ? { who: "taxpayer", aotc: true } : add === "hsa" ? { owner: "taxpayer", coverage: "self" } : { owner: "taxpayer" });
       row = { ...row, facts: { ...(row.facts || {}), [add]: list } };
       scheduleSave(); render(); return;
     }

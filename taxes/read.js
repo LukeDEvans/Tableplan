@@ -11,7 +11,7 @@
 // Used by the client (prompt-free: parse + merge) and bundled into
 // supabase/functions/tax-read (prompt + parse) — keep it dependency-free.
 
-export const READ_KINDS = Object.freeze(["W-2", "1099-INT", "1099-DIV", "1099-composite", "1099-B", "1099-R", "5498", "1098", "1098-T", "1098-E", "MN-CRP", "MN-PTR", "return"]);
+export const READ_KINDS = Object.freeze(["W-2", "1099-INT", "1099-DIV", "1099-composite", "1099-B", "1099-R", "5498", "1098", "1098-T", "1098-E", "1099-SSA", "1099-G", "1099-SA", "MN-CRP", "MN-PTR", "return"]);
 
 // Form 8949 boxes: A/B/C short-term (basis reported / not reported / no 1099-B),
 // D/E/F long-term likewise. Most brokers' 1099-B summaries group sales this way.
@@ -30,6 +30,9 @@ const FORM_FIELDS = {
   "1098": `{"lender": "...", "borrowerName": "...", "mortgageInterest": 0, "balance": 0, "points": 0, "realEstateTax": 0}  (mortgageInterest = box 1, balance = box 2 outstanding principal, points = box 6, realEstateTax = box 10 when it says property tax; else 0)`,
   "1098-T": `{"school": "...", "studentName": "...", "paymentsReceived": 0, "scholarships": 0, "atLeastHalfTime": true, "graduate": false}  (paymentsReceived = box 1, scholarships = box 5, atLeastHalfTime = box 8 checked, graduate = box 9 checked)`,
   "1098-E": `{"lender": "...", "borrowerName": "...", "interest": 0}  (interest = box 1 student loan interest received by lender)`,
+  "1099-SSA": `{"beneficiaryName": "...", "netBenefits": 0, "withheld": 0}  (Form SSA-1099: netBenefits = box 5 net benefits, negative if repaid; withheld = box 6 voluntary federal tax withheld)`,
+  "1099-G": `{"payer": "...", "recipientName": "...", "unemployment": 0, "stateRefund": 0, "refundYear": 2025, "withheld": 0}  (unemployment = box 1, stateRefund = box 2 state or local income tax refund, refundYear = box 3, withheld = box 4)`,
+  "1099-SA": `{"trustee": "...", "recipientName": "...", "distribution": 0, "code": "1", "accountType": "HSA"}  (distribution = box 1 gross distribution, code = box 3 distribution code, accountType = box 5: HSA, Archer MSA or MA MSA)`,
   "MN-CRP": `{"landlord": "...", "renterName": "...", "rentYear": 2026, "rentPaid": 0, "lineA": 0}  (Minnesota Certificate of Rent Paid: rentPaid = line 3, the rent paid for occupancy; lineA = line A if filled in, else 0)`,
   "MN-PTR": `{"payableYear": 2027, "propertyTax": 0, "priorYearTax": 0}  (Minnesota Statement of Property Taxes Payable: payableYear = the year the taxes are payable; propertyTax = line 1, property tax to use for your homestead credit refund, for that year; priorYearTax = the same line for the previous year's column if shown, else 0)`,
   "return": `{"taxYear": 2025, "filingStatus": "mfj|mfs|single|hoh|qss", "taxpayerFirstName": "...", "spouseFirstName": "..." or null, "dependents": [{"firstName": "...", "relationship": "...", "childTaxCredit": true}], "employers": ["..."], "payers": [{"form": "1099-INT|1099-DIV|1099-R|1099-B|SSA-1099", "name": "..."}], "lines": {"wages": 0, "taxableInterest": 0, "ordinaryDividends": 0, "qualifiedDividends": 0, "capitalGain": 0, "agi": 0, "deduction": 0, "itemized": false, "taxableIncome": 0, "totalTax": 0, "withholding": 0, "refund": 0, "owed": 0}, "itemizedDetail": {"mortgageInterest": 0, "realEstateTax": 0, "charity": 0, "medical": 0} or null, "minnesota": {"taxableIncome": 0, "tax": 0, "subtraction529": 0, "refund": 0, "owed": 0} or null, "estimatedPayments": 0, "appliedToNextYear": 0, "capitalLossCarryover": {"shortTerm": 0, "longTerm": 0}}  (capitalLossCarryover = the Capital Loss Carryover Worksheet's amounts carried to next year, as positive numbers; 0 when there's none)`,
@@ -109,6 +112,13 @@ export function parseReading(kind, reply) {
     reading = { school: text(r.school), studentName: text(r.studentName), paymentsReceived: money(r.paymentsReceived), scholarships: money(r.scholarships), atLeastHalfTime: Boolean(r.atLeastHalfTime), graduate: Boolean(r.graduate) };
   } else if (kind === "1098-E") {
     reading = { lender: text(r.lender), borrowerName: text(r.borrowerName), interest: money(r.interest) };
+  } else if (kind === "1099-SSA") {
+    reading = { beneficiaryName: text(r.beneficiaryName), netBenefits: Number(r.netBenefits) || 0, withheld: money(r.withheld) };
+  } else if (kind === "1099-G") {
+    const y = Number(r.refundYear);
+    reading = { payer: text(r.payer), recipientName: text(r.recipientName), unemployment: money(r.unemployment), stateRefund: money(r.stateRefund), refundYear: Number.isInteger(y) ? y : null, withheld: money(r.withheld) };
+  } else if (kind === "1099-SA") {
+    reading = { trustee: text(r.trustee), recipientName: text(r.recipientName), distribution: money(r.distribution), code: text(r.code), accountType: text(r.accountType) };
   } else if (kind === "MN-CRP") {
     const y = Number(r.rentYear);
     reading = { landlord: text(r.landlord), renterName: text(r.renterName), rentYear: Number.isInteger(y) ? y : null, rentPaid: money(r.rentPaid), lineA: money(r.lineA) };
@@ -187,6 +197,22 @@ export function readingToFacts(facts = {}, kind, { reading, confidence }, { docI
     const loans = { ...(f.loans1098E || {}), [docId || `e-${Object.keys(f.loans1098E || {}).length}`]: { lender: reading.lender, interest: reading.interest, ...mark } };
     f.loans1098E = loans;
     if (!f.adjustments?.studentLoanTyped) f.adjustments = { ...(f.adjustments || {}), studentLoanInterest: Math.round(Object.values(loans).reduce((t, l) => t + (Number(l.interest) || 0), 0) * 100) / 100 };
+  } else if (kind === "1099-SSA") {
+    upsert("socialSecurity", { owner: ownerFor(reading.beneficiaryName, f), benefits: reading.netBenefits, withheld: reading.withheld });
+  } else if (kind === "1099-G") {
+    const owner = ownerFor(reading.recipientName, f);
+    if (reading.unemployment || reading.withheld) upsert("unemploymentForms", { owner, payer: reading.payer, amount: reading.unemployment, withheld: reading.withheld });
+    // Whether a state refund is taxable depends on last year's itemizing; it's noted for
+    // the screen, not added in.
+    if (reading.stateRefund) f.stateRefund1099G = { ...mark, amount: reading.stateRefund, year: reading.refundYear };
+  } else if (kind === "1099-SA") {
+    // Code 1 is a normal distribution; others (excess removed, death, transfer) need a look.
+    const owner = ownerFor(reading.recipientName, f);
+    const list = [...(f.hsa || [])];
+    const i = list.findIndex((h) => (h.owner || "taxpayer") === owner);
+    const item = { ...(i >= 0 ? list[i] : { owner, coverage: "self" }), distributions: reading.distribution, distributionCode: reading.code, ...mark };
+    if (i >= 0) list[i] = item; else list.push(item);
+    f.hsa = list;
   } else if (kind === "MN-CRP") {
     // Several CRPs in a year (a move) add up; one per Document file.
     const crps = { ...(f.crps || {}), [docId || `crp-${Object.keys(f.crps || {}).length}`]: { landlord: reading.landlord, rentPaid: reading.rentPaid, lineA: reading.lineA, ...mark } };

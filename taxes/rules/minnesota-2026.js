@@ -52,6 +52,15 @@ export const P = Object.freeze({
   // $4 of income over $77,550 (2026). 290.0132 subd. 4 subtraction: expenses the credit
   // didn't use, up to $1,625 per child in K–6 and $2,500 in 7–12 (tuition counts here).
   k12: { rate: 0.75, perChild: 1500, threshold: 77550, subtraction: { k6: 1625, "7-12": 2500 } },
+  // 290.0132 subd. 26 Social Security subtraction, the greater of:
+  //  simplified — taxable benefits, less 10% for each $4,000 ($2,000 separately) or
+  //  fraction of AGI over $110,780 joint / $86,410 single, HOH / $55,390 separately (2026);
+  //  alternate — the lesser of taxable benefits or $5,840 / $4,560 / $2,920, less 20% of
+  //  provisional income over $88,630 / $69,250 / $44,315 (not indexed).
+  socialSecurity: {
+    simplified: { mfj: 110780, other: 86410, mfs: 55390 }, step: { mfs: 2000, other: 4000 },
+    alternateMax: { mfj: 5840, other: 4560, mfs: 2920 }, alternateStart: { mfj: 88630, other: 69250, mfs: 44315 },
+  },
   workingFamily: { rate: 0.04, earnedAmount: 9690, older: [0, 1020, 2330, 2770], olderOnlyRate: 0.09 },
   // 290.0684: subtraction up to $1,500 ($3,000 joint) OR a nonrefundable credit of
   // 50% of contributions, up to $500. The credit's maximum drops 2% of AGI over $98,410
@@ -206,6 +215,23 @@ export const dictionary = {
   },
   subtraction529: { compute: (g) => (g("use529Credit") ? 0 : g("subtraction529Max")) },
   credit529: { compute: (g) => (g("use529Credit") ? dollars(g("credit529Possible")) : 0) },
+  socialSecuritySubtraction: {                                                              // M1M line 12
+    compute: (g) => {
+      const f = g("fromFederal");
+      const benefits = clamp0(f.ssBenefits);
+      const taxable = clamp0(benefits - clamp0(f.nontaxableSS));
+      if (!taxable) return 0;
+      const status = g("filingStatus");
+      const key = isJoint(status) ? "mfj" : status === "mfs" ? "mfs" : "other";
+      const S = P.socialSecurity;
+      const over = clamp0(g("agi") - S.simplified[key]);
+      const steps = Math.ceil(over / (status === "mfs" ? S.step.mfs : S.step.other));
+      const simplified = clamp0(taxable * (1 - 0.1 * steps));
+      const provisional = g("agi") - taxable + clamp0(f.taxExemptInterest) + benefits / 2;
+      const alternate = clamp0(Math.min(taxable, S.alternateMax[key]) - 0.2 * clamp0(provisional - S.alternateStart[key]));
+      return dollars(Math.max(simplified, alternate));
+    },
+  },
   // Schedule M1ED: the credit first, then the subtraction for what's left.
   k12: {
     compute: (g) => {
@@ -225,7 +251,7 @@ export const dictionary = {
     },
   },
   k12Credit: { compute: (g) => g("k12").credit },
-  subtractions: { compute: (g) => round2(g("subtraction529") + clamp0(g("usBondInterest")) + g("k12").subtraction) }, // M1M → M1 line 6
+  subtractions: { compute: (g) => round2(g("subtraction529") + clamp0(g("usBondInterest")) + g("k12").subtraction + g("socialSecuritySubtraction")) }, // M1M → M1 line 6
   standardDeduction: {
     compute: (g) => {
       const status = g("filingStatus");
@@ -331,7 +357,6 @@ export const dictionary = {
       const out = Object.entries(g("mnUnsupported") || {}).filter(([, v]) => v).map(([k]) => k);
       if (agi > (status === "mfs" ? P.deductionLimitStart.mfs : P.deductionLimitStart.other)) out.push("mnDeductionLimit");
       if (f.dependents && agi > P.exemptionLimitStart[status]) out.push("mnExemptionLimit");
-      if (f.ssBenefits > 0) out.push("mnSocialSecuritySubtraction");
       if (f.itemizing) out.push("mnItemized");
       if (!f.itemizing && f.charityCash > 500) out.push("mnCharitableSubtraction");
       return out;
