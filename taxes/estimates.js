@@ -104,7 +104,7 @@ export { iso as isoDate };
 // Everything the "Paying during the year" card shows, for one return (computeOne's
 // shape). prior: { federalTax, agi, mnTax } from last year's return or typed; null
 // leaves only the 90% test.
-export function payingDuringYear(one, { prior = null, filingStatus = "mfj", today = new Date(), frequency = "biweekly", estimatedFederal = 0, estimatedMN = 0, year = 2026 } = {}) {
+export function payingDuringYear(one, { prior = null, filingStatus = "mfj", today = new Date(), frequency = "biweekly", estimatedFederal = 0, estimatedMN = 0, datedFederal = null, datedMN = null, year = 2026 } = {}) {
   const f = one?.federal?.result; const m = one?.minnesota?.result;
   if (!f || !m) return null;
   const v = (r, id) => { const x = r.value(id); return typeof x === "number" ? x : 0; };
@@ -114,8 +114,8 @@ export function payingDuringYear(one, { prior = null, filingStatus = "mfj", toda
   // M15 line 1–2: M1 tax, less refundable credits.
   const mnTax = v(m, "totalTax") - v(m, "refundableCredits");
   const mnWith = v(m, "mnWithholding");
-  const federal = underpaymentPenalty({ jurisdiction: "federal", tax: fedTax, withholding: fedWith, estimated: estimatedFederal, priorTax: prior?.federalTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });
-  const minnesota = underpaymentPenalty({ jurisdiction: "minnesota", tax: mnTax, withholding: mnWith, estimated: estimatedMN, priorTax: prior?.mnTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });
+  const federal = underpaymentPenalty({ jurisdiction: "federal", tax: fedTax, withholding: fedWith, estimated: estimatedFederal, estimatedDated: datedFederal, priorTax: prior?.federalTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });
+  const minnesota = underpaymentPenalty({ jurisdiction: "minnesota", tax: mnTax, withholding: mnWith, estimated: estimatedMN, estimatedDated: datedMN, priorTax: prior?.mnTax ?? null, priorAgi: prior?.agi ?? null, filingStatus, year });
   const paychecks = paychecksLeft(today, frequency);
   const fedNet = typeof one.federal.net === "number" ? one.federal.net : null;
   const mnNet = typeof one.minnesota.net === "number" ? one.minnesota.net : null;

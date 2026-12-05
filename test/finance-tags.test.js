@@ -39,3 +39,24 @@ describe("trips", () => {
     expect(tripCharges([t("a", "2026-07-11"), t("b", "2026-07-11")], "duluth", { a: "duluth", b: "other" }).map((x) => x.id)).toEqual(["a"]);
   });
 });
+
+describe("tax payees and estimated payments (taxes pre-fill)", () => {
+  it("servicers and county tax are tagged by payee", async () => {
+    const { taxTagFor, payeeKind } = await import("../finance-tags.js");
+    expect(payeeKind("MOHELA STUDENT LN")).toBe("studentLoan");
+    expect(payeeKind("HENNEPIN COUNTY PROP TAX")).toBe("propertyTax");
+    expect(taxTagFor({ id: "x", name: "NELNET LOAN PMT" }, { categoryName: "" }).kind).toBe("studentLoan");
+    expect(payeeKind("TRADER JOES")).toBe("");
+  });
+  it("IRS / Minnesota payments in the estimate windows", async () => {
+    const { estimatedPaymentsFrom } = await import("../finance-tags.js");
+    const txns = [
+      { posted: "2026-03-10", amount: -500, name: "IRS USATAXPYMT" },     // before the window (last year's)
+      { posted: "2026-06-15", amount: -1000, name: "IRS USATAXPYMT" },
+      { posted: "2026-09-15", amount: -400, name: "MN DEPT OF REVENUE" },
+      { posted: "2027-01-15", amount: -1000, name: "IRS USATAXPYMT" },
+      { posted: "2027-02-01", amount: -1000, name: "IRS USATAXPYMT" },
+    ];
+    expect(estimatedPaymentsFrom(txns, 2026)).toEqual({ federal: [{ date: "2026-06-15", amount: 1000 }, { date: "2027-01-15", amount: 1000 }], minnesota: [{ date: "2026-09-15", amount: 400 }] });
+  });
+});

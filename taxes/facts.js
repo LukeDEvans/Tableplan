@@ -104,7 +104,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       mortgageBalance: num(f.itemized?.mortgageBalance) || 0,
       mortgagePoints: num(f.itemized?.mortgagePoints) || 0,
       mortgageInsurance: num(f.itemized?.mortgageInsurance) || 0,
-      realEstateTax: pick("itemized.realEstateTax", f.itemized?.realEstateTax, null),
+      realEstateTax: pick("itemized.realEstateTax", f.itemized?.realEstateTax, financeTotals.propertyTax),
       charityCash: pick("itemized.charityCash", f.itemized?.charityCash, financeTotals.donation),
       medical: pick("itemized.medical", f.itemized?.medical, financeTotals.medical),
       stateIncomeTax: null,
@@ -117,7 +117,10 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     })),
     foreignTaxPaid: [...(f.interest || []), ...(f.dividends || [])].reduce((s, x) => s + (num(x.foreignTax) || 0), 0),
     dependentCareExpenses: anyDaycare ? pick("dependentCareExpenses", f.dependentCareExpenses, financeTotals.childcare) : 0,
-    estimatedPayments: num(f.estimatedPayments) || 0,
+    estimatedPayments: pick("estimatedPayments", f.estimatedPayments, (financeTotals.fedEstimates || []).reduce((t, p) => t + (Number(p.amount) || 0), 0)),
+    // Dated payments from Finance (for the penalty's timing) unless a total was typed.
+    estimatedDated: has(f.estimatedPayments) ? null : (financeTotals.fedEstimates || []).length ? financeTotals.fedEstimates : null,
+    mnEstimatedDated: has(f.mn?.mnEstimatedPayments) ? null : (financeTotals.mnEstimates || []).length ? financeTotals.mnEstimates : null,
     socialSecurity: (f.socialSecurity || []).map((x) => ({ owner: x.owner || "taxpayer", benefits: num(x.benefits) || 0, withheld: num(x.withheld) || 0 })),
     paidLeave: (f.paidLeave || []).map((x) => ({ owner: x.owner || "taxpayer", amount: num(x.amount) || 0, withheld: num(x.withheld) || 0, stateWithheld: num(x.stateWithheld) || 0, kind: x.kind === "medical" ? "medical" : "family", employeeShare: has(x.employeeShare) ? num(x.employeeShare) : 0.5 })),
     unemploymentForms: (f.unemploymentForms || []).map((x) => ({ owner: x.owner || "taxpayer", amount: num(x.amount) || 0, withheld: num(x.withheld) || 0 })),
@@ -161,8 +164,9 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       ...(f.cancelledDebt || []).map((x) => ({ owner: x.owner || "taxpayer", amount: num(x.amount) || 0, excluded: num(x.excluded) || 0 })),
       ...(f.studentLoans || []).filter((l) => (num(l.forgiven) || 0) > 0).map((l) => ({ owner: l.owner || "taxpayer", amount: num(l.forgiven), excluded: l.forgivenTaxFree ? num(l.forgiven) : 0, studentLoan: true })),
     ],
-    studentLoans: (f.studentLoans || []).map((l) => ({
-      owner: l.owner || "taxpayer", payments: num(l.payments) || 0, interest: num(l.interest) || 0, originalAmount: num(l.originalAmount) || 0,
+    // One loans card: Finance's student loan payments fill its "paid this year".
+    studentLoans: (f.studentLoans || []).map((l, i, all) => ({
+      owner: l.owner || "taxpayer", payments: has(l.payments) ? num(l.payments) : all.length === 1 ? Number(financeTotals.studentLoan) || 0 : 0, interest: num(l.interest) || 0, originalAmount: num(l.originalAmount) || 0,
       balance: num(l.balance) || 0, plan: ["rap", "ibr", "ibrOld", "standard", "none"].includes(l.plan) ? l.plan : "rap", standardMonthly: num(l.standardMonthly) || null,
     })),
     homeSale: (num(f.homeSale?.gain) || 0) > 0 ? { gain: num(f.homeSale.gain), qualifies: Boolean(f.homeSale.qualifies) } : null,
@@ -188,7 +192,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     },
     mn: {
       contributions529: pick("mn.contributions529", f.mn?.contributions529, financeTotals["529"]),
-      mnEstimatedPayments: num(f.mn?.mnEstimatedPayments) || 0,
+      mnEstimatedPayments: pick("mn.mnEstimatedPayments", f.mn?.mnEstimatedPayments, (financeTotals.mnEstimates || []).reduce((t, p) => t + (Number(p.amount) || 0), 0)),
       residency: f.residency?.fullYear === false ? { fullYear: false, mnIncome: num(f.residency.mnIncome) || 0 } : { fullYear: true },
       // Minnesota first-time homebuyer savings account (Schedule M1HOME): the interest it
       // earned is subtracted; earnings taken out not for a first home are added back + 10%.

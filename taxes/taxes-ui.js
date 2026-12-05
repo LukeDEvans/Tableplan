@@ -114,7 +114,7 @@ export function createTaxesModule(deps) {
     </section>`;
   }
 
-  function estimateHtml({ result }) {
+  function estimateHtml({ result, inputs: inputsNow }) {
     const c = result.chosen;
     const q = openQuestions(row.facts, { filingStatus: row.filing_status, married: !["single", "hoh"].includes(row.filing_status) });
     const fedNet = c?.federal?.net ?? UNKNOWN;
@@ -167,7 +167,7 @@ export function createTaxesModule(deps) {
       ${reading ? `<p class="tax-note tax-reading">${esc(reading)}</p>` : ""}
       ${lastYearFacts?.facts?.filedReturn ? (() => { const r = lastYearFacts.facts.filedReturn; const L = r.lines || {}; return `<p class="tax-note">Last year (${esc(String(r.taxYear || year - 1))}): income ${esc(money(L.agi))} · federal ${esc(L.refund ? `${money(L.refund)} back` : L.owed ? `${money(L.owed)} owed` : "even")}${r.minnesota ? ` · Minnesota ${esc(r.minnesota.refund ? `${money(r.minnesota.refund)} back` : r.minnesota.owed ? `${money(r.minnesota.owed)} owed` : "even")}` : ""}</p>`; })() : ""}
       ${q.length ? `<div class="tax-needs"><span class="tax-needs-h">Liv still needs</span><ul>${q.map((x) => `<li>${esc(x.text)}</li>`).join("")}</ul></div>` : ""}
-      ${payingHtml(c)}
+      ${payingHtml(c, inputsNow)}
       ${linesHtml(c)}
       ${notCovered.length ? `<details class="tax-not-covered"><summary>Not worked out yet (${notCovered.length})</summary><ul>${notCovered.map((k) => `<li>${esc(NOT_COVERED_TEXT[k] || k)}</li>`).join("")}</ul><p class="tax-note">These would change the estimate when they apply. Liv lists them instead of leaving them out.</p></details>` : ""}
     </section>`;
@@ -182,12 +182,13 @@ export function createTaxesModule(deps) {
     return p.federalTax == null && p.mnTax == null ? null : p;
   }
 
-  function payingHtml(c) {
+  function payingHtml(c, inputsNow) {
     if (!c?.federal?.result || !(row.facts?.w2s || []).length) return "";
     const f = row.facts || {};
     const pay = payingDuringYear(c, {
       prior: priorYear(), filingStatus: row.filing_status === "undecided" ? "mfj" : row.filing_status, today: new Date(),
-      frequency: f.payFrequency || "biweekly", estimatedFederal: Number(f.estimatedPayments) || 0, estimatedMN: Number(f.mn?.mnEstimatedPayments) || 0, year,
+      frequency: f.payFrequency || "biweekly", estimatedFederal: Number(inputsNow?.estimatedPayments) || 0, estimatedMN: Number(inputsNow?.mn?.mnEstimatedPayments) || 0,
+      datedFederal: inputsNow?.estimatedDated || null, datedMN: inputsNow?.mnEstimatedDated || null, year,
     });
     if (!pay) return "";
     const lines = [];
@@ -299,7 +300,8 @@ export function createTaxesModule(deps) {
       <input type="${type === "text" ? "text" : "number"}" inputmode="${type === "text" ? "text" : "decimal"}" data-tax-path="${esc(path)}" value="${v == null ? "" : esc(String(v))}" placeholder="${fromFinance ? esc(String(sourcesValue(path))) : ""}"></label>`;
   };
   let financeCache = {};
-  const sourcesValue = (path) => ({ "itemized.charityCash": financeCache.donation, "itemized.medical": financeCache.medical, dependentCareExpenses: financeCache.childcare, "mn.contributions529": financeCache["529"] }[path] ?? "");
+  const sumOf = (list) => Math.round((list || []).reduce((t, p) => t + (Number(p.amount) || 0), 0) * 100) / 100;
+  const sourcesValue = (path) => ({ "itemized.charityCash": financeCache.donation, "itemized.medical": financeCache.medical, dependentCareExpenses: financeCache.childcare, "mn.contributions529": financeCache["529"], "itemized.realEstateTax": financeCache.propertyTax, estimatedPayments: sumOf(financeCache.fedEstimates), "mn.mnEstimatedPayments": sumOf(financeCache.mnEstimates) }[path] ?? "");
 
   const select = (path, label, options, fallback = "") => `<label class="tax-field"><span>${esc(label)}</span><select data-tax-path="${esc(path)}">${options.map(([id, l]) => `<option value="${esc(id)}"${(getPath(row.facts, path) ?? fallback) === id ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
   const check = (path, label) => `<label class="tax-check"><input type="checkbox" class="live-toggle" data-tax-path="${esc(path)}"${getPath(row.facts, path) ? " checked" : ""}><span>${esc(label)}</span></label>`;
@@ -538,8 +540,8 @@ export function createTaxesModule(deps) {
       ${row.facts?.housing?.type !== "own" || f.homeBuyerAccount ? `<div class="tax-two">${field("homeBuyerAccount.interest", "Interest earned, Minnesota first-time homebuyer account")}${field("homeBuyerAccount.nonqualified", "Taken out of it, not for a first home")}</div>` : ""}
       ${!(f.studentLoans || []).length && getPath(row.facts, "adjustments.studentLoanInterest") != null ? field("adjustments.studentLoanInterest", "Student loan interest paid (1098-E)") : ""}
       ${field("adjustments.educator", "Classroom supplies paid by a K–12 teacher")}
-      ${field("estimatedPayments", "Federal estimated payments")}
-      ${field("mn.mnEstimatedPayments", "Minnesota estimated payments")}
+      ${field("estimatedPayments", "Federal estimated payments", { sources })}
+      ${field("mn.mnEstimatedPayments", "Minnesota estimated payments", { sources })}
     </section>
     ${payingInputsHtml()}
     <section class="tax-section">
