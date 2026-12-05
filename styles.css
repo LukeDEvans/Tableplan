@@ -28336,3 +28336,12 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .tax-link { border: none; background: none; padding: 4px 0; color: var(--accent); font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
 .tax-tips .tax-tip { padding: 6px 0; }
 .tax-card-title { font-weight: 700; font-size: 0.9rem; }
+
+/* Taxes: line by line */
+.tax-lines { margin-top: 10px; }
+.tax-lines summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.tax-lines-form { margin-top: 10px; }
+.tax-lines-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tax-lines-table td { padding: 3px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.tax-lines-no { width: 3.5em; color: var(--muted); white-space: nowrap; }
+.tax-lines-v { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
