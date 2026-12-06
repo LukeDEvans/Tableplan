@@ -849,11 +849,142 @@ struct LivWeatherWidget: Widget {
     }
 }
 
+// MARK: - Liv: chat and talk (AI_ASSISTANT_DESIGN.md #27, step 9)
+
+// The Home Screen widget is a chat box and a mic: "Ask Liv…" opens the chat,
+// the mic opens Liv listening. The Lock Screen circle and the Control Center /
+// Lock Screen buttons open her listening. All of them are links the app already
+// handles (liv-widget://liv → app.js openFromWidget); nothing here touches the
+// network.
+let livChatURL = URL(string: "liv-widget://liv")!
+let livTalkURL = URL(string: "liv-widget://liv?mode=talk")!
+let livAccent = Color(red: 0.18, green: 0.69, blue: 0.55)
+
+struct LivAskEntry: TimelineEntry {
+    let date: Date
+}
+
+struct LivAskProvider: TimelineProvider {
+    func placeholder(in context: Context) -> LivAskEntry { LivAskEntry(date: Date()) }
+    func getSnapshot(in context: Context, completion: @escaping (LivAskEntry) -> Void) { completion(LivAskEntry(date: Date())) }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<LivAskEntry>) -> Void) {
+        completion(Timeline(entries: [LivAskEntry(date: Date())], policy: .never))
+    }
+}
+
+struct LivAskView: View {
+    @Environment(\.widgetFamily) var family
+
+    var body: some View {
+        switch family {
+        case .accessoryCircular:
+            ZStack {
+                AccessoryWidgetBackground()
+                Image(systemName: "waveform")
+                    .font(.system(size: 22, weight: .semibold))
+                    .widgetAccentable()
+            }
+            .widgetURL(livTalkURL)
+        case .systemSmall:
+            // A small widget opens one link: the chat (the mic is the medium size,
+            // the Lock Screen circle and the Control Center button).
+            VStack(alignment: .leading, spacing: 8) {
+                LivLogoShape()
+                    .fill(livAccent, style: FillStyle(eoFill: true))
+                    .frame(width: 30, height: 30)
+                Spacer(minLength: 0)
+                Text("Ask Liv")
+                    .font(.headline)
+                Text("Chat, or say what you need")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .widgetURL(livChatURL)
+        default:
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    LivLogoShape()
+                        .fill(livAccent, style: FillStyle(eoFill: true))
+                        .frame(width: 26, height: 26)
+                    Text("Liv")
+                        .font(.headline)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 10) {
+                    Link(destination: livChatURL) {
+                        HStack {
+                            Text("Ask Liv…")
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                    }
+                    Link(destination: livTalkURL) {
+                        Image(systemName: "mic.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(livAccent))
+                    }
+                    .accessibilityLabel("Talk to Liv")
+                }
+            }
+            .widgetURL(livChatURL)
+        }
+    }
+}
+
+struct LivAskWidget: Widget {
+    let kind = "LivAsk"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: LivAskProvider()) { _ in
+            LivAskView()
+                .containerBackground(.background, for: .widget)
+        }
+        .configurationDisplayName("Ask Liv")
+        .description("A chat box and a mic for Liv.")
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular])
+    }
+}
+
+// Control Center and Lock Screen buttons.
+struct LivTalkControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "LivTalk") {
+            ControlWidgetButton(action: OpenURLIntent(livTalkURL)) {
+                Label("Talk to Liv", systemImage: "waveform")
+            }
+        }
+        .displayName("Talk to Liv")
+        .description("Opens Liv listening.")
+    }
+}
+
+struct LivChatControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "LivChat") {
+            ControlWidgetButton(action: OpenURLIntent(livChatURL)) {
+                Label("Chat with Liv", systemImage: "bubble.left.and.bubble.right")
+            }
+        }
+        .displayName("Chat with Liv")
+        .description("Opens the chat with Liv.")
+    }
+}
+
 @main
 struct LivWidgetBundle: WidgetBundle {
     var body: some Widget {
         LivCalendarWidget()
         LivLogoWidget()
         LivWeatherWidget()
+        LivAskWidget()
+        LivTalkControl()
+        LivChatControl()
     }
 }

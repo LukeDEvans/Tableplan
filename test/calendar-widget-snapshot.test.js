@@ -57,5 +57,7 @@ describe("calendar widget snapshot", () => {
     expect(parseWidgetUrl("https://example.com")).toBeNull();
     expect(parseWidgetUrl("liv-widget://weather")).toEqual({ weather: true, view: "", date: "", event: "" });
     expect(parseWidgetUrl("liv-widget://home")).toEqual({ home: true, view: "", date: "", event: "" });
+    expect(parseWidgetUrl("liv-widget://liv")).toEqual({ liv: "chat", view: "", date: "", event: "" });
+    expect(parseWidgetUrl("liv-widget://liv?mode=talk")).toEqual({ liv: "talk", view: "", date: "", event: "" });
   });
 });

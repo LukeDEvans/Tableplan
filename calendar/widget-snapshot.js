@@ -108,6 +108,10 @@ export function parseWidgetUrl(url) {
     if (u.hostname === "home") return { home: true, view: "", date: "", event: "" };
     // The Lock Screen weather (2026-12-05): liv-widget://weather → the Weather page.
     if (u.hostname === "weather") return { weather: true, view: "", date: "", event: "" };
+    // Talk to / Chat with Liv (AI_ASSISTANT_DESIGN.md #27): the Control Center and
+    // Lock Screen buttons, the Action Button / Siri shortcut and the Home Screen
+    // widget open liv-widget://liv (chat) or liv-widget://liv?mode=talk (listening).
+    if (u.hostname === "liv") return { liv: u.searchParams.get("mode") === "talk" ? "talk" : "chat", view: "", date: "", event: "" };
     const date = u.searchParams.get("date") || "";
     return {
       view: u.searchParams.get("view") || "",

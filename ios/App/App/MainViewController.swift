@@ -1,6 +1,7 @@
 import UIKit
 import Capacitor
 import WidgetKit
+import AppIntents
 
 // The app's bridge view controller (Main.storyboard's initial scene).
 //
@@ -174,5 +175,56 @@ public class LivWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
         let url = LivWidgetInbox.pending
         LivWidgetInbox.pending = nil
         call.resolve(url.map { ["url": $0.absoluteString] } ?? [:])
+    }
+}
+
+
+// MARK: - Talk to Liv / Chat with Liv (AI_ASSISTANT_DESIGN.md #27, step 9)
+//
+// App Shortcuts for the Action Button, Siri and Spotlight. Each opens the app and
+// hands it a liv-widget://liv link through LivWidgetInbox — the same path as a
+// widget tap, so a cold launch is picked up by takePendingOpen and a running app
+// by the "widgetOpen" event. app.js openFromWidget opens the chat, or starts
+// listening for "talk". (The Control Center / Lock Screen buttons and the Home
+// Screen widget open the same links from the widget extension.)
+// Lives in this file so it needs no Xcode project entry of its own.
+struct TalkToLivIntent: AppIntent {
+    static let title: LocalizedStringResource = "Talk to Liv"
+    static let description = IntentDescription("Opens Liv listening, ready for you to talk.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        if let url = URL(string: "liv-widget://liv?mode=talk") { _ = LivWidgetInbox.receive(url) }
+        return .result()
+    }
+}
+
+struct ChatWithLivIntent: AppIntent {
+    static let title: LocalizedStringResource = "Chat with Liv"
+    static let description = IntentDescription("Opens the chat with Liv.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        if let url = URL(string: "liv-widget://liv") { _ = LivWidgetInbox.receive(url) }
+        return .result()
+    }
+}
+
+struct LivShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: TalkToLivIntent(),
+            phrases: ["Talk to \(.applicationName)", "Ask \(.applicationName)"],
+            shortTitle: "Talk to Liv",
+            systemImageName: "waveform"
+        )
+        AppShortcut(
+            intent: ChatWithLivIntent(),
+            phrases: ["Chat with \(.applicationName)", "Open \(.applicationName) chat"],
+            shortTitle: "Chat with Liv",
+            systemImageName: "bubble.left.and.bubble.right"
+        )
     }
 }

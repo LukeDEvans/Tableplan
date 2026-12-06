@@ -117,3 +117,8 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 ## Jobs that run when a calendar changes (#28, step 8d)
 - `create_job` with `calendar` (+ `view`, default household) instead of days/time: the calendar must be a subscribed one (has an outside link) in that view. `kind: "event"`, `schedule: { watch: "calendar", calendar, view }`.
 - The runner looks every 2 hours (`EVENT_CHECK_MS`): reads only `planCalendars` from the owner's plan row (`assistant_state_read`), fetches the links itself (https only, no local hosts, 15 s, 3 MB), parses with `calendar/ics.mjs`, snapshots the next 21 days (`calendarSnapshot`) and compares with `assistant_jobs.watch_state` (migration 2026-12-06e, service-only). First look only takes note; no change → no model call, no push; a change runs the job with the added / removed / changed lines (fenced as data). A feed that's down waits for the next look; a calendar that's gone marks the job skipped.
+
+## Quick access (#27, step 9a)
+- Links: `liv-widget://liv` (chat) and `liv-widget://liv?mode=talk` (listening) — `calendar/widget-snapshot.js parseWidgetUrl` → app.js `openFromWidget` → `openAiPanel` / `startLivTalk`.
+- Native: App Shortcuts `TalkToLivIntent` / `ChatWithLivIntent` (`LivShortcuts`, end of MainViewController.swift — Action Button, Siri, Spotlight; Info.plist `INAlternativeAppNames` adds "Liv" to the app's name "Live"); in the widget extension the "Ask Liv" widget (small, medium, Lock Screen circle) and the Control Center / Lock Screen controls `LivTalkControl` / `LivChatControl` (OpenURLIntent).
+- The Apple Watch app is built later with the Health plan's Watch work (Luke, 2026-12-06). The share-sheet chat uses a Liv share key, chat-only, revocable (Luke, 2026-12-06; step 9b).
