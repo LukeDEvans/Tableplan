@@ -17,6 +17,8 @@
 // The model the old Netlify chat function (the fallback) runs on; it also honours
 // the ASSISTANT_CHAT_MODEL env var. The model gateway (assistant-gateway.js)
 // picks its own per request.
+import { CHANGE_SETTING_TOOL } from "./assistant-settings-tool.js";
+
 export const ASSISTANT_CHAT_MODEL = "claude-sonnet-5-5";
 
 const BASE_TOOLS = [
@@ -594,7 +596,10 @@ const TOOL_META = {
   remove_from_list: { risk: "destructive" },
 };
 
-export const ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS].map((t) => Object.freeze({
+// Decision #34: Liv changes the person's own settings (assistant-settings-tool.js).
+const SETTINGS_TOOLS = [CHANGE_SETTING_TOOL];
+
+export const ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS, ...SETTINGS_TOOLS].map((t) => Object.freeze({
   access: "write",
   risk: "normal",
   gate: null,

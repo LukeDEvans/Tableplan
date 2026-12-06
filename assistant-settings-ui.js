@@ -180,5 +180,5 @@ export function createAssistantSettings(deps) {
     for (const fn of extra) { try { fn(more); } catch (e) { console.error("[liv settings]", e); } }
   }
 
-  return { render, prefs: () => livPrefs(state), requestPrefs: () => livRequestPrefs(state, { owner: isAppOwner() }) };
+  return { render, setPref, prefs: () => livPrefs(state), requestPrefs: () => livRequestPrefs(state, { owner: isAppOwner() }) };
 }

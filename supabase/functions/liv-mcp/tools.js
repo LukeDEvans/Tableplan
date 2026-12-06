@@ -26,6 +26,12 @@ import { tombstoneIdsFor } from "../../../state-sync.js";
 import { deriveStatus } from "../../../travel-model.js";
 import { SOURCES, SOURCE_TYPES, toSearchDocsForViews, buildIndex, search as searchIndex, typePlural } from "../../../search-index.js";
 import { WRITE_TOOLS, WRITE_TOOL_NAMES, runWriteTool } from "./write-tools.js";
+import { findContacts, formatContacts } from "../../../assistant-queries.js";
+import { guideFor } from "../../../assistant-app-guide.js";
+
+// Tools only Liv in the app gets (signed in as the person, ctx.liv) — never a
+// connector key. Contacts stay out of Duet (DUET_CONNECTOR_DESIGN.md).
+export const LIV_ONLY_TOOLS = Object.freeze(new Set(["find_contact"]));
 
 export const SERVER_INFO = Object.freeze({ name: "liv", title: "Liv", version: "0.2.0" });
 export const SUPPORTED_PROTOCOLS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);
@@ -379,6 +385,18 @@ export const TOOLS = [
     }, additionalProperties: false },
   },
   {
+    name: "app_guide",
+    title: "Liv's guide to the app",
+    description: "How Liv (the app) works: where pages, buttons and settings are and what they do. Use it for \"how do I…\" or \"where is…\" questions about the app before answering.",
+    inputSchema: { type: "object", properties: { topic: { type: "string", description: "The question or topic, e.g. \"dark mode\", \"scan a receipt\", \"views\"." } }, additionalProperties: false },
+  },
+  {
+    name: "find_contact",
+    title: "Find a contact",
+    description: "Look up people in the household's contacts by name, group, email or phone: phone numbers, emails, birthdays, addresses, groups and notes.",
+    inputSchema: { type: "object", required: ["query"], properties: { query: { type: "string", description: "Name, group, email or phone fragment." } }, additionalProperties: false },
+  },
+  {
     name: "list_trips",
     title: "Trips",
     description: "The household's trips in Explore (ideas, planning, booked, under way), with dates and destinations.",
@@ -387,6 +405,16 @@ export const TOOLS = [
 ].map((t) => ({ ...t, annotations: READ_ONLY }));
 
 const HANDLERS = {
+  async app_guide(_db, _ctx, args) {
+    return guideFor(String(args.topic || "").slice(0, 200));
+  },
+  async find_contact(db, ctx, args) {
+    const query = String(args.query || "").trim().slice(0, 100);
+    if (!query) return "Give a name, group, email or phone to look for.";
+    const ref = rowFor(ctx, "household", "contacts");
+    const row = await readRow(db, ref, ["contacts"]);
+    return formatContacts(findContacts(live(row?.contacts, row, "contacts"), query), query);
+  },
   async search(db, ctx, args, now) {
     const query = String(args.query || "").trim().slice(0, 200);
     if (!query) return "Give some words to search for.";
@@ -686,10 +714,15 @@ export async function handleRpc(msg, { db, ctx, now = new Date(), newId = () => 
         return ok(id, { protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS });
       }
       case "ping": return ok(id, {});
-      case "tools/list": return ok(id, { tools: ctx.scopes?.includes("write") ? [...TOOLS, ...WRITE_TOOLS] : TOOLS });
+      case "tools/list": {
+        const reads = ctx.liv ? TOOLS : TOOLS.filter((t) => !LIV_ONLY_TOOLS.has(t.name));
+        const writes = WRITE_TOOLS.filter((t) => ctx.liv || !LIV_ONLY_TOOLS.has(t.name));
+        return ok(id, { tools: ctx.scopes?.includes("write") ? [...reads, ...writes] : reads });
+      }
       case "tools/call": {
         const name = msg.params?.name;
         const args = msg.params?.arguments && typeof msg.params.arguments === "object" ? msg.params.arguments : {};
+        if (LIV_ONLY_TOOLS.has(name) && !ctx.liv) return { status: 200, body: rpcError(id, -32602, `Unknown tool: ${name}`) };
         if (WRITE_TOOL_NAMES.has(name)) {
           if (!ctx.scopes?.includes("write")) return ok(id, toolResult("This key can't change Liv (it has no write access).", true));
           const today = localDateKey(now);

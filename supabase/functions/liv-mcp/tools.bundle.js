@@ -276,6 +276,47 @@ ${bl.slice(0, 60).map((t) => `  - ${mark(t)}`).join("\n")}${bl.length > 60 ? `
   }
   return lines.join("\n\n");
 }
+function contactHaystack(c) {
+  return [
+    c.name,
+    c.firstName,
+    c.lastName,
+    c.notes,
+    ...c.groups || [],
+    ...(c.emails || []).map((r) => r.value),
+    ...(c.phones || []).map((r) => r.value)
+  ].filter(Boolean).join(" ").toLowerCase();
+}
+function findContacts(contacts, query, { limit = 5 } = {}) {
+  const q = String(query || "").toLowerCase().trim();
+  if (!q) return [];
+  const list2 = Array.isArray(contacts) ? contacts : [];
+  const score = (c) => {
+    const name = String(c.name || "").toLowerCase();
+    if (name === q) return 0;
+    if (name.startsWith(q)) return 1;
+    if (name.split(/\s+/).some((w) => w.startsWith(q))) return 2;
+    return contactHaystack(c).includes(q) ? 3 : 9;
+  };
+  return list2.map((c) => ({ c, s: score(c) })).filter((x) => x.s < 9).sort((a, b) => a.s - b.s || String(a.c.name).localeCompare(String(b.c.name))).slice(0, limit).map((x) => x.c);
+}
+function formatContacts(matches, query) {
+  if (!matches.length) return `No contacts match "${query}".`;
+  return matches.map((c) => {
+    const rows = [c.name + (c.favorite ? " \u2605" : "")];
+    const rowList = (label, list2) => {
+      if (list2?.length) rows.push(`  ${label}: ${list2.map((r) => `${r.value} (${r.label})`).join(", ")}`);
+    };
+    rowList("Phone", c.phones);
+    rowList("Email", c.emails);
+    if (c.birthday) rows.push(`  Birthday: ${c.birthday}`);
+    rowList("Dates", c.dates);
+    rowList("Address", c.addresses);
+    if (c.groups?.length) rows.push(`  Groups: ${c.groups.join(", ")}`);
+    if (c.notes) rows.push(`  Notes: ${String(c.notes).slice(0, 300)}`);
+    return rows.join("\n");
+  }).join("\n\n");
+}
 
 // views.js
 var VIEW_ORDER = Object.freeze(["household", "personal", "business"]);
@@ -1344,6 +1385,17 @@ var WRITE_TOOLS = [
     } }
   },
   {
+    name: "post_status",
+    title: "Post a status card to Liv",
+    description: "Post or update a status card in Luke's Liv chat for a job you're doing for him (decision #30): working, needs_you (you're waiting on him) or done / failed, with a short summary. Use the same job_id for every update of one job so the card updates in place. When done, put the outcome in summary \u2014 he can carry on the conversation in Liv.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["job_id", "title", "status"], properties: {
+      job_id: { type: "string", description: "Your id for this job (letters, digits, - or _), the same on every update." },
+      title: { type: "string", description: `What the job is, e.g. "Next week's meal plan + Shipt cart".` },
+      status: { type: "string", enum: ["working", "needs_you", "done", "failed"] },
+      summary: { type: "string", description: "Progress, what you need from him, or the result (a few lines)." }
+    } }
+  },
+  {
     name: "list_recent_changes",
     title: "Recent changes",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -1423,6 +1475,15 @@ async function runWriteTool(name, db, ctx, args, env) {
     const row = await db.closeImprovement(id, { status, note, at: env.now.toISOString() });
     return row ? `Marked ${status}: ${row.summary}` : "No open entry with that id.";
   }
+  if (name === "post_status") {
+    const jobId = String(args.job_id || "").trim();
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) return "job_id must be 1\u201364 letters, digits, - or _.";
+    const status = ["working", "needs_you", "done", "failed"].includes(args.status) ? args.status : null;
+    const title = clean(args.title, 120);
+    if (!status || title.length < 2) return "Give a title and a status (working, needs_you, done or failed).";
+    const row = await db.postInbox({ ref: jobId, title, status, body: clean(args.summary, 4e3) || null });
+    return row ? `Status card ${status === "done" ? "updated: done" : `posted: ${status.replace("_", " ")}`} \u2014 "${title}".` : "Couldn't post the card.";
+  }
   if (name === "undo_change") {
     const row = args.change_id ? await db.change(String(args.change_id)) : (await db.changes(30) || []).find((r) => r.undo && !r.undone_at && r.tool !== "undo_change");
     if (!row) return args.change_id ? "No such change." : "Nothing to undo.";
@@ -1449,7 +1510,129 @@ async function runWriteTool(name, db, ctx, args, env) {
 }
 var WRITE_TOOL_NAMES = new Set(WRITE_TOOLS.map((t) => t.name));
 
+// assistant-app-guide.js
+var GUIDE = Object.freeze([
+  {
+    id: "views",
+    keys: ["view", "views", "personal", "household", "business", "swipe", "band"],
+    text: "Liv has three views: Personal (just you), Household (shared with your household) and Business. Only the app owner has all three; everyone else has Household. Swipe anywhere on the landing page to switch views. Personal shows Calendar, News, Finance, Document, Watch, Listen, Photos, Mail, Exercise and Leisure; Household shows Calendar, Meal Plan, Finance, Shop, Watch, Listen and Explore; Business shows Calendar and Document. Overview (the day's write-up) is the first entry in Personal's menu."
+  },
+  {
+    id: "menus",
+    keys: ["menu", "landing", "page menu", "navigate", "open"],
+    text: "The landing page lists the current view's pages. On any page, tap the page title for the page menu; it marks the page you're on, and swiping its view band changes which view's pages it lists."
+  },
+  {
+    id: "liv-button",
+    keys: ["liv button", "chat", "talk", "voice", "hold"],
+    text: "The Liv button sits in one top corner: tap it to chat with Liv, hold it to talk (she answers aloud when you talked). The opposite corner is the tools button."
+  },
+  {
+    id: "tools",
+    keys: ["tools", "nine dots", "scan", "camera", "calculator", "clock", "alarm", "timer", "stopwatch", "wallet", "shazam", "song"],
+    text: "The tools button opens a grid of tools, three to a row: Scan (opens the scanner at once, then asks where the scan goes), Camera, Shazam (starts listening at once; History lists songs found), Calculator, Clock (alarms, timers, stopwatch, world clocks) and Wallet (cards, barcodes, tickets; IDs live in the Safe). Profile and Settings are tiles there too; on a page with its own settings, Settings shows that page's settings first."
+  },
+  {
+    id: "settings",
+    keys: ["settings", "preferences"],
+    text: "Settings is in the tools button. Each settings window keeps its title, back arrow and \u2715 at the top; \u2715 closes. Descriptions sit behind the small (i) buttons."
+  },
+  {
+    id: "display",
+    keys: ["display", "theme", "dark", "light", "mode", "colour", "color", "holiday", "christmas", "halloween", "layout", "top-down", "bottom-up", "logo", "icon"],
+    text: "Settings \u203A Display: Light, Dark or Auto; the theme (Classic, Household, holiday themes, Urban Greens, team themes); per-view looks and names; your own logo; the seasonal app icon; and Layout \u2014 Top-down (header at the top, dock at the bottom) or Bottom-up (header along the bottom, dock at the top). Mode, theme and layout are each person's own. Liv can change mode, theme, layout and her tone for you."
+  },
+  {
+    id: "assistant",
+    keys: ["assistant", "liv settings", "tone", "budget", "model", "finance access", "mail access", "health access", "improvement log"],
+    text: "Settings \u203A Assistant: Liv's tone (each person's own: warm and chatty, warm but concise, warm with light Irish wording, dry and concise); for the owner, the model choice, each person's share of the $15 monthly AI budget and the model versions. Switches there let Liv read Finance and Exercise health data (off by default); email access is in Mail \u203A gear \u203A Automation."
+  },
+  {
+    id: "calendar",
+    keys: ["calendar", "event", "events", "month", "week", "agenda", "reminder", "google", "amion", "mj work"],
+    text: "Calendar is in every view. Month view on the phone shows dots per day with the chosen day's events; swipe to change month. Tasks live inside the Calendar. Calendars can be combined from several outside links (e.g. MJ Work from AMiON) under their Sources list. Reminders come from Liv, only to the person who asked for one."
+  },
+  {
+    id: "meal-plan",
+    keys: ["meal plan", "meals", "dinner", "lunch", "breakfast", "recipe", "recipes", "cook"],
+    text: "Meal Plan is in Household. The week starts with Friday dinner (shopping is Friday afternoon). Events from calendars ticked \u201CShow on Meal Plan\u201D appear on the meals they cover. Recipes live in the recipe box; a recently deleted recipe stays 30 days."
+  },
+  {
+    id: "shop",
+    keys: ["shop", "shopping", "grocery", "groceries", "list", "checklist", "pantry", "inventory", "receipt", "shipt"],
+    text: "Shop is in Household: Checklist \xB7 Shop \xB7 Inventory. The shopping list builds from the meal plan plus items you add. Receipts are scanned with Scan (it asks Household, Personal or Business). Liv adds to the shopping list only after you OK it."
+  },
+  {
+    id: "finance",
+    keys: ["finance", "money", "transactions", "budget", "accounts", "receipts", "bank", "simplefin", "taxes", "return", "refund"],
+    text: "Finance is in Personal and Household: Transactions \xB7 Budget \xB7 Accounts. Charges needing review are underlined in red. Receipts match to bank transactions; categories are set item by item. Bank links (SimpleFIN), alerts and personal accounts are in Finance's settings. The Taxes button is on Transactions."
+  },
+  {
+    id: "news",
+    keys: ["news", "article", "articles", "saved", "scores", "sports", "paper"],
+    text: "News opens on the Front page; swipe the section header to change section (it cycles), or tap it for the list. Scores is its own section. Saved articles are in the sidebar (\u2630). Newspaper sign-ins are in News \u203A Sync Settings."
+  },
+  {
+    id: "listen",
+    keys: ["listen", "podcast", "podcasts", "music", "radio", "audiobook", "books", "queue", "up next"],
+    text: "Listen holds Music, Podcasts, Radio and Books with one search bar at the top that picks the best result from all of them. The mini-player in the dock opens Now Playing; the queue is your own in every view."
+  },
+  {
+    id: "watch",
+    keys: ["watch", "movie", "movies", "tv", "show", "shows", "watchlist", "streaming"],
+    text: "Watch keeps a shared Household list and your own Personal list; list tabs are in its \u2630 menu. Tapping a title can open it in its streaming app."
+  },
+  {
+    id: "document",
+    keys: ["document", "documents", "safe", "word", "spreadsheet", "slides", "passwords", "file", "files"],
+    text: "Document holds everyday papers (Household, Personal, Business) and the Safe, end-to-end encrypted behind Face ID. The word processor, spreadsheet and slides open there. Passwords live in the Safe's sidebar. Liv never reads the Safe."
+  },
+  {
+    id: "photos",
+    keys: ["photos", "photo", "pictures", "screenshots", "album"],
+    text: "Photos (Personal for now) gathers your iCloud and Google photos: All, Favourites, Recently deleted. Deleting in Liv deletes everywhere. Editing uses Markup."
+  },
+  {
+    id: "mail",
+    keys: ["mail", "email", "inbox", "contacts", "message", "messages"],
+    text: "Mail is in Personal; Contacts opens inside it from the folder list. Mail's AI features each have a switch in Mail \u203A gear \u203A Automation."
+  },
+  {
+    id: "explore",
+    keys: ["explore", "trip", "trips", "travel", "vacation"],
+    text: "Explore is in Household: shared trips in Local, Regional, National and Global rows, sorted by distance from home; each row ends in a + to add one."
+  },
+  {
+    id: "exercise",
+    keys: ["exercise", "workout", "workouts", "apple watch", "health", "rings"],
+    text: "Exercise (Personal) shows workout cards by kind \u2014 Strength, Cardio, Games. Apple Watch workouts that match nothing wait in \u201CFrom Apple Watch\u201D to be filed."
+  },
+  {
+    id: "leisure",
+    keys: ["leisure", "dutch", "language", "sailing", "piano"],
+    text: "Leisure (Personal) holds hobbies: Dutch practice (flashcards, matching, listening, speaking \u2014 built from your Rosetta Stone words), the sailing log and piano."
+  },
+  {
+    id: "undo",
+    keys: ["undo", "activity", "what did you do", "changes"],
+    text: "Every change Liv makes shows an Undo under it in the chat. She asks before deleting anything or changing shared Household things (shopping list, meal plan, shared calendar, trips)."
+  }
+]);
+var norm2 = (s) => String(s || "").toLowerCase();
+function guideFor(topic = "", { limit = 3 } = {}) {
+  const q = norm2(topic).trim();
+  if (!q) return ["Liv's guide covers: " + GUIDE.map((g) => g.id).join(", ") + ". Ask about one.", GUIDE[0].text].join("\n\n");
+  const scored = GUIDE.map((g) => {
+    let score = g.id === q ? 10 : 0;
+    for (const k of g.keys) if (q.includes(k)) score += k.includes(" ") ? 3 : 2;
+    return { g, score };
+  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
+  if (!scored.length) return `Nothing in Liv's guide about "${topic}". Topics: ${GUIDE.map((g) => g.id).join(", ")}.`;
+  return scored.map((x) => x.g.text).join("\n\n");
+}
+
 // supabase/functions/liv-mcp/tools.js
+var LIV_ONLY_TOOLS = Object.freeze(/* @__PURE__ */ new Set(["find_contact"]));
 var SERVER_INFO = Object.freeze({ name: "liv", title: "Liv", version: "0.2.0" });
 var SUPPORTED_PROTOCOLS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);
 var TIME_ZONE = "America/Chicago";
@@ -1777,6 +1960,18 @@ var TOOLS = [
     }, additionalProperties: false }
   },
   {
+    name: "app_guide",
+    title: "Liv's guide to the app",
+    description: 'How Liv (the app) works: where pages, buttons and settings are and what they do. Use it for "how do I\u2026" or "where is\u2026" questions about the app before answering.',
+    inputSchema: { type: "object", properties: { topic: { type: "string", description: 'The question or topic, e.g. "dark mode", "scan a receipt", "views".' } }, additionalProperties: false }
+  },
+  {
+    name: "find_contact",
+    title: "Find a contact",
+    description: "Look up people in the household's contacts by name, group, email or phone: phone numbers, emails, birthdays, addresses, groups and notes.",
+    inputSchema: { type: "object", required: ["query"], properties: { query: { type: "string", description: "Name, group, email or phone fragment." } }, additionalProperties: false }
+  },
+  {
     name: "list_trips",
     title: "Trips",
     description: "The household's trips in Explore (ideas, planning, booked, under way), with dates and destinations.",
@@ -1784,6 +1979,16 @@ var TOOLS = [
   }
 ].map((t) => ({ ...t, annotations: READ_ONLY }));
 var HANDLERS = {
+  async app_guide(_db, _ctx, args) {
+    return guideFor(String(args.topic || "").slice(0, 200));
+  },
+  async find_contact(db, ctx, args) {
+    const query = String(args.query || "").trim().slice(0, 100);
+    if (!query) return "Give a name, group, email or phone to look for.";
+    const ref = rowFor(ctx, "household", "contacts");
+    const row = await readRow(db, ref, ["contacts"]);
+    return formatContacts(findContacts(live(row?.contacts, row, "contacts"), query), query);
+  },
   async search(db, ctx, args, now) {
     const query = String(args.query || "").trim().slice(0, 200);
     if (!query) return "Give some words to search for.";
@@ -2065,11 +2270,15 @@ async function handleRpc(msg, { db, ctx, now = /* @__PURE__ */ new Date(), newId
       }
       case "ping":
         return ok(id, {});
-      case "tools/list":
-        return ok(id, { tools: ctx.scopes?.includes("write") ? [...TOOLS, ...WRITE_TOOLS] : TOOLS });
+      case "tools/list": {
+        const reads = ctx.liv ? TOOLS : TOOLS.filter((t) => !LIV_ONLY_TOOLS.has(t.name));
+        const writes = WRITE_TOOLS.filter((t) => ctx.liv || !LIV_ONLY_TOOLS.has(t.name));
+        return ok(id, { tools: ctx.scopes?.includes("write") ? [...reads, ...writes] : reads });
+      }
       case "tools/call": {
         const name = msg.params?.name;
         const args = msg.params?.arguments && typeof msg.params.arguments === "object" ? msg.params.arguments : {};
+        if (LIV_ONLY_TOOLS.has(name) && !ctx.liv) return { status: 200, body: rpcError(id, -32602, `Unknown tool: ${name}`) };
         if (WRITE_TOOL_NAMES.has(name)) {
           if (!ctx.scopes?.includes("write")) return ok(id, toolResult("This key can't change Liv (it has no write access).", true));
           const today = localDateKey(now);
@@ -2101,6 +2310,7 @@ function toolResult(text, isError) {
 }
 export {
   HEALTH_LIMITS,
+  LIV_ONLY_TOOLS,
   SERVER_INFO,
   SERVER_SEARCH_TYPES,
   SUPPORTED_PROTOCOLS,

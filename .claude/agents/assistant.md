@@ -16,7 +16,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`
+- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`
 - state: `livPrefs`
 
 ## Decisions (Luke — follow, don't reopen)
@@ -42,3 +42,12 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
   key; the owner never reads anyone else's. Usage/cost per person is visible to him.
 - **Area facts (#22):** memory facts from Finance, Mail or Health carry their area and
   are recalled only while that area's assistant switch is on.
+- **Liv knows the app (#34):** `assistant-app-guide.js` is served by liv-mcp's `app_guide`.
+  **A PR that moves a page, setting or button updates its line there.** `change_setting`
+  (device tool, Undo) covers only the person's own mode, theme, layout and Liv's tone.
+- **Duet's status cards (#30):** Duet calls liv-mcp `post_status` (one card per job_id,
+  updated in place, `assistant_inbox`); the app shows unread cards when the chat opens
+  (never polled), marks them read and tells Liv in a short note.
+- **Contacts:** `find_contact` is a Liv-only liv-mcp tool (`LIV_ONLY_TOOLS`, signed-in
+  route sets `ctx.liv`) — a connector key (Duet) never sees contacts.
+

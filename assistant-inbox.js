@@ -1,0 +1,27 @@
+// assistant-inbox.js — cards that arrive in a person's Liv chat from outside the
+// conversation (AI_ASSISTANT_DESIGN.md #30: Duet's status cards; #31 later:
+// household questions). Rows live in assistant_inbox (migration 2026-12-05c).
+//
+// The app reads unread cards only when the chat opens (no polling), shows each
+// once, marks it read, and adds a short note to the conversation so Liv knows
+// what Duet reported and the person can carry on from it.
+// Pure helpers; the fetches are in app.js.
+
+export const INBOX_LIMIT = 10;
+export const STATUS_WORDS = Object.freeze({ working: "Working on it", needs_you: "Needs you", done: "Done", failed: "Didn't finish" });
+const SOURCE_WORDS = { duet: "Duet", liv: "Liv", household: "Household" };
+
+export function inboxQuery() {
+  return `assistant_inbox?read_at=is.null&select=id,source,kind,ref,title,status,body,updated_at&order=updated_at.asc&limit=${INBOX_LIMIT}`;
+}
+
+// One line for the card header, e.g. "Duet · Needs you".
+export function cardHeading(row) {
+  return `${SOURCE_WORDS[row?.source] || "Update"} · ${STATUS_WORDS[row?.status] || "Update"}`;
+}
+
+// What Liv is told, as a user-side note (the same pattern as "(Luke undid …)").
+export function cardNote(row) {
+  const body = String(row?.body || "").trim();
+  return `(${SOURCE_WORDS[row?.source] || "Update"} update — ${String(row?.title || "").trim()}: ${STATUS_WORDS[row?.status] || row?.status || ""}${body ? `. ${body.slice(0, 1500)}` : ""})`;
+}

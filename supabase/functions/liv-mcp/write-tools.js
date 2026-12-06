@@ -558,6 +558,13 @@ export const WRITE_TOOLS = [
     inputSchema: { type: "object", additionalProperties: false, required: ["kind", "summary"], properties: {
       kind: { type: "string", enum: ["bug", "feature", "instructions", "eval"] }, summary: { type: "string", description: "One line." },
       detail: { type: "string" }, priority: { type: "integer", minimum: 1, maximum: 3, description: "1 high – 3 low; default 2." } } } },
+  { name: "post_status", title: "Post a status card to Liv",
+    description: "Post or update a status card in Luke's Liv chat for a job you're doing for him (decision #30): working, needs_you (you're waiting on him) or done / failed, with a short summary. Use the same job_id for every update of one job so the card updates in place. When done, put the outcome in summary — he can carry on the conversation in Liv.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["job_id", "title", "status"], properties: {
+      job_id: { type: "string", description: "Your id for this job (letters, digits, - or _), the same on every update." },
+      title: { type: "string", description: "What the job is, e.g. \"Next week's meal plan + Shipt cart\"." },
+      status: { type: "string", enum: ["working", "needs_you", "done", "failed"] },
+      summary: { type: "string", description: "Progress, what you need from him, or the result (a few lines)." } } } },
   { name: "list_recent_changes", title: "Recent changes", annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     description: "The last changes made through this connector, newest first, with ids for undo_change.",
     inputSchema: { type: "object", additionalProperties: false, properties: { limit: { type: "integer", minimum: 1, maximum: 30 } } } },
@@ -619,6 +626,16 @@ export async function runWriteTool(name, db, ctx, args, env) {
     const status = args.status === "dismissed" ? "dismissed" : "done";
     const row = await db.closeImprovement(id, { status, note, at: env.now.toISOString() });
     return row ? `Marked ${status}: ${row.summary}` : "No open entry with that id.";
+  }
+  if (name === "post_status") {
+    // A card in the person's Liv chat (assistant_inbox); not their data, so no undo.
+    const jobId = String(args.job_id || "").trim();
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) return "job_id must be 1–64 letters, digits, - or _.";
+    const status = ["working", "needs_you", "done", "failed"].includes(args.status) ? args.status : null;
+    const title = clean(args.title, 120);
+    if (!status || title.length < 2) return "Give a title and a status (working, needs_you, done or failed).";
+    const row = await db.postInbox({ ref: jobId, title, status, body: clean(args.summary, 4000) || null });
+    return row ? `Status card ${status === "done" ? "updated: done" : `posted: ${status.replace("_", " ")}`} — "${title}".` : "Couldn't post the card.";
   }
   if (name === "undo_change") {
     // No id: the latest change that can still be undone (not an undo itself).
