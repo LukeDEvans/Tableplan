@@ -99,7 +99,5 @@ export function decryptChat(chatKey, wrapped, ctx) {
     .map((m) => ({ role: m.role, content: typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content : "" }));
 }
 
-// #22: which facts may be recalled given the person's assistant switches.
-export function recallable(facts, access = {}) {
-  return facts.filter((f) => !f.area || access[f.area] === true);
-}
+// #22 gating lives with the import-free recall helpers.
+export { recallable } from "./assistant-memory-tools.js";

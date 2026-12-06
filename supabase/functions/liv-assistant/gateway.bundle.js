@@ -492,6 +492,24 @@ var DEVICE_TOOLS = Object.freeze([
   }
 ]);
 
+// assistant-memory-tools.js
+var MEMORY_TOOLS = Object.freeze([
+  {
+    name: "remember",
+    description: `Save a lasting fact for future chats when the person asks you to remember something ("remember that MJ is allergic to shellfish", "remember I'm off on Fridays"). about: "me" for a fact about the person (private to them), "household" for a fact the whole household shares (only the household's admin can save those). area: finance, mail or health when the fact comes from one of those (it's then only recalled while that switch is on). One short sentence in the third person.`,
+    input_schema: { type: "object", properties: {
+      fact: { type: "string", description: 'e.g. "Luke prefers weeknight dinners under 40 minutes."' },
+      about: { type: "string", enum: ["me", "household"] },
+      area: { type: "string", enum: ["finance", "mail", "health"] }
+    }, required: ["fact", "about"] }
+  },
+  {
+    name: "forget",
+    description: 'Forget a saved fact when the person asks ("forget that", "forget what I said about the job"). Describe the fact in a few words; the closest match is deleted.',
+    input_schema: { type: "object", properties: { about: { type: "string", description: "Words from the fact to forget." } }, required: ["about"] }
+  }
+]);
+
 // assistant-tools.js
 var BASE_TOOLS = [
   {
@@ -1060,6 +1078,9 @@ var TOOL_META = {
   // nothing to undo, so it's neither "read" nor "write" (AI_ASSISTANT_DESIGN.md).
   log_improvement: { access: "log" },
   // App control (decision 6) — acts on the device, changes no data.
+  // Memory (step 4): saved in Liv's memory tables, not app state; "Forget that" is undoable only by saying it again.
+  remember: { access: "log" },
+  forget: { access: "log" },
   open_page: { access: "control" },
   playback: { access: "control" },
   set_timer: { access: "control" },
@@ -1071,7 +1092,7 @@ var TOOL_META = {
 };
 var SETTINGS_TOOLS = [CHANGE_SETTING_TOOL];
 var APP_CONTROL_TOOLS = DEVICE_TOOLS;
-var ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS, ...SETTINGS_TOOLS, ...APP_CONTROL_TOOLS].map((t) => Object.freeze({
+var ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS, ...SETTINGS_TOOLS, ...APP_CONTROL_TOOLS, ...MEMORY_TOOLS].map((t) => Object.freeze({
   access: "write",
   risk: "normal",
   gate: null,
@@ -1829,6 +1850,12 @@ var TOOLS = [
       kind: { type: "string", enum: ["bug", "feature", "instructions", "eval"] },
       limit: { type: "integer", minimum: 1, maximum: 100, description: "Default 50." }
     }, additionalProperties: false }
+  },
+  {
+    name: "household_memory",
+    title: "Household memory",
+    description: "What Liv remembers about the household (shared facts: routines, preferences, who's who). Only the shared Household layer \u2014 each person's own memory is private to their devices.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false }
   },
   {
     name: "app_guide",

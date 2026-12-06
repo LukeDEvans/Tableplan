@@ -147,6 +147,7 @@ import { mergeToolResults } from './assistant-agent-loop.js';
 import { resolveSettingChange } from './assistant-settings-tool.js';
 import { inboxQuery, cardHeading, cardNote } from './assistant-inbox.js';
 import { PAGES, parseQuickCommand } from './assistant-device-tools.js';
+import { recallBlock } from './assistant-memory-tools.js';
 import { startTimer as clockStartTimer } from './clock-model.js';
 import { toolRanLine, isServerReadTool, confirmQuestion } from './assistant-tool-layer.js';
 import { makeReaderOrigin, readerReturnTarget, captureScroll, restoreScroll } from './reader-return.js';
@@ -21222,6 +21223,64 @@ const assistantConnectorsPanel = createAssistantConnectorsPanel({
 // model versions (assistant-settings-ui.js; AI_ASSISTANT_DESIGN.md #17, #8, #20, #23).
 // Later steps add sections here (Memory, Jobs, Activity): (hostEl) => void.
 const livSettingsExtras = [];
+
+// ── Liv's memory (assistant-memory.js; AI_ASSISTANT_DESIGN.md step 4) ─────────
+// One instance per signed-in person. Keys come from the Personal Safe
+// (documents/liv-keys.js, loaded only when needed); Face ID once per app session.
+function livRestApi() {
+  const base = () => `${supabaseBaseUrl()}/rest/v1/`;
+  const req = async (method, path, body, prefer) => {
+    const res = await fetch(base() + path, {
+      method,
+      headers: { ...supabaseHeaders(), "content-type": "application/json", ...(prefer ? { Prefer: prefer } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!res.ok) throw new Error(`memory ${method} ${res.status}`);
+    const text = await res.text();
+    return text ? JSON.parse(text) : [];
+  };
+  return {
+    get: (path) => req("GET", path),
+    post: (path, row) => req("POST", path, row, path.includes("select=") ? "return=representation" : "return=minimal"),
+    patch: (path, patch) => req("PATCH", path, patch, "return=minimal"),
+    del: (path) => req("DELETE", path, undefined, "return=minimal"),
+    upsert: (path, row) => req("POST", `${path}?on_conflict=id`, row, "resolution=merge-duplicates,return=minimal"),
+  };
+}
+// Settings › Assistant › Memory (assistant-memory-ui.js).
+livSettingsExtras.push(async (host) => {
+  const mem = await loadLivMemory().catch(() => null);
+  if (!mem) return;
+  import("./assistant-memory-ui.js").then(({ renderMemorySection }) => renderMemorySection(host, {
+    memory: mem, escapeHtml: (v) => escapeHtml(v), infoHeading: (o) => infoHeading(o), isHouseholdAdmin: () => userGroup?.role === "admin",
+  })).catch((e) => console.error("[liv memory ui]", e));
+});
+// assistant-memory.js pulls in libsodium (~1 MB), so it's loaded on first use —
+// livMemory() is null until loadLivMemory() has run (the chat's first opening).
+let livMemoryInstance = null;
+let createLivMemoryFn = null;
+async function loadLivMemory() {
+  if (!createLivMemoryFn) createLivMemoryFn = (await import("./assistant-memory.js")).createLivMemory;
+  return livMemory();
+}
+function livMemory() {
+  const uid = authSession?.user?.id || "";
+  if (!uid || localDevMode || !createLivMemoryFn) return null;
+  if (livMemoryInstance?.userId === uid) return livMemoryInstance.memory;
+  const memory = createLivMemoryFn({
+    rest: livRestApi(),
+    userId: uid,
+    groupId: () => userGroup?.id && userGroup.id !== "local-dev" ? userGroup.id : null,
+    isHouseholdAdmin: () => userGroup?.role === "admin",
+    unlockKeys: async () => {
+      const { openLivKeys, openDocumentsStoreForLiv } = await import("./documents/liv-keys.js");
+      const deps = documentsDeps();
+      return openLivKeys({ userId: uid, scope: `u-${uid}`, openStore: openDocumentsStoreForLiv(deps) });
+    },
+  });
+  livMemoryInstance = { userId: uid, memory };
+  return memory;
+}
 const livSettings = createAssistantSettings({
   state: new Proxy({}, { get: (_t, k) => state[k], set: (_t, k, v) => { state[k] = v; return true; } }),
   persist: () => persist(),
@@ -45967,12 +46026,41 @@ function openAiPanel(autoListen = false, { focus = true } = {}) {
   if (briefingBtn) briefingBtn.hidden = true;
   renderAssistantSuggestions();
   showAssistantInbox().catch(() => {}); // Duet's status cards (#30): once per opening, never polled
+  prepareLivMemory().catch((e) => console.error("[liv memory]", e)); // Face ID once per app session
   refreshStaleIcsForAssistant().catch(() => {}); // bounded: ≤ once/hour, only stale feeds
   requestAnimationFrame(() => panel.classList.add("is-open"));
   if (autoListen) {
     setTimeout(() => startLivTalk({ hold: false }), 150);
   } else if (focus) {
     document.getElementById("aiChatInput")?.focus();
+  }
+}
+
+// First chat of the app session: unlock Liv's memory (Face ID), load the facts, and
+// pick up the conversation from another device if it's newer than this one's.
+let livMemoryPreparedFor = "";
+async function prepareLivMemory() {
+  const mem = await loadLivMemory();
+  const uid = authSession?.user?.id || "";
+  if (!mem || livMemoryPreparedFor === uid) return;
+  livMemoryPreparedFor = uid;
+  await mem.load({ prompt: true });
+  if (mem.warning) appendChatBubble("tool", `⚠ ${mem.warning}`);
+  if (!mem.unlocked) return;
+  const remote = await mem.loadChat().catch(() => null);
+  const remoteAt = remote?.updatedAt ? Date.parse(remote.updatedAt) : 0;
+  const localAt = Number(localStorage.getItem("live-chat-history-at") || 0);
+  if (remote?.messages?.length && remoteAt > localAt + 5000 && !chatIsLoading) {
+    chatMessages = remote.messages.slice(-CHAT_MAX_HISTORY);
+    const container = document.getElementById("aiChatMessages");
+    if (container) {
+      container.innerHTML = "";
+      for (const m of chatMessages) {
+        if (typeof m.content !== "string") continue;
+        appendChatBubble(m.role, m.role === "user" && m.content.startsWith("CURRENT CONTEXT:") ? (m.content.split("\n\n---\n\n")[1] || m.content) : m.content);
+      }
+    }
+    chatContextSent = false; // a fresh snapshot for this device
   }
 }
 
@@ -46162,8 +46250,19 @@ function logChatTurns(messages) {
   }
 }
 
+let livChatSyncTimer = null;
 function saveChatHistory() {
   logChatTurns(chatMessages);
+  try { localStorage.setItem("live-chat-history-at", String(Date.now())); } catch { /* storage unavailable */ }
+  // Synced, encrypted, a couple of seconds after the last turn (#15) — once per burst.
+  const mem = livMemory();
+  if (mem?.unlocked) {
+    clearTimeout(livChatSyncTimer);
+    livChatSyncTimer = setTimeout(() => {
+      const plain = chatMessages.map(({ role, content }) => ({ role, content })).slice(-CHAT_MAX_HISTORY);
+      mem.saveChat(plain).catch((e) => console.error("[liv chat sync]", e));
+    }, 2000);
+  }
   try {
     // Only store plain text turns (not tool_use/tool_result objects)
     const storable = chatMessages
@@ -47174,6 +47273,25 @@ async function executeChatTool(name, input) {
         } catch (e) { return `Couldn't set the alarm: ${e?.message || "error"}.`; }
         const h12 = hour % 12 || 12;
         return `Alarm set for ${h12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}.`;
+      }
+
+      // ── Memory (step 4; assistant-memory.js) ──
+      case "remember": {
+        const mem = await loadLivMemory();
+        if (!mem) return "Liv's memory isn't available here.";
+        const fact = String(input.fact || "").trim();
+        const area = ["finance", "mail", "health"].includes(input.area) ? input.area : null;
+        const out = input.about === "household" ? await mem.addHousehold(fact) : await mem.addPersonal(fact, { area, source: "told" });
+        return out.ok ? `Noted — I'll remember: ${fact}` : (out.message || "Couldn't save that.");
+      }
+      case "forget": {
+        const mem = await loadLivMemory();
+        if (!mem) return "Liv's memory isn't available here.";
+        if (!mem.facts.loaded) await mem.load({ prompt: true });
+        const hit = mem.matching(input.about)[0];
+        if (!hit) return `Couldn't find a saved fact about "${String(input.about || "").slice(0, 80)}".`;
+        const out = hit.layer === "household" ? await mem.forgetHousehold(hit.fact.id) : await mem.forgetPersonal(hit.fact.id);
+        return out.ok ? `Noted — forgot: ${hit.fact.text}` : (out.message || "Couldn't forget that.");
       }
 
       case "change_setting": {
@@ -52623,6 +52741,11 @@ function buildChatContext(section) {
     const overview = buildChatOverviewContext();
     if (overview) ctx += `OVERVIEW:\n${overview}\n\n`;
   } catch (e) { console.error("[chat overview]", e); }
+  try {
+    const mem = livMemory();
+    const block = mem?.facts?.loaded ? recallBlock(mem.facts, assistantAccessFlags()) : "";
+    if (block) ctx += `${block}\n\n`;
+  } catch (e) { console.error("[chat memory]", e); }
   if (section && section !== "home") ctx += `DETAIL FOR THE OPEN PAGE (${section}):\n`;
   try {
     switch (section) {

@@ -134,6 +134,10 @@ function makeDb(s: ReturnType<typeof svc>, who: { keyId: string; userId: string 
       const filters = [status === "all" ? "" : `&status=eq.${status === "done" ? "done" : "open"}`, kind ? `&kind=eq.${enc(kind)}` : ""].join("");
       return s.get(`assistant_improvements?select=id,created_at,source,kind,summary,detail,priority,status,done_note${filters}&order=priority.asc,created_at.asc&limit=${Math.min(100, Math.max(1, limit))}`);
     },
+    // The shared Household layer of Liv's memory (step 4; Duet sees only this).
+    householdMemory: (groupId: string) => UUID_RE.test(groupId)
+      ? s.get(`assistant_memory_household?group_id=eq.${enc(groupId)}&deleted_at=is.null&select=text&order=created_at.asc&limit=200`)
+      : Promise.resolve([]),
     // Status cards in the person's Liv chat (decision #30): one card per job, updated in place.
     async postInbox(card: { ref: string; title: string; status: string; body: string | null }) {
       const rows = await s.send("POST", "assistant_inbox?on_conflict=user_id,source,ref&select=id",
