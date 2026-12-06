@@ -148,6 +148,16 @@ all your work is there. Make focused changes to the Finance domain only.
 - **(2026-11-30)** The window has no inner buffer: `.fin-tabbar` sits at top 0, `.fin-tab-body` keeps a 10px gutter. **Bottom-up layout:** tabs along the window's foot (`--fin-bar-at-foot: 1`, read by `financeTabBarTopHeight`), the month swipes (app.js `bindWeekToolsSwipe`) with small gray hint arrows instead of ‹ › buttons.
 
 ## Module contract & cross-domain touchpoints (preserve)
+- **The labelled list is shared with Liv's server (Luke, 2026-12-06).** The pipeline
+  behind `financeLabeledTxns` (dedupe, sign flips, carried annotations, offsetting and
+  transfer pairs, receipt rows and itemizing, labels, rules, keywords, dead labels,
+  guesses, linked returns) lives in **`finance-labeled.js`** (`labelFinanceTxns`), with
+  the helpers it needs (`ruleGuess`, `categoryChoices`, `receiptLines`, `itemizedLabel`,
+  `untaxedLabel`, `labelName`, `assistantRows`). The page calls it with its own inputs
+  and saves when it reports `dirty`; liv-mcp `query_transactions` (`server-reads.js`
+  `financeRows`) calls it on a copy, in ledger mode only. **Change the pipeline there,
+  never a copy in finance-ui.js** — `test/finance-labeled-parity.test.js` runs the real
+  page and the server on the same data and fails if what Liv is told differs.
 - **Injected deps** (from app.js): `state`, `persist`, `createId`, `escapeHtml`,
   `showMailToast`, `recordDeletion`, `callNetlifyFunction`, `trackUsage`,
   `dateKeyFromDate`, `setPageNotifCount`, `setWeekToolsMode`, `closeWeekJumpMenu`,

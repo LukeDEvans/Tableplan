@@ -145,6 +145,17 @@ function makeDb(s: ReturnType<typeof svc>, who: { keyId: string; userId: string;
       const row = rows?.[0];
       return row && scopes.includes(row.scope) ? row : null;
     },
+    // Finance for query_transactions: one finance row (household or the person's
+    // own), its stored ledger, and the household's receipts. Read whole, once per
+    // question (~0.5 MB today) — never on a loop.
+    async financeData({ rowId, groupKey, groceryRow }: { rowId: string; groupKey: string; groceryRow: string }) {
+      const [fin, rows, groc] = await Promise.all([
+        s.get(`tableplan_states?id=eq.${enc(rowId)}&select=state`),
+        s.get(`finance_transactions?group_id=eq.${enc(groupKey)}&select=id,group_id,origin,account_id,posted,amount,description,pending,status,superseded_by,import_label,import_batch,updated_at&order=updated_at.asc,id.asc&limit=50000`),
+        s.get(`tableplan_states?id=eq.${enc(groceryRow)}&select=receipts:state->receipts`),
+      ]);
+      return { state: fin?.[0]?.state || null, rows: Array.isArray(rows) ? rows : [], receipts: groc?.[0]?.receipts || [] };
+    },
     // The person's own News page rows (never anyone else's).
     news({ userId, query, section, unread, limit }: { userId: string; query: string; section: string; unread: boolean; limit: number }) {
       const like = (v: string) => enc(`*${v.replace(/[*,()]/g, " ")}*`);

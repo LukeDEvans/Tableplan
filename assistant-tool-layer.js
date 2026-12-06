@@ -47,7 +47,7 @@ export const COVERED_BY_SERVER = Object.freeze({
   add_piano_song: "add_piano_song", add_travel_idea: "add_travel_idea", add_trip_itinerary_day: "add_trip_itinerary_day",
   add_trip_expense: "add_trip_expense", generate_packing_list: "generate_packing_list",
   get_weather: "get_weather", web_search: "web_search", read_web_page: "read_web_page",
-  search_mail: "search_mail", read_mail_thread: "read_mail_thread",
+  search_mail: "search_mail", read_mail_thread: "read_mail_thread", query_transactions: "query_transactions",
 });
 
 // A server tool behind an assistant switch (Mail / Finance / Health) — offered and
