@@ -41,6 +41,7 @@
     "qa:finance-evidence": "node scripts/qa-finance-evidence.mjs",
     "build:finance-nightly": "node scripts/build-finance-nightly.mjs",
     "build:liv-mcp": "node scripts/build-liv-mcp.mjs",
+    "build:liv-memory": "node scripts/build-liv-memory.mjs",
     "build:liv-assistant": "node scripts/build-liv-assistant.mjs",
     "build:tax-read": "node scripts/build-tax-read.mjs",
     "qa:calendar-month": "node scripts/qa-calendar-month.mjs",

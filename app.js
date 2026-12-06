@@ -46180,9 +46180,34 @@ function renderAssistantSuggestions() {
   }));
 }
 
+// The automatic memory pass (#13; supabase/functions/liv-memory): when the chat is
+// closed after at least two new things the person said, the recent turns (text only)
+// and the facts already known go off for Haiku to pick out anything lasting. At most
+// once per closing; the server keeps nothing of the chat and seals what it saves.
+let memoryPassFromIndex = 0;
+function submitMemoryPass() {
+  try {
+    if (!authSession?.access_token || localDevMode) return;
+    const fresh = chatMessages.slice(memoryPassFromIndex);
+    const said = fresh.filter((m) => m.role === "user" && typeof m.content === "string" && !m.content.startsWith("(")).length;
+    if (said < 2) return;
+    memoryPassFromIndex = chatMessages.length;
+    const mem = livMemory();
+    const known = mem?.facts?.loaded ? [...mem.facts.personal, ...mem.facts.household].map((f) => f.text) : [];
+    const messages = chatMessages.slice(-40).map(({ role, content }) => ({ role, content }));
+    fetch(`${supabaseBaseUrl()}/functions/v1/liv-memory`, {
+      method: "POST",
+      headers: { apikey: supabaseConfig().anonKey, Authorization: `Bearer ${authSession.access_token}`, "content-type": "application/json" },
+      body: JSON.stringify({ messages, known, name: (() => { try { return profileDisplayName(); } catch { return ""; } })() }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch (e) { console.error("[memory pass]", e); }
+}
+
 function closeAiPanel() {
   const panel = document.getElementById("aiChatPanel");
   if (!panel) return;
+  submitMemoryPass();
   panel.classList.remove("is-open");
   stopChatVoice();
   setTimeout(() => panel.setAttribute("hidden", ""), 290);

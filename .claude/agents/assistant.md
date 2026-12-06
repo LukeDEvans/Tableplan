@@ -16,7 +16,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`
+- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`
 - state: `livPrefs`
 
 ## Decisions (Luke — follow, don't reopen)
@@ -63,3 +63,9 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
   never read); chats use a device-only chat key. **Duet sees Household memory only.**
   **Face ID once per app session** unlocks memory and synced chats. Household memory is
   plain text in `assistant_memory_household` (members read; the household admin edits).
+- **Memory pass (#13, step 4c):** closing the chat after ≥ 2 new things the person said
+  sends the recent text turns + known facts to `supabase/functions/liv-memory` → one Haiku
+  Message Batches request; pg_cron (`liv-memory-collect`, every 20 min, only when jobs are
+  pending) collects it, seals Personal facts to the newest Liv key, saves Household facts
+  only from the household admin's chats, logs usage (tier `memory`). The jobs table holds
+  ids and status only — never chat text or facts. Bundle: `npm run build:liv-memory`.
