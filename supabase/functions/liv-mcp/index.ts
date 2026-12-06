@@ -177,6 +177,30 @@ function makeDb(s: ReturnType<typeof svc>, who: { keyId: string; userId: string 
         body: JSON.stringify({ op: "notify", to: userId, what, from }),
       }).catch(() => {});
     },
+    // Standing jobs (decision #28; write-tools.js createJob …), always the person's own.
+    async countJobs(userId: string) {
+      const rows = await s.get(`assistant_jobs?user_id=eq.${enc(userId)}&select=id&limit=50`);
+      return Array.isArray(rows) ? rows.length : 0;
+    },
+    jobsFor: (userId: string) => s.get(`assistant_jobs?user_id=eq.${enc(userId)}&select=id,title,instruction,schedule,tz,paused,next_run_at,last_status,last_run_at&order=created_at.asc&limit=20`),
+    async job(id: string, userId: string) {
+      if (!UUID_RE.test(id)) return null;
+      const rows = await s.get(`assistant_jobs?id=eq.${enc(id)}&user_id=eq.${enc(userId)}&select=id,title,instruction,schedule,tz,paused`);
+      return rows?.[0] || null;
+    },
+    async insertJob(row: Record<string, unknown>) {
+      const rows = await s.send("POST", "assistant_jobs?select=id", row);
+      return rows?.[0] || null;
+    },
+    async patchJob(id: string, userId: string, patch: Record<string, unknown>) {
+      const rows = await s.send("PATCH", `assistant_jobs?id=eq.${enc(id)}&user_id=eq.${enc(userId)}&select=id`, patch);
+      return rows?.[0] || null;
+    },
+    async deleteJob(id: string, userId: string) {
+      if (!UUID_RE.test(id)) return null;
+      const rows = await s.send("DELETE", `assistant_jobs?id=eq.${enc(id)}&user_id=eq.${enc(userId)}&select=id,title`, undefined);
+      return rows?.[0] || null;
+    },
     async addImprovement(row: Record<string, unknown>) {
       const rows = await s.send("POST", "assistant_improvements?select=id", row);
       return rows?.[0] || null;
@@ -239,11 +263,21 @@ async function handleSignedIn(req: Request, token: string, origin: string | null
   try { msg = JSON.parse(raw); } catch { return json(400, { error: "json" }, h); }
   const name = msg?.params?.name || "";
   if (msg?.method !== "tools/call" || !name || NOT_SIGNED_IN_TOOLS.has(name)) return json(403, { error: "Not a tool Liv can run." }, h);
-  const res = await fetch(`${env("SUPABASE_URL")}/auth/v1/user`, { headers: { apikey: env("SUPABASE_ANON_KEY")!, authorization: `Bearer ${token}` } });
-  if (!res.ok) return json(401, { error: "sign in" }, h);
-  const user = await res.json();
-  const factors = Array.isArray(user?.factors) ? user.factors : [];
-  if (tokenAal(token) !== "aal2" && factors.some((f: { status?: string }) => f?.status === "verified")) return json(401, { error: "authenticator code" }, h);
+  let user: { id?: string };
+  // A standing job (decision #28): liv-assistant runs it as its owner with the service
+  // key and x-liv-user — the same tools and logging as the person's own sign-in.
+  const service = env("SUPABASE_SERVICE_ROLE_KEY");
+  const jobUser = req.headers.get("x-liv-user") || "";
+  if (service && token === service && UUID_RE.test(jobUser)) {
+    user = { id: jobUser };
+  } else {
+    const res = await fetch(`${env("SUPABASE_URL")}/auth/v1/user`, { headers: { apikey: env("SUPABASE_ANON_KEY")!, authorization: `Bearer ${token}` } });
+    if (!res.ok) return json(401, { error: "sign in" }, h);
+    const who = await res.json();
+    const factors = Array.isArray(who?.factors) ? who.factors : [];
+    if (tokenAal(token) !== "aal2" && factors.some((f: { status?: string }) => f?.status === "verified")) return json(401, { error: "authenticator code" }, h);
+    user = who;
+  }
   if (!UUID_RE.test(String(user?.id || ""))) return json(401, { error: "sign in" }, h);
   const s = svc();
   // An undo is logged against the key that made the change.

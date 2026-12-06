@@ -33,6 +33,10 @@ const NOTIFY_WORDS: Record<string, { title: string; body: string }> = {
   liv_done: { title: "Liv", body: "Your answer is ready." },
   liv_needs_you: { title: "Liv", body: "Liv needs your OK to finish." },
   liv_failed: { title: "Liv", body: "Liv couldn't finish that — open the chat to see why." },
+  // Standing jobs (#28)
+  liv_job_done: { title: "Liv", body: "A standing job finished." },
+  liv_job_needs_you: { title: "Liv", body: "A standing job needs your OK." },
+  liv_job_failed: { title: "Liv", body: "A standing job didn't finish — open the chat to see why." },
 };
 // The words for a notify: fixed, apart from a household member's display name
 // (letters, spaces, - and ' only, 40 at most).

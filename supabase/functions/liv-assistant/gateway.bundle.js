@@ -994,6 +994,46 @@ var EXTRA_TOOLS = [
     }
   },
   {
+    name: "create_job",
+    description: `Set up a standing job (something Liv does on a schedule, e.g. "Fridays at noon, build the shop list from next week's meal plan"). Runs on the server while the person may be away; anything needing their OK waits as an Approve card. The person approves the job first.`,
+    input_schema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "A short name." },
+        instruction: { type: "string", description: "What to do each time, in full." },
+        days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } },
+        time: { type: "string", description: "HH:MM, 24-hour, the person's time zone." }
+      },
+      required: ["title", "instruction", "days", "time"]
+    }
+  },
+  {
+    name: "list_jobs",
+    description: "The person's standing jobs with ids, schedules, next runs and how the last run went.",
+    input_schema: { type: "object", properties: {} }
+  },
+  {
+    name: "update_job",
+    description: "Pause, resume, rename, or change the instruction or schedule of a standing job (id from list_jobs).",
+    input_schema: {
+      type: "object",
+      properties: {
+        job_id: { type: "string" },
+        paused: { type: "boolean" },
+        title: { type: "string" },
+        instruction: { type: "string" },
+        days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } },
+        time: { type: "string" }
+      },
+      required: ["job_id"]
+    }
+  },
+  {
+    name: "delete_job",
+    description: "Delete a standing job (id from list_jobs).",
+    input_schema: { type: "object", properties: { job_id: { type: "string" } }, required: ["job_id"] }
+  },
+  {
     name: "search",
     description: "Find anything in Liv by name or words in it, across all of Luke's views: recipes (incl. ingredients), tasks, calendar events, trips and trip ideas, Watch lists, saved articles, podcasts, the shopping list and contacts. Returns ranked results with kind, view, date and id. Use it first when Luke names something without saying where it is.",
     input_schema: {
@@ -1117,6 +1157,11 @@ var TOOL_META = {
   // Household questions (#31): cards in someone's Liv chat, not app data — nothing to undo.
   ask_household: { access: "log" },
   answer_household_question: { access: "log" },
+  // Standing jobs (#28): server rows, not app data; creating and deleting ask first.
+  create_job: { access: "log", risk: "destructive" },
+  list_jobs: { access: "read" },
+  update_job: { access: "log" },
+  delete_job: { access: "log", risk: "destructive" },
   open_page: { access: "control" },
   playback: { access: "control" },
   set_timer: { access: "control" },
@@ -1451,6 +1496,121 @@ var SOURCE_TYPES = SOURCES.map((s) => s.type);
 var SOURCE_BY_TYPE = new Map(SOURCES.map((s) => [s.type, s]));
 var SEARCHABLE = SOURCES.flatMap((s) => s.keys.map((k) => ({ type: s.type, collection: k })));
 
+// assistant-jobs.js
+var JOB_LIMITS = Object.freeze({ perPerson: 10, title: 80, instruction: 2e3 });
+var DEFAULT_TZ = "America/Chicago";
+var DAY_KEYS = Object.freeze(["sun", "mon", "tue", "wed", "thu", "fri", "sat"]);
+var DAY_WORDS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+var DAY_NAMES = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
+var clean = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+function validTimeZone(tz) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: String(tz) });
+    return Boolean(tz);
+  } catch {
+    return false;
+  }
+}
+function parseDays(input) {
+  const out = /* @__PURE__ */ new Set();
+  const add = (v) => {
+    if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 6) {
+      out.add(v);
+      return;
+    }
+    const t = String(v ?? "").toLowerCase().trim();
+    if (!t) return;
+    if (/^(every ?day|daily|all|each day)$/.test(t)) {
+      for (let i2 = 0; i2 < 7; i2++) out.add(i2);
+      return;
+    }
+    if (/^week ?days?$/.test(t)) {
+      for (let i2 = 1; i2 <= 5; i2++) out.add(i2);
+      return;
+    }
+    if (/^week ?ends?$/.test(t)) {
+      out.add(0);
+      out.add(6);
+      return;
+    }
+    const i = DAY_KEYS.findIndex((k) => t.startsWith(k));
+    if (i >= 0) out.add(i);
+  };
+  if (Array.isArray(input)) input.forEach(add);
+  else String(input ?? "").split(/[,/&]|\band\b/).forEach(add);
+  return out.size ? [...out].sort((a, b) => a - b) : null;
+}
+function parseTime(input) {
+  const t = String(input ?? "").toLowerCase().replace(/\s+/g, "").replace(/\./g, "");
+  if (t === "noon") return "12:00";
+  if (t === "midnight") return "00:00";
+  const m = /^(\d{1,2})(?::(\d{2}))?(am|pm)?$/.exec(t);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = Number(m[2] || 0);
+  if (min > 59) return null;
+  if (m[3]) {
+    if (h < 1 || h > 12) return null;
+    h = h % 12 + (m[3] === "pm" ? 12 : 0);
+  }
+  if (h > 23) return null;
+  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+function partsIn(tz, ms) {
+  const f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", weekday: "short" });
+  const p = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { y: Number(p.year), mo: Number(p.month), d: Number(p.day), h: Number(p.hour), mi: Number(p.minute), s: Number(p.second), wd: DAY_WORDS.indexOf(p.weekday) };
+}
+function zonedTime(tz, y, mo, d, h, mi) {
+  const want = Date.UTC(y, mo - 1, d, h, mi);
+  let guess = want;
+  for (let i = 0; i < 3; i++) {
+    const p = partsIn(tz, guess);
+    const seen = Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi);
+    const diff = want - seen;
+    if (!diff) break;
+    guess += diff;
+  }
+  return guess;
+}
+function nextRunAt(schedule, tz = DEFAULT_TZ, fromMs = Date.now()) {
+  const days = parseDays(schedule?.days);
+  const time = parseTime(schedule?.time);
+  if (!days || !time) return null;
+  const zone = validTimeZone(tz) ? tz : DEFAULT_TZ;
+  const [h, mi] = time.split(":").map(Number);
+  const today = partsIn(zone, fromMs);
+  for (let i = 0; i < 8; i++) {
+    const day = new Date(Date.UTC(today.y, today.mo - 1, today.d + i, 12));
+    if (!days.includes(day.getUTCDay())) continue;
+    const at = zonedTime(zone, day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), h, mi);
+    if (at > fromMs) return at;
+  }
+  return null;
+}
+function scheduleText(schedule) {
+  const days = parseDays(schedule?.days) || [];
+  const time = parseTime(schedule?.time);
+  const key = days.join(",");
+  const when = key === "0,1,2,3,4,5,6" ? "Every day" : key === "1,2,3,4,5" ? "Weekdays" : key === "0,6" ? "Weekends" : days.length === 1 ? DAY_NAMES[days[0]] : days.map((d) => DAY_WORDS[d]).join(", ");
+  if (!time) return when;
+  const [h, m] = time.split(":").map(Number);
+  return `${when} at ${(h + 11) % 12 + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+function jobPrompt(job, nowMs = Date.now()) {
+  const tz = validTimeZone(job?.tz) ? job.tz : DEFAULT_TZ;
+  const when = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(nowMs));
+  return [
+    `STANDING JOB "${clean(job?.title, JOB_LIMITS.title)}" \u2014 set up by the person to run ${scheduleText(job?.schedule)} (${tz}). It's ${when} now; they may not be looking at the app.`,
+    "",
+    "Do this:",
+    String(job?.instruction || "").slice(0, JOB_LIMITS.instruction),
+    "",
+    "How a standing job runs: use your tools to look things up and do the work. You can't ask the person questions mid-run \u2014 if something needs their OK (spending, deleting, Finance, shared Household changes), call the tool anyway: it will wait for them as an Approve card. Never check out or pay for anything. End with a short summary of what you did and anything they should look at."
+  ].join("\n");
+}
+var JOB_STATUS_WORDS = Object.freeze({ done: "Done", needs_you: "Waiting for your OK", failed: "Didn't finish", skipped: "Skipped" });
+
 // supabase/functions/liv-mcp/write-tools.js
 var TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
 var dateP = (d) => ({ type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: d });
@@ -1644,6 +1804,46 @@ var WRITE_TOOLS = [
     } }
   },
   {
+    name: "create_job",
+    title: "Set up a standing job",
+    description: `Set up a standing job (decision #28): something Liv does on a schedule \u2014 e.g. "Fridays at noon, build the shop list from next week's meal plan". It runs on the server while the person may be away; anything that needs their OK waits for them as an Approve card. Write the instruction as the full task in their words. The person approves it first.`,
+    annotations: WRITE,
+    inputSchema: { type: "object", additionalProperties: false, required: ["title", "instruction", "days", "time"], properties: {
+      title: { type: "string", description: 'A short name, e.g. "Friday shop list".' },
+      instruction: { type: "string", description: "What to do each time, in full." },
+      days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] }, description: "Days it runs." },
+      time: { type: "string", description: "Time of day, 24-hour HH:MM, in the person's time zone." }
+    } }
+  },
+  {
+    name: "list_jobs",
+    title: "Standing jobs",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: "The person's standing jobs: name, schedule, next run, paused or not, how the last run went, with ids.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {} }
+  },
+  {
+    name: "update_job",
+    title: "Change a standing job",
+    annotations: WRITE,
+    description: "Pause, resume, rename, change the instruction or the schedule of one of the person's standing jobs (id from list_jobs).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["job_id"], properties: {
+      job_id: { type: "string" },
+      paused: { type: "boolean" },
+      title: { type: "string" },
+      instruction: { type: "string" },
+      days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } },
+      time: { type: "string", description: "HH:MM" }
+    } }
+  },
+  {
+    name: "delete_job",
+    title: "Delete a standing job",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    description: "Delete one of the person's standing jobs (id from list_jobs).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["job_id"], properties: { job_id: { type: "string" } } }
+  },
+  {
     name: "list_recent_changes",
     title: "Recent changes",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -1771,7 +1971,7 @@ var GUIDE = Object.freeze([
 ]);
 
 // supabase/functions/liv-mcp/tools.js
-var LIV_ONLY_TOOLS = Object.freeze(/* @__PURE__ */ new Set(["find_contact", "ask_household", "answer_household_question"]));
+var LIV_ONLY_TOOLS = Object.freeze(/* @__PURE__ */ new Set(["find_contact", "ask_household", "answer_household_question", "create_job", "list_jobs", "update_job", "delete_job"]));
 var SERVER_INFO = Object.freeze({ name: "liv", title: "Liv", version: "0.2.0" });
 var SUPPORTED_PROTOCOLS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);
 var INSTRUCTIONS = [
@@ -1979,7 +2179,11 @@ var COVERED_BY_SERVER = Object.freeze({
   log_improvement: "log_improvement",
   find_contact: "find_contact",
   ask_household: "ask_household",
-  answer_household_question: "answer_household_question"
+  answer_household_question: "answer_household_question",
+  create_job: "create_job",
+  list_jobs: "list_jobs",
+  update_job: "update_job",
+  delete_job: "delete_job"
 });
 var serverList = [...TOOLS, ...WRITE_TOOLS].filter((t) => !NOT_FOR_LIV.has(t.name));
 var SERVER_TOOL_NAMES = Object.freeze(new Set(serverList.map((t) => t.name)));
@@ -1994,8 +2198,9 @@ var VIEW_WRITES = Object.freeze({
   add_watch_item: "household",
   set_watch_status: "household"
 });
+var ALWAYS_CONFIRM = /* @__PURE__ */ new Set(["create_job"]);
 function serverNeedsConfirm(name, input = {}) {
-  if (SERVER_DESTRUCTIVE.has(name)) return true;
+  if (ALWAYS_CONFIRM.has(name) || SERVER_DESTRUCTIVE.has(name)) return true;
   if (HOUSEHOLD_ONLY_WRITES.has(name)) return true;
   if (name in VIEW_WRITES) return (input?.view || VIEW_WRITES[name]) === "household";
   return false;
@@ -2054,6 +2259,7 @@ export {
   LIV_APP_KEY_ID,
   MAX_ROUNDS,
   MODELS,
+  SERVER_TOOL_NAMES,
   SYSTEM_PROMPT,
   TONES,
   agentToolSpecs,
@@ -2072,8 +2278,10 @@ export {
   createTurn,
   emptyUsage,
   hasImages,
+  jobPrompt,
   lastUserText,
   localModel,
+  nextRunAt,
   openaiEvents,
   openaiMessages,
   openaiRequest,

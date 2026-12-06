@@ -19,6 +19,7 @@
 import { TOOLS as MCP_READ_TOOLS } from "./supabase/functions/liv-mcp/tools.js";
 import { WRITE_TOOLS as MCP_WRITE_TOOLS } from "./supabase/functions/liv-mcp/write-tools.js";
 import { ASSISTANT_TOOLS, toolAllowed } from "./assistant-tools.js";
+import { scheduleText } from "./assistant-jobs.js";
 
 // assistant_changes.key_id for changes Liv made inside the app (not a connector key).
 export const LIV_APP_KEY_ID = "00000000-0000-4000-8000-0000000011a0";
@@ -38,6 +39,7 @@ export const COVERED_BY_SERVER = Object.freeze({
   get_calendar_range: "get_calendar_range", list_tasks: "list_tasks", search: "search",
   log_improvement: "log_improvement", find_contact: "find_contact",
   ask_household: "ask_household", answer_household_question: "answer_household_question",
+  create_job: "create_job", list_jobs: "list_jobs", update_job: "update_job", delete_job: "delete_job",
 });
 
 const serverList = [...MCP_READ_TOOLS, ...MCP_WRITE_TOOLS].filter((t) => !NOT_FOR_LIV.has(t.name));
@@ -53,9 +55,13 @@ const VIEW_WRITES = Object.freeze({
   add_watch_item: "household", set_watch_status: "household",
 });
 
+// Always asked first: a standing job runs on its own later (#28), so the person
+// approves the job itself — what it does and when.
+const ALWAYS_CONFIRM = new Set(["create_job"]);
+
 // Decision 18 for a server tool call.
 export function serverNeedsConfirm(name, input = {}) {
-  if (SERVER_DESTRUCTIVE.has(name)) return true;
+  if (ALWAYS_CONFIRM.has(name) || SERVER_DESTRUCTIVE.has(name)) return true;
   if (HOUSEHOLD_ONLY_WRITES.has(name)) return true;
   if (name in VIEW_WRITES) return (input?.view || VIEW_WRITES[name]) === "household";
   return false;
@@ -110,6 +116,8 @@ export function confirmQuestion(name, input = {}) {
     case "add_watch_item": return `Add "${t}" to the Watch list${shared}?`;
     case "set_watch_status": return `Mark "${t}" ${input.status === "want" ? "as want to watch" : "watched"}${shared}?`;
     case "remove_watch_item": return `Remove "${t}" from the Watch list?`;
+    case "create_job": return `Set up the standing job "${t}" — ${scheduleText({ days: input.days, time: input.time })}: ${String(input.instruction || "").slice(0, 200)}?`;
+    case "delete_job": return "Delete this standing job?";
     default: return `Allow "${name}"?`;
   }
 }
