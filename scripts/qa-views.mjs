@@ -120,7 +120,7 @@ try {
   await shot("household");
   await swipe("#homeViewBand", 90);
   check(await view() === "business", "finger right again → Business (wraps)");
-  check(JSON.stringify(await flatPages("#homePageGroups")) === JSON.stringify(["Calendar"]), "Business: Calendar only");
+  check(JSON.stringify(await flatPages("#homePageGroups")) === JSON.stringify(["Calendar", "Document"]), "Business: Calendar and Document (Luke, 2026-12-05)");
   check(await palette() === "urbangreens", "Business wears Urban Greens", await palette());
   await shot("business");
   await swipe("#homeViewBand", 90);
@@ -172,7 +172,7 @@ try {
   check(!!(await page.evaluate(() => document.getElementById("titleOverviewBtn").offsetParent)), "Overview is listed at the top of Personal's menu");
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(300);
-  check(await bandName("#headerViewBand") === "Business" && JSON.stringify(await flatPages("#pageTitleMenu")) === JSON.stringify(["Calendar"]), "→ key steps the menu to Business");
+  check(await bandName("#headerViewBand") === "Business" && JSON.stringify(await flatPages("#pageTitleMenu")) === JSON.stringify(["Calendar", "Document"]), "→ key steps the menu to Business");
   check(await view() === "household", "…still without changing the page");
   await page.click("#headerViewBand .view-band-name");
   await page.waitForTimeout(300);
