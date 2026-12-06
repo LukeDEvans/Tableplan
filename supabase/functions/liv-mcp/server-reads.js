@@ -11,6 +11,12 @@ import { fenceData } from "../../../assistant-fence.js";
 import { conditionFor, conditionLabel } from "../../../weather-condition.js";
 import { formatMailSearch, formatMailThread, addDaysKey } from "../../../assistant-queries.js";
 import { maskText } from "../../../taxes/mask.js";
+import { normalizeDateRange, summarizeTransactions } from "../../../assistant-queries.js";
+import { labelFinanceTxns, assistantRows } from "../../../finance-labeled.js";
+import { storeAccountsView } from "../../../finance-transactions.js";
+import { normalizeReceipt, receiptForFinance } from "../../../receipt-domain.js";
+import { traceReturns, applyReturnTrace } from "../../../receipt-returns.js";
+import { duplicateMap } from "../../../receipt-duplicates.js";
 
 const clean = (v, max = 300) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -18,12 +24,12 @@ const OPEN_READ = { ...READ, openWorldHint: true };
 
 // Liv's own tools (connector keys don't get them): the web spends the person's
 // search budget, and Duet has its own web.
-export const SERVER_READ_LIV_ONLY = Object.freeze(["web_search", "read_web_page", "health_summary", "search_mail", "read_mail_thread", "search_documents", "read_document", "wallet_cards"]);
+export const SERVER_READ_LIV_ONLY = Object.freeze(["web_search", "read_web_page", "health_summary", "search_mail", "read_mail_thread", "search_documents", "read_document", "wallet_cards", "query_transactions"]);
 
 // Behind the person's assistant switches (Settings › Assistant): offered and run
 // only while that area's switch is on — checked by the gateway (it doesn't offer
 // them) and again here. Never in the share sheet (assistant-share.js shareAccess).
-export const SERVER_READ_GATES = Object.freeze({ health_summary: "health", search_mail: "mail", read_mail_thread: "mail" });
+export const SERVER_READ_GATES = Object.freeze({ health_summary: "health", search_mail: "mail", read_mail_thread: "mail", query_transactions: "finance" });
 const GATE_PATHS = { mail: "mailAiSettings.assistantMailRead", finance: "aiSettings.assistantFinanceRead", health: "aiSettings.assistantHealthRead" };
 const GATE_NAMES = { mail: "Mail", finance: "Finance", health: "Health" };
 export async function gateOpen(db, ctx, gate) {
@@ -64,6 +70,14 @@ export const SERVER_READ_TOOLS = [
   { name: "wallet_cards", title: "Wallet", annotations: READ,
     description: "The person's Wallet: membership and loyalty cards and tickets (Household and their own), with numbers, notes and dates. Optionally narrowed by name.",
     inputSchema: { type: "object", additionalProperties: false, properties: { query: { type: "string" } } } },
+  { name: "query_transactions", title: "Finance: transactions", annotations: READ,
+    description: "Search and total the household's (or the person's own) bank and manual transactions, categorized exactly as the Finance page shows them. For spending questions: how much on groceries last month, what did we spend at Target, income this year. Only while the Finance switch is on.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {
+      start_date: { type: "string", description: "YYYY-MM-DD; default 30 days ago." }, end_date: { type: "string", description: "YYYY-MM-DD; default today." },
+      category: { type: "string", description: "Part of a category name, e.g. Groceries." }, merchant: { type: "string", description: "Words in the description, e.g. Target." },
+      kind: { type: "string", enum: ["spending", "income", "all"] }, group_by: { type: "string", enum: ["category", "merchant", "none"] },
+      limit: { type: "integer", minimum: 0, maximum: 50, description: "How many recent rows to list (default 15)." },
+      view: { type: "string", enum: ["household", "personal"], description: "Household books (default) or the person's own." } } } },
 ];
 
 // ── Web (liv-web, as the same person: its caps and usage log apply) ──────────
@@ -249,6 +263,48 @@ async function walletCards(db, ctx, args) {
   return `Wallet (${cards.length}):\n${fenceData(lines.join("\n"), { source: "the Wallet" })}`;
 }
 
+// ── Finance (the Finance page's own pipeline, finance-labeled.js) ────────────
+// Reads the finance row, the stored ledger (finance_transactions) and the
+// household's receipts, then labels exactly as the page does, on a copy (the page
+// is what saves its tidying). Only in ledger mode — the bank's live feed is fetched
+// by the app itself.
+export async function financeRows(db, ctx, { view = "household", now = new Date() } = {}) {
+  const personal = view === "personal";
+  const rowId = personal ? `u-${ctx.userId}:finance` : `${ctx.groupId}:finance`;
+  const groupKey = personal ? `u-${ctx.userId}` : ctx.groupId;
+  const { state, rows, receipts } = await db.financeData({ rowId, groupKey, groceryRow: `${ctx.groupId}:grocery` });
+  if (!state) return { error: personal ? "You don't have Personal books in Finance." : "Finance isn't set up yet." };
+  if (state.financeTxnSource !== "store" || !rows?.length) return { error: "Liv can only read Finance from here once its transactions are stored in Liv (Finance › Settings) — ask while the app is open instead." };
+  const names = {};
+  for (const a of state.financeAccounts || []) if (a?.linkedId) names[a.linkedId] = a.name || "";
+  const accounts = storeAccountsView(rows, [], names);
+  let n = 0;
+  const id = () => `srv-${now.getTime().toString(36)}-${(n++).toString(36)}`;
+  const list = (Array.isArray(receipts) ? receipts : []).map((r) => normalizeReceipt(r, id));
+  const trace = traceReturns(list);
+  const forFinance = list.map((r) => receiptForFinance(applyReturnTrace(r, trace)));
+  const out = labelFinanceTxns({ state: structuredClone(state), accounts, storeRows: rows, receipts: forFinance, receiptDuplicates: duplicateMap(forFinance), view, hasBankData: accounts.length > 0 });
+  const members = (await db.householdMembers(ctx.groupId).catch(() => [])) || [];
+  const firstName = (uid) => String(members.find((m) => m.user_id === uid)?.display_name || "").trim().split(/\s+/)[0] || "Someone";
+  return { txns: assistantRows(state, out.txns, { firstName }) };
+}
+
+async function queryTransactions(db, ctx, args, now) {
+  const today = now.toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+  const r = normalizeDateRange(args.start_date || addDaysKey(today, -30), args.end_date || today, { maxDays: 400 });
+  if (!r.ok) return r.error;
+  const view = args.view === "personal" ? "personal" : "household";
+  const got = await financeRows(db, ctx, { view, now });
+  if (got.error) return got.error;
+  if (!got.txns.length) return "No transactions yet.";
+  return summarizeTransactions(got.txns, {
+    start: r.start, end: r.end, category: args.category, merchant: args.merchant,
+    kind: ["spending", "income", "all"].includes(args.kind) ? args.kind : "spending",
+    groupBy: ["category", "merchant", "none"].includes(args.group_by) ? args.group_by : "category",
+    limit: args.limit,
+  });
+}
+
 // A gated tool with its switch off answers as if it weren't there.
 function gated(name, handler) {
   return async (db, ctx, args, now) => {
@@ -263,6 +319,7 @@ export const SERVER_READ_HANDLERS = {
   read_document: readDocument,
   wallet_cards: walletCards,
   health_summary: gated("health_summary", healthSummary),
+  query_transactions: gated("query_transactions", queryTransactions),
   search_mail: gated("search_mail", searchMail),
   read_mail_thread: gated("read_mail_thread", readMailThread),
   web_search: (db, ctx, args) => web(db, args, true),

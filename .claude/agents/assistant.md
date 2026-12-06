@@ -69,7 +69,9 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
   `search_mail` / `read_mail_thread` (the Mail function with the person's sign-in; a
   standing job uses the service key + `x-liv-user`, read-only — see mail.md). **Finance
   (Luke, 2026-12-06): the Finance page's pipeline moves into one shared module the page
-  and the server both use, so Liv's server totals always match the page** — its own PR.
+  and the server both use, so Liv's server totals always match the page** — done:
+  `finance-labeled.js`, server `query_transactions` (ledger mode only; behind the Finance
+  switch; never in the share sheet; `test/finance-labeled-parity.test.js`).
   Documents: `search_documents` (names only — no text in a search, egress) and
   `read_document` (one file, in parts), everyday files in the person's scopes only (never
   the Safe), identifiers masked with `taxes/mask.js`. `wallet_cards` (Household + own).
