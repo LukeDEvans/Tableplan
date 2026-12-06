@@ -112,3 +112,26 @@ describe("spotting newer versions (#23)", () => {
     expect(newerModels([], { haiku: "claude-haiku-5-5" })).toEqual({});
   });
 });
+
+describe("eval fixtures answer for what was asked (first Haiku run, 2026-12-06)", () => {
+  const scripted = (rounds) => { let i = 0; return async () => rounds[i++] || { text: "ok", calls: [] }; };
+  const server = () => "server";
+  it("get_recipe returns the recipe named, not always the same one", async () => {
+    const [turn] = await runEvalTurns({ prompts: ["How long does the pizza take?"], classify: server,
+      callModel: scripted([{ text: "", calls: [{ id: "1", name: "get_recipe", input: { name: "Homemade pizza" } }] }]) });
+    expect(turn.calls[0].name).toBe("get_recipe");
+    expect(EVAL_WORLD.get_recipe({ name: "pizza" })).toMatch(/60 min/);
+    expect(EVAL_WORLD.get_recipe({ name: "Chicken tikka masala" })).toMatch(/Spicy/);
+    expect(EVAL_WORLD.get_recipe({ name: "nothing like it" })).toMatch(/No recipe/);
+  });
+  it("search finds what the words name", () => {
+    expect(EVAL_WORLD.search({ query: "library books" })).toMatch(/Renew library books \[task t1\]/);
+    expect(EVAL_WORLD.search({ query: "zzz" })).toMatch(/nothing matched/);
+  });
+  it("a device tool the app asks about first counts as asking first", async () => {
+    const [turn] = await runEvalTurns({ prompts: ["Make a packing list for Duluth"], classify: () => "device",
+      callModel: scripted([{ text: "", calls: [{ id: "1", name: "generate_packing_list", input: { trip: "Duluth" } }] }]) });
+    expect(turn.calls[0].kind).toBe("confirm");
+    expect(scoreTurn({ any: ["generate_packing_list"], confirm: true }, turn).pass).toBe(true);
+  });
+});
