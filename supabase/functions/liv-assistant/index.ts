@@ -22,6 +22,7 @@
 import {
   routeModel, budgetLevel, budgetNotice, BUDGET, localModel, providerFor, turnCost, emptyUsage,
   createTurn, createSseParser, toolSpecsForRequest, assistantAccess, TONES, DEFAULT_TONE,
+  personShare, personBudget, pinnedModels,
 } from "./gateway.bundle.js";
 
 const ALLOWED_ORIGINS = [
@@ -106,6 +107,28 @@ async function monthSpend(): Promise<number | null> {
   } catch { return null; }
 }
 
+// Decisions #20 and #23: the month's total and this person's spend, the owner's
+// explicit shares, everyone with a household, and the pinned model versions — one
+// RPC. null when the RPC isn't there yet (migration 2026-12-05b), and the caller
+// falls back to the old whole-household check.
+type BudgetState = { total: number; person: number; shares: Record<string, number>; people: string[]; pins: Record<string, string> };
+async function budgetState(userId: string): Promise<BudgetState | null> {
+  try {
+    const r = await fetch(`${env("SUPABASE_URL")}/rest/v1/rpc/assistant_budget_state`, {
+      method: "POST", headers: svcHeaders(), body: JSON.stringify({ p_user: userId }),
+    });
+    if (!r.ok) return null;
+    const v = await r.json();
+    if (!v || typeof v !== "object") return null;
+    return {
+      total: Number(v.total) || 0, person: Number(v.person) || 0,
+      shares: v.shares && typeof v.shares === "object" ? v.shares : {},
+      people: Array.isArray(v.people) ? v.people : [],
+      pins: v.pins && typeof v.pins === "object" ? v.pins : {},
+    };
+  } catch { return null; }
+}
+
 async function logUsage(row: Record<string, unknown>) {
   try {
     await fetch(`${env("SUPABASE_URL")}/rest/v1/assistant_usage`, {
@@ -133,15 +156,26 @@ export async function handle(req: Request): Promise<Response> {
   const tone = typeof body.tone === "string" && body.tone in TONES ? body.tone : DEFAULT_TONE;
   const override = typeof body.model === "string" ? body.model : "";
 
-  const [access, spend, owner] = await Promise.all([
-    loadAccess(userId), monthSpend(), override ? isOwner(userId) : Promise.resolve(false),
-  ]);
-  const level = spend == null ? "ok" : budgetLevel(spend);
+  const [access, bstate, owner] = await Promise.all([loadAccess(userId), budgetState(userId), isOwner(userId)]);
   const local = localModel({ url: env("LIV_LOCAL_MODEL_URL"), model: env("LIV_LOCAL_MODEL") });
-  if (level === "stopped" && !(owner && override === "local" && local)) {
-    return reply(429, { code: "BUDGET", error: budgetNotice("stopped", spend) }, origin);
+  let level: string;
+  let notice: string | null;
+  let models = undefined as unknown;
+  let spend: number | null;
+  if (bstate) {
+    const share = personShare({ userId, shares: bstate.shares, people: bstate.people, total: BUDGET.cap });
+    ({ level, notice } = personBudget({ total: bstate.total, person: bstate.person, share, owner }));
+    models = pinnedModels(bstate.pins);
+    spend = bstate.total;
+  } else {
+    spend = await monthSpend();
+    level = spend == null ? "ok" : budgetLevel(spend);
+    notice = spend == null ? null : budgetNotice(level, spend);
   }
-  const { model, reason } = routeModel({ messages: messages as any[], override, overrideAllowed: owner, level, local });
+  if (level === "stopped" && !(owner && override === "local" && local)) {
+    return reply(429, { code: "BUDGET", error: notice || budgetNotice("stopped", spend) }, origin);
+  }
+  const { model, reason } = routeModel({ messages: messages as any[], override, overrideAllowed: owner, level, local, ...(models ? { models } : {}) } as any);
   const adapter = providerFor(model);
   const tools = toolSpecsForRequest(assistantAccess(access));
   const payload = adapter.request({ model, tools, messages, tone });
@@ -179,7 +213,6 @@ export async function handle(req: Request): Promise<Response> {
       const send = (obj: unknown) => { if (open) { try { controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`)); } catch { open = false; } } };
       const usage = emptyUsage();
       const turn = createTurn(send);
-      const notice = spend == null ? null : budgetNotice(level, spend);
       send({ type: "meta", model: model.id, tier: model.tier, reason });
       if (notice) send({ type: "notice", level, text: notice });
       const feed = createSseParser((ev: unknown) => { for (const e of adapter.events(ev, usage)) turn.push(e); });

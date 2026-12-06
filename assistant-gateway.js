@@ -63,6 +63,49 @@ export function budgetNotice(level, spent, budget = BUDGET) {
   return null;
 }
 
+// ── Per-person shares (decision #20, 2026-12-05) ──────────────────────────────────
+// The $15 is divided per person. A person with an explicit share (set by the owner)
+// gets it; everyone else splits what's left evenly. `people` is everyone with a
+// household (assistant_budget_state). The $10 warning stays on the total and is
+// shown only to the owner; a person who reaches their own share drops to the
+// cheapest model on their own, and the runaway hard stop stays on the total.
+export function personShare({ userId = "", shares = {}, people = [], total = BUDGET.cap } = {}) {
+  const explicit = Object.fromEntries(Object.entries(shares || {}).map(([k, v]) => [k, Math.max(0, Number(v) || 0)]));
+  if (userId in explicit) return round2(explicit[userId]);
+  const everyone = new Set([...(people || []).filter(Boolean), userId].filter(Boolean));
+  const unset = [...everyone].filter((id) => !(id in explicit));
+  const left = Math.max(0, total - Object.values(explicit).reduce((a, b) => a + b, 0));
+  return round2(unset.length ? left / unset.length : 0);
+}
+function round2(n) { return Math.round(n * 100) / 100; }
+
+// → { level, notice } for this person. level is what routing uses ("ok" | "capped"
+// | "stopped"); notice is the line shown in chat (or null).
+export function personBudget({ total = 0, person = 0, share = BUDGET.cap, owner = false, budget = BUDGET } = {}) {
+  const t = Number(total) || 0;
+  const p = Number(person) || 0;
+  if (t >= budget.hardStop) return { level: "stopped", notice: budgetNotice("stopped", t, budget) };
+  if (p >= share) {
+    return { level: "capped", notice: `You've reached your $${share.toFixed(2)} share of Liv's AI budget this month, so she's using her quickest model until the 1st.` };
+  }
+  if (owner && t >= budget.cap) return { level: "ok", notice: `Liv's total AI spend this month is $${t.toFixed(2)}, past the $${budget.cap} budget.` };
+  if (owner && t >= budget.warnAt) return { level: "ok", notice: budgetNotice("warn", t, budget) };
+  return { level: "ok", notice: null };
+}
+
+// ── Pinned model versions (decision #23) ─────────────────────────────────────────
+// assistant_model_pins maps a tier to an exact model id. Unknown tiers and junk ids
+// are ignored, so a bad row can't point the gateway at something odd.
+const MODEL_ID_RE = /^[a-z0-9][a-z0-9._-]{2,80}$/;
+export function pinnedModels(pins = {}, base = MODELS) {
+  const out = {};
+  for (const [tier, m] of Object.entries(base)) {
+    const id = pins?.[tier];
+    out[tier] = typeof id === "string" && MODEL_ID_RE.test(id) ? Object.freeze({ ...m, id }) : m;
+  }
+  return Object.freeze(out);
+}
+
 // ── Routing (decision 8: automatic, with a manual override for the owner) ────────
 // v1 heuristic, to be tuned against the eval set (build step 8): quick actions go
 // to Haiku; planning, writing, comparing, explaining, long asks, or a tool chain
@@ -105,12 +148,12 @@ export function autoTier(messages = []) {
 
 // → { model, reason }. `override` is honoured only when `overrideAllowed`
 // (the app owner); at the cap everything paid drops to Haiku.
-export function routeModel({ messages = [], override = "", overrideAllowed = false, level = "ok", local = null } = {}) {
+export function routeModel({ messages = [], override = "", overrideAllowed = false, level = "ok", local = null, models = MODELS } = {}) {
   const want = overrideAllowed ? String(override || "").toLowerCase() : "";
   if (want === "local" && local) return { model: local, reason: "override" };
-  if (level === "capped") return { model: MODELS.haiku, reason: "budget" };
-  if (want && MODELS[want]) return { model: MODELS[want], reason: "override" };
-  return { model: MODELS[autoTier(messages)], reason: "auto" };
+  if (level === "capped") return { model: models.haiku, reason: "budget" };
+  if (want && models[want]) return { model: models[want], reason: "override" };
+  return { model: models[autoTier(messages)], reason: "auto" };
 }
 
 // ── Cost ───────────────────────────────────────────────────────────────────────
