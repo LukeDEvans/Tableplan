@@ -129,6 +129,14 @@ const CLAUDE_TEXT = sse([
   { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 300 } },
   { type: "message_stop" },
 ]);
+const claudeCall = (name, input, text = "") => sse([
+  { type: "message_start", message: { usage: { input_tokens: 50, output_tokens: 1 } } },
+  ...(text ? [{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }, { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }] : []),
+  { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: `tu_${name}`, name } },
+  { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } },
+  { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 20 } },
+  { type: "message_stop" },
+]);
 const CLAUDE_TOOL = sse([
   { type: "message_start", message: { usage: { input_tokens: 100, output_tokens: 1 } } },
   { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
@@ -183,7 +191,7 @@ describe("streams → the client's events", () => {
 });
 
 // ── The Edge Function end to end ───────────────────────────────────────────────
-let handle, realFetch, env, spend, bstate, owners, usageRows, upstreamCalls, claudeBody, flags;
+let handle, realFetch, env, spend, bstate, owners, claudeQueue, mcpCalls, usageRows, upstreamCalls, claudeBody, flags;
 
 function fakeFetch() {
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
@@ -201,6 +209,16 @@ function fakeFetch() {
     if (u.pathname === "/rest/v1/rpc/assistant_budget_state") return bstate ? json(bstate) : json({ message: "not found" }, 404);
     if (u.pathname === "/rest/v1/rpc/assistant_month_spend") return spend === "fail" ? json({}, 500) : json(spend);
     if (u.pathname === "/rest/v1/assistant_usage") { usageRows.push(JSON.parse(init.body)); return new Response(null, { status: 201 }); }
+    if (u.pathname === "/functions/v1/liv-mcp") {
+      const b = JSON.parse(init.body);
+      mcpCalls.push({ auth, name: b.params.name, args: b.params.arguments });
+      return json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: b.params.name === "add_task" ? 'Added "Call mom". [change aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee]' : "Milk, eggs" }], isError: false } });
+    }
+    if (u.host === "api.anthropic.com" && claudeQueue.length) {
+      const b = JSON.parse(init.body);
+      upstreamCalls.push({ host: "anthropic", body: b, key: init.headers["x-api-key"] });
+      return new Response(claudeQueue.shift(), { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
     if (u.host === "api.anthropic.com") {
       const b = JSON.parse(init.body);
       upstreamCalls.push({ host: "anthropic", body: b, key: init.headers["x-api-key"] });
@@ -235,7 +253,7 @@ beforeAll(async () => {
 afterAll(() => { globalThis.fetch = realFetch; delete globalThis.Deno; });
 beforeEach(() => {
   env = { SUPABASE_URL: URL_BASE, SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "svc", ANTHROPIC_API_KEY: "sk-test" };
-  spend = 1.25; bstate = null; owners = [LUKE]; usageRows = []; upstreamCalls = []; claudeBody = null;
+  spend = 1.25; bstate = null; claudeQueue = []; mcpCalls = []; owners = [LUKE]; usageRows = []; upstreamCalls = []; claudeBody = null;
   flags = { mail: false, finance: false };
   globalThis.fetch = fakeFetch();
 });
@@ -336,6 +354,25 @@ describe("liv-assistant", () => {
     expect((await post({ messages: [user("hi")] })).events[0]).toMatchObject({ model: "claude-haiku-5-6" });
     expect(upstreamCalls[0].body.model).toBe("claude-haiku-5-6");
     expect((await post({ messages: [user("plan my week")] })).events[0]).toMatchObject({ model: "claude-sonnet-5-5" });
+  });
+  it("agent mode: runs liv-mcp tools on the server as the person, then answers", async () => {
+    claudeQueue = [claudeCall("add_task", { title: "Call mom" }), CLAUDE_TEXT];
+    const { events } = await post({ messages: [user("add a task to call mom")], agent: true });
+    expect(events[0]).toMatchObject({ type: "meta", agent: true });
+    expect(mcpCalls).toEqual([{ auth: "Bearer luke", name: "add_task", args: { title: "Call mom" } }]);
+    expect(events.find((e) => e.type === "tool_ran")).toMatchObject({ name: "add_task", change_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" });
+    expect(upstreamCalls[1].body.messages.at(-1).content[0]).toMatchObject({ type: "tool_result", content: 'Added "Call mom".' });
+    expect(upstreamCalls[0].body.tools.map((t) => t.name)).toContain("add_shopping_items");
+    expect(upstreamCalls[0].body.tools.map((t) => t.name)).not.toContain("add_grocery_item");
+    expect(events.at(-1)).toEqual({ type: "done", stop_reason: "end_turn" });
+    expect(usageRows).toHaveLength(2);
+  });
+  it("agent mode: a shared Household change goes back to the app for its OK", async () => {
+    claudeQueue = [claudeCall("add_shopping_items", { items: ["milk"] }, "Adding it.")];
+    const { events } = await post({ messages: [user("add milk")], agent: true });
+    expect(mcpCalls).toEqual([]);
+    expect(events.find((e) => e.type === "tool_calls").calls).toEqual([{ tool_use_id: "tu_add_shopping_items", name: "add_shopping_items", input: { items: ["milk"] }, confirm: true }]);
+    expect(events.at(-1)).toEqual({ type: "done", stop_reason: "tool_use" });
   });
   it("rejects empty or oversized conversations", async () => {
     expect((await post({ messages: [] })).res.status).toBe(400);
