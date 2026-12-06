@@ -267,3 +267,11 @@ default; pass `putFetch` only in tests.
 
 ## Hand-offs from other pages
 - `openSafeWith(files)` (documents/page.js) opens the Safe and, once it's unlocked, adds the files (ui.js `queueAdd`) — used by Taxes to keep an imported past return in the Safe (TAX_DESIGN.md).
+
+## Liv's memory keys (Luke, 2026-12-05)
+- `documents/liv-keys.js` opens Documents' store the way `ui.js unlock()` does (Face ID /
+  passkey lock), reads the **Personal** vault's key ring and returns only Liv's keys,
+  derived one-way per version (`assistant-memory-crypto.js`, like Passwords' logins key);
+  then closes the store. The vault keys never leave it. Keep its database name equal to
+  `DOCUMENTS_DB` (test/documents-liv-keys.test.js) and its open logic in step with `unlock()`.
+- A vault rotation needs nothing extra: older Liv key versions stay derivable from the ring.

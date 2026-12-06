@@ -19,6 +19,7 @@
 // picks its own per request.
 import { CHANGE_SETTING_TOOL } from "./assistant-settings-tool.js";
 import { DEVICE_TOOLS } from "./assistant-device-tools.js";
+import { MEMORY_TOOLS } from "./assistant-memory-tools.js";
 
 export const ASSISTANT_CHAT_MODEL = "claude-sonnet-5-5";
 
@@ -592,6 +593,8 @@ const TOOL_META = {
   // nothing to undo, so it's neither "read" nor "write" (AI_ASSISTANT_DESIGN.md).
   log_improvement: { access: "log" },
   // App control (decision 6) — acts on the device, changes no data.
+  // Memory (step 4): saved in Liv's memory tables, not app state; "Forget that" is undoable only by saying it again.
+  remember: { access: "log" }, forget: { access: "log" },
   open_page: { access: "control" }, playback: { access: "control" }, set_timer: { access: "control" }, set_alarm: { access: "control" },
   // Removals — confirmation-first
   delete_task: { risk: "destructive" },
@@ -604,7 +607,7 @@ const SETTINGS_TOOLS = [CHANGE_SETTING_TOOL];
 // Decision 6: Liv controls the app — pages, playback, timers, alarms (assistant-device-tools.js).
 const APP_CONTROL_TOOLS = DEVICE_TOOLS;
 
-export const ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS, ...SETTINGS_TOOLS, ...APP_CONTROL_TOOLS].map((t) => Object.freeze({
+export const ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS, ...SETTINGS_TOOLS, ...APP_CONTROL_TOOLS, ...MEMORY_TOOLS].map((t) => Object.freeze({
   access: "write",
   risk: "normal",
   gate: null,

@@ -30,6 +30,7 @@ export const ACCOUNT_SCOPED_STORAGE_KEYS = [
   "live_plan_ics_cache",     // subscribed ICS/Amion events cache
   "live_plan_link_status",   // combined calendars: which of a calendar's links answer (device-local)
   "live-chat-history",       // CHAT_STORAGE_KEY — AI chat history
+  "live-chat-history-at",    // when this device's chat last changed (vs the synced, encrypted copy; assistant-memory.js)
   "live_watch_search_scope", // WATCH_SCOPE_KEY — watch search scope
   "live-explore-last-trip",  // last-opened trip id (account-owned)
   "live-explore-places-v1",  // Explore's looked-up trip destinations + home (account-owned)

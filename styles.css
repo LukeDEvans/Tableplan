@@ -28370,3 +28370,13 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .ai-chat-msg.ai-inbox-card.is-needs_you { border-left-color: var(--danger, var(--accent)); }
 .ai-inbox-title { font-weight: 600; }
 .ai-inbox-body { color: var(--muted); font-size: 0.9rem; }
+
+/* Settings › Assistant › Memory (assistant-memory-ui.js) */
+.liv-memory-head { margin: 12px 0 4px; font-size: 0.85rem; color: var(--muted); }
+.liv-memory-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border-subtle, var(--line)); }
+.liv-memory-text { flex: 1 1 auto; }
+.liv-memory-text input { width: 100%; }
+.liv-memory-tag { font-size: 0.72rem; padding: 1px 6px; border-radius: 999px; background: var(--surface-2, var(--surface)); color: var(--muted); border: 1px solid var(--border-subtle, var(--line)); }
+.liv-memory-add { display: flex; gap: 8px; margin-top: 8px; }
+.liv-memory-add input { flex: 1 1 auto; }
+.liv-memory-warning { color: var(--danger, var(--accent)); font-size: 0.85rem; }

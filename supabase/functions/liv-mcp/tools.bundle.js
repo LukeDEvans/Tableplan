@@ -1960,6 +1960,12 @@ var TOOLS = [
     }, additionalProperties: false }
   },
   {
+    name: "household_memory",
+    title: "Household memory",
+    description: "What Liv remembers about the household (shared facts: routines, preferences, who's who). Only the shared Household layer \u2014 each person's own memory is private to their devices.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false }
+  },
+  {
     name: "app_guide",
     title: "Liv's guide to the app",
     description: 'How Liv (the app) works: where pages, buttons and settings are and what they do. Use it for "how do I\u2026" or "where is\u2026" questions about the app before answering.',
@@ -1979,6 +1985,11 @@ var TOOLS = [
   }
 ].map((t) => ({ ...t, annotations: READ_ONLY }));
 var HANDLERS = {
+  async household_memory(db, ctx) {
+    const rows = await db.householdMemory?.(ctx.groupId) || [];
+    if (!rows.length) return "Nothing saved in Household memory yet.";
+    return ["Household memory:", ...rows.map((r) => `  - ${r.text}`)].join("\n");
+  },
   async app_guide(_db, _ctx, args) {
     return guideFor(String(args.topic || "").slice(0, 200));
   },

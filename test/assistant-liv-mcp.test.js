@@ -108,6 +108,9 @@ function install() {
       const kd = u.searchParams.get("kind")?.replace("eq.", "");
       return json(improvements.filter((x) => (!st || x.status === st) && (!kd || x.kind === kd)).sort((a, b) => a.priority - b.priority));
     }
+    if (u.pathname === "/rest/v1/assistant_memory_household") {
+      return json(u.searchParams.get("group_id") === `eq.${G}` ? [{ text: "Dinner is at 6 on weeknights" }] : []);
+    }
     if (u.pathname === "/rest/v1/assistant_inbox") {
       const row = JSON.parse(init.body);
       const i = inbox.findIndex((x) => x.user_id === row.user_id && x.source === row.source && x.ref === row.ref);
@@ -758,6 +761,10 @@ describe("step 3 tools", () => {
     method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${LUKE_JWT}` },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
   })).then((r) => r.json());
+
+  it("household_memory gives Duet the shared layer only (step 4)", async () => {
+    expect((await call("household_memory")).text).toMatch(/Dinner is at 6/);
+  });
 
   it("app_guide answers where things are (#34)", async () => {
     const r = await call("app_guide", { topic: "how do I turn on dark mode" });
