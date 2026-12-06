@@ -142,6 +142,7 @@ import { usableViewportBottom } from './dock-space.js';
 import { installStatusTapScroll } from './status-tap-scroll.js';
 import { installInputClear } from './input-clear.js';
 import { createAssistantConnectorsPanel } from './assistant-connectors-ui.js';
+import { createAssistantSettings, livPrefs } from './assistant-settings-ui.js';
 import { makeReaderOrigin, readerReturnTarget, captureScroll, restoreScroll } from './reader-return.js';
 
 // In the Capacitor native shell the web app is served from capacitor://localhost,
@@ -392,7 +393,7 @@ const STATE_SECTIONS = {
   plan:      ["calendars", "planEvents", "planCalendars", "calendarSources", "planHiddenSources", "planExternalExclusions", "planExternalOverrides", "planMealPlanCalendars", "planSettingStamps"],
   health:    ["familyMembers", "dailyDozenCategories", "dailyDozenEntries", "dailyChecklistEntries", "foodLogEntries", "nutritionIngredientMappings", "checklistTemplates", "personChecklistSettings", "personGoals", "foodHealthVersion"],
   inventory: ["inventoryBoxes", "inventoryItems", "inventoryRoomVisibility"],
-  recreate:  ["sailingLog", "sailingBoats", "pianoSongs", "pianoLog", "languageWords", "languageSessions", "languageCards", "languageUserLessons", "languageUserWords", "languagePrefs", "languageNotes", "recreateHobbies", "walletCardsPersonal", "songMatches", "sportsPrefs", "displayPrefs", "viewDisplayPrefs", "viewLayers", "recreateSettingStamps"],
+  recreate:  ["sailingLog", "sailingBoats", "pianoSongs", "pianoLog", "languageWords", "languageSessions", "languageCards", "languageUserLessons", "languageUserWords", "languagePrefs", "languageNotes", "recreateHobbies", "walletCardsPersonal", "songMatches", "sportsPrefs", "displayPrefs", "viewDisplayPrefs", "viewLayers", "livPrefs", "recreateSettingStamps"],
   // Cadence (piano-score subsystem): canonical metadata syncs here as small
   // id-keyed collections; score BYTES live in the private cadence-blobs bucket,
   // never in these rows (design §3/§13). Bytes cache stays in IndexedDB.
@@ -6062,6 +6063,9 @@ function defaultState() {
     // Which other views' calendars the Personal calendar shows (views.js layers):
     // { household: bool, business: bool }. Off until the person turns one on.
     viewLayers: {},
+    // Liv, per person (assistant-settings-ui.js): { tone, model }. model is the
+    // app owner's manual override; the server re-checks who may use it.
+    livPrefs: {},
     pianoSongs: [],
     // Cadence canonical metadata (bytes live in the cadence-blobs bucket).
     cadenceWorks: [],
@@ -6258,6 +6262,7 @@ function normalizeState(parsed) {
     displayPrefs: cleanDisplayPrefs(parsed?.displayPrefs),
     viewDisplayPrefs: cleanViewDisplayPrefs(parsed?.viewDisplayPrefs, { modes: ["light", "dark", "auto"], themes: THEME_CHOICES }),
     viewLayers: { household: parsed?.viewLayers?.household === true, business: parsed?.viewLayers?.business === true },
+    livPrefs: livPrefs({ livPrefs: parsed?.livPrefs }),
     pianoSongs: normalizePianoSongs(parsed?.pianoSongs),
     // Cadence records are re-normalized by the music/* domain factories when the
     // subsystem loads; here we only guard the container shape (keep it dumb/sync).
@@ -8082,6 +8087,7 @@ function mergeStates(newer, older, { ownerOf = tombstoneOwner } = {}) {
   merged.displayPrefs = { ...(older.displayPrefs || {}), ...(newer.displayPrefs || {}) }; // each field then goes by its own stamp
   merged.viewDisplayPrefs = { ...(older.viewDisplayPrefs || {}), ...(newer.viewDisplayPrefs || {}) }; // each view then goes by its own stamp
   merged.viewLayers = { ...(older.viewLayers || {}), ...(newer.viewLayers || {}) }; // each layer switch then goes by its own stamp
+  merged.livPrefs = { ...(older.livPrefs || {}), ...(newer.livPrefs || {}) }; // each field then goes by its own stamp
   // Dutch practice: counters only grow, so each field keeps the larger value (a
   // stale copy can never lower progress); sessions union by id, newest 50 kept.
   merged.languageWords = mergeWordStats(newer.languageWords, older.languageWords);
@@ -21206,6 +21212,20 @@ const assistantConnectorsPanel = createAssistantConnectorsPanel({
   stillShowing: () => contextSettingsKind === "assistant-keys" && elements.contextSettingsDialog?.open,
 });
 
+// Settings › Assistant › Liv: tone, the owner's model override, budget shares and
+// model versions (assistant-settings-ui.js; AI_ASSISTANT_DESIGN.md #17, #8, #20, #23).
+// Later steps add sections here (Memory, Jobs, Activity): (hostEl) => void.
+const livSettingsExtras = [];
+const livSettings = createAssistantSettings({
+  state: new Proxy({}, { get: (_t, k) => state[k], set: (_t, k, v) => { state[k] = v; return true; } }),
+  persist: () => persist(),
+  isAppOwner: () => isAppOwner(),
+  supabaseBaseUrl: () => supabaseBaseUrl(),
+  supabaseHeaders: () => supabaseHeaders(),
+  escapeHtml: (v) => escapeHtml(v),
+  infoHeading: (o) => infoHeading(o),
+});
+
 // The (i) info button — the app-wide way to show a description (Luke,
 // 2026-11-29: "make these i buttons the standard app wide"). A section title,
 // row label or window title gets a small (i); tapping it opens the write-up in
@@ -21799,6 +21819,7 @@ function renderContextSettingsDialog(kind) {
     const suggestionsOn = state.aiSettings?.assistantSuggestionsEnabled !== false;
     const mailAccessOn = state.mailAiSettings?.assistantMailRead === true;
     elements.contextSettingsBody.innerHTML = `
+      <div id="livSettingsHost"></div>
       <div class="ai-settings-section">
         <div class="ai-settings-row">
           <div>
@@ -21828,6 +21849,7 @@ function renderContextSettingsDialog(kind) {
         <div id="livImproveList" class="liv-improve-list"><p class="muted-label">Loading…</p></div>
       </div>` : ""}
     `;
+    livSettings.render(document.getElementById("livSettingsHost"), livSettingsExtras);
     if (isAppOwner()) loadImprovementLog();
     document.getElementById("assistantSuggestionsToggle")?.addEventListener("change", (e) => {
       if (!state.aiSettings) state.aiSettings = {};
@@ -46170,7 +46192,7 @@ async function sendChatMessage(text) {
 let chatNoticeShown = null;
 async function fetchAssistantTurn(messages, signal) {
   const token = authSession?.access_token || "";
-  const body = JSON.stringify({ messages });
+  const body = JSON.stringify({ messages, ...livSettings.requestPrefs() });
   try {
     const res = await fetch(`${supabaseBaseUrl()}/functions/v1/liv-assistant`, {
       method: "POST",

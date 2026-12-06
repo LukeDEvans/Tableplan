@@ -28355,3 +28355,12 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 
 /* Taxes: "This year" checklist */
 .tax-events { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 12px; margin: 6px 0; }
+
+/* Settings › Assistant › Liv (assistant-settings-ui.js) */
+.liv-settings .ai-settings-row select { min-width: 9.5rem; }
+.liv-budget-row, .liv-pin-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border-subtle, var(--line)); flex-wrap: wrap; }
+.liv-budget-name { flex: 1 1 auto; font-weight: 600; }
+.liv-budget-spent { color: var(--muted); font-size: 0.85rem; }
+.liv-budget-input { width: 5.5rem; }
+.liv-budget-error { color: var(--danger, var(--accent)); font-size: 0.82rem; margin: 6px 0 0; }
+.liv-pin-model { flex: 1 1 auto; font-family: var(--mono, ui-monospace, monospace); font-size: 0.85rem; }

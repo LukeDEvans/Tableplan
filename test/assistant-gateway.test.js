@@ -55,6 +55,24 @@ describe("routing", () => {
   });
 });
 
+describe("per-person shares (decision #20)", () => {
+  it("splits evenly, honours explicit shares, and splits what's left", async () => {
+    const { personShare } = await import("../assistant-gateway.js");
+    expect(personShare({ userId: "a", people: ["a", "b", "c"] })).toBe(5);
+    expect(personShare({ userId: "a", people: ["a", "b"], shares: { a: 10 } })).toBe(10);
+    expect(personShare({ userId: "b", people: ["a", "b", "c"], shares: { a: 9 } })).toBe(3);
+    expect(personShare({ userId: "new", people: [] })).toBe(15);
+    expect(personShare({ userId: "b", people: ["a", "b"], shares: { a: 20 } })).toBe(0);
+  });
+  it("caps a person at their share and keeps the runaway stop on the total", async () => {
+    const { personBudget } = await import("../assistant-gateway.js");
+    expect(personBudget({ total: 4, person: 5, share: 5 }).level).toBe("capped");
+    expect(personBudget({ total: 31, person: 0, share: 5 }).level).toBe("stopped");
+    expect(personBudget({ total: 12, person: 1, share: 5 })).toEqual({ level: "ok", notice: null });
+    expect(personBudget({ total: 12, person: 1, share: 5, owner: true }).notice).toMatch(/Heads up/);
+  });
+});
+
 describe("budget and cost", () => {
   it("levels: ok < $10 ≤ warn < $15 ≤ capped < $30 ≤ stopped", () => {
     expect(budgetLevel(0)).toBe("ok");
@@ -165,7 +183,7 @@ describe("streams → the client's events", () => {
 });
 
 // ── The Edge Function end to end ───────────────────────────────────────────────
-let handle, realFetch, env, spend, owners, usageRows, upstreamCalls, claudeBody, flags;
+let handle, realFetch, env, spend, bstate, owners, usageRows, upstreamCalls, claudeBody, flags;
 
 function fakeFetch() {
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
@@ -180,6 +198,7 @@ function fakeFetch() {
     if (u.pathname === "/rest/v1/live_group_members") return json([{ group_id: G }]);
     if (u.pathname === "/rest/v1/tableplan_states") return json([flags]);
     if (u.pathname === "/rest/v1/live_app_owners") return json(owners.includes(u.searchParams.get("user_id").replace("eq.", "")) ? [{ user_id: LUKE }] : []);
+    if (u.pathname === "/rest/v1/rpc/assistant_budget_state") return bstate ? json(bstate) : json({ message: "not found" }, 404);
     if (u.pathname === "/rest/v1/rpc/assistant_month_spend") return spend === "fail" ? json({}, 500) : json(spend);
     if (u.pathname === "/rest/v1/assistant_usage") { usageRows.push(JSON.parse(init.body)); return new Response(null, { status: 201 }); }
     if (u.host === "api.anthropic.com") {
@@ -216,7 +235,7 @@ beforeAll(async () => {
 afterAll(() => { globalThis.fetch = realFetch; delete globalThis.Deno; });
 beforeEach(() => {
   env = { SUPABASE_URL: URL_BASE, SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "svc", ANTHROPIC_API_KEY: "sk-test" };
-  spend = 1.25; owners = [LUKE]; usageRows = []; upstreamCalls = []; claudeBody = null;
+  spend = 1.25; bstate = null; owners = [LUKE]; usageRows = []; upstreamCalls = []; claudeBody = null;
   flags = { mail: false, finance: false };
   globalThis.fetch = fakeFetch();
 });
@@ -299,6 +318,24 @@ describe("liv-assistant", () => {
     expect(events[0]).toMatchObject({ tier: "local", model: "qwen3-32b" });
     expect(events.find((e) => e.type === "tool_calls").calls[0].input).toEqual({ item: "milk" });
     expect(usageRows[0]).toMatchObject({ provider: "openai", cost_usd: 0, input_tokens: 900 });
+  });
+  it("per-person shares: a person past their share drops to Haiku alone; the owner gets the total warning", async () => {
+    bstate = { total: 11, person: 8, shares: {}, people: [LUKE, MJ], pins: {} };
+    let r = await post({ messages: [user("plan my week")] }, { token: "mj" });
+    expect(r.events[0]).toMatchObject({ tier: "haiku", reason: "budget" });
+    expect(r.events[1].text).toMatch(/\$7\.50 share/);
+    bstate = { total: 11, person: 3, shares: {}, people: [LUKE, MJ], pins: {} };
+    r = await post({ messages: [user("plan my week")] });
+    expect(r.events[0].tier).toBe("sonnet");
+    expect(r.events[1].text).toMatch(/\$11\.00 of this month's \$15/);
+    r = await post({ messages: [user("plan my week")] }, { token: "mj" });
+    expect(r.events.some((e) => e.type === "notice")).toBe(false);
+  });
+  it("uses the pinned model versions", async () => {
+    bstate = { total: 0, person: 0, shares: {}, people: [LUKE], pins: { haiku: "claude-haiku-5-6", sonnet: "bad id!" } };
+    expect((await post({ messages: [user("hi")] })).events[0]).toMatchObject({ model: "claude-haiku-5-6" });
+    expect(upstreamCalls[0].body.model).toBe("claude-haiku-5-6");
+    expect((await post({ messages: [user("plan my week")] })).events[0]).toMatchObject({ model: "claude-sonnet-5-5" });
   });
   it("rejects empty or oversized conversations", async () => {
     expect((await post({ messages: [] })).res.status).toBe(400);

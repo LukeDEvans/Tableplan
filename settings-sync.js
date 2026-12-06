@@ -69,6 +69,7 @@ export const TRACKED_SETTINGS = Object.freeze({
     viewDisplayPrefs: "fields", // household · business — each view's { mode, theme } (views.js)
     viewLayers: "fields", // household · business — layers on the Personal calendar (views.js)
     languagePrefs: "fields", // newPerDay · showStarter · autoPlay · speechRate (language-progress.js)
+    livPrefs: "fields", // tone · model (assistant-settings-ui.js) — per person
   }),
   plan: Object.freeze({
     planMealPlanCalendars: "fields", // { calendarId: on } — "Show on Meal Plan" per calendar

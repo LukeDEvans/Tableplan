@@ -25,6 +25,37 @@ function budgetNotice(level, spent, budget = BUDGET) {
   if (level === "stopped") return `Liv's AI budget is used up for this month (${amt}). She'll be back on the 1st.`;
   return null;
 }
+function personShare({ userId = "", shares = {}, people = [], total = BUDGET.cap } = {}) {
+  const explicit = Object.fromEntries(Object.entries(shares || {}).map(([k, v]) => [k, Math.max(0, Number(v) || 0)]));
+  if (userId in explicit) return round2(explicit[userId]);
+  const everyone = new Set([...(people || []).filter(Boolean), userId].filter(Boolean));
+  const unset = [...everyone].filter((id) => !(id in explicit));
+  const left = Math.max(0, total - Object.values(explicit).reduce((a, b) => a + b, 0));
+  return round2(unset.length ? left / unset.length : 0);
+}
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+function personBudget({ total = 0, person = 0, share = BUDGET.cap, owner = false, budget = BUDGET } = {}) {
+  const t = Number(total) || 0;
+  const p = Number(person) || 0;
+  if (t >= budget.hardStop) return { level: "stopped", notice: budgetNotice("stopped", t, budget) };
+  if (p >= share) {
+    return { level: "capped", notice: `You've reached your $${share.toFixed(2)} share of Liv's AI budget this month, so she's using her quickest model until the 1st.` };
+  }
+  if (owner && t >= budget.cap) return { level: "ok", notice: `Liv's total AI spend this month is $${t.toFixed(2)}, past the $${budget.cap} budget.` };
+  if (owner && t >= budget.warnAt) return { level: "ok", notice: budgetNotice("warn", t, budget) };
+  return { level: "ok", notice: null };
+}
+var MODEL_ID_RE = /^[a-z0-9][a-z0-9._-]{2,80}$/;
+function pinnedModels(pins = {}, base = MODELS) {
+  const out = {};
+  for (const [tier, m] of Object.entries(base)) {
+    const id = pins?.[tier];
+    out[tier] = typeof id === "string" && MODEL_ID_RE.test(id) ? Object.freeze({ ...m, id }) : m;
+  }
+  return Object.freeze(out);
+}
 var HARDER = /\b(plan|planning|organi[sz]e|compare|comparison|figure out|work out|summari[sz]e|summary|explain|why|draft|write|rewrite|analy[sz]e|budget|itinerary|recommend|suggest|which (?:one|should)|pros and cons|step by step|around (?:my|our|her|his|mj)|for the week|next week)\b/i;
 function lastUserText(messages = []) {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -53,12 +84,12 @@ function autoTier(messages = []) {
   if (toolRoundsSinceUser(messages) >= 2) return "sonnet";
   return "haiku";
 }
-function routeModel({ messages = [], override = "", overrideAllowed = false, level = "ok", local = null } = {}) {
+function routeModel({ messages = [], override = "", overrideAllowed = false, level = "ok", local = null, models = MODELS } = {}) {
   const want = overrideAllowed ? String(override || "").toLowerCase() : "";
   if (want === "local" && local) return { model: local, reason: "override" };
-  if (level === "capped") return { model: MODELS.haiku, reason: "budget" };
-  if (want && MODELS[want]) return { model: MODELS[want], reason: "override" };
-  return { model: MODELS[autoTier(messages)], reason: "auto" };
+  if (level === "capped") return { model: models.haiku, reason: "budget" };
+  if (want && models[want]) return { model: models[want], reason: "override" };
+  return { model: models[autoTier(messages)], reason: "auto" };
 }
 function emptyUsage() {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -873,6 +904,9 @@ export {
   openaiEvents,
   openaiMessages,
   openaiRequest,
+  personBudget,
+  personShare,
+  pinnedModels,
   providerFor,
   routeModel,
   toneText,
