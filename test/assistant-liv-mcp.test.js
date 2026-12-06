@@ -861,6 +861,13 @@ describe("step 3 tools", () => {
     expect((await asMj("delete_job", { job_id: id })).result.content[0].text).toMatch(/No job/);
     expect((await asLiv("delete_job", { job_id: id })).result.content[0].text).toMatch(/Deleted the job "Friday shop list"/);
     expect(jobs).toHaveLength(0);
+    // A job that watches a calendar: the calendar has to be a subscribed one in that view.
+    db[`${G}:plan`] = { planCalendars: [{ id: "c1", name: "MJ Work", url: "https://amion.example/x.ics" }, { id: "c2", name: "Chores" }] };
+    r = await asLiv("create_job", { title: "Dinner check", instruction: "Check planned dinners against her shifts.", calendar: "mj work" });
+    expect(r.result.content[0].text).toMatch(/runs when MJ Work changes/);
+    expect(jobs.at(-1)).toMatchObject({ kind: "event", schedule: { watch: "calendar", calendar: "MJ Work", view: "household" } });
+    expect((await asLiv("create_job", { title: "Chore check", instruction: "Check the chores list.", calendar: "Chores" })).result.content[0].text).toMatch(/isn't a subscribed calendar/);
+    expect((await asLiv("create_job", { title: "X check", instruction: "Check something.", calendar: "Nope" })).result.content[0].text).toMatch(/no calendar called "Nope".*MJ Work/);
     // Duet's key doesn't get them.
     const viaKey = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_jobs", arguments: {} } })).json();
     expect(viaKey.error?.message).toMatch(/Unknown tool/);

@@ -9,4 +9,5 @@ export { agentToolSpecs, classifyTool, LIV_APP_KEY_ID, SERVER_TOOL_NAMES } from 
 // #29: recording a turn so it can finish while the app is away.
 export { createAwayRecorder, awayStatus, awayTitle } from "../../../assistant-away.js";
 // #28: standing jobs.
-export { jobPrompt, nextRunAt } from "../../../assistant-jobs.js";
+export { jobPrompt, nextRunAt, eventJobPrompt, calendarSnapshot, diffSnapshots, diffEmpty, diffText, dateIn, EVENT_CHECK_MS } from "../../../assistant-jobs.js";
+export { parsePlanIcs } from "../../../calendar/ics.mjs";

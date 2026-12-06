@@ -731,6 +731,12 @@ function normalizeJob(input = {}) {
   if (title.length < 2) return { error: "Give the job a short name." };
   const instruction = String(input.instruction ?? "").trim().slice(0, JOB_LIMITS.instruction);
   if (instruction.length < 5) return { error: "Say what the job should do." };
+  const watchName = clean(input.calendar ?? (input.schedule?.watch === "calendar" ? input.schedule.calendar : ""), 80);
+  if (watchName) {
+    const view = ["personal", "household", "business"].includes(input.view ?? input.schedule?.view) ? input.view ?? input.schedule.view : "household";
+    const tz2 = validTimeZone(input.tz) ? String(input.tz) : DEFAULT_TZ;
+    return { job: { title, instruction, kind: "event", schedule: { watch: "calendar", calendar: watchName, view }, tz: tz2 } };
+  }
   const schedule = normalizeSchedule(input.schedule || input);
   if (schedule.error) return { error: schedule.error };
   const tz = validTimeZone(input.tz) ? String(input.tz) : DEFAULT_TZ;
@@ -769,6 +775,7 @@ function nextRunAt(schedule, tz = DEFAULT_TZ, fromMs = Date.now()) {
   return null;
 }
 function scheduleText(schedule) {
+  if (schedule?.watch === "calendar") return `When ${schedule.calendar || "a calendar"} changes`;
   const days = parseDays(schedule?.days) || [];
   const time = parseTime(schedule?.time);
   const key = days.join(",");
@@ -777,6 +784,7 @@ function scheduleText(schedule) {
   const [h, m] = time.split(":").map(Number);
   return `${when} at ${(h + 11) % 12 + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
+var EVENT_CHECK_MS = 2 * 3600 * 1e3;
 var JOB_STATUS_WORDS = Object.freeze({ done: "Done", needs_you: "Waiting for your OK", failed: "Didn't finish", skipped: "Skipped" });
 
 // grocery-list-stamps.js
@@ -1539,9 +1547,11 @@ var WRITE_TOOLS = [
   {
     name: "create_job",
     title: "Set up a standing job",
-    description: `Set up a standing job (decision #28): something Liv does on a schedule \u2014 e.g. "Fridays at noon, build the shop list from next week's meal plan". It runs on the server while the person may be away; anything that needs their OK waits for them as an Approve card. Write the instruction as the full task in their words. The person approves it first.`,
+    description: `Set up a standing job (decision #28): something Liv does on a schedule \u2014 e.g. "Fridays at noon, build the shop list from next week's meal plan" (days + time) \u2014 or whenever a calendar changes \u2014 e.g. "when MJ Work changes, check planned dinners" (calendar, instead of days and time; checked every 2 hours, runs only on a change, and is told what changed). It runs on the server while the person may be away; anything that needs their OK waits for them as an Approve card. Write the instruction as the full task in their words. The person approves it first.`,
     annotations: WRITE,
-    inputSchema: { type: "object", additionalProperties: false, required: ["title", "instruction", "days", "time"], properties: {
+    inputSchema: { type: "object", additionalProperties: false, required: ["title", "instruction"], properties: {
+      calendar: { type: "string", description: `For a job that runs when a calendar changes: the calendar's name, e.g. "MJ Work".` },
+      view: { type: "string", enum: ["household", "personal", "business"], description: "Which view's calendar list it's in (default household)." },
       title: { type: "string", description: 'A short name, e.g. "Friday shop list".' },
       instruction: { type: "string", description: "What to do each time, in full." },
       days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] }, description: "Days it runs." },
@@ -1713,6 +1723,18 @@ async function createJob(db, ctx, args, env) {
   const { job, error } = normalizeJob({ ...args, tz: ctx.tz });
   if (error) return error;
   if (await db.countJobs(ctx.userId) >= JOB_LIMITS.perPerson) return `You already have ${JOB_LIMITS.perPerson} standing jobs \u2014 delete or change one first.`;
+  if (job.kind === "event") {
+    const rowId = rowIdForScope({ stateId: ctx.groupId, userId: ctx.userId, businessId: ctx.spaceId }, "plan", job.schedule.view);
+    const cals = rowId ? (await db.row(rowId, ["planCalendars"]))?.planCalendars : null;
+    const cal = (Array.isArray(cals) ? cals : []).find((c) => String(c?.name || "").trim().toLowerCase() === job.schedule.calendar.toLowerCase());
+    const names = (Array.isArray(cals) ? cals : []).filter((c) => c?.url).map((c) => c.name).join(", ");
+    if (!cal) return `There's no calendar called "${job.schedule.calendar}" in ${job.schedule.view}${names ? ` (subscribed calendars there: ${names})` : ""}.`;
+    if (!cal.url) return `"${cal.name}" isn't a subscribed calendar, so there's nothing to watch \u2014 only calendars with outside links can start a job.`;
+    job.schedule.calendar = cal.name;
+    const row2 = await db.insertJob({ ...job, user_id: ctx.userId, next_run_at: env.now.toISOString() });
+    if (!row2) return "Couldn't set up the job.";
+    return `Set up "${job.title}" \u2014 runs when ${cal.name} changes (checked every 2 hours; the first look just takes note). It's under Settings \u203A Assistant \u203A Jobs to pause, edit or delete.`;
+  }
   const next = nextRunAt(job.schedule, job.tz, env.now.getTime());
   const row = await db.insertJob({ ...job, user_id: ctx.userId, next_run_at: next ? new Date(next).toISOString() : null });
   if (!row) return "Couldn't set up the job.";
@@ -1722,7 +1744,7 @@ async function listJobs(db, ctx) {
   const rows = await db.jobsFor(ctx.userId) || [];
   if (!rows.length) return "No standing jobs.";
   return rows.map((j) => {
-    const next = j.paused ? "paused" : `next ${whenText(Date.parse(j.next_run_at), j.tz)}`;
+    const next = j.paused ? "paused" : j.schedule?.watch === "calendar" ? "watching" : `next ${whenText(Date.parse(j.next_run_at), j.tz)}`;
     const last = j.last_status ? `; last run: ${JOB_STATUS_WORDS[j.last_status] || j.last_status}` : "";
     return `- ${j.title} [${j.id}] \u2014 ${scheduleText(j.schedule)} (${next}${last}): ${String(j.instruction).slice(0, 160)}`;
   }).join("\n");
@@ -1732,17 +1754,17 @@ async function updateJob(db, ctx, args, env) {
   if (!JOB_ID_RE.test(id)) return "That isn't a job id (see list_jobs).";
   const cur = await db.job(id, ctx.userId);
   if (!cur) return "No job with that id.";
-  const schedule = {
+  const schedule = cur.schedule?.watch === "calendar" ? { schedule: cur.schedule } : {
     days: args.days !== void 0 ? args.days : cur.schedule?.days,
     time: args.time !== void 0 ? args.time : cur.schedule?.time
   };
   const { job, error } = normalizeJob({ title: args.title ?? cur.title, instruction: args.instruction ?? cur.instruction, ...schedule, tz: cur.tz });
   if (error) return error;
   const paused = typeof args.paused === "boolean" ? args.paused : cur.paused;
-  const next = paused ? null : nextRunAt(job.schedule, job.tz, env.now.getTime());
+  const next = paused ? null : job.kind === "event" ? env.now.getTime() : nextRunAt(job.schedule, job.tz, env.now.getTime());
   const row = await db.patchJob(id, ctx.userId, { title: job.title, instruction: job.instruction, schedule: job.schedule, paused, next_run_at: next ? new Date(next).toISOString() : null, updated_at: env.now.toISOString() });
   if (!row) return "Couldn't change the job.";
-  return paused ? `Paused "${job.title}".` : `"${job.title}" \u2014 ${scheduleText(job.schedule)}. Next run: ${whenText(next, job.tz)}.`;
+  return paused ? `Paused "${job.title}".` : job.kind === "event" ? `"${job.title}" \u2014 ${scheduleText(job.schedule)}.` : `"${job.title}" \u2014 ${scheduleText(job.schedule)}. Next run: ${whenText(next, job.tz)}.`;
 }
 async function deleteJob(db, ctx, args) {
   const id = String(args.job_id || "");

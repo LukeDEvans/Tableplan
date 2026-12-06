@@ -23,11 +23,15 @@ function whenText(iso, tz) {
 // The patch for an edit or a pause/resume; next_run_at worked out here (the server
 // works it out again after every run).
 export function jobPatch(job, changes = {}, nowMs = Date.now()) {
-  const merged = { title: changes.title ?? job.title, instruction: changes.instruction ?? job.instruction, days: changes.days ?? job.schedule?.days, time: changes.time ?? job.schedule?.time, tz: job.tz };
+  const watching = job.schedule?.watch === "calendar";
+  const merged = watching
+    ? { title: changes.title ?? job.title, instruction: changes.instruction ?? job.instruction, schedule: job.schedule, tz: job.tz }
+    : { title: changes.title ?? job.title, instruction: changes.instruction ?? job.instruction, days: changes.days ?? job.schedule?.days, time: changes.time ?? job.schedule?.time, tz: job.tz };
   const { job: clean, error } = normalizeJob(merged);
   if (error) return { error };
   const paused = typeof changes.paused === "boolean" ? changes.paused : Boolean(job.paused);
-  const next = paused ? null : nextRunAt(clean.schedule, clean.tz, nowMs);
+  // A watching job looks again soon after it's resumed.
+  const next = paused ? null : watching ? (job.paused ? nowMs : Date.parse(job.next_run_at || "") || nowMs) : nextRunAt(clean.schedule, clean.tz, nowMs);
   return { patch: { title: clean.title, instruction: clean.instruction, schedule: clean.schedule, paused, next_run_at: next ? new Date(next).toISOString() : null, updated_at: new Date(nowMs).toISOString() } };
 }
 
@@ -42,13 +46,13 @@ export function renderJobsSection(host, { load, save, remove, escapeHtml, infoHe
 
   function row(j) {
     const status = j.last_status ? `${JOB_STATUS_WORDS[j.last_status] || j.last_status}${j.last_run_at ? ` · ${whenText(j.last_run_at, j.tz)}` : ""}` : "Hasn't run yet";
-    const next = j.paused ? "Paused" : j.next_run_at ? `Next: ${whenText(j.next_run_at, j.tz)}` : "Not scheduled";
+    const next = j.paused ? "Paused" : j.schedule?.watch === "calendar" ? "Watching" : j.next_run_at ? `Next: ${whenText(j.next_run_at, j.tz)}` : "Not scheduled";
     if (editing === j.id) {
       return `<div class="liv-job-row is-editing" data-id="${escapeHtml(j.id)}">
         <label class="liv-job-field">Name <input type="text" class="liv-job-title" maxlength="${JOB_LIMITS.title}" value="${escapeHtml(j.title)}"></label>
         <label class="liv-job-field">What to do <textarea class="liv-job-instruction" rows="3" maxlength="${JOB_LIMITS.instruction}">${escapeHtml(j.instruction)}</textarea></label>
-        <div class="liv-job-days" role="group" aria-label="Days">${DAY_KEYS.map((k, i) => `<button type="button" class="liv-job-day${(j.schedule?.days || []).includes(i) ? " is-on" : ""}" data-day="${i}" aria-pressed="${(j.schedule?.days || []).includes(i)}" aria-label="${DAY_LONG[i]}">${DAY_SHORT[i]}</button>`).join("")}</div>
-        <label class="liv-job-field liv-job-time-field">Time <input type="time" class="liv-job-time" value="${escapeHtml(j.schedule?.time || "12:00")}"></label>
+        ${j.schedule?.watch === "calendar" ? `<p class="muted-label">${escapeHtml(scheduleText(j.schedule))} — checked every 2 hours.</p>` : `<div class="liv-job-days" role="group" aria-label="Days">${DAY_KEYS.map((k, i) => `<button type="button" class="liv-job-day${(j.schedule?.days || []).includes(i) ? " is-on" : ""}" data-day="${i}" aria-pressed="${(j.schedule?.days || []).includes(i)}" aria-label="${DAY_LONG[i]}">${DAY_SHORT[i]}</button>`).join("")}</div>
+        <label class="liv-job-field liv-job-time-field">Time <input type="time" class="liv-job-time" value="${escapeHtml(j.schedule?.time || "12:00")}"></label>`}
         <p class="liv-job-error muted-label" hidden></p>
         <div class="liv-job-actions"><button type="button" class="primary-btn liv-job-save">Save</button><button type="button" class="secondary-btn liv-job-cancel">Cancel</button></div>
       </div>`;
@@ -103,8 +107,10 @@ export function renderJobsSection(host, { load, save, remove, escapeHtml, infoHe
       changes = {
         title: rowEl.querySelector(".liv-job-title").value,
         instruction: rowEl.querySelector(".liv-job-instruction").value,
-        days: [...rowEl.querySelectorAll(".liv-job-day.is-on")].map((b) => Number(b.dataset.day)),
-        time: rowEl.querySelector(".liv-job-time").value,
+        ...(job.schedule?.watch === "calendar" ? {} : {
+          days: [...rowEl.querySelectorAll(".liv-job-day.is-on")].map((b) => Number(b.dataset.day)),
+          time: rowEl.querySelector(".liv-job-time").value,
+        }),
       };
     }
     if (!changes) return;
