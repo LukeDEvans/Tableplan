@@ -148,6 +148,7 @@ import { resolveSettingChange } from './assistant-settings-tool.js';
 import { inboxQuery, cardHeading, cardNote } from './assistant-inbox.js';
 import { PAGES, parseQuickCommand } from './assistant-device-tools.js';
 import { recallBlock } from './assistant-memory-tools.js';
+import { openItemKey, openItemAllowed, openItemBlock, chipLabel, withContext, visibleText, pruneContextBlocks } from './assistant-open-item.js';
 import { startTimer as clockStartTimer } from './clock-model.js';
 import { toolRanLine, isServerReadTool, confirmQuestion } from './assistant-tool-layer.js';
 import { makeReaderOrigin, readerReturnTarget, captureScroll, restoreScroll } from './reader-return.js';
@@ -31826,6 +31827,9 @@ function openPlanEventDialog(date, eventId, prefill) {
   renderPlanEventAttachment();
   renderPlanEventCalPicker(selectedCalId);
   updatePlanConflictCue();
+  // Liv sees the open event (#24), and the one just closed.
+  elements.planEventDialog.dataset.eventId = existing?.id || "";
+  elements.planEventDialog.dataset.occurrence = editingPlanEventOccurrenceDate || "";
   elements.planEventDialog.showModal();
   autosizePlanEventNotes();
 }
@@ -46027,6 +46031,7 @@ function openAiPanel(autoListen = false, { focus = true } = {}) {
   renderAssistantSuggestions();
   showAssistantInbox().catch(() => {}); // Duet's status cards (#30): once per opening, never polled
   prepareLivMemory().catch((e) => console.error("[liv memory]", e)); // Face ID once per app session
+  refreshChatOpenItem(); // the open page's item as a chip (#24)
   refreshStaleIcsForAssistant().catch(() => {}); // bounded: ≤ once/hour, only stale feeds
   requestAnimationFrame(() => panel.classList.add("is-open"));
   if (autoListen) {
@@ -46057,7 +46062,7 @@ async function prepareLivMemory() {
       container.innerHTML = "";
       for (const m of chatMessages) {
         if (typeof m.content !== "string") continue;
-        appendChatBubble(m.role, m.role === "user" && m.content.startsWith("CURRENT CONTEXT:") ? (m.content.split("\n\n---\n\n")[1] || m.content) : m.content);
+        appendChatBubble(m.role, m.role === "user" ? visibleText(m.content) : m.content);
       }
     }
     chatContextSent = false; // a fresh snapshot for this device
@@ -46313,9 +46318,7 @@ function loadChatHistory() {
     stored.forEach((m) => {
       if (typeof m.content !== "string") return;
       // Display user messages as-is; strip the CURRENT CONTEXT preamble for display
-      const displayText = m.role === "user" && m.content.startsWith("CURRENT CONTEXT:")
-        ? (m.content.split("\n\n---\n\n")[1] || m.content)
-        : m.content;
+      const displayText = m.role === "user" ? visibleText(m.content) : m.content;
       appendChatBubble(m.role, displayText);
     });
     container.scrollTop = container.scrollHeight;
@@ -46354,15 +46357,19 @@ async function sendChatMessage(text) {
 
   const section = location.hash.replace("#", "") || "home";
   let userContent = text;
-  // Re-send the snapshot on a new page, and at least every 30 min so a long-open
-  // conversation doesn't reason from stale facts (tools the assistant just ran
-  // are reflected in their own results in between).
+  // Step 5: what's on screen (#24) goes with any message once it changes; the full
+  // snapshot is re-sent on a new page and at least every 30 min so a long-open
+  // conversation doesn't reason from stale facts. Only the newest of each travels
+  // with a request (pruneContextBlocks).
+  const itemBlock = openItemForMessage();
   if (!chatContextSent || section !== chatLastSection || Date.now() - chatContextSentAt > 30 * 60 * 1000) {
     const ctx = buildChatContext(section);
-    if (ctx) userContent = `CURRENT CONTEXT:\n${ctx}\n\n---\n\n${text}`;
+    userContent = withContext(text, [ctx, itemBlock]);
     chatContextSent = true;
     chatContextSentAt = Date.now();
     chatLastSection = section;
+  } else if (itemBlock) {
+    userContent = withContext(text, [itemBlock], { full: false });
   }
 
   chatMessages.push({ role: "user", content: userContent });
@@ -46386,7 +46393,7 @@ async function fetchAssistantTurn(messages, signal) {
   const token = authSession?.access_token || "";
   // Agent mode (AI_ASSISTANT_DESIGN.md step 2): the gateway runs Liv's tools on the
   // server through liv-mcp. On for the app owner first while it beds in.
-  const body = JSON.stringify({ messages, ...livSettings.requestPrefs(), ...(isAppOwner() ? { agent: true } : {}) });
+  const body = JSON.stringify({ messages: pruneContextBlocks(messages), ...livSettings.requestPrefs(), ...(isAppOwner() ? { agent: true } : {}) });
   try {
     const res = await fetch(`${supabaseBaseUrl()}/functions/v1/liv-assistant`, {
       method: "POST",
@@ -46404,6 +46411,129 @@ async function fetchAssistantTurn(messages, signal) {
     body,
     signal
   });
+}
+
+// ── Liv sees the open page (#24; assistant-open-item.js) ─────────────────────
+// What's on screen right now: an open dialog first (recipe, event, transaction),
+// then the page's open item (article, email thread, trip, Watch title).
+function detectOpenItem() {
+  const text = (el, max = 1500) => String(el?.innerText || el?.textContent || "").replace(/\s+\n/g, "\n").trim().slice(0, max);
+  try {
+    const rv = elements.recipeViewDialog;
+    if (rv?.open && rv.dataset.recipeId) { const it = openRecipeItem(rv.dataset.recipeId); if (it) return it; }
+    const ev = elements.planEventDialog;
+    if (ev?.open && ev.dataset.eventId) { const it = openEventItem(ev.dataset.eventId, ev.dataset.occurrence); if (it) return it; }
+    if (activeAppArea === "finance") {
+      const card = [...document.querySelectorAll(".fin-txn-card[data-fin-txn-id]")].find((el) => el.offsetParent !== null);
+      if (card) {
+        const lines = text(card, 1200).split("\n").map((l) => l.trim()).filter(Boolean);
+        return { type: "transaction", id: card.dataset.finTxnId, title: lines[0] || "Transaction", lines: lines.slice(1, 30) };
+      }
+    }
+    if (activeAppArea === "news" && openArticleId) {
+      const a = readerArticle(openArticleId);
+      if (a) return { type: "article", id: a.id, title: a.title || "Article", lines: [
+        [a.publication || a.source, a.author].filter(Boolean).join(" · "), text(document.getElementById("articleReaderBody"), 3000),
+      ] };
+    }
+    if (activeAppArea === "mail" && mailOpenThreadId) {
+      const subject = document.querySelector(".mail-thread-subject")?.textContent?.trim();
+      const body = document.querySelector(".mail-thread") || document.querySelector(".mail-thread-view");
+      if (subject) return { type: "email", id: mailOpenThreadId, title: subject, lines: [text(body, 3000)] };
+    }
+    if (activeAppArea === "explore" && exploreOpenTripId) {
+      const t = (state.trips || []).find((x) => x.id === exploreOpenTripId);
+      if (t) return { type: "trip", id: t.id, title: t.name || t.title || t.destination || "Trip", lines: [
+        t.destination ? `Destination: ${t.destination}` : "", [t.startDate, t.endDate].filter(Boolean).join(" to "), t.notes ? `Notes: ${String(t.notes).slice(0, 500)}` : "",
+      ] };
+    }
+    if (activeAppArea === "watch") {
+      const d = document.querySelector("[data-watch-detail]");
+      const w = d && (state.watchItems || []).find((x) => String(x.id) === d.dataset.watchDetail);
+      if (w) return { type: "watch", id: w.id, title: w.title || "Title", lines: [
+        [w.type === "tv" ? "Show" : "Movie", w.year, w.status === "watched" ? "watched" : "on the list"].filter(Boolean).join(" · "), w.overview ? String(w.overview).slice(0, 600) : "",
+      ] };
+    }
+  } catch (e) { console.error("[open item]", e); }
+  // The recipe view and event editor cover the Liv button, so the one closed in the
+  // last few minutes still counts ("swap something in this recipe").
+  if (recentOpenItem && Date.now() - recentOpenItem.at < RECENT_OPEN_ITEM_MS) return recentOpenItem.item;
+  return null;
+}
+
+function openRecipeItem(id) {
+  const r = recipeForSlot(id);
+  if (!r) return null;
+  return { type: "recipe", id: r.id, title: r.name || "Recipe", lines: [
+    r.servings ? `Serves ${r.servings}` : "",
+    Array.isArray(r.tags) && r.tags.length ? `Tags: ${r.tags.join(", ")}` : "",
+    Array.isArray(r.ingredients) && r.ingredients.length ? `Ingredients: ${r.ingredients.map((i) => [i.amount, i.unit, i.item].filter(Boolean).join(" ")).join("; ")}` : "",
+    Array.isArray(r.steps) && r.steps.length ? `Steps: ${r.steps.length}` : "",
+  ] };
+}
+
+function openEventItem(id, occurrence) {
+  const e = (state.planEvents || []).find((x) => x.id === id);
+  if (!e) return null;
+  return { type: "event", id: e.id, title: e.title || "Event", lines: [
+    [occurrence || e.date, e.startTime ? `${e.startTime}${e.endTime ? `–${e.endTime}` : ""}` : "all day"].filter(Boolean).join(" "),
+    e.location ? `Where: ${typeof e.location === "string" ? e.location : e.location?.name || ""}` : "",
+    e.recurrence ? "Repeats" : "", e.notes ? `Notes: ${String(e.notes).slice(0, 500)}` : "",
+  ] };
+}
+
+const RECENT_OPEN_ITEM_MS = 3 * 60 * 1000;
+let recentOpenItem = null;
+elements.recipeViewDialog?.addEventListener("close", () => {
+  try { const item = openRecipeItem(elements.recipeViewDialog.dataset.recipeId); if (item) recentOpenItem = { item, at: Date.now() }; } catch { /* nothing to remember */ }
+});
+elements.planEventDialog?.addEventListener("close", () => {
+  try { const d = elements.planEventDialog.dataset; const item = d.eventId ? openEventItem(d.eventId, d.occurrence) : null; if (item) recentOpenItem = { item, at: Date.now() }; } catch { /* nothing to remember */ }
+});
+
+// The chip above the chat box ("Recipe: Chicken tikka masala ✕"). Dismissed items stay
+// dismissed until something else is opened.
+let chatOpenItem = null;
+let chatOpenItemDismissed = "";
+let chatOpenItemSentKey = "";
+function refreshChatOpenItem() {
+  const item = detectOpenItem();
+  chatOpenItem = item && openItemAllowed(item, assistantAccessFlags()) ? item : null;
+  const key = openItemKey(chatOpenItem);
+  if (chatOpenItemDismissed && chatOpenItemDismissed !== key) chatOpenItemDismissed = "";
+  const input = document.getElementById("aiChatInput");
+  if (!input) return;
+  let chip = document.getElementById("aiChatOpenItem");
+  const show = chatOpenItem && key !== chatOpenItemDismissed;
+  if (!show) { chip?.remove(); return; }
+  if (!chip) {
+    chip = document.createElement("div");
+    chip.id = "aiChatOpenItem";
+    chip.className = "ai-chat-open-item";
+    chip.innerHTML = `<span class="ai-chat-open-item-label"></span><button type="button" class="ai-chat-open-item-x" aria-label="Don't include this">✕</button>`;
+    chip.querySelector("button").addEventListener("click", () => {
+      chatOpenItemDismissed = openItemKey(chatOpenItem);
+      chip.remove();
+    });
+    const row = input.closest(".ai-chat-input-row") || input.parentElement;
+    row.parentElement.insertBefore(chip, row);
+  }
+  chip.querySelector(".ai-chat-open-item-label").textContent = chipLabel(chatOpenItem);
+}
+
+// Keep the chip current while the chat stays open over a page that changes.
+window.addEventListener("hashchange", () => {
+  if (document.getElementById("aiChatPanel")?.classList.contains("is-open")) refreshChatOpenItem();
+});
+
+// The open item to send with this message: only when it's new since the last one sent
+// and not dismissed.
+function openItemForMessage() {
+  refreshChatOpenItem();
+  const key = openItemKey(chatOpenItem);
+  if (!chatOpenItem || key === chatOpenItemDismissed || key === chatOpenItemSentKey) return "";
+  chatOpenItemSentKey = key;
+  return openItemBlock(chatOpenItem, assistantAccessFlags());
 }
 
 // ── Agent mode helpers (step 2) ──────────────────────────────────────────────

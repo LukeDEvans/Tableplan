@@ -16,7 +16,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`
+- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`
 - state: `livPrefs`
 
 ## Decisions (Luke — follow, don't reopen)
@@ -69,3 +69,12 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
   pending) collects it, seals Personal facts to the newest Liv key, saves Household facts
   only from the household admin's chats, logs usage (tier `memory`). The jobs table holds
   ids and status only — never chat text or facts. Bundle: `npm run build:liv-memory`.
+- **Context engine (step 5):** the full snapshot (`buildChatContext`) goes on the first
+  message, on a new page and every 30 min; what's on screen (#24, `detectOpenItem` →
+  `assistant-open-item.js`) goes with any message once it changes, as a "CONTEXT UPDATE".
+  A chip above the box names it; ✕ leaves it out. Transactions need the Finance switch,
+  emails the Mail switch; nothing else (Safe, passwords, documents) is ever sent.
+  `pruneContextBlocks` sends only the newest full snapshot and a later update — older
+  turns keep just the person's words. Universal search is the `search` tool (server in
+  agent mode, device otherwise). A new open-item type is one branch in `detectOpenItem`
+  plus a line in `OPEN_ITEM_TYPES`.

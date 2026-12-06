@@ -2016,6 +2016,7 @@ function openRecipeView(id, mealContext = null) {
     ? Number(recipe.groceryMealServings || 1) || 1
     : mealEntry ? plannedServingsForEntry(mealEntry, recipe) : baseServings;
   elements.recipeViewTitle.textContent = recipe.name;
+  elements.recipeViewDialog.dataset.recipeId = recipe.id || ""; // Liv sees the open recipe (#24)
   elements.recipeViewDialog.querySelector(".muted-label").textContent = recipe.virtualGroceryRecipe ? "Ingredient" : "Recipe";
   elements.recipeViewHeaderActions.innerHTML = `
     <label class="header-serving-editor">
@@ -2065,6 +2066,7 @@ function openActiveRecipeView(cookingId) {
   if (!recipe) return;
   rememberActiveRecipeScroll();
   elements.recipeViewTitle.textContent = recipe.name;
+  elements.recipeViewDialog.dataset.recipeId = recipe.id || ""; // Liv sees the open recipe (#24)
   elements.recipeViewDialog.querySelector(".muted-label").textContent = "Active Recipe";
   elements.recipeViewHeaderActions.innerHTML = "";
   setActiveRecipeSideNavigation(cookingItem.id);
