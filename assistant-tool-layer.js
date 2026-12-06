@@ -40,6 +40,11 @@ export const COVERED_BY_SERVER = Object.freeze({
   log_improvement: "log_improvement", find_contact: "find_contact",
   ask_household: "ask_household", answer_household_question: "answer_household_question",
   create_job: "create_job", list_jobs: "list_jobs", update_job: "update_job", delete_job: "delete_job",
+  // Step 3 (2026-12-06): the app-only writes, now in liv-mcp under the same names.
+  update_task: "update_task", add_book: "add_book", update_book_status: "update_book_status", remove_from_list: "remove_from_list",
+  log_meal: "log_meal", log_checklist_entry: "log_checklist_entry", log_workout: "log_workout", add_workout: "add_workout",
+  add_piano_song: "add_piano_song", add_travel_idea: "add_travel_idea", add_trip_itinerary_day: "add_trip_itinerary_day",
+  add_trip_expense: "add_trip_expense", generate_packing_list: "generate_packing_list",
 });
 
 const serverList = [...MCP_READ_TOOLS, ...MCP_WRITE_TOOLS].filter((t) => !NOT_FOR_LIV.has(t.name));
@@ -48,11 +53,12 @@ const SERVER_DESTRUCTIVE = new Set(serverList.filter((t) => t.annotations?.destr
 const SERVER_READ = new Set(serverList.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name));
 
 // Writes that always land in the household's shared data.
-const HOUSEHOLD_ONLY_WRITES = new Set(["add_shopping_items", "set_meal", "add_trip"]);
+const HOUSEHOLD_ONLY_WRITES = new Set(["add_shopping_items", "set_meal", "add_trip", "add_travel_idea", "add_trip_itinerary_day", "add_trip_expense", "generate_packing_list"]);
 // Writes whose `view` decides; value = the view used when none is given.
 const VIEW_WRITES = Object.freeze({
   add_event: "personal", update_event: "personal", add_task: "personal", complete_task: "personal",
   add_watch_item: "household", set_watch_status: "household",
+  update_task: "personal", add_book: "personal", update_book_status: "personal",
 });
 
 // Always asked first: a standing job runs on its own later (#28), so the person
@@ -72,7 +78,7 @@ export function serverNeedsConfirm(name, input = {}) {
 // server twin; the trip tools always change the household's shared trips. `view` is
 // the view on screen — the app's event, task and Watch tools write to it.
 const CLIENT_HOUSEHOLD_WRITES = new Set(["add_travel_idea", "add_trip_itinerary_day", "add_trip_expense", "generate_packing_list"]);
-const CLIENT_TWIN = Object.freeze({ update_task: "complete_task" });
+const CLIENT_TWIN = Object.freeze({});
 export function clientNeedsConfirm(name, input = {}, { view = "personal" } = {}) {
   if (requiresConfirmation(name) || CLIENT_HOUSEHOLD_WRITES.has(name)) return true;
   const twin = COVERED_BY_SERVER[name] || CLIENT_TWIN[name];
@@ -143,6 +149,14 @@ export function confirmQuestion(name, input = {}) {
     case "set_meal": return `Put ${input.recipe || input.text || input.special || "this"} on the meal plan for ${input.meal || "the meal"}${when}?`;
     case "clear_meal": return `Clear ${input.meal || "the meal"}${when} on the meal plan?`;
     case "add_trip": return `Add the trip "${t}" to Explore?`;
+    case "add_travel_idea": return `Add the travel idea "${String(input.destination || "").trim()}" to Explore?`;
+    case "add_trip_itinerary_day": return `Add ${input.date || "a day"} to the trip "${String(input.trip_name || "").trim()}"?`;
+    case "add_trip_expense": return `Log $${Number(input.amount || 0).toFixed(2)} on the trip "${String(input.trip_name || "").trim()}"?`;
+    case "generate_packing_list": return `Add ${Array.isArray(input.items) ? input.items.length : "these"} items to "${String(input.trip_name || "").trim()}"'s packing list?`;
+    case "update_task": return `Change the task "${t}"${shared}?`;
+    case "add_book": return `Add "${t}" to the reading list${shared}?`;
+    case "update_book_status": return `Mark "${t}" ${input.status === "read" ? "read" : input.status === "reading" ? "reading" : "want to read"}${shared}?`;
+    case "remove_from_list": return `Remove "${t}" from the ${input.list === "reading" ? "reading" : "Watch"} list?`;
     case "add_event": return `Add "${t}"${when} to the calendar${shared}?`;
     case "update_event": return `Change "${t}" on the calendar${shared}?`;
     case "delete_event": return `Delete the calendar event "${t}"?`;

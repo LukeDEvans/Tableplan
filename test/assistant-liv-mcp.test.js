@@ -901,3 +901,82 @@ describe("step 3 tools", () => {
     expect((await call("post_status", { job_id: "bad id!", title: "x", status: "done" })).text).toMatch(/job_id/);
   });
 });
+
+describe("step 3: the app-only writes, moved to the server (2026-12-06)", () => {
+  beforeEach(() => { keys[KEY_ID].scopes = ["read", "write"]; });
+  const undo = () => call("undo_change", {});
+
+  it("books: add (no duplicates), status, remove — each undoable", async () => {
+    expect((await call("add_book", { title: "Piranesi", authors: ["Susanna Clarke"] })).text).toMatch(/Added "Piranesi" to the Personal reading list/);
+    const row = `u-${LUKE}:media`;
+    expect(db[row].readingItems[0]).toMatchObject({ title: "Piranesi", authors: ["Susanna Clarke"], status: "want" });
+    expect((await call("add_book", { title: "piranesi" })).text).toMatch(/already on/);
+    expect((await call("update_book_status", { title: "pira", status: "read" })).text).toMatch(/as finished/);
+    expect(db[row].readingItems[0]).toMatchObject({ status: "read", readDate: "2026-11-17" });
+    expect((await undo()).text).toMatch(/Changed it back/);
+    expect(db[row].readingItems[0].status).toBe("want");
+    expect((await call("remove_from_list", { title: "Piranesi", list: "reading" })).text).toMatch(/Removed "Piranesi"/);
+    expect(db[row].readingItems).toHaveLength(0);
+    expect(db[`${G}:config`].tombstones.readingItems).toBeTruthy();
+  });
+
+  it("food log and daily dozen land in the household's health row for the person asking", async () => {
+    db[`${G}:health`] = { familyMembers: [{ id: "fm-luke", name: "Luke" }, { id: "fm-mj", name: "MJ" }] };
+    expect((await call("log_meal", { name: "Salad", meal_type: "lunch" })).text).toMatch(/Logged "Salad" as lunch for Luke on Tue/);
+    expect(db[`${G}:health`].foodLogEntries[0]).toMatchObject({ familyMemberId: "fm-luke", date: "2026-11-17", mealType: "lunch", displayName: "Salad", sourceType: "manual" });
+    expect((await call("log_meal", { name: "Toast", person: "mj" })).text).toMatch(/for MJ/);
+    expect((await call("log_meal", { name: "Toast", person: "Bob" })).text).toMatch(/No family member called "Bob"/);
+    expect((await call("log_checklist_entry", { category: "berries", servings: 2 })).text).toMatch(/2 servings of Berries for Luke/);
+    expect(db[`${G}:health`].dailyChecklistEntries[0]).toMatchObject({ personId: "fm-luke", checklistItemId: "daily-dozen:berries", completedAmount: 2 });
+    expect((await call("log_checklist_entry", { category: "pizza" })).text).toMatch(/No daily dozen category/);
+    await undo();
+    expect(db[`${G}:health`].dailyChecklistEntries).toHaveLength(0);
+  });
+
+  it("workouts and piano go to the person's own rows; a logged session undoes", async () => {
+    db[`u-${LUKE}:play`] = { workouts: [{ id: "wk1", title: "Morning run", logs: [] }] };
+    expect((await call("log_workout", { workout_name: "run", duration_minutes: 75, distance: 10.5 })).text).toMatch(/Logged "Morning run" on Tue.*75 min · 10\.5 km/);
+    expect(db[`u-${LUKE}:play`].workouts[0].logs[0]).toMatchObject({ date: "2026-11-17", timedHours: "1", timedMinutes: "15", distanceWhole: "10", distanceDecimal: "50", distanceUnit: "km" });
+    await undo();
+    expect(db[`u-${LUKE}:play`].workouts[0].logs).toHaveLength(0);
+    expect((await call("log_workout", { workout_name: "swim" })).text).toMatch(/No workout matching "swim".*Morning run/);
+    expect((await call("add_workout", { title: "Swim" })).text).toMatch(/Added "Swim"/);
+    expect((await call("add_workout", { title: "swim" })).text).toMatch(/already/);
+    expect((await call("add_piano_song", { title: "Clair de lune" })).text).toMatch(/piano practice list/);
+    expect(db[`u-${LUKE}:recreate`].pianoSongs[0]).toMatchObject({ title: "Clair de lune", learned: false });
+  });
+
+  it("update_task renames, un-does and moves (re-id + tombstone), and the move undoes", async () => {
+    expect((await call("update_task", { title: "plumber", new_title: "Call the plumber" })).text).toMatch(/renamed/);
+    expect((await call("update_task", { title: "Done thing", done: false })).text).toMatch(/marked not done/);
+    let r = await call("update_task", { title: "Call the plumber", date: "2026-11-19" });
+    expect(r.text).toMatch(/moved to Thu/);
+    const plans = db[`u-${LUKE}:do`].doPlans["2026-11-13"];
+    expect(plans.tuesday.map((t) => t.title)).toEqual(["Done thing"]);
+    expect(plans.thursday[0].title).toBe("Call the plumber");
+    expect(plans.thursday[0].id).not.toBe("t1");
+    expect(db[`${G}:config`].tombstones.doPlanTasks).toBeTruthy();
+    r = await call("update_task", { title: "Fix gate", day_id: "monday" });
+    expect(db[`u-${LUKE}:do`].doBacklog).toHaveLength(0);
+    expect(db[`u-${LUKE}:do`].doPlans["2026-11-13"].monday[0].title).toBe("Fix gate");
+    r = await undo();
+    expect(db[`u-${LUKE}:do`].doBacklog.map((t) => t.title)).toEqual(["Fix gate"]);
+    expect(db[`u-${LUKE}:do`].doPlans["2026-11-13"].monday).toHaveLength(0);
+    expect((await call("update_task", { title: "Fix gate" })).text).toMatch(/Nothing to change/);
+  });
+
+  it("Explore extras change one trip, and undo puts the whole trip back", async () => {
+    expect((await call("add_travel_idea", { destination: "Lisbon", description: "Spring" })).text).toMatch(/Lisbon/);
+    expect(db[`${G}:travel`].travelIdeas[0]).toMatchObject({ destination: "Lisbon", description: "Spring" });
+    expect((await call("add_trip_itinerary_day", { trip_name: "duluth", date: "2026-11-28", location: "Canal Park", activities: [{ title: "Aerial bridge" }, { title: "" }] })).text).toMatch(/Added Sat.*Canal Park.*1 plan\)/);
+    expect((await call("add_trip_expense", { trip_name: "duluth", amount: 42.5, category: "food", description: "Dinner" })).text).toMatch(/\$42\.50 for Dinner/);
+    expect((await call("generate_packing_list", { trip_name: "duluth", items: [{ item: "Coats", category: "clothing" }, { item: "coats" }, { item: "Chargers", category: "electronics" }] })).text).toMatch(/Added 2 items/);
+    const trip = db[`${G}:travel`].trips[0];
+    expect(trip.itinerary[0].activities).toHaveLength(1);
+    expect(trip.packingList.map((p) => p.item)).toEqual(["Coats", "Chargers"]);
+    await undo();
+    expect(db[`${G}:travel`].trips[0].packingList ?? []).toHaveLength(0);
+    expect(db[`${G}:travel`].trips[0].expenses).toHaveLength(1);
+    expect((await call("add_trip_expense", { trip_name: "zzz", amount: 1 })).text).toMatch(/No trip matching/);
+  });
+});
