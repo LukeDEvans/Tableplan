@@ -34,6 +34,23 @@ function buildBookingSearchQuery(monthsBack) {
   return `(${fromQ}) (confirmation OR confirmed OR reservation OR itinerary OR "e-ticket" OR booking) newer_than:${monthsBack}m`;
 }
 
+// Constant-time compare (the service key is a credential).
+function sameSecret(a, b) {
+  const x = Buffer.from(String(a)); const y = Buffer.from(String(b));
+  return x.length === y.length && require("node:crypto").timingSafeEqual(x, y);
+}
+
+// The Edge Functions' copy of the service key may be a different format from this
+// one (legacy JWT vs secret key): ask Supabase — only a service key may list users.
+async function isServiceKey(token) {
+  if (!/^[A-Za-z0-9._-]{20,}$/.test(String(token))) return false;
+  try {
+    const base = require("./_gmail-shared").SUPABASE_URL;
+    const res = await fetch(`${base}/auth/v1/admin/users?per_page=1`, { headers: { apikey: token, authorization: `Bearer ${token}` } });
+    return res.ok;
+  } catch { return false; }
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
 
@@ -42,12 +59,21 @@ exports.handler = async (event) => {
   const accessToken = authHeader.replace(/^Bearer\s+/i, "").trim();
   if (!accessToken) return json(401, { error: "Not authenticated." });
 
-  const userId = await getUserId(accessToken, serviceKey);
-  if (!userId) return json(401, { error: "Invalid session." });
-
   let body;
   try { body = JSON.parse(event.body || "{}"); } catch { return json(400, { error: "Invalid JSON" }); }
   const { action } = body;
+
+  // Liv's standing jobs (AI_ASSISTANT_DESIGN.md step 3; Luke, 2026-12-06): liv-mcp
+  // runs a job as its owner with the service key and x-liv-user, and may only READ —
+  // search ("list") and open a conversation without marking it read ("get" + peek).
+  // Only while that household's Mail switch is on (liv-mcp checks it first).
+  const livUser = String(event.headers["x-liv-user"] || event.headers["X-Liv-User"] || "");
+  const asLiv = Boolean(livUser && serviceKey && (sameSecret(accessToken, serviceKey) || await isServiceKey(accessToken)));
+  if (asLiv && !(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(livUser) && (action === "list" || (action === "get" && body.peek === true)))) {
+    return json(403, { error: "Liv's jobs can only search and read Mail." });
+  }
+  const userId = asLiv ? livUser : await getUserId(accessToken, serviceKey);
+  if (!userId) return json(401, { error: "Invalid session." });
 
   if (action === "status") {
     const tokens = await loadUserGmailTokens(serviceKey, userId);

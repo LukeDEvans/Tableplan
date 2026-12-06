@@ -108,6 +108,29 @@ function makeDb(s: ReturnType<typeof svc>, who: { keyId: string; userId: string;
       if (!res.ok) throw new Error(`weather ${res.status}`);
       return res.json();
     },
+    // The person's own Apple Health copies (HEALTH_DESIGN.md; never Household).
+    async appleHealth({ userId, start, end }: { userId: string; start: string; end: string }) {
+      const from = `${start}T00:00:00-06:00`; const to = `${end}T23:59:59-06:00`;
+      const [days, workouts] = await Promise.all([
+        s.get(`live_health_days?user_id=eq.${enc(userId)}&day=gte.${start}&day=lte.${end}&select=day,move_kcal,move_goal,exercise_min,exercise_goal,stand_h,stand_goal&order=day.asc`),
+        s.get(`live_health_workouts?user_id=eq.${enc(userId)}&started_at=gte.${enc(from)}&started_at=lte.${enc(to)}&select=started_at,activity,indoor,duration_s,distance_m,energy_kcal,hr_avg&order=started_at.asc&limit=60`),
+      ]);
+      return { days, workouts };
+    },
+    // Gmail through the Mail page's own server function: the person's sign-in, or —
+    // for a standing job — the service key + x-liv-user, which that function lets
+    // only search and read (Luke, 2026-12-06).
+    async gmail(body: Record<string, unknown>) {
+      if (!who.auth?.token) return { unavailable: "Mail needs you to be signed in." };
+      const res = await fetch(`${SITE_URL()}/.netlify/functions/gmail`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${who.auth.token}`, ...(who.auth.jobUser ? { "x-liv-user": who.auth.jobUser } : {}) },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(20000),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && who.auth.jobUser && (res.status === 401 || res.status === 403)) return { unavailable: "Mail can't be read from a standing job until the next app update goes out — it works while you're chatting with Liv." };
+      return res.ok ? data : { error: data?.error || `error ${res.status}` };
+    },
     // The person's own News page rows (never anyone else's).
     news({ userId, query, section, unread, limit }: { userId: string; query: string; section: string; unread: boolean; limit: number }) {
       const like = (v: string) => enc(`*${v.replace(/[*,()]/g, " ")}*`);

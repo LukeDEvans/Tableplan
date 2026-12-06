@@ -1055,3 +1055,58 @@ describe("step 3: web, weather and News on the server (2026-12-06)", () => {
     expect(await asLiv("news_headlines", { query: "vikings" })).not.toMatch(/Ignore/);
   });
 });
+
+describe("step 3: Health and Mail behind their switches (2026-12-06)", () => {
+  let base, gmailCalls;
+  beforeEach(() => {
+    base = globalThis.fetch; gmailCalls = [];
+    globalThis.fetch = async (url, init = {}) => {
+      const u = new URL(String(url));
+      const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "content-type": "application/json" } });
+      if (u.pathname === "/rest/v1/live_health_days") { expect(u.searchParams.get("user_id")).toBe(`eq.${LUKE}`); return json([{ day: "2026-11-16", move_kcal: 512, move_goal: 600, exercise_min: 34, exercise_goal: 30, stand_h: 11, stand_goal: 12 }]); }
+      if (u.pathname === "/rest/v1/live_health_workouts") return json([{ started_at: "2026-11-16T13:05:00Z", activity: "running", indoor: false, duration_s: 1860, distance_m: 5000, energy_kcal: 350, hr_avg: 151 }]);
+      if (u.pathname === "/.netlify/functions/gmail") {
+        gmailCalls.push({ auth: init.headers.authorization, livUser: init.headers["x-liv-user"], body: JSON.parse(init.body) });
+        const b = JSON.parse(init.body);
+        if (b.action === "list") return json({ messages: [{ threadId: "thr123456", from: "Delta <d@delta.com>", subject: "Your trip is confirmed", snippet: "Confirmation ABC123", date: "2026-11-16" }] });
+        return json({ thread: { id: "thr123456", subject: "Your trip is confirmed", messages: [{ from: "Delta", date: "2026-11-16", body: "Confirmation ABC123." }] } });
+      }
+      return base(url, init);
+    };
+  });
+  afterEach(() => { globalThis.fetch = base; });
+  const asLiv = (name, args = {}, headers = { authorization: `Bearer ${LUKE_JWT}` }) => handle(new Request(`${URL_BASE}/functions/v1/liv-mcp`, {
+    method: "POST", headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  })).then((r) => r.json()).then((b) => b.result?.content?.[0]?.text ?? b.error?.message);
+
+  it("each answers only while its switch is on", async () => {
+    db[`${G}:config`] = {};
+    expect(await asLiv("health_summary")).toMatch(/Health is switched off for Liv/);
+    expect(await asLiv("search_mail", { query: "delta" })).toMatch(/Mail is switched off for Liv/);
+    expect(gmailCalls).toHaveLength(0);
+    db[`${G}:config`] = { aiSettings: { assistantHealthRead: true }, mailAiSettings: { assistantMailRead: true } };
+    const h = await asLiv("health_summary");
+    expect(h).toMatch(/2026-11-16: 512\/600 kcal · 34\/30 min · 11\/12 h/);
+    expect(h).toMatch(/Run · 31 min, 3\.11 mi, 350 kcal, avg HR 151/);
+    const m = await asLiv("search_mail", { query: "delta newer_than:30d" });
+    expect(m).toMatch(/Your trip is confirmed/);
+    expect(gmailCalls[0]).toMatchObject({ auth: `Bearer ${LUKE_JWT}`, body: { action: "list", q: "delta newer_than:30d", labelIds: [] } });
+    expect(gmailCalls[0].livUser).toBeUndefined();
+    expect(await asLiv("read_mail_thread", { thread_id: "thr123456" })).toMatch(/ABC123/);
+    expect(gmailCalls[1].body).toMatchObject({ action: "get", threadId: "thr123456", peek: true });
+  });
+
+  it("connector keys never get them; a standing job reads Mail as its owner", async () => {
+    keys[KEY_ID].scopes = ["read", "write"];
+    db[`${G}:config`] = { aiSettings: { assistantHealthRead: true }, mailAiSettings: { assistantMailRead: true } };
+    expect((await call("search_mail", { query: "x" })).body.error?.message).toMatch(/Unknown tool/);
+    expect((await call("health_summary")).body.error?.message).toMatch(/Unknown tool/);
+    globalThis.Deno.env.get = (k) => ({ SUPABASE_URL: URL_BASE, SUPABASE_SERVICE_ROLE_KEY: "svc-jwt.a.b" })[k];
+    try {
+      // A standing job: the Mail function gets the service key and whose job it is.
+      expect(await asLiv("search_mail", { query: "x" }, { authorization: "Bearer svc-jwt.a.b", "x-liv-user": LUKE })).toMatch(/Your trip is confirmed/);
+      expect(gmailCalls[0]).toMatchObject({ auth: "Bearer svc-jwt.a.b", livUser: LUKE, body: { action: "list" } });
+    } finally { globalThis.Deno.env.get = (k) => ({ SUPABASE_URL: URL_BASE, SUPABASE_SERVICE_ROLE_KEY: "svc" })[k]; }
+  });
+});

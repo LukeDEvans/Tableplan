@@ -105,3 +105,19 @@ describe("decision 18: deletes and shared Household changes ask first, in both m
     expect(requiresConfirmation("create_job")).toBe(true);
   });
 });
+
+describe("server tools behind a switch (step 3)", () => {
+  it("aren't offered or run while the switch is off, and never in the share sheet", async () => {
+    const { agentToolSpecs, classifyTool } = await import("../assistant-tool-layer.js");
+    const { shareAccess } = await import("../assistant-share.js");
+    const names = (a) => agentToolSpecs(a).map((t) => t.name);
+    for (const t of ["search_mail", "read_mail_thread", "health_summary"]) {
+      expect(names({})).not.toContain(t);
+      expect(classifyTool(t, {}, {})).toBe("unknown");
+      expect(names(shareAccess({ mail: true, finance: true, health: true }))).not.toContain(t);
+    }
+    expect(names({ mail: true })).toContain("search_mail");
+    expect(classifyTool("search_mail", { query: "x" }, { mail: true })).toBe("server");
+    expect(names({ health: true })).toContain("health_summary");
+  });
+});
