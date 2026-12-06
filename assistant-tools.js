@@ -501,16 +501,18 @@ const EXTRA_TOOLS = [
   },
   {
     name: "create_job",
-    description: "Set up a standing job (something Liv does on a schedule, e.g. \"Fridays at noon, build the shop list from next week's meal plan\"). Runs on the server while the person may be away; anything needing their OK waits as an Approve card. The person approves the job first.",
+    description: "Set up a standing job: something Liv does on a schedule (days + time, e.g. \"Fridays at noon, build the shop list from next week's meal plan\") or when a subscribed calendar changes (calendar, e.g. \"when MJ Work changes, check planned dinners\"). Runs on the server while the person may be away; anything needing their OK waits as an Approve card. The person approves the job first.",
     input_schema: {
       type: "object",
       properties: {
+        calendar: { type: "string", description: "For a job that runs when a calendar changes: its name." },
+        view: { type: "string", enum: ["household", "personal", "business"] },
         title: { type: "string", description: "A short name." },
         instruction: { type: "string", description: "What to do each time, in full." },
         days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } },
         time: { type: "string", description: "HH:MM, 24-hour, the person's time zone." }
       },
-      required: ["title", "instruction", "days", "time"]
+      required: ["title", "instruction"]
     }
   },
   {

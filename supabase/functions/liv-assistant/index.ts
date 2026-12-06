@@ -25,6 +25,7 @@ import {
   personShare, personBudget, pinnedModels,
   runAgentLoop, createCollector, agentToolSpecs, classifyTool,
   createAwayRecorder, awayStatus, awayTitle, SERVER_TOOL_NAMES, jobPrompt, nextRunAt,
+  eventJobPrompt, calendarSnapshot, diffSnapshots, diffEmpty, diffText, dateIn, EVENT_CHECK_MS, parsePlanIcs,
 } from "./gateway.bundle.js";
 
 const ALLOWED_ORIGINS = [
@@ -344,16 +345,81 @@ async function runDueJobs(req: Request, origin: string | null): Promise<Response
   return reply(202, { claimed: Array.isArray(jobs) ? jobs.length : 0 }, origin);
 }
 
-async function finishJob(job: any, status: string, note: string) {
-  const now = Date.now();
-  const next = job.kind === "time" ? nextRunAt(job.schedule, job.tz, now) : null;
-  await fetch(`${env("SUPABASE_URL")}/rest/v1/assistant_jobs?id=eq.${job.id}`, {
-    method: "PATCH", headers: { ...svcHeaders(), prefer: "return=minimal" },
-    body: JSON.stringify({ running_since: null, last_run_at: new Date(now).toISOString(), last_status: status, last_note: note.slice(0, 200), runs: (Number(job.runs) || 0) + 1, next_run_at: next ? new Date(next).toISOString() : null }),
+async function patchJob(id: string, body: Record<string, unknown>) {
+  await fetch(`${env("SUPABASE_URL")}/rest/v1/assistant_jobs?id=eq.${id}`, {
+    method: "PATCH", headers: { ...svcHeaders(), prefer: "return=minimal" }, body: JSON.stringify(body),
   }).catch(() => {});
 }
+const nextLook = (job: any, now: number) => (job.kind === "event" ? now + EVENT_CHECK_MS : nextRunAt(job.schedule, job.tz, now));
 
-async function runJob(job: any) {
+async function finishJob(job: any, status: string, note: string, extra: Record<string, unknown> = {}) {
+  const now = Date.now();
+  const next = nextLook(job, now);
+  await patchJob(job.id, { running_since: null, last_run_at: new Date(now).toISOString(), last_status: status, last_note: note.slice(0, 200), runs: (Number(job.runs) || 0) + 1, next_run_at: next ? new Date(next).toISOString() : null, ...extra });
+}
+
+// ── Event jobs: "when MJ Work changes" ──
+// The calendar's links come from its owner's plan row (just planCalendars); the
+// feeds are fetched here (https only, no local hosts, 15 s, 3 MB).
+async function planRowId(userId: string, view: string) {
+  if (view === "personal") return `u-${userId}:plan`;
+  const table = view === "business" ? "live_space_members" : "live_group_members";
+  const col = view === "business" ? "space_id" : "group_id";
+  const r = await fetch(`${env("SUPABASE_URL")}/rest/v1/${table}?user_id=eq.${userId}&select=${col}&order=joined_at.asc&limit=1`, { headers: svcHeaders() }).catch(() => null);
+  const id = r?.ok ? (await r.json().catch(() => []))?.[0]?.[col] : null;
+  return id ? `${id}:plan` : null;
+}
+function feedUrlOk(raw: string) {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:") return false;
+    const h = u.hostname.toLowerCase();
+    return !(h === "localhost" || h.endsWith(".local") || h.endsWith(".internal") || /^[\d.]+$/.test(h) || h.includes(":"));
+  } catch { return false; }
+}
+async function fetchFeed(url: string) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 15_000);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal, headers: { accept: "text/calendar, text/plain, */*" } });
+    if (!r.ok) return null;
+    const text = await r.text();
+    return text.length > 3_000_000 ? null : text;
+  } catch { return null; } finally { clearTimeout(t); }
+}
+// → { snapshot } or { error }.
+async function lookAtCalendar(job: any) {
+  const rowId = await planRowId(job.user_id, job.schedule?.view || "household");
+  if (!rowId) return { error: "Couldn't find the calendar's page." };
+  const cals = (await svcRpc("assistant_state_read", { p_row: rowId, p_paths: ["planCalendars"] }).catch(() => null))?.planCalendars;
+  const want = String(job.schedule?.calendar || "").toLowerCase();
+  const cal = (Array.isArray(cals) ? cals : []).find((c: any) => String(c?.name || "").trim().toLowerCase() === want);
+  if (!cal) return { error: `There's no calendar called "${job.schedule?.calendar}" any more.` };
+  const urls = [cal.url, ...(Array.isArray(cal.moreLinks) ? cal.moreLinks.map((l: any) => l?.url) : [])].filter((u: any) => typeof u === "string" && feedUrlOk(u)).slice(0, 6);
+  if (!urls.length) return { error: `"${cal.name}" has no outside links to watch.` };
+  const texts = await Promise.all(urls.map(fetchFeed));
+  if (texts.some((t) => t == null)) return { error: `Couldn't read ${cal.name}'s feed just now.`, transient: true };
+  const events = texts.flatMap((t) => parsePlanIcs(t, { timeZone: job.tz }));
+  return { snapshot: calendarSnapshot(events, { from: dateIn(job.tz) }), name: cal.name };
+}
+
+async function runEventJob(job: any) {
+  const look = await lookAtCalendar(job);
+  const now = new Date().toISOString();
+  if (look.error) {
+    // A feed that's down just waits for the next look; a missing calendar is reported once.
+    if (look.transient) return patchJob(job.id, { running_since: null, next_run_at: new Date(Date.now() + EVENT_CHECK_MS).toISOString() });
+    return finishJob(job, "skipped", look.error);
+  }
+  const prev = job.watch_state?.snapshot;
+  if (!prev) return patchJob(job.id, { running_since: null, watch_state: { snapshot: look.snapshot, at: now }, next_run_at: new Date(Date.now() + EVENT_CHECK_MS).toISOString(), last_note: "Watching — first look taken." });
+  const diff = diffSnapshots(prev, look.snapshot);
+  if (diffEmpty(diff)) return patchJob(job.id, { running_since: null, watch_state: { snapshot: look.snapshot, at: now }, next_run_at: new Date(Date.now() + EVENT_CHECK_MS).toISOString() });
+  return runJob(job, { prompt: eventJobPrompt(job, diffText(diff, look.name), Date.now()), watch_state: { snapshot: look.snapshot, at: now } });
+}
+
+async function runJob(job: any, { prompt: givenPrompt = "", watch_state = null }: { prompt?: string; watch_state?: unknown } = {}) {
+  if (job.kind === "event" && !givenPrompt) return runEventJob(job);
   const userId = String(job.user_id || "");
   const [access, bstate, owner] = await Promise.all([loadAccess(userId), budgetState(userId), isOwner(userId)]);
   let level = "ok";
@@ -363,11 +429,11 @@ async function runJob(job: any) {
     ({ level } = personBudget({ total: bstate.total, person: bstate.person, share, owner }));
     models = pinnedModels(bstate.pins);
   }
-  if (level === "stopped") return finishJob(job, "skipped", "The month's AI spending cap was reached.");
+  if (level === "stopped") return finishJob(job, "skipped", "The month's AI spending cap was reached.", watch_state ? { watch_state } : {});
   const service = `Bearer ${env("SUPABASE_SERVICE_ROLE_KEY")}`;
   // Server tools only — nothing on a phone runs; a job can't start other jobs.
   const tools = agentToolSpecs(access).filter((t: { name: string }) => SERVER_TOOL_NAMES.has(t.name) && t.name !== "create_job");
-  const prompt = jobPrompt(job, Date.now());
+  const prompt = givenPrompt || jobPrompt(job, Date.now());
   const recorder = createAwayRecorder();
   // Recorded first so the app can put the job's own words back into the conversation.
   recorder.push({ type: "meta", job: { id: job.id, title: job.title, prompt } });
@@ -396,7 +462,7 @@ async function runJob(job: any) {
   const events = recorder.events();
   const status = awayStatus(events);
   await leaveAwayReply(service, userId, events, { title: `${job.title} · ${status === "needs_you" ? "needs your OK" : status === "failed" ? "didn't finish" : "done"}`, notify: "liv_job" });
-  await finishJob(job, status, status === "failed" ? "The run hit an error — see the chat." : "");
+  await finishJob(job, status, status === "failed" ? "The run hit an error — see the chat." : "", watch_state ? { watch_state } : {});
   console.log(JSON.stringify({ fn: "liv-assistant", job: job.id, status }));
 }
 

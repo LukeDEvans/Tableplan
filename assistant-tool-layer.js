@@ -116,7 +116,7 @@ export function confirmQuestion(name, input = {}) {
     case "add_watch_item": return `Add "${t}" to the Watch list${shared}?`;
     case "set_watch_status": return `Mark "${t}" ${input.status === "want" ? "as want to watch" : "watched"}${shared}?`;
     case "remove_watch_item": return `Remove "${t}" from the Watch list?`;
-    case "create_job": return `Set up the standing job "${t}" — ${scheduleText({ days: input.days, time: input.time })}: ${String(input.instruction || "").slice(0, 200)}?`;
+    case "create_job": return `Set up the standing job "${t}" — ${input.calendar ? `when ${input.calendar} changes` : scheduleText({ days: input.days, time: input.time })}: ${String(input.instruction || "").slice(0, 200)}?`;
     case "delete_job": return "Delete this standing job?";
     default: return `Allow "${name}"?`;
   }

@@ -191,7 +191,7 @@ describe("streams → the client's events", () => {
 });
 
 // ── The Edge Function end to end ───────────────────────────────────────────────
-let marks, awayRows, pushes, claimable, jobPatches;
+let marks, awayRows, pushes, claimable, jobPatches, feedCalls, feedText;
 let handle, realFetch, env, spend, bstate, owners, claudeQueue, mcpCalls, usageRows, upstreamCalls, claudeBody, flags;
 
 function fakeFetch() {
@@ -210,6 +210,8 @@ function fakeFetch() {
     if (u.pathname === "/rest/v1/rpc/assistant_budget_state") return bstate ? json(bstate) : json({ message: "not found" }, 404);
     if (u.pathname === "/rest/v1/rpc/assistant_month_spend") return spend === "fail" ? json({}, 500) : json(spend);
     if (u.pathname === "/rest/v1/assistant_usage") { usageRows.push(JSON.parse(init.body)); return new Response(null, { status: 201 }); }
+    if (u.pathname === "/rest/v1/rpc/assistant_state_read") return json(JSON.parse(init.body).p_row === `${G}:plan` ? { planCalendars: [{ id: "c1", name: "MJ Work", url: "https://amion.example/mj.ics", moreLinks: [{ url: "http://insecure.example/x.ics" }] }] } : null);
+    if (u.host === "amion.example") { feedCalls.push(String(url)); return new Response(feedText, { status: 200, headers: { "content-type": "text/calendar" } }); }
     if (u.pathname === "/rest/v1/rpc/liv_jobs_key_ok") return json(JSON.parse(init.body).p_key === "k".repeat(40));
     if (u.pathname === "/rest/v1/rpc/assistant_jobs_claim") { const out = claimable; claimable = []; return json(out); }
     if (u.pathname === "/rest/v1/assistant_jobs") { jobPatches.push({ id: u.searchParams.get("id"), body: JSON.parse(init.body) }); return new Response(null, { status: 204 }); }
@@ -263,7 +265,7 @@ beforeEach(() => {
   env = { SUPABASE_URL: URL_BASE, SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "svc", ANTHROPIC_API_KEY: "sk-test" };
   spend = 1.25; bstate = null; claudeQueue = []; mcpCalls = []; owners = [LUKE]; usageRows = []; upstreamCalls = []; claudeBody = null;
   flags = { mail: false, finance: false };
-  marks = []; awayRows = []; pushes = []; claimable = []; jobPatches = [];
+  marks = []; awayRows = []; pushes = []; claimable = []; jobPatches = []; feedCalls = []; feedText = "";
   globalThis.fetch = fakeFetch();
 });
 
@@ -478,5 +480,52 @@ describe("#28: standing jobs run on their own", () => {
     await fire("k".repeat(40));
     expect(upstreamCalls.filter((c) => c.host === "anthropic")).toHaveLength(0);
     expect(jobPatches.at(-1).body).toMatchObject({ last_status: "skipped" });
+  });
+});
+
+describe("#28: jobs that run when a calendar changes", () => {
+  const fire = () => handle(new Request("https://fn/liv-assistant", { method: "POST", headers: { "x-jobs-key": "k".repeat(40), authorization: "Bearer anon" }, body: "{}" }));
+  const ics = (shifts) => `BEGIN:VCALENDAR\r\n${shifts.map(([uid, day, title]) => `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART;TZID=America/Chicago:${day}T070000\r\nDTEND;TZID=America/Chicago:${day}T190000\r\nSUMMARY:${title}\r\nEND:VEVENT\r\n`).join("")}END:VCALENDAR\r\n`;
+  const day = (n) => { const d = new Date(Date.now() + n * 864e5); return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`; };
+  const JOB = { id: "00000002-0000-4000-8000-00000000000b", user_id: LUKE, title: "Dinner check", instruction: "Check planned dinners against Marijane's shifts.", kind: "event", schedule: { watch: "calendar", calendar: "MJ Work", view: "household" }, tz: "America/Chicago", runs: 0 };
+
+  it("the first look just takes note — no model call, no push", async () => {
+    feedText = ics([["s1", day(3), "Ward"]]);
+    claimable = [{ ...JOB, watch_state: null }];
+    await fire();
+    expect(feedCalls).toEqual(["https://amion.example/mj.ics"]); // the http:// link is never fetched
+    expect(upstreamCalls).toHaveLength(0);
+    expect(pushes).toHaveLength(0);
+    const p = jobPatches.at(-1).body;
+    expect(Object.values(p.watch_state.snapshot)).toEqual([expect.stringMatching(/7:00 AM–7:00 PM · Ward$/)]);
+    expect(Date.parse(p.next_run_at) - Date.now()).toBeGreaterThan(1.9 * 3600e3);
+  });
+
+  it("nothing changed — nothing runs", async () => {
+    feedText = ics([["s1", day(3), "Ward"]]);
+    claimable = [{ ...JOB, watch_state: null }];
+    await fire();
+    const snapshot = jobPatches.at(-1).body.watch_state.snapshot;
+    claimable = [{ ...JOB, watch_state: { snapshot } }];
+    await fire();
+    expect(upstreamCalls).toHaveLength(0);
+    expect(awayRows).toHaveLength(0);
+  });
+
+  it("a change runs the job, told what changed", async () => {
+    feedText = ics([["s1", day(3), "Ward"]]);
+    claimable = [{ ...JOB, watch_state: null }];
+    await fire();
+    const snapshot = jobPatches.at(-1).body.watch_state.snapshot;
+    feedText = ics([["s1", day(3), "Ward"], ["s2", day(5), "Night float"]]);
+    claimable = [{ ...JOB, watch_state: { snapshot } }];
+    await fire();
+    const call = upstreamCalls.find((c) => c.host === "anthropic");
+    expect(call.body.messages[0].content).toMatch(/to run when MJ Work changes/);
+    expect(call.body.messages[0].content).toMatch(/\+ Added: .* · 7:00 AM–7:00 PM · Night float/);
+    expect(awayRows[0]).toMatchObject({ title: "Dinner check · done" });
+    const last = jobPatches.at(-1).body;
+    expect(last).toMatchObject({ last_status: "done", runs: 1 });
+    expect(Object.keys(last.watch_state.snapshot)).toHaveLength(2);
   });
 });
