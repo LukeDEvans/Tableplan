@@ -63,7 +63,13 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
   `web_search` / `read_web_page` (Liv only — through liv-web as the same person; a job
   passes the service key + `x-liv-user`, which liv-web accepts), `get_weather` (the
   Weather page's NWS proxy; the saved place, a named town, or the Home town), and
-  `news_headlines` (the person's own `news_articles`, fenced).
+  `news_headlines` (the person's own `news_articles`, fenced). Behind the switches
+  (`SERVER_READ_GATES`, checked by the gateway — not offered — and again in liv-mcp;
+  never in the share sheet): `health_summary` (the person's own `live_health_*` rows) and
+  `search_mail` / `read_mail_thread` (the Mail function with the person's sign-in; a
+  standing job uses the service key + `x-liv-user`, read-only — see mail.md). **Finance
+  (Luke, 2026-12-06): the Finance page's pipeline moves into one shared module the page
+  and the server both use, so Liv's server totals always match the page** — its own PR.
 - **Contacts:** `find_contact` is a Liv-only liv-mcp tool (`LIV_ONLY_TOOLS`, signed-in
   route sets `ctx.liv`) — a connector key (Duet) never sees contacts.
 

@@ -20,6 +20,7 @@ import { TOOLS as MCP_READ_TOOLS } from "./supabase/functions/liv-mcp/tools.js";
 import { WRITE_TOOLS as MCP_WRITE_TOOLS } from "./supabase/functions/liv-mcp/write-tools.js";
 import { ASSISTANT_TOOLS, toolAllowed, requiresConfirmation } from "./assistant-tools.js";
 import { scheduleText } from "./assistant-jobs.js";
+import { SERVER_READ_GATES } from "./supabase/functions/liv-mcp/server-reads.js";
 
 // assistant_changes.key_id for changes Liv made inside the app (not a connector key).
 export const LIV_APP_KEY_ID = "00000000-0000-4000-8000-0000000011a0";
@@ -46,7 +47,12 @@ export const COVERED_BY_SERVER = Object.freeze({
   add_piano_song: "add_piano_song", add_travel_idea: "add_travel_idea", add_trip_itinerary_day: "add_trip_itinerary_day",
   add_trip_expense: "add_trip_expense", generate_packing_list: "generate_packing_list",
   get_weather: "get_weather", web_search: "web_search", read_web_page: "read_web_page",
+  search_mail: "search_mail", read_mail_thread: "read_mail_thread",
 });
+
+// A server tool behind an assistant switch (Mail / Finance / Health) — offered and
+// run only while it's on (liv-mcp checks again).
+const serverGateOpen = (name, access = {}) => !SERVER_READ_GATES[name] || access?.[SERVER_READ_GATES[name]] === true;
 
 const serverList = [...MCP_READ_TOOLS, ...MCP_WRITE_TOOLS].filter((t) => !NOT_FOR_LIV.has(t.name));
 export const SERVER_TOOL_NAMES = Object.freeze(new Set(serverList.map((t) => t.name)));
@@ -113,7 +119,10 @@ export function householdConfirmQuestion(name, input = {}) {
 // "server" | "confirm" | "device" | "unknown". `access` is the Mail / Finance /
 // Health switches; a gated device tool that's switched off is "unknown".
 export function classifyTool(name, input = {}, access = {}) {
-  if (SERVER_TOOL_NAMES.has(name)) return serverNeedsConfirm(name, input) ? "confirm" : "server";
+  if (SERVER_TOOL_NAMES.has(name)) {
+    if (!serverGateOpen(name, access)) return "unknown";
+    return serverNeedsConfirm(name, input) ? "confirm" : "server";
+  }
   if (DEVICE_TOOL_NAMES.has(name) && toolAllowed(name, access)) return "device";
   return "unknown";
 }
@@ -124,7 +133,7 @@ export function isServerReadTool(name) { return SERVER_READ.has(name); }
 
 // The tool specs the model sees in agent mode (neutral JSON Schema shape).
 export function agentToolSpecs(access = {}) {
-  const server = serverList.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
+  const server = serverList.filter((t) => serverGateOpen(t.name, access)).map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
   const device = ASSISTANT_TOOLS
     .filter((t) => DEVICE_TOOL_NAMES.has(t.name) && toolAllowed(t.name, access))
     .map(({ name, description, input_schema }) => ({ name, description, input_schema }));

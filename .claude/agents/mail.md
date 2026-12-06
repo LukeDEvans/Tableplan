@@ -193,3 +193,11 @@ you notice but don't fix to `ISSUES.md`.
 A Mail search looks through all of the person's mail, as Gmail's does (spam and trash
 excluded), not just the open folder: `loadMailList` sends `labelIds: []` when there's
 a query. Emptying the search box brings the folder back.
+
+## Liv's standing jobs read Mail (Luke, 2026-12-06)
+`gmail.js` lets liv-mcp run a standing job's Mail search as its owner: the service key
+(compared in constant time, or confirmed with Supabase when the Edge Functions hold it
+in another format) plus `x-liv-user`, and **only** `list` or `get` with `peek: true` —
+anything else is 403. liv-mcp checks the household's Mail switch
+(`mailAiSettings.assistantMailRead`) first; the share sheet never gets Mail. Tests:
+`test/mail-liv-jobs.test.js`. Don't widen the allowed actions without Luke.
