@@ -28502,6 +28502,9 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 
 /* Settings › Assistant › Activity (assistant-activity.js, #33) */
 .liv-activity-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border-subtle, var(--line)); font-size: 0.88rem; }
+/* Settings › Assistant › Model versions: eval runs (step 11) */
+.liv-eval-runs { display: grid; gap: 4px; margin-top: 8px; }
+.liv-eval-run { display: grid; gap: 2px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 0.85rem; overflow-wrap: anywhere; }
 /* Settings › Assistant › Share sheet (#26) */
 .liv-share-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
 .liv-share-row span { min-width: 0; overflow-wrap: anywhere; }

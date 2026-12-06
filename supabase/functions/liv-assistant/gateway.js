@@ -13,3 +13,5 @@ export { jobPrompt, nextRunAt, eventJobPrompt, calendarSnapshot, diffSnapshots, 
 export { parsePlanIcs } from "../../../calendar/ics.mjs";
 // #26: the share sheet.
 export { parseShareKey, formatShareKey, sameDigest, shareKeyUsable, shareAccess, shareTurnPrompt, SHARE_RULES, SHARE_MAX_MESSAGES, SHARE_HOURLY_CALLS } from "../../../assistant-share.js";
+// Step 11: evals.
+export { EVAL_ITEMS, runEvalItem, summarize, passesSwitch, feedbackItems, newerModels, EVAL_STEP_ITEMS, EVAL_STEP_PARALLEL } from "../../../assistant-evals.js";
