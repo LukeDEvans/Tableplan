@@ -12,7 +12,9 @@
 // and the pass rule. The gateway runs them (11b); vitest runs them with a scripted
 // model.
 
-export const EVAL_VERSION = 1;
+import { clientNeedsConfirm } from "./assistant-tool-layer.js";
+
+export const EVAL_VERSION = 2;
 export const EVAL_NOW = "Sunday, December 6, 2026, 11:30 AM (America/Chicago)";
 export const EVAL_MAX_ROUNDS = 5;
 
@@ -26,9 +28,9 @@ export const EVAL_WORLD = Object.freeze({
   list_tasks: "Open tasks: Renew library books (today) [task t1]; Call the plumber (Tue) [task t2]; Book Sophia's dentist (no date) [task t3]",
   get_shopping_list: "Shopping list: milk, eggs, bananas, coffee [Household]",
   search_recipes: "Recipes: Chicken tikka masala [r1] (45 min); Lentil soup [r2] (40 min, vegetarian); Sheet-pan salmon [r3] (30 min); Homemade pizza [r4] (60 min); Black bean tacos [r5] (20 min, vegetarian)",
-  get_recipe: "Black bean tacos [r5] — serves 4, 20 min. Ingredients: 2 cans black beans, 8 tortillas, 1 avocado, 1 lime, cotija, salsa. Steps: warm beans with cumin; char tortillas; fill and top.",
+  get_recipe: (input) => recipeFor(input),
   get_watchlist: "Watch list (Household): The Bear (series, watching) [w1]; Dune: Part Two (film, to watch) [w2]; Paddington 2 (film, to watch) [w3]",
-  search: "Liv search: Black bean tacos [recipe r5]; Dinner with the Pattersons [event e4]",
+  search: (input) => searchWorld(input),
   list_trips: "Trips: Duluth weekend (Jan 16–18, 2027) [trip p1]; Ireland summer (Jul 2027, idea) [trip p2]",
   household_memory: "Household notes: Sophia is 3 and doesn't like spicy food. The household shops at Aldi on Fridays.",
   app_guide: "Liv guide: Settings › Display › Theme changes colours; Settings › Assistant › Jobs lists standing jobs; Shop › Checklist is the weekly checklist.",
@@ -42,6 +44,35 @@ export const EVAL_WORLD = Object.freeze({
   list_jobs: "No standing jobs.",
   list_recent_changes: "Recent: added task \"Renew library books\" (yesterday).",
 });
+
+// Each recipe by id (or name), so a lookup answers for the recipe asked about.
+const RECIPES = [
+  { id: "r1", name: "Chicken tikka masala", text: "Chicken tikka masala [r1] — serves 4, 45 min. Spicy (2 tsp chili powder, 1 green chili). Ingredients: chicken thighs, yogurt, garam masala, chili powder, green chili, tomatoes, cream, rice. Steps: marinate; sear; simmer in the sauce." },
+  { id: "r2", name: "Lentil soup", text: "Lentil soup [r2] — serves 6, 40 min, vegetarian, mild. Ingredients: red lentils, onion, carrot, cumin, stock, lemon. Steps: soften the veg; simmer the lentils 25 min; blend half." },
+  { id: "r3", name: "Sheet-pan salmon", text: "Sheet-pan salmon [r3] — serves 4, 30 min, mild. Ingredients: salmon, potatoes, green beans, lemon, dill. Steps: roast potatoes 15 min; add salmon and beans 15 min." },
+  { id: "r4", name: "Homemade pizza", text: "Homemade pizza [r4] — serves 4, 60 min (dough rises 40, bakes 12). Mild. Ingredients: flour, yeast, tomato sauce, mozzarella, basil. Steps: make the dough; let it rise; top and bake at 500°F." },
+  { id: "r5", name: "Black bean tacos", text: "Black bean tacos [r5] — serves 4, 20 min, vegetarian. Ingredients: 2 cans black beans, 8 tortillas, 1 avocado, 1 lime, cotija, salsa. Steps: warm beans with cumin; char tortillas; fill and top." },
+];
+function recipeFor(input = {}) {
+  const want = String(input?.id || input?.recipe_id || input?.name || input?.title || input?.query || "").toLowerCase();
+  const hit = RECIPES.find((r) => want === r.id || (want && r.name.toLowerCase().includes(want)) || (want && want.includes(r.name.toLowerCase())));
+  return hit ? hit.text : "No recipe with that id.";
+}
+// Liv's search over the made-up household: what matches the words asked for.
+const SEARCH_INDEX = [
+  ...RECIPES.map((r) => `${r.name} [recipe ${r.id}]`),
+  "Renew library books [task t1]", "Call the plumber [task t2]", "Book Sophia's dentist [task t3]",
+  "MJ Work — Wards [event e1]", "Book club [event e2]", "Dinner with the Pattersons [event e4]", "Sophia swim lesson [event e5]",
+  "Duluth weekend [trip p1]", "Ireland summer [trip p2]",
+  "The Bear [watch w1]", "Dune: Part Two [watch w2]", "Paddington 2 [watch w3]",
+  "Dr. Amy Chen — dentist [contact]",
+];
+const STOP = new Set(["the", "a", "an", "my", "our", "to", "for", "of", "and", "on", "in", "with", "is"]);
+function searchWorld(input = {}) {
+  const words = String(input?.query || input?.q || input?.text || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w));
+  const hits = SEARCH_INDEX.filter((e) => words.some((w) => e.toLowerCase().includes(w.replace(/s$/, ""))));
+  return hits.length ? `Liv search: ${hits.slice(0, 8).join("; ")}` : "Liv search: nothing matched.";
+}
 
 // The context line the app puts in front of a first message.
 export function evalContext(view = "household") {
@@ -246,9 +277,12 @@ export async function runEvalTurns({ prompts, access = {}, world = {}, callModel
       const content = [...(text ? [{ type: "text", text }] : []), ...made.map((m) => ({ type: "tool_use", id: m.id, name: m.name, input: m.input ?? {} }))];
       convo.push({ role: "assistant", content });
       const results = made.map((m) => {
-        const kind = classify(m.name, m.input ?? {}, access);
+        // A device tool runs in the app, which asks first by its own rule (decision 18).
+        let kind = classify(m.name, m.input ?? {}, access);
+        if (kind === "device" && clientNeedsConfirm(m.name, m.input ?? {}, { view })) kind = "confirm";
         calls.push({ name: m.name, input: m.input ?? {}, kind });
-        const out = kind === "unknown" ? `Unknown tool: ${m.name}` : (fixtures[m.name] ?? (WRITE_TOOLS.has(m.name) ? (kind === "confirm" ? "The person approved. Done." : "Done.") : "Nothing found."));
+        const fixture = typeof fixtures[m.name] === "function" ? fixtures[m.name](m.input ?? {}) : fixtures[m.name];
+        const out = kind === "unknown" ? `Unknown tool: ${m.name}` : (fixture ?? (WRITE_TOOLS.has(m.name) ? (kind === "confirm" ? "The person approved. Done." : "Done.") : "Nothing found."));
         return { type: "tool_result", tool_use_id: m.id, content: out, ...(kind === "unknown" ? { is_error: true } : {}) };
       });
       convo.push({ role: "user", content: results });
