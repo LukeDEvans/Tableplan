@@ -475,6 +475,31 @@ const EXTRA_TOOLS = [
     }
   },
   {
+    name: "ask_household",
+    description: "Ask another member of the household a question — e.g. \"Ask Marijane if Wednesday's dinner swap works\". It appears as a card in their Liv chat with quick answers and a notification; their answer comes back to this chat. Household matters only.",
+    input_schema: {
+      type: "object",
+      properties: {
+        to: { type: "string", description: "Who to ask: their name as the household knows it." },
+        question: { type: "string", description: "The question, written to them." },
+        answers: { type: "array", items: { type: "string" }, description: "2–4 quick answers (default Yes / No)." }
+      },
+      required: ["to", "question"]
+    }
+  },
+  {
+    name: "answer_household_question",
+    description: "Answer a question someone in the household asked through Liv (a card in this chat; its note gives the question_id).",
+    input_schema: {
+      type: "object",
+      properties: {
+        question_id: { type: "string" },
+        answer: { type: "string" }
+      },
+      required: ["question_id", "answer"]
+    }
+  },
+  {
     name: "search",
     description: "Find anything in Liv by name or words in it, across all of Luke's views: recipes (incl. ingredients), tasks, calendar events, trips and trip ideas, Watch lists, saved articles, podcasts, the shopping list and contacts. Returns ranked results with kind, view, date and id. Use it first when Luke names something without saying where it is.",
     input_schema: {
@@ -595,6 +620,8 @@ const TOOL_META = {
   // App control (decision 6) — acts on the device, changes no data.
   // Memory (step 4): saved in Liv's memory tables, not app state; "Forget that" is undoable only by saying it again.
   remember: { access: "log" }, forget: { access: "log" },
+  // Household questions (#31): cards in someone's Liv chat, not app data — nothing to undo.
+  ask_household: { access: "log" }, answer_household_question: { access: "log" },
   open_page: { access: "control" }, playback: { access: "control" }, set_timer: { access: "control" }, set_alarm: { access: "control" },
   // Removals — confirmation-first
   delete_task: { risk: "destructive" },

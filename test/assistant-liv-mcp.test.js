@@ -35,7 +35,7 @@ const SIGNED_IN = {
 // Tue 2026-11-17, 10:00 in Minneapolis. The prep week starts Fri 2026-11-13.
 const NOW = new Date("2026-11-17T16:00:00Z");
 
-let handle, realFetch, db, keys, readsOf, limited, health, healthCalls, changes, writes, improvements, inbox;
+let handle, realFetch, db, keys, readsOf, limited, health, healthCalls, changes, writes, improvements, inbox, pushes;
 const realDate = Date;
 
 function install() {
@@ -61,6 +61,10 @@ function install() {
       healthCalls.push(JSON.parse(init.body).p_user);
       return json(health);
     }
+    if (u.pathname === "/rest/v1/live_group_members" && u.searchParams.get("group_id")) {
+      return json(u.searchParams.get("group_id") === `eq.${G}` ? [{ user_id: LUKE, display_name: "Luke" }, { user_id: MJ, display_name: "Marijane" }] : []);
+    }
+    if (u.pathname === "/functions/v1/push") { pushes.push({ auth: init.headers?.authorization, body: JSON.parse(init.body) }); return json({ sent: 1 }); }
     if (u.pathname === "/rest/v1/live_group_members") {
       const uid = u.searchParams.get("user_id").replace("eq.", "");
       return json(uid === LUKE ? [{ group_id: G, role: "admin" }] : uid === MJ ? [{ group_id: G, role: "member" }] : []);
@@ -111,6 +115,17 @@ function install() {
     if (u.pathname === "/rest/v1/assistant_memory_household") {
       return json(u.searchParams.get("group_id") === `eq.${G}` ? [{ text: "Dinner is at 6 on weeknights" }] : []);
     }
+    if (u.pathname === "/rest/v1/assistant_inbox" && (init.method || "GET") === "GET") {
+      const id = u.searchParams.get("id")?.replace("eq.", "");
+      const from = u.searchParams.get("from_user")?.replace("eq.", "");
+      return json(inbox.filter((x) => (!id || x.id === id) && (!from || (x.from_user === from && x.kind === "question" && !x.answered_at))));
+    }
+    if (u.pathname === "/rest/v1/assistant_inbox" && init.method === "PATCH") {
+      const id = u.searchParams.get("id").replace("eq.", "");
+      const r = inbox.find((x) => x.id === id && !x.answered_at);
+      if (r) Object.assign(r, JSON.parse(init.body));
+      return json(r ? [{ id }] : []);
+    }
     if (u.pathname === "/rest/v1/assistant_inbox") {
       const row = JSON.parse(init.body);
       const i = inbox.findIndex((x) => x.user_id === row.user_id && x.source === row.source && x.ref === row.ref);
@@ -150,6 +165,7 @@ beforeEach(() => {
   writes = [];
   improvements = [];
   inbox = [];
+  pushes = [];
   readsOf = [];
   healthCalls = [];
   health = {
@@ -780,6 +796,33 @@ describe("step 3 tools", () => {
     expect(viaKey.error?.message).toMatch(/Unknown tool/);
     const list = await (await post({ jsonrpc: "2.0", id: 3, method: "tools/list" })).json();
     expect(list.result.tools.map((t) => t.name)).not.toContain("find_contact");
+  });
+
+  it("household questions: Luke asks Marijane, she answers, it comes back (#31)", async () => {
+    const asMj = (name, args = {}) => handle(new Request(`${URL_BASE}/functions/v1/liv-mcp`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${MJ_JWT}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    })).then((r) => r.json());
+    let r = await asLiv("ask_household", { to: "marijane", question: "Does swapping Wednesday's dinner to tacos work?", answers: ["Yes", "No", "yes", "Thursday instead"] });
+    expect(r.result.content[0].text).toMatch(/Asked Marijane/);
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0]).toMatchObject({ user_id: MJ, source: "household", kind: "question", from_user: LUKE, status: "needs_you", answers: ["Yes", "No", "Thursday instead"], title: "Luke: Does swapping Wednesday's dinner to tacos work?" });
+    expect(pushes[0]).toEqual({ auth: "Bearer svc", body: { op: "notify", to: MJ, what: "household_question", from: "Luke" } });
+    // Not to yourself, not to strangers.
+    expect((await asLiv("ask_household", { to: "Luke", question: "hello there?" })).result.content[0].text).toMatch(/No one in the household is called/);
+    expect((await asLiv("ask_household", { to: "Bob", question: "hello there?" })).result.content[0].text).toMatch(/Marijane/);
+    // Only the person asked can answer, once.
+    const qid = inbox[0].id;
+    expect((await asLiv("answer_household_question", { question_id: qid, answer: "Yes" })).result.content[0].text).toMatch(/No question/);
+    r = await asMj("answer_household_question", { question_id: qid, answer: "Thursday instead" });
+    expect(r.result.content[0].text).toMatch(/Answered/);
+    expect(inbox[0]).toMatchObject({ answer: "Thursday instead", status: "done" });
+    expect(inbox[1]).toMatchObject({ user_id: LUKE, source: "household", kind: "status", ref: `ans-${qid}`, title: "Marijane answered: Does swapping Wednesday's dinner to tacos work?", body: "Thursday instead", status: "done" });
+    expect(pushes.at(-1).body).toEqual({ op: "notify", to: LUKE, what: "household_answer", from: "Marijane" });
+    expect((await asMj("answer_household_question", { question_id: qid, answer: "No" })).result.content[0].text).toMatch(/already answered/);
+    // Connector keys (Duet) don't get them.
+    const viaKey = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "ask_household", arguments: { to: "Marijane", question: "hi?" } } })).json();
+    expect(viaKey.error?.message).toMatch(/Unknown tool/);
   });
 
   it("post_status puts one card per job in the person's Liv chat, updated in place (#30)", async () => {

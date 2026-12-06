@@ -28434,6 +28434,29 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 /* Liv's inbox cards — Duet's job status (assistant-inbox.js, decision #30) */
 .ai-chat-msg.ai-inbox-card { border-left: 3px solid var(--accent); display: grid; gap: 4px; }
 .ai-chat-msg.ai-inbox-card.is-needs_you { border-left-color: var(--danger, var(--accent)); }
+/* Household questions (#31) */
+.ai-inbox-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.ai-inbox-answer {
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font: inherit;
+  cursor: pointer;
+  justify-self: start;
+}
+.ai-inbox-answer:disabled { opacity: 0.5; cursor: default; }
+.ai-inbox-reply {
+  flex: 1 1 140px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
 .ai-inbox-title { font-weight: 600; }
 .ai-inbox-body { color: var(--muted); font-size: 0.9rem; }
 

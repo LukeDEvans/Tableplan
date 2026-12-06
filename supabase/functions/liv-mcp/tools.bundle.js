@@ -1396,6 +1396,27 @@ var WRITE_TOOLS = [
     } }
   },
   {
+    name: "ask_household",
+    title: "Ask someone in the household",
+    description: `Ask another member of the household a question (decision #31) \u2014 e.g. "Ask Marijane if Wednesday's dinner swap works". It appears as a card in their Liv chat with quick answers and a notification; their answer comes back to the person's chat. Household matters only; give quick answers when the question has them (default Yes / No).`,
+    annotations: WRITE,
+    inputSchema: { type: "object", additionalProperties: false, required: ["to", "question"], properties: {
+      to: { type: "string", description: "Who to ask: their name as the household knows it." },
+      question: { type: "string", description: `The question, written to them, e.g. "Does swapping Wednesday's dinner to tacos work for you?"` },
+      answers: { type: "array", items: { type: "string" }, maxItems: 4, description: "2\u20134 quick answers (they can also type a reply). Default Yes / No." }
+    } }
+  },
+  {
+    name: "answer_household_question",
+    title: "Answer a household question",
+    description: "Answer a question someone in the household asked through Liv (the card in this chat). The answer goes back to them.",
+    annotations: WRITE,
+    inputSchema: { type: "object", additionalProperties: false, required: ["question_id", "answer"], properties: {
+      question_id: { type: "string", description: "The question card's id." },
+      answer: { type: "string", description: 'The answer, e.g. "Yes" or a short reply.' }
+    } }
+  },
+  {
     name: "list_recent_changes",
     title: "Recent changes",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -1451,6 +1472,81 @@ var WRITE_HANDLERS = {
   },
   add_trip: addTrip
 };
+var HOUSEHOLD_LIMITS = Object.freeze({ open: 10, question: 500, answer: 500, answers: 4, answerWord: 40 });
+function pickMember(members = [], to = "", selfId = "") {
+  const want = clean(to, 60).toLowerCase();
+  if (!want) return { error: "Say who to ask." };
+  const others = members.filter((m) => m.user_id !== selfId && m.display_name);
+  const exact = others.filter((m) => m.display_name.toLowerCase() === want);
+  if (exact.length === 1) return { member: exact[0] };
+  const loose = others.filter((m) => {
+    const n = m.display_name.toLowerCase();
+    return n.startsWith(want) || n.split(/\s+/)[0] === want.split(/\s+/)[0];
+  });
+  if (loose.length === 1) return { member: loose[0] };
+  const names = others.map((m) => m.display_name).join(", ");
+  if (!others.length) return { error: "There's no one else in the household to ask." };
+  return { error: loose.length > 1 ? `More than one person matches "${to}": ${names}. Which one?` : `No one in the household is called "${to}". The household: ${names}.` };
+}
+function cleanAnswers(list2) {
+  const out = [];
+  for (const a of Array.isArray(list2) ? list2 : []) {
+    const t = clean(a, HOUSEHOLD_LIMITS.answerWord);
+    if (t && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
+    if (out.length >= HOUSEHOLD_LIMITS.answers) break;
+  }
+  return out.length >= 2 ? out : ["Yes", "No"];
+}
+async function askHousehold(db, ctx, args) {
+  const question = clean(args.question, HOUSEHOLD_LIMITS.question);
+  if (question.length < 3) return "Write the question to ask.";
+  const members = await db.householdMembers(ctx.groupId) || [];
+  const { member, error } = pickMember(members, args.to, ctx.userId);
+  if (error) return error;
+  if (await db.openQuestionsFrom(ctx.userId) >= HOUSEHOLD_LIMITS.open) return "You already have 10 questions waiting for answers \u2014 wait for some to come back first.";
+  const me = members.find((m) => m.user_id === ctx.userId)?.display_name || "Someone";
+  const row = await db.insertInbox({
+    user_id: member.user_id,
+    source: "household",
+    kind: "question",
+    ref: db.newId(),
+    title: clean(`${me}: ${question}`, 120),
+    body: question.length > 100 ? question : null,
+    from_user: ctx.userId,
+    answers: cleanAnswers(args.answers),
+    status: "needs_you"
+  });
+  if (!row) return "Couldn't send the question.";
+  await db.notify(member.user_id, "household_question", me);
+  return `Asked ${member.display_name}: "${question}" \u2014 their answer will show up in this chat.`;
+}
+async function answerHouseholdQuestion(db, ctx, args) {
+  const id = String(args.question_id || "");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return "That isn't a question id.";
+  const answer = clean(args.answer, HOUSEHOLD_LIMITS.answer);
+  if (!answer) return "Give an answer.";
+  const q = await db.inboxRow(id);
+  if (!q || q.user_id !== ctx.userId || q.kind !== "question") return "No question with that id for you.";
+  if (q.answered_at) return `You already answered: "${q.answer}".`;
+  if (!await db.answerQuestion(id, answer)) return `You already answered that.`;
+  const members = await db.householdMembers(ctx.groupId) || [];
+  const me = members.find((m) => m.user_id === ctx.userId)?.display_name || "They";
+  if (q.from_user && members.some((m) => m.user_id === q.from_user)) {
+    const asked = String(q.title || "").replace(/^[^:]{1,60}:\s*/, "");
+    await db.insertInbox({
+      user_id: q.from_user,
+      source: "household",
+      kind: "status",
+      ref: `ans-${id}`,
+      title: clean(`${me} answered: ${asked}`, 120),
+      body: answer,
+      status: "done",
+      from_user: ctx.userId
+    });
+    await db.notify(q.from_user, "household_answer", me);
+  }
+  return `Answered "${answer}".`;
+}
 async function runWriteTool(name, db, ctx, args, env) {
   if (name === "list_recent_changes") {
     const rows = await db.changes(Math.min(30, Math.max(1, Number(args.limit) || 10)));
@@ -1484,6 +1580,8 @@ async function runWriteTool(name, db, ctx, args, env) {
     const row = await db.postInbox({ ref: jobId, title, status, body: clean(args.summary, 4e3) || null });
     return row ? `Status card ${status === "done" ? "updated: done" : `posted: ${status.replace("_", " ")}`} \u2014 "${title}".` : "Couldn't post the card.";
   }
+  if (name === "ask_household") return askHousehold(db, ctx, args);
+  if (name === "answer_household_question") return answerHouseholdQuestion(db, ctx, args);
   if (name === "undo_change") {
     const row = args.change_id ? await db.change(String(args.change_id)) : (await db.changes(30) || []).find((r) => r.undo && !r.undone_at && r.tool !== "undo_change");
     if (!row) return args.change_id ? "No such change." : "Nothing to undo.";
@@ -1632,7 +1730,7 @@ function guideFor(topic = "", { limit = 3 } = {}) {
 }
 
 // supabase/functions/liv-mcp/tools.js
-var LIV_ONLY_TOOLS = Object.freeze(/* @__PURE__ */ new Set(["find_contact"]));
+var LIV_ONLY_TOOLS = Object.freeze(/* @__PURE__ */ new Set(["find_contact", "ask_household", "answer_household_question"]));
 var SERVER_INFO = Object.freeze({ name: "liv", title: "Liv", version: "0.2.0" });
 var SUPPORTED_PROTOCOLS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);
 var TIME_ZONE = "America/Chicago";

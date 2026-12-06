@@ -145,6 +145,38 @@ function makeDb(s: ReturnType<typeof svc>, who: { keyId: string; userId: string 
         "return=representation,resolution=merge-duplicates");
       return rows?.[0] || null;
     },
+    // Household questions (decision #31; write-tools.js askHousehold / answerHouseholdQuestion).
+    newId: () => crypto.randomUUID(),
+    householdMembers: (groupId: string) => UUID_RE.test(groupId)
+      ? s.get(`live_group_members?group_id=eq.${enc(groupId)}&select=user_id,display_name`)
+      : Promise.resolve([]),
+    async openQuestionsFrom(userId: string) {
+      const rows = await s.get(`assistant_inbox?from_user=eq.${enc(userId)}&kind=eq.question&answered_at=is.null&select=id&limit=20`);
+      return Array.isArray(rows) ? rows.length : 0;
+    },
+    async insertInbox(row: Record<string, unknown>) {
+      const rows = await s.send("POST", "assistant_inbox?select=id", { ...row, updated_at: new Date().toISOString() });
+      return rows?.[0] || null;
+    },
+    async inboxRow(id: string) {
+      if (!UUID_RE.test(id)) return null;
+      const rows = await s.get(`assistant_inbox?id=eq.${enc(id)}&select=id,user_id,kind,title,from_user,answer,answered_at`);
+      return rows?.[0] || null;
+    },
+    // True only for the call that answered it.
+    async answerQuestion(id: string, answer: string) {
+      const now = new Date().toISOString();
+      const rows = await s.send("PATCH", `assistant_inbox?id=eq.${enc(id)}&answered_at=is.null&select=id`, { answer, answered_at: now, read_at: now, status: "done", updated_at: now });
+      return Array.isArray(rows) && rows.length > 0;
+    },
+    // A push with fixed words (supabase/functions/push op notify), service to service.
+    async notify(userId: string, what: string, from: string) {
+      await fetch(`${env("SUPABASE_URL")}/functions/v1/push`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${env("SUPABASE_SERVICE_ROLE_KEY")}`, apikey: env("SUPABASE_ANON_KEY")!, "content-type": "application/json" },
+        body: JSON.stringify({ op: "notify", to: userId, what, from }),
+      }).catch(() => {});
+    },
     async addImprovement(row: Record<string, unknown>) {
       const rows = await s.send("POST", "assistant_improvements?select=id", row);
       return rows?.[0] || null;

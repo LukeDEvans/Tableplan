@@ -31,7 +31,7 @@ import { guideFor } from "../../../assistant-app-guide.js";
 
 // Tools only Liv in the app gets (signed in as the person, ctx.liv) — never a
 // connector key. Contacts stay out of Duet (DUET_CONNECTOR_DESIGN.md).
-export const LIV_ONLY_TOOLS = Object.freeze(new Set(["find_contact"]));
+export const LIV_ONLY_TOOLS = Object.freeze(new Set(["find_contact", "ask_household", "answer_household_question"]));
 
 export const SERVER_INFO = Object.freeze({ name: "liv", title: "Liv", version: "0.2.0" });
 export const SUPPORTED_PROTOCOLS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);

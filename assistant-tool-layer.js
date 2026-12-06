@@ -37,6 +37,7 @@ export const COVERED_BY_SERVER = Object.freeze({
   search_recipes: "search_recipes", get_recipe: "get_recipe", add_trip: "add_trip",
   get_calendar_range: "get_calendar_range", list_tasks: "list_tasks", search: "search",
   log_improvement: "log_improvement", find_contact: "find_contact",
+  ask_household: "ask_household", answer_household_question: "answer_household_question",
 });
 
 const serverList = [...MCP_READ_TOOLS, ...MCP_WRITE_TOOLS].filter((t) => !NOT_FOR_LIV.has(t.name));

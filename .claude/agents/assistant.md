@@ -102,3 +102,8 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 - With no ack 3 s and again 10 s after the end, the recorded events (`assistant-away.js`) are sealed to the person's Liv key (`sealAway`, `seal.bundle.js` — libsodium loads only then) into `assistant_inbox` (`sealed`, `key_version`), and `push` op `notify` sends fixed words ("Your answer is ready" / "Liv needs your OK to finish") — never content. Without a Liv key only a note is kept (#21).
 - The app looks once when the chat opens and when it comes back within 30 minutes of a cut-off turn (and on a cold launch), opens the row with `openAwayReply`, and plays the events through `runChatTurn`'s stream reader — Undo lines and Approve cards included. Never polled.
 - Owner only, like agent mode.
+
+## Household questions (#31, step 8b)
+- liv-mcp `ask_household` (to, question, answers) and `answer_household_question` (question_id, answer) — Liv only (`LIV_ONLY_TOOLS`), also offered to the app's own tools so non-agent chats have them. Same household only; never to yourself; 10 open questions per person at most.
+- The question is an `assistant_inbox` row on the other person (kind `question`, `from_user`, `answers`); the answer comes back to the asker as a status card (ref `ans-<question id>`) with **Carry on**. Each side gets a push with fixed words plus the member's display name (`push` op `notify`, service to service).
+- In the app the question card has its quick answers plus "Or reply…"; it stays unread until answered. Answering goes through liv-mcp, so only the person asked can answer, once.

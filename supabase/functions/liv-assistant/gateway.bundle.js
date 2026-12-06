@@ -969,6 +969,31 @@ var EXTRA_TOOLS = [
     }
   },
   {
+    name: "ask_household",
+    description: `Ask another member of the household a question \u2014 e.g. "Ask Marijane if Wednesday's dinner swap works". It appears as a card in their Liv chat with quick answers and a notification; their answer comes back to this chat. Household matters only.`,
+    input_schema: {
+      type: "object",
+      properties: {
+        to: { type: "string", description: "Who to ask: their name as the household knows it." },
+        question: { type: "string", description: "The question, written to them." },
+        answers: { type: "array", items: { type: "string" }, description: "2\u20134 quick answers (default Yes / No)." }
+      },
+      required: ["to", "question"]
+    }
+  },
+  {
+    name: "answer_household_question",
+    description: "Answer a question someone in the household asked through Liv (a card in this chat; its note gives the question_id).",
+    input_schema: {
+      type: "object",
+      properties: {
+        question_id: { type: "string" },
+        answer: { type: "string" }
+      },
+      required: ["question_id", "answer"]
+    }
+  },
+  {
     name: "search",
     description: "Find anything in Liv by name or words in it, across all of Luke's views: recipes (incl. ingredients), tasks, calendar events, trips and trip ideas, Watch lists, saved articles, podcasts, the shopping list and contacts. Returns ranked results with kind, view, date and id. Use it first when Luke names something without saying where it is.",
     input_schema: {
@@ -1089,6 +1114,9 @@ var TOOL_META = {
   // Memory (step 4): saved in Liv's memory tables, not app state; "Forget that" is undoable only by saying it again.
   remember: { access: "log" },
   forget: { access: "log" },
+  // Household questions (#31): cards in someone's Liv chat, not app data — nothing to undo.
+  ask_household: { access: "log" },
+  answer_household_question: { access: "log" },
   open_page: { access: "control" },
   playback: { access: "control" },
   set_timer: { access: "control" },
@@ -1595,6 +1623,27 @@ var WRITE_TOOLS = [
     } }
   },
   {
+    name: "ask_household",
+    title: "Ask someone in the household",
+    description: `Ask another member of the household a question (decision #31) \u2014 e.g. "Ask Marijane if Wednesday's dinner swap works". It appears as a card in their Liv chat with quick answers and a notification; their answer comes back to the person's chat. Household matters only; give quick answers when the question has them (default Yes / No).`,
+    annotations: WRITE,
+    inputSchema: { type: "object", additionalProperties: false, required: ["to", "question"], properties: {
+      to: { type: "string", description: "Who to ask: their name as the household knows it." },
+      question: { type: "string", description: `The question, written to them, e.g. "Does swapping Wednesday's dinner to tacos work for you?"` },
+      answers: { type: "array", items: { type: "string" }, maxItems: 4, description: "2\u20134 quick answers (they can also type a reply). Default Yes / No." }
+    } }
+  },
+  {
+    name: "answer_household_question",
+    title: "Answer a household question",
+    description: "Answer a question someone in the household asked through Liv (the card in this chat). The answer goes back to them.",
+    annotations: WRITE,
+    inputSchema: { type: "object", additionalProperties: false, required: ["question_id", "answer"], properties: {
+      question_id: { type: "string", description: "The question card's id." },
+      answer: { type: "string", description: 'The answer, e.g. "Yes" or a short reply.' }
+    } }
+  },
+  {
     name: "list_recent_changes",
     title: "Recent changes",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -1609,6 +1658,7 @@ var WRITE_TOOLS = [
     inputSchema: { type: "object", additionalProperties: false, properties: { change_id: { type: "string" } } }
   }
 ];
+var HOUSEHOLD_LIMITS = Object.freeze({ open: 10, question: 500, answer: 500, answers: 4, answerWord: 40 });
 var WRITE_TOOL_NAMES = new Set(WRITE_TOOLS.map((t) => t.name));
 
 // assistant-app-guide.js
@@ -1721,7 +1771,7 @@ var GUIDE = Object.freeze([
 ]);
 
 // supabase/functions/liv-mcp/tools.js
-var LIV_ONLY_TOOLS = Object.freeze(/* @__PURE__ */ new Set(["find_contact"]));
+var LIV_ONLY_TOOLS = Object.freeze(/* @__PURE__ */ new Set(["find_contact", "ask_household", "answer_household_question"]));
 var SERVER_INFO = Object.freeze({ name: "liv", title: "Liv", version: "0.2.0" });
 var SUPPORTED_PROTOCOLS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);
 var INSTRUCTIONS = [
@@ -1927,7 +1977,9 @@ var COVERED_BY_SERVER = Object.freeze({
   list_tasks: "list_tasks",
   search: "search",
   log_improvement: "log_improvement",
-  find_contact: "find_contact"
+  find_contact: "find_contact",
+  ask_household: "ask_household",
+  answer_household_question: "answer_household_question"
 });
 var serverList = [...TOOLS, ...WRITE_TOOLS].filter((t) => !NOT_FOR_LIV.has(t.name));
 var SERVER_TOOL_NAMES = Object.freeze(new Set(serverList.map((t) => t.name)));
