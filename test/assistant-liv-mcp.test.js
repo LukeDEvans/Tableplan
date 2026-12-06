@@ -10,6 +10,7 @@ import { bundleLivMcp } from "../scripts/build-liv-mcp.mjs";
 import { prepWeekKey, localDateKey, slotText, formatDayMeals, TOOLS } from "../supabase/functions/liv-mcp/tools.js";
 
 const URL_BASE = "https://noyocjcltrenwdovqrql.supabase.co";
+const LIV_APP_KEY_ID = "00000000-0000-4000-8000-0000000011a0";
 const LUKE = "11111111-1111-4111-8111-111111111111";
 const MJ = "22222222-2222-4222-8222-222222222222";
 const G = "7aa1feaf-4c11-4b20-a1b4-234082e90c97";
@@ -569,19 +570,32 @@ describe("Liv itself, signed in (Settings › Connected assistants)", () => {
     expect(changes[0].key_id).toBe(KEY_ID);
   });
 
-  it("can list changes but nothing else", async () => {
-    expect((await asUser(LUKE_JWT, "list_recent_changes")).status).toBe(200);
-    expect((await asUser(LUKE_JWT, "add_event", { title: "X", date: "2026-11-20" })).status).toBe(403);
-    expect((await asUser(LUKE_JWT, "liv_today")).status).toBe(403);
-    expect(writes).toEqual([]);
+  it("runs Liv's own tools as the person, logged under Liv's app key (step 2)", async () => {
+    const res = await asUser(LUKE_JWT, "add_shopping_items", { items: ["Oat milk"] });
+    expect(res.status).toBe(200);
+    expect((await res.json()).result.content[0].text).toMatch(/Oat milk/);
+    expect(db[`${G}:grocery`].persistentManualGroceries).toContain("Oat milk");
+    expect(changes[0].key_id).toBe(LIV_APP_KEY_ID);
+    expect((await asUser(LUKE_JWT, "liv_today")).status).toBe(200);
   });
 
-  it("can't undo someone else's change, or without an id", async () => {
+  it("keeps the diagnostics and the coding log away from Liv", async () => {
+    for (const name of ["liv_health", "list_improvements", "mark_improvement_done"]) {
+      expect((await asUser(LUKE_JWT, name, {})).status).toBe(403);
+    }
+  });
+
+  it("can't undo someone else's change", async () => {
     await call("add_shopping_items", { items: ["Bread"] });
     const id = await lastChangeId();
     expect((await asUser(MJ_JWT, "undo_change", { change_id: id })).status).toBe(404);
-    expect((await asUser(LUKE_JWT, "undo_change", {})).status).toBe(400);
+    expect((await asUser(LUKE_JWT, "undo_change", { change_id: "nope" })).status).toBe(400);
     expect(db[`${G}:grocery`].persistentManualGroceries).toContain("Bread");
+  });
+
+  it("uses the same app key id as assistant-tool-layer.js", async () => {
+    const layer = await import("../assistant-tool-layer.js");
+    expect(layer.LIV_APP_KEY_ID).toBe(LIV_APP_KEY_ID);
   });
 
   it("refuses a sign-in that skipped the authenticator code; aal2 is fine", async () => {

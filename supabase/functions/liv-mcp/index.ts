@@ -163,11 +163,16 @@ async function contextFor(s: ReturnType<typeof svc>, userId: string, scopes: str
   return { userId, groupId: g.group_id, role: g.role || "member", spaceId: spaces?.[0]?.space_id || "", scopes };
 }
 
-// Liv itself (Settings › Connected assistants), signed in as the person: it may list
-// and undo the changes assistants made for them, nothing else. Same rule as every
-// function: a sign-in below aal2 is refused when the person has a verified factor.
+// Liv itself, signed in as the person (AI_ASSISTANT_DESIGN.md step 2: liv-mcp is
+// the one tool layer). The liv-assistant gateway runs Liv's tools here with the
+// person's own sign-in, and the app runs the ones it confirmed (decision 18). Every
+// tool except the diagnostics and the coding log; changes are logged under
+// LIV_APP_KEY_ID (assistant-tool-layer.js — a test keeps the two equal), and an undo
+// stays with the key that made the change. Same rule as every function: a sign-in
+// below aal2 is refused when the person has a verified factor.
 const JWT_RE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-const SIGNED_IN_TOOLS = new Set(["list_recent_changes", "undo_change"]);
+export const LIV_APP_KEY_ID = "00000000-0000-4000-8000-0000000011a0";
+const NOT_SIGNED_IN_TOOLS = new Set(["liv_health", "list_improvements", "mark_improvement_done"]);
 const ALLOWED_ORIGINS = [
   /^https:\/\/effervescent-malabi-e0af55\.netlify\.app$/,
   /^https:\/\/[a-z0-9-]+--effervescent-malabi-e0af55\.netlify\.app$/,
@@ -190,7 +195,7 @@ async function handleSignedIn(req: Request, token: string, origin: string | null
   let msg: { jsonrpc?: string; id?: unknown; method?: string; params?: { name?: string; arguments?: Record<string, unknown> } };
   try { msg = JSON.parse(raw); } catch { return json(400, { error: "json" }, h); }
   const name = msg?.params?.name || "";
-  if (msg?.method !== "tools/call" || !SIGNED_IN_TOOLS.has(name)) return json(403, { error: "Only list_recent_changes and undo_change." }, h);
+  if (msg?.method !== "tools/call" || !name || NOT_SIGNED_IN_TOOLS.has(name)) return json(403, { error: "Not a tool Liv can run." }, h);
   const res = await fetch(`${env("SUPABASE_URL")}/auth/v1/user`, { headers: { apikey: env("SUPABASE_ANON_KEY")!, authorization: `Bearer ${token}` } });
   if (!res.ok) return json(401, { error: "sign in" }, h);
   const user = await res.json();
@@ -199,9 +204,9 @@ async function handleSignedIn(req: Request, token: string, origin: string | null
   if (!UUID_RE.test(String(user?.id || ""))) return json(401, { error: "sign in" }, h);
   const s = svc();
   // An undo is logged against the key that made the change.
-  let keyId = "";
-  if (name === "undo_change") {
-    const changeId = String(msg.params?.arguments?.change_id || "");
+  let keyId = LIV_APP_KEY_ID;
+  const changeId = String(msg.params?.arguments?.change_id || "");
+  if (name === "undo_change" && changeId) {
     if (!UUID_RE.test(changeId)) return json(400, { error: "change_id" }, h);
     const rows = await s.get(`assistant_changes?id=eq.${enc(changeId)}&user_id=eq.${enc(user.id)}&select=key_id`);
     keyId = rows?.[0]?.key_id || "";

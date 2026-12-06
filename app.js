@@ -143,6 +143,8 @@ import { installStatusTapScroll } from './status-tap-scroll.js';
 import { installInputClear } from './input-clear.js';
 import { createAssistantConnectorsPanel } from './assistant-connectors-ui.js';
 import { createAssistantSettings, livPrefs } from './assistant-settings-ui.js';
+import { mergeToolResults } from './assistant-agent-loop.js';
+import { toolRanLine, isServerReadTool, confirmQuestion } from './assistant-tool-layer.js';
 import { makeReaderOrigin, readerReturnTarget, captureScroll, restoreScroll } from './reader-return.js';
 
 // In the Capacitor native shell the web app is served from capacitor://localhost,
@@ -46192,7 +46194,9 @@ async function sendChatMessage(text) {
 let chatNoticeShown = null;
 async function fetchAssistantTurn(messages, signal) {
   const token = authSession?.access_token || "";
-  const body = JSON.stringify({ messages, ...livSettings.requestPrefs() });
+  // Agent mode (AI_ASSISTANT_DESIGN.md step 2): the gateway runs Liv's tools on the
+  // server through liv-mcp. On for the app owner first while it beds in.
+  const body = JSON.stringify({ messages, ...livSettings.requestPrefs(), ...(isAppOwner() ? { agent: true } : {}) });
   try {
     const res = await fetch(`${supabaseBaseUrl()}/functions/v1/liv-assistant`, {
       method: "POST",
@@ -46210,6 +46214,65 @@ async function fetchAssistantTurn(messages, signal) {
     body,
     signal
   });
+}
+
+// ── Agent mode helpers (step 2) ──────────────────────────────────────────────
+// A server tool changed Liv's data this exchange → pull the changed rows once when
+// the reply finishes (the same bounded fetch the app does on resume).
+let agentServerChanged = false;
+async function refreshAfterAssistantChange() {
+  if (!agentServerChanged) return;
+  agentServerChanged = false;
+  resumeRefreshAt = 0;
+  try { await refreshChangedSectionsOnResume(); } catch (e) { console.error("[assistant refresh]", e); }
+}
+
+// A liv-mcp tool, run by the app as the signed-in person (confirmed calls, Undo).
+async function callLivMcp(name, args = {}) {
+  try {
+    const res = await fetch(`${supabaseBaseUrl()}/functions/v1/liv-mcp`, {
+      method: "POST",
+      headers: { apikey: supabaseConfig().anonKey, Authorization: `Bearer ${authSession?.access_token || ""}`, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    const out = await res.json().catch(() => null);
+    const text = out?.result?.content?.[0]?.text;
+    return { text: typeof text === "string" ? text : (out?.error || "That didn't work just now."), isError: !res.ok || Boolean(out?.result?.isError) };
+  } catch {
+    return { text: "Couldn't reach Liv just now — nothing was changed.", isError: true };
+  }
+}
+
+// "Added milk to the list" under the reply, with Undo when the change can be undone.
+function appendAgentToolLine(line, changeId) {
+  const el = appendChatBubble("tool", `✓ ${line}`);
+  if (!el || !changeId) return;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "ai-chat-undo-btn";
+  btn.textContent = "Undo";
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    const out = await callLivMcp("undo_change", { change_id: changeId });
+    btn.remove();
+    el.append(document.createTextNode(out.isError ? " — couldn't undo" : " — undone"));
+    if (!out.isError) { agentServerChanged = true; refreshAfterAssistantChange(); }
+  }, { once: true });
+  el.appendChild(btn);
+}
+
+// A server tool that needs the person's OK (decision 18): Approve card, then liv-mcp.
+async function runConfirmedServerTool(name, input = {}) {
+  const ok = await confirmAssistantAction(confirmQuestion(name, input));
+  if (!ok) return "They declined — nothing was changed. Don't retry unless they ask.";
+  const out = await callLivMcp(name, input);
+  const changeId = /\[change ([0-9a-f-]{36})\]\s*$/i.exec(out.text)?.[1] || null;
+  const clean = out.text.replace(/\s*\[change [0-9a-f-]{36}\]\s*$/i, "");
+  if (!out.isError) agentServerChanged = true;
+  const line = out.isError ? null : toolRanLine(name, clean);
+  if (line) appendAgentToolLine(line, changeId);
+  else if (out.isError) appendChatBubble("tool", `✕ ${clean}`);
+  return clean;
 }
 
 async function runChatTurn(depth = 0) {
@@ -46241,6 +46304,7 @@ async function runChatTurn(depth = 0) {
       let streamBubble = null;
       let accumulated = "";
       let pendingToolCall = null;
+      let pendingTranscript = null; // agent mode: turns the server added
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -46275,6 +46339,21 @@ async function runChatTurn(depth = 0) {
           } else if (ev.type === "tool_calls") {
             pendingToolCall = ev;
 
+          } else if (ev.type === "tool_ran") {
+            // Agent mode: a server tool ran. Close the text so far into its own bubble.
+            if (streamBubble) {
+              streamBubble.classList.remove("ai-chat-msg--streaming");
+              if (accumulated) streamBubble.innerHTML = renderMarkdown(accumulated); else streamBubble.remove();
+              streamBubble = null;
+              accumulated = "";
+            }
+            if (!ev.is_error && !isServerReadTool(ev.name)) agentServerChanged = true;
+            const line = ev.is_error ? null : toolRanLine(ev.name, ev.text);
+            if (line) appendAgentToolLine(line, ev.change_id);
+
+          } else if (ev.type === "transcript") {
+            pendingTranscript = ev;
+
           } else if (ev.type === "notice") {
             // Budget warnings from the model gateway — shown once per app session.
             if (ev.text && chatNoticeShown !== ev.level) {
@@ -46301,6 +46380,22 @@ async function runChatTurn(depth = 0) {
                 }
               }
 
+              if (pendingTranscript) {
+                // Agent mode: the server ran what it could; run or confirm the rest
+                // here, then send the whole conversation back.
+                const turns = pendingTranscript.messages || [];
+                const deviceResults = [];
+                for (const c of pendingToolCall.calls) {
+                  const text = c.confirm ? await runConfirmedServerTool(c.name, c.input) : await runAssistantToolCall(c.name, c.input);
+                  deviceResults.push({ type: "tool_result", tool_use_id: c.tool_use_id, content: text });
+                }
+                chatMessages.push(...turns, mergeToolResults(turns[turns.length - 1], pendingTranscript.partial_results || [], deviceResults));
+                saveChatHistory();
+                setChatLoading(false);
+                await runChatTurn(depth + 1);
+                complete = true;
+                break;
+              }
               const { calls, preamble } = pendingToolCall;
               const assistantContent = [];
               if (preamble) assistantContent.push({ type: "text", text: preamble });
@@ -46326,10 +46421,12 @@ async function runChatTurn(depth = 0) {
               if (ev.stop_reason === "max_tokens") {
                 appendChatBubble("tool", "⚠ Response was cut off — try asking for a shorter answer.");
               }
+              if (pendingTranscript) chatMessages.push(...(pendingTranscript.messages || []));
               chatMessages.push({ role: "assistant", content: accumulated });
               saveChatHistory();
               setChatLoading(false);
               speakLivReplyIfTalked(accumulated);
+              refreshAfterAssistantChange();
             }
             complete = true;
             break;

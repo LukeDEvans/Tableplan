@@ -23,6 +23,7 @@ import {
   routeModel, budgetLevel, budgetNotice, BUDGET, localModel, providerFor, turnCost, emptyUsage,
   createTurn, createSseParser, toolSpecsForRequest, assistantAccess, TONES, DEFAULT_TONE,
   personShare, personBudget, pinnedModels,
+  runAgentLoop, createCollector, agentToolSpecs, classifyTool,
 } from "./gateway.bundle.js";
 
 const ALLOWED_ORIGINS = [
@@ -66,10 +67,10 @@ async function signedInUser(auth: string): Promise<string | null> {
   } catch { return null; }
 }
 
-// The Mail / Finance opt-in flags from the household config row (two JSON paths
-// only, as chat.js did). Any failure → both off (fail closed).
+// The Mail / Finance / Health opt-in flags from the household config row (three
+// JSON paths only, as chat.js did). Any failure → all off (fail closed).
 async function loadAccess(userId: string) {
-  const off = { mail: false, finance: false };
+  const off = { mail: false, finance: false, health: false };
   try {
     const base = `${env("SUPABASE_URL")}/rest/v1`;
     const g = await fetch(`${base}/live_group_members?user_id=eq.${encodeURIComponent(userId)}&select=group_id&order=joined_at.asc,group_id.asc&limit=1`, { headers: svcHeaders() });
@@ -78,12 +79,12 @@ async function loadAccess(userId: string) {
     if (!groupId) return off;
     const c = await fetch(
       `${base}/tableplan_states?id=eq.${encodeURIComponent(groupId + ":config")}` +
-      `&select=mail:state->mailAiSettings->assistantMailRead,finance:state->aiSettings->assistantFinanceRead`,
+      `&select=mail:state->mailAiSettings->assistantMailRead,finance:state->aiSettings->assistantFinanceRead,health:state->aiSettings->assistantHealthRead`,
       { headers: svcHeaders() },
     );
     if (!c.ok) return off;
     const row = (await c.json())?.[0] || {};
-    return { mail: row.mail === true, finance: row.finance === true };
+    return { mail: row.mail === true, finance: row.finance === true, health: row.health === true };
   } catch { return off; }
 }
 
@@ -137,6 +138,106 @@ async function logUsage(row: Record<string, unknown>) {
   } catch { /* the log is best-effort; never fail a reply over it */ }
 }
 
+// One model call (either provider), streamed through `onEvent`; logs its usage.
+async function callModel(model: any, payload: unknown, userId: string, reason: string, onEvent: (e: any) => void) {
+  const adapter = providerFor(model);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), MODEL_TIMEOUT_MS);
+  const usage = emptyUsage();
+  try {
+    const upstream = model.provider === "openai"
+      ? await fetch(`${model.url.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST", signal: ctrl.signal,
+        headers: { "content-type": "application/json", ...(env("LIV_LOCAL_MODEL_KEY") ? { authorization: `Bearer ${env("LIV_LOCAL_MODEL_KEY")}` } : {}) },
+        body: JSON.stringify(payload),
+      })
+      : await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST", signal: ctrl.signal,
+        headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    if (!upstream.ok || !upstream.body) {
+      const err = await upstream.json().catch(() => ({}));
+      console.error("[liv-assistant] model error", upstream.status, model.id, (err as any)?.error?.type || "");
+      onEvent({ type: "error", message: (err as any)?.error?.message || `Model error ${upstream.status}` });
+      return;
+    }
+    const feed = createSseParser((ev: unknown) => { for (const e of adapter.events(ev, usage)) onEvent(e); });
+    const reader = upstream.body.getReader();
+    const dec = new TextDecoder();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      feed(dec.decode(value, { stream: true }));
+    }
+  } catch (e) {
+    onEvent({ type: "error", message: (e as Error)?.name === "AbortError" ? "The model took too long." : "Couldn't reach the model." });
+  } finally {
+    clearTimeout(timer);
+    await logUsage({
+      user_id: userId, provider: model.provider, model: model.id, tier: model.tier, reason,
+      input_tokens: usage.input, output_tokens: usage.output,
+      cache_read_tokens: usage.cacheRead, cache_write_tokens: usage.cacheWrite,
+      cost_usd: turnCost(model, usage),
+    });
+  }
+}
+
+// A liv-mcp tool, run as the signed-in person (their own token; liv-mcp checks it).
+async function runLivTool(auth: string, name: string, input: unknown) {
+  const r = await fetch(`${env("SUPABASE_URL")}/functions/v1/liv-mcp`, {
+    method: "POST",
+    headers: { authorization: auth, apikey: env("SUPABASE_ANON_KEY"), "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input } }),
+  });
+  if (!r.ok) return { text: r.status === 403 ? "Liv can't use that tool." : "That didn't work just now — nothing was changed.", isError: true };
+  const out = await r.json().catch(() => null);
+  const c = out?.result?.content?.[0]?.text;
+  return { text: typeof c === "string" ? c : "No result.", isError: Boolean(out?.result?.isError || out?.error) };
+}
+
+// Agent mode (step 2): the loop runs here; device tools and confirmations go back.
+function agentReply({ req, origin, userId, messages, tone, override, owner, level, local, models, notice, access }: any): Response {
+  const auth = req.headers.get("authorization") || "";
+  const tools = agentToolSpecs(access);
+  const enc = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      let open = true;
+      const send = (obj: unknown) => { if (open) { try { controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`)); } catch { open = false; } } };
+      let first = true;
+      try {
+        await runAgentLoop({
+          messages,
+          send,
+          classify: (name: string, input: unknown) => classifyTool(name, input, access),
+          runServerTool: (name: string, input: unknown) => runLivTool(auth, name, input),
+          callModel: async (convo: any[]) => {
+            const { model, reason } = routeModel({ messages: convo, override, overrideAllowed: owner, level, local, ...(models ? { models } : {}) } as any);
+            if (first) {
+              send({ type: "meta", model: model.id, tier: model.tier, reason, agent: true });
+              if (notice) send({ type: "notice", level, text: notice });
+              first = false;
+            }
+            const col = createCollector(send);
+            await callModel(model, providerFor(model).request({ model, tools, messages: convo, tone }), userId, reason, (e) => col.push(e));
+            return col.result();
+          },
+        });
+      } catch (e) {
+        send({ type: "error", message: (e as Error)?.message || "Something went wrong." });
+        send({ type: "done" });
+      }
+      open = false;
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache", "x-accel-buffering": "no", ...cors(origin) },
+  });
+}
+
 export async function handle(req: Request): Promise<Response> {
   const origin = req.headers.get("origin");
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
@@ -176,6 +277,9 @@ export async function handle(req: Request): Promise<Response> {
     return reply(429, { code: "BUDGET", error: notice || budgetNotice("stopped", spend) }, origin);
   }
   const { model, reason } = routeModel({ messages: messages as any[], override, overrideAllowed: owner, level, local, ...(models ? { models } : {}) } as any);
+  if (body.agent === true) {
+    return agentReply({ req, origin, userId, messages: messages as any[], tone, override, owner, level, local, models, notice, access });
+  }
   const adapter = providerFor(model);
   const tools = toolSpecsForRequest(assistantAccess(access));
   const payload = adapter.request({ model, tools, messages, tone });
