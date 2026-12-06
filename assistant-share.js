@@ -16,6 +16,9 @@ const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SECRET_RE = /^[A-Za-z0-9_-]{40,64}$/;
 export const SHARE_KEY_TTL_MS = 400 * 24 * 3600 * 1000; // re-minted by the app well before
 export const SHARE_MAX_MESSAGES = 20;
+// Model calls through share keys per person per hour (step 10): a lost phone's key
+// can't run up the month's budget before it's revoked.
+export const SHARE_HOURLY_CALLS = 60;
 
 // "lsk1.<uuid>.<secret>" → { id, secret } or null.
 export function parseShareKey(key) {

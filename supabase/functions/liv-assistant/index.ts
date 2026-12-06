@@ -26,7 +26,7 @@ import {
   runAgentLoop, createCollector, agentToolSpecs, classifyTool,
   createAwayRecorder, awayStatus, awayTitle, SERVER_TOOL_NAMES, jobPrompt, nextRunAt,
   eventJobPrompt, calendarSnapshot, diffSnapshots, diffEmpty, diffText, dateIn, EVENT_CHECK_MS, parsePlanIcs,
-  parseShareKey, formatShareKey, sameDigest, shareKeyUsable, shareAccess, shareTurnPrompt, SHARE_RULES, SHARE_MAX_MESSAGES,
+  parseShareKey, formatShareKey, sameDigest, shareKeyUsable, shareAccess, shareTurnPrompt, SHARE_RULES, SHARE_MAX_MESSAGES, SHARE_HOURLY_CALLS,
 } from "./gateway.bundle.js";
 
 const ALLOWED_ORIGINS = [
@@ -520,6 +520,11 @@ async function shareReply(req: Request, origin: string | null): Promise<Response
     models = pinnedModels(bstate.pins);
   }
   if (level === "stopped") return reply(429, { code: "BUDGET", error: "Liv has reached this month's spending cap." }, origin);
+  // Step 10: at most SHARE_HOURLY_CALLS model calls an hour through share keys.
+  const since = new Date(Date.now() - 3600_000).toISOString();
+  const used = await fetch(`${env("SUPABASE_URL")}/rest/v1/assistant_usage?select=id&user_id=eq.${userId}&reason=like.share:*&created_at=gte.${since}`, { headers: { ...svcHeaders(), prefer: "count=exact", range: "0-0" } }).catch(() => null);
+  const n = Number(used?.headers.get("content-range")?.split("/")[1]);
+  if (Number.isFinite(n) && n >= SHARE_HOURLY_CALLS) return reply(429, { code: "RATE", error: "That's a lot of sharing for one hour — try again a little later." }, origin);
   const service = `Bearer ${env("SUPABASE_SERVICE_ROLE_KEY")}`;
   const tools = agentToolSpecs(access).filter((t: { name: string }) => SERVER_TOOL_NAMES.has(t.name) && t.name !== "create_job");
   const convo = messages.map((m, i) => (i === 0 && m.role === "user" && typeof m.content === "string" ? { ...m, content: `${SHARE_RULES}\n\n${m.content}` } : i === 0 && m.role === "user" && Array.isArray(m.content) ? { ...m, content: [{ type: "text", text: SHARE_RULES }, ...m.content] } : m));

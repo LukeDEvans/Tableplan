@@ -191,7 +191,7 @@ describe("streams → the client's events", () => {
 });
 
 // ── The Edge Function end to end ───────────────────────────────────────────────
-let marks, awayRows, pushes, claimable, jobPatches, feedCalls, feedText, shareKeys;
+let marks, awayRows, pushes, claimable, jobPatches, feedCalls, feedText, shareKeys, shareCalls;
 let handle, realFetch, env, spend, bstate, owners, claudeQueue, mcpCalls, usageRows, upstreamCalls, claudeBody, flags;
 
 function fakeFetch() {
@@ -209,6 +209,7 @@ function fakeFetch() {
     if (u.pathname === "/rest/v1/live_app_owners") return json(owners.includes(u.searchParams.get("user_id").replace("eq.", "")) ? [{ user_id: LUKE }] : []);
     if (u.pathname === "/rest/v1/rpc/assistant_budget_state") return bstate ? json(bstate) : json({ message: "not found" }, 404);
     if (u.pathname === "/rest/v1/rpc/assistant_month_spend") return spend === "fail" ? json({}, 500) : json(spend);
+    if (u.pathname === "/rest/v1/assistant_usage" && (init.method || "GET") === "GET") return new Response("[]", { status: 200, headers: { "content-range": `0-0/${shareCalls}` } });
     if (u.pathname === "/rest/v1/assistant_usage") { usageRows.push(JSON.parse(init.body)); return new Response(null, { status: 201 }); }
     if (u.pathname === "/rest/v1/rpc/assistant_state_read") return json(JSON.parse(init.body).p_row === `${G}:plan` ? { planCalendars: [{ id: "c1", name: "MJ Work", url: "https://amion.example/mj.ics", moreLinks: [{ url: "http://insecure.example/x.ics" }] }] } : null);
     if (u.host === "amion.example") { feedCalls.push(String(url)); return new Response(feedText, { status: 200, headers: { "content-type": "text/calendar" } }); }
@@ -272,7 +273,7 @@ beforeEach(() => {
   env = { SUPABASE_URL: URL_BASE, SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "svc", ANTHROPIC_API_KEY: "sk-test" };
   spend = 1.25; bstate = null; claudeQueue = []; mcpCalls = []; owners = [LUKE]; usageRows = []; upstreamCalls = []; claudeBody = null;
   flags = { mail: false, finance: false };
-  marks = []; awayRows = []; pushes = []; claimable = []; jobPatches = []; feedCalls = []; feedText = ""; shareKeys = [];
+  marks = []; awayRows = []; pushes = []; claimable = []; jobPatches = []; feedCalls = []; feedText = ""; shareKeys = []; shareCalls = 0;
   globalThis.fetch = fakeFetch();
 });
 
@@ -551,6 +552,14 @@ describe("#26: Liv in the share sheet", () => {
     const [, id, secret] = out.key.split(".");
     expect(shareKeys[0]).toMatchObject({ id, user_id: LUKE, label: "iPhone", secret_hash: hash(secret) });
     expect(JSON.stringify(shareKeys[0])).not.toContain(secret);
+  });
+
+  it("stops after an hour's share-sheet allowance (step 10)", async () => {
+    shareKeys = [{ id: ID, user_id: LUKE, secret_hash: hash(SECRET), created_at: new Date().toISOString(), revoked_at: null }];
+    shareCalls = 60;
+    const res = await share(`lsk1.${ID}.${SECRET}`, { messages: [user("hi")] });
+    expect(res.status).toBe(429);
+    expect(upstreamCalls).toHaveLength(0);
   });
 
   it("refuses a wrong, revoked or malformed key", async () => {
