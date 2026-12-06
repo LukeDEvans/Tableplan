@@ -12,6 +12,6 @@ export { createAwayRecorder, awayStatus, awayTitle } from "../../../assistant-aw
 export { jobPrompt, nextRunAt, eventJobPrompt, calendarSnapshot, diffSnapshots, diffEmpty, diffText, dateIn, EVENT_CHECK_MS } from "../../../assistant-jobs.js";
 export { parsePlanIcs } from "../../../calendar/ics.mjs";
 // #26: the share sheet.
-export { parseShareKey, formatShareKey, sameDigest, shareKeyUsable, shareAccess, shareTurnPrompt, SHARE_RULES, SHARE_MAX_MESSAGES, SHARE_HOURLY_CALLS } from "../../../assistant-share.js";
+export { parseShareKey, formatShareKey, sameDigest, shareKeyUsable, shareAccess, shareTurnPrompt, SHARE_RULES, SHARE_MAX_MESSAGES, SHARE_HOURLY_CALLS, NOT_IN_SHARE_SHEET } from "../../../assistant-share.js";
 // Step 11: evals.
 export { EVAL_ITEMS, runEvalItem, summarize, passesSwitch, feedbackItems, newerModels, EVAL_STEP_ITEMS, EVAL_STEP_PARALLEL } from "../../../assistant-evals.js";
