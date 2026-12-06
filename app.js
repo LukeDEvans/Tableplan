@@ -149,7 +149,7 @@ import { inboxQuery, cardHeading, cardNote } from './assistant-inbox.js';
 import { PAGES, parseQuickCommand } from './assistant-device-tools.js';
 import { recallBlock } from './assistant-memory-tools.js';
 import { openItemKey, openItemAllowed, openItemBlock, chipLabel, withContext, visibleText, pruneContextBlocks } from './assistant-open-item.js';
-import { typedAnswer, createTrace, stripCards } from './assistant-chat-cards.js';
+import { typedAnswer, createTrace, stripCards, pruneOldImages, storableTurn } from './assistant-chat-cards.js';
 import { renderAssistantReply, confirmCard, addFeedbackRow, addTraceButton, renderLivTraces } from './assistant-chat-ui.js';
 import { startTimer as clockStartTimer } from './clock-model.js';
 import { toolRanLine, isServerReadTool, confirmQuestion } from './assistant-tool-layer.js';
@@ -19613,6 +19613,7 @@ async function routeScan(files, { text = null, camera = false } = {}) {
     suggested = "document";
   }
   if (!destinations.some((d) => d.id === suggested)) suggested = "receipt";
+  destinations.push({ id: "ask", label: "Ask Liv" });
   openScanDestinationSheet({
     files: images, destinations, suggested,
     onPick: (dest, sheet) => runScanDestination(dest, images, { raw, plain, camera, sheet, taxForm }),
@@ -19637,6 +19638,9 @@ function runScanDestination(dest, images, { raw, plain, camera, sheet, taxForm =
     openRecipeScanWithFiles(images);
   } else if (dest === "article") {
     openArticleScanWithFiles(images);
+  } else if (dest === "ask") {
+    openAiPanel(false);
+    images.forEach((f) => addChatAttachment(f));
   } else if (dest === "document") {
     showScanDocumentStep(sheet, images, { plain, camera });
     return "keep-open";
@@ -46067,6 +46071,7 @@ function openAiPanel(autoListen = false, { focus = true } = {}) {
   if (!panel) return;
   closeUtilitiesMenu();
   panel.removeAttribute("hidden");
+  bindChatAttachments();
   // The daily briefing was retired (Luke, 2026-10); its button stays hidden.
   const briefingBtn = document.getElementById("aiChatBriefingBtn");
   if (briefingBtn) briefingBtn.hidden = true;
@@ -46333,13 +46338,15 @@ function saveChatHistory() {
   if (mem?.unlocked) {
     clearTimeout(livChatSyncTimer);
     livChatSyncTimer = setTimeout(() => {
-      const plain = chatMessages.map(({ role, content }) => ({ role, content })).slice(-CHAT_MAX_HISTORY);
+      const plain = chatMessages.map(({ role, content }) => ({ role, content: role === "user" ? storableTurn(content) : content })).slice(-CHAT_MAX_HISTORY);
       mem.saveChat(plain).catch((e) => console.error("[liv chat sync]", e));
     }, 2000);
   }
   try {
     // Only store plain text turns (not tool_use/tool_result objects)
+    // Photo turns are kept as text with a note — image data is never stored.
     const storable = chatMessages
+      .map((m) => (m.role === "user" && (Array.isArray(m.content) || String(m.content).includes("<<ATTACHED FILE")) ? { ...m, content: storableTurn(m.content) } : m))
       .filter((m) => typeof m.content === "string")
       .slice(-CHAT_MAX_STORED);
     localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(storable));
@@ -46369,6 +46376,80 @@ function loadChatHistory() {
   } catch { /* corrupted storage — ignore */ }
 }
 
+// ── Photos and files in chat (#25) ──────────────────────────────────────────
+// The tray above the input holds what's attached to the next message. Files are
+// read here, on the device (assistant-attachments.js loads its readers on demand);
+// nothing is uploaded or stored — a photo is sent once and kept in history only as
+// a note.
+let chatAttachments = [];
+let chatAttachmentsMod = null;
+const loadChatAttachments = () => (chatAttachmentsMod ||= import("./assistant-attachments.js"));
+
+async function addChatAttachment(file) {
+  if (!file) return;
+  if (chatAttachments.length >= 4) { showToast("Four attachments at most per message."); return; }
+  const item = { id: createId("att"), name: String(file.name || "Photo"), kind: null, status: "reading" };
+  chatAttachments.push(item);
+  renderChatAttachments();
+  try {
+    const mod = await loadChatAttachments();
+    const read = await mod.readAttachment(file);
+    Object.assign(item, read);
+    if (read.kind === "image") item.image = await mod.shrinkImage(file);
+    item.status = "ready";
+  } catch (e) {
+    chatAttachments = chatAttachments.filter((a) => a !== item);
+    showToast(e?.message || `Couldn't read ${item.name}.`);
+  }
+  renderChatAttachments();
+}
+
+function takeChatAttachments() {
+  const out = chatAttachments.filter((a) => a.status === "ready");
+  chatAttachments = [];
+  renderChatAttachments();
+  return out;
+}
+
+function renderChatAttachments() {
+  const tray = document.getElementById("aiChatAttachTray");
+  if (!tray) return;
+  tray.hidden = !chatAttachments.length;
+  tray.innerHTML = chatAttachments.map((a) => {
+    const thumb = a.image ? `<img src="data:${a.image.mediaType};base64,${a.image.data}" alt="">` : `<span class="ai-attach-icon" aria-hidden="true">${a.status === "reading" ? "…" : "📄"}</span>`;
+    return `<span class="ai-attach-chip" data-att-id="${escapeHtml(a.id)}">${thumb}<span class="ai-attach-name">${escapeHtml(a.name)}</span><button type="button" class="ai-attach-remove" data-att-remove="${escapeHtml(a.id)}" aria-label="Remove ${escapeHtml(a.name)}">×</button></span>`;
+  }).join("");
+}
+
+function bindChatAttachments() {
+  const btn = document.getElementById("aiChatAttachBtn");
+  const menu = document.getElementById("aiChatAttachMenu");
+  if (!btn || !menu || btn.dataset.bound) return;
+  btn.dataset.bound = "1";
+  btn.addEventListener("click", () => { menu.hidden = !menu.hidden; btn.setAttribute("aria-expanded", String(!menu.hidden)); });
+  menu.addEventListener("click", (e) => {
+    const pick = e.target.closest("[data-attach-pick]")?.dataset.attachPick;
+    if (!pick) return;
+    menu.hidden = true;
+    btn.setAttribute("aria-expanded", "false");
+    document.getElementById({ camera: "aiChatCameraInput", photos: "aiChatPhotoInput", file: "aiChatFileInput" }[pick])?.click();
+  });
+  for (const id of ["aiChatCameraInput", "aiChatPhotoInput", "aiChatFileInput"]) {
+    document.getElementById(id)?.addEventListener("change", (e) => {
+      menu.hidden = true;
+      btn.setAttribute("aria-expanded", "false");
+      [...(e.target.files || [])].forEach((f) => addChatAttachment(f));
+      e.target.value = "";
+    });
+  }
+  document.getElementById("aiChatAttachTray")?.addEventListener("click", (e) => {
+    const id = e.target.closest("[data-att-remove]")?.dataset.attRemove;
+    if (!id) return;
+    chatAttachments = chatAttachments.filter((a) => a.id !== id);
+    renderChatAttachments();
+  });
+}
+
 async function sendChatMessage(text) {
   text = text.trim();
   // A card waiting for an answer takes a typed or spoken "yes" / "no" (#32).
@@ -46380,7 +46461,9 @@ async function sendChatMessage(text) {
     pendingChatConfirm(answer);
     return;
   }
-  if (!text || chatIsLoading) return;
+  if (chatIsLoading) return;
+  if (!text && !chatAttachments.length) return;
+  if (chatAttachments.some((a) => a.status === "reading")) { showToast("Still reading the attachment…"); return; }
   trackUsage("claude_chat");
   const input = document.getElementById("aiChatInput");
   if (input) { input.value = ""; input.style.height = "auto"; }
@@ -46388,7 +46471,7 @@ async function sendChatMessage(text) {
 
   // Quick commands (decision #35): exact simple ones run here, instantly and free —
   // offline and after the cap too. Anything else goes to Liv as usual.
-  const quick = parseQuickCommand(text);
+  const quick = chatAttachments.length ? null : parseQuickCommand(text);
   if (quick) {
     appendChatBubble("user", text);
     setChatLoading(true);
@@ -46425,8 +46508,14 @@ async function sendChatMessage(text) {
     userContent = withContext(text, [itemBlock], { full: false });
   }
 
+  // Photos and files (#25): read on the device; photos go as images (sent once),
+  // files as fenced text.
+  const attached = takeChatAttachments();
+  if (attached.length) {
+    userContent = (await loadChatAttachments()).messageWithAttachments(userContent, attached.filter((a) => a.kind !== "image"), attached.filter((a) => a.image).map((a) => a.image));
+  }
   chatMessages.push({ role: "user", content: userContent });
-  appendChatBubble("user", text);
+  appendChatBubble("user", [text, ...attached.map((a) => `📎 ${a.name}`)].filter(Boolean).join("\n"));
 
   // Trim conversation to prevent unbounded token growth.
   // Keep first message (context injection) + most recent messages.
@@ -46446,7 +46535,7 @@ async function fetchAssistantTurn(messages, signal) {
   const token = authSession?.access_token || "";
   // Agent mode (AI_ASSISTANT_DESIGN.md step 2): the gateway runs Liv's tools on the
   // server through liv-mcp. On for the app owner first while it beds in.
-  const body = JSON.stringify({ messages: pruneContextBlocks(messages), ...livSettings.requestPrefs(), ...(isAppOwner() ? { agent: true } : {}) });
+  const body = JSON.stringify({ messages: pruneOldImages(pruneContextBlocks(messages)), ...livSettings.requestPrefs(), ...(isAppOwner() ? { agent: true } : {}) });
   try {
     const res = await fetch(`${supabaseBaseUrl()}/functions/v1/liv-assistant`, {
       method: "POST",

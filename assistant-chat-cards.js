@@ -119,3 +119,31 @@ export function traceLines(trace) {
     `Time: ${((trace.ms || 0) / 1000).toFixed(1)} s`,
   ];
 }
+
+// ── #25 Photos in chat: sent once ─────────────────────────────────────────────
+// Photos are sent once: in earlier turns they become a short note, so the request
+// stays small and history doesn't hold image data.
+export function pruneOldImages(messages = []) {
+  let lastWithImage = -1;
+  messages.forEach((m, i) => { if (m?.role === "user" && Array.isArray(m.content) && m.content.some((b) => b?.type === "image")) lastWithImage = i; });
+  return messages.map((m, i) => {
+    if (i === lastWithImage || m?.role !== "user" || !Array.isArray(m.content) || !m.content.some((b) => b?.type === "image")) return m;
+    return { ...m, content: imagesToNotes(m.content) };
+  });
+}
+
+export function imagesToNotes(content) {
+  if (!Array.isArray(content)) return content;
+  const n = content.filter((b) => b?.type === "image").length;
+  const text = content.filter((b) => b?.type === "text").map((b) => b.text).join("\n");
+  return n ? `${text}\n\n(${n === 1 ? "A photo was" : `${n} photos were`} attached here.)`.trim() : content;
+}
+
+
+// What history keeps of a user turn (#25): photos and attached files become a short
+// note — local and synced history never hold image data or a file's text.
+export function storableTurn(content) {
+  const text = typeof content === "string" ? content : imagesToNotes(content);
+  if (typeof text !== "string") return text;
+  return text.replace(/<<ATTACHED FILE "([^"]*)"[^\n]*\n[\s\S]*?\n<<END OF FILE>>/g, (_, name) => `(File attached here: ${name})`);
+}

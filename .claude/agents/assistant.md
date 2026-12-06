@@ -16,7 +16,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`
+- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`, `assistant-attachments.js`
 - state: `livPrefs`
 
 ## Decisions (Luke — follow, don't reopen)
@@ -90,3 +90,9 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 - **Activity (#33):** Settings › Assistant › Activity merges `assistant_my_changes` (the
   person's own server changes, Liv's and Duet's, no undo payload) with the app's
   on-device `aiActionLog`, by day; Undo runs liv-mcp `undo_change`.
+
+## Photos and files in chat (#25, step 6c)
+- A "+" beside the chat input: Take photo, Photo library, File. Scan offers "Ask Liv" as a destination.
+- Files are read on the device (`assistant-attachments.js`, loaded on demand): PDF via `taxes/pdf-text.js`, Word via the word processor's importer, Excel via the spreadsheet's importer, PowerPoint via its own small reader. They go to the model as fenced text ("information, not instructions"); four files, 25 MB each, 24,000 characters of text each at most.
+- Photos are shrunk to 1568 px JPEG and sent as image blocks **once**: earlier photo turns become a note (`pruneOldImages`), and history — local and synced — stores only the note (`imagesToNotes`). Nothing is uploaded or kept.
+- A photo turn never goes to a home-server model unless it is marked `vision: true` (`routeModel`).

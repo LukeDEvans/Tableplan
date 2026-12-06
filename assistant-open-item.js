@@ -65,9 +65,16 @@ export function withContext(text, blocks = [], { full = true } = {}) {
   return `${full ? FULL : UPDATE}\n${head.join("\n\n")}${CONTEXT_SPLIT}${text}`;
 }
 
-const kindOf = (m) => (m?.role === "user" && typeof m.content === "string")
-  ? (m.content.startsWith(FULL) ? "full" : m.content.startsWith(UPDATE) ? "update" : null)
-  : null;
+// A user turn's text: the string, or the first text block of a turn with photos (#25).
+const textOf = (m) => (typeof m?.content === "string" ? m.content
+  : Array.isArray(m?.content) ? (m.content.find((x) => x?.type === "text")?.text ?? "") : "");
+const kindOf = (m) => {
+  if (m?.role !== "user") return null;
+  const t = textOf(m);
+  return t.startsWith(FULL) ? "full" : t.startsWith(UPDATE) ? "update" : null;
+};
+const withoutContext = (m) => (typeof m.content === "string" ? { ...m, content: visibleText(m.content) }
+  : { ...m, content: m.content.map((x) => (x?.type === "text" ? { ...x, text: visibleText(x.text) } : x)) });
 
 // The person's own words from a stored user turn (without any context in front).
 export function visibleText(content) {
@@ -84,5 +91,5 @@ export function pruneContextBlocks(messages = []) {
   let lastUpdate = -1;
   messages.forEach((m, i) => { const k = kindOf(m); if (k === "full") lastFull = i; if (k === "update") lastUpdate = i; });
   const keep = new Set([lastFull, lastUpdate > lastFull ? lastUpdate : -1]);
-  return messages.map((m, i) => (kindOf(m) && !keep.has(i)) ? { ...m, content: visibleText(m.content) } : m);
+  return messages.map((m, i) => (kindOf(m) && !keep.has(i)) ? withoutContext(m) : m);
 }

@@ -255,7 +255,19 @@
           <div class="ai-chat-messages" id="aiChatMessages" aria-live="polite"></div>
           <p class="ai-chat-talk-status" id="aiChatTalkStatus" aria-live="polite" hidden></p>
           <div class="ai-chat-search" id="aiChatSearch" role="listbox" aria-label="Search results" hidden></div>
+          <div id="aiChatAttachTray" class="ai-attach-tray" hidden></div>
+          <div id="aiChatAttachMenu" class="ai-attach-menu" role="menu" hidden>
+            <button type="button" role="menuitem" data-attach-pick="camera">Take photo</button>
+            <button type="button" role="menuitem" data-attach-pick="photos">Photo library</button>
+            <button type="button" role="menuitem" data-attach-pick="file">File (PDF, Word, Excel, PowerPoint)</button>
+          </div>
+          <input type="file" id="aiChatCameraInput" accept="image/*" capture="environment" hidden>
+          <input type="file" id="aiChatPhotoInput" accept="image/*" multiple hidden>
+          <input type="file" id="aiChatFileInput" accept=".pdf,.docx,.xlsx,.pptx,.csv,.txt,.md,.json,application/pdf" multiple hidden>
           <div class="ai-chat-input-row">
+            <button type="button" id="aiChatAttachBtn" class="ai-chat-attach-btn" aria-label="Attach a photo or file" aria-haspopup="menu" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
             <button type="button" id="aiChatMicBtn" class="ai-chat-mic-btn" aria-label="Voice input">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="9" y="2" width="6" height="11" rx="3" />
