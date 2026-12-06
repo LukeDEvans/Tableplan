@@ -92,7 +92,7 @@ function activityOwner(f, activity) {
   return list?.[Number(i)]?.owner || "taxpayer";
 }
 
-export function householdInputs(saved = {}, { financeTotals = {}, filingStatus = "undecided", lastYear = null } = {}) {
+export function householdInputs(saved = {}, { financeTotals = {}, filingStatus = "undecided", lastYear = null, taxYear = null } = {}) {
   // Last year's carryovers fill this year's carry-in fields nobody typed (taxes/carryovers.js).
   const carried = carriedIn(saved || {}, lastYear);
   const f = carried.facts || {};
@@ -291,6 +291,8 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
   if (f.foreignEarned) unsupported.foreignEarned = true;
   if (capitalGainsFrom(f).marketDiscount > 0) unsupported.marketDiscount = true;
   if (Object.keys(unsupported).length) inputs.unsupported = unsupported;
+  // Which year's rules (taxes/return.js rulesFor) and which year's depreciation.
+  if (taxYear) inputs.taxYear = Number(taxYear);
   return { inputs, sources };
 }
 
@@ -342,6 +344,7 @@ export const NOT_COVERED_TEXT = Object.freeze({
   excessBusinessLoss: "Business losses over $256,000 ($512,000 jointly) — the rest carries as a net operating loss",
   iraSameYearByWages: "An IRA contribution counted as after-tax because wages are past the deduction limit, with money taken out the same year — if business losses bring income under the limit, mark how much was deducted (Pub. 590-A worksheet 1-1)",
   iraNondeductibleSameYear: "An IRA contribution that isn't fully deductible and money taken out the same year — mark the after-tax part (Form 8606)", amtCreditCarryover: "Minimum tax credit carried over (Form 8801)", foreignTaxCarryover: "Foreign tax credit carried over",
+  homesteadTableYear: "Homestead Credit Refund figured with the newest refund table — check it against that year's M1PR",
   mnAmtCredit: "Minnesota minimum tax credit (Schedule M1MTC) — Liv carries the whole AMT forward; only the part from timing items (depreciation and the like) really counts",
   mnPartYear: "Minnesota part of the year — credits taken by the same share (check Schedule M1NR's rules)",
   kiddieTax: "A child's investment income over $2,700 (Form 8615)", householdEmployee: "Household employee taxes (Schedule H)",

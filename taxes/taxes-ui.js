@@ -22,7 +22,7 @@
 // when the window opens (a few at a time; each once), and a past return can be
 // imported. Text is read on the device and masked before it goes to tax-read.
 
-import { computeReturns, computeOne } from "./return.js";
+import { computeReturns, computeOne, rulesFor } from "./return.js";
 import { UNKNOWN } from "./engine.js";
 import { householdInputs, capitalGainsFrom, openQuestions, setPath, getPath, NOT_COVERED_TEXT, FILING_CHOICES, OTHER_STATUSES, minnesotaFlags } from "./facts.js";
 import { expectedDocuments, checklist } from "./checklist.js";
@@ -38,8 +38,6 @@ import { foreignChecks, foreignLines } from "./foreign.js";
 import { diagnose, readyToFile } from "./diagnostics.js";
 import { amendedReturns, amendBy } from "./amend.js";
 import { form8814, form8615, KIDDIE } from "./kiddie.js";
-import { P as FED_P } from "./rules/federal-2026.js";
-const FED_BRACKETS = FED_P.brackets;
 import { deadlines, extensionAdvice, snapshotOf, amendedDifference, checks } from "./filing.js";
 import { READ_KINDS, readingToFacts, pastReturnToFacts, pastReturnSummary, expectedFromReturn } from "./read.js";
 import { maskText, hasUnmasked } from "./mask.js";
@@ -76,7 +74,7 @@ export function createTaxesModule(deps) {
     // Once marked filed, the filed status holds (a 1040-X can't switch joint to separate
     // after the due date, and the amended figures must compare like with like).
     const status = row.facts?.filed?.status || row.filing_status;
-    const { inputs, sources } = householdInputs(row.facts, { financeTotals: totals, filingStatus: status === "undecided" ? "mfj" : status, lastYear: lastYearFacts?.facts || null });
+    const { inputs, sources } = householdInputs(row.facts, { financeTotals: totals, filingStatus: status === "undecided" ? "mfj" : status, lastYear: lastYearFacts?.facts || null, taxYear: year });
     inputs.mn.unsupported = minnesotaFlags(inputs);
     let result;
     if (status === "single" || status === "hoh") {
@@ -697,6 +695,7 @@ export function createTaxesModule(deps) {
     }
     if (!k.report8814 || !f14.eligible || num(k.earned) > 0) {
       const parentTaxable = safe(() => lastResult?.federal?.result?.value("taxableIncome"), 0) || 0;
+      const FED_BRACKETS = rulesFor(year).Fed.P.brackets;
       const own = form8615({ unearned, earned: num(k.earned), parentTaxable, brackets: { single: FED_BRACKETS.single, parent: FED_BRACKETS[lastStatus === "mfs" ? "mfs" : lastStatus === "hoh" ? "hoh" : lastStatus === "single" ? "single" : "mfj"] } });
       lines.push(`Their own return: about ${money(own.tax)} of tax${own.applies ? ` — ${money(own.nui)} of it taxed at your rate (Form 8615)` : ""}.`);
     }

@@ -12,8 +12,19 @@
 //   { joint, separate, chosen, difference }  each return: { federal, minnesota, total }
 
 import { evaluate, UNKNOWN, round2 } from "./engine.js";
-import * as Fed from "./rules/federal-2026.js";
-import * as MN from "./rules/minnesota-2026.js";
+import * as Fed26 from "./rules/federal-2026.js";
+import * as MN26 from "./rules/minnesota-2026.js";
+import * as Fed25 from "./rules/federal-2025.js";
+import * as MN25 from "./rules/minnesota-2025.js";
+
+// The rule set for a tax year; a year past the newest uses the newest (TAX_DESIGN.md:
+// the yearly update adds a file), one before the oldest the oldest.
+export const RULE_YEARS = Object.freeze({ 2025: { Fed: Fed25, MN: MN25 }, 2026: { Fed: Fed26, MN: MN26 } });
+export function rulesFor(year) {
+  const ys = Object.keys(RULE_YEARS).map(Number).sort((a, b) => a - b);
+  const y = Number(year) || ys[ys.length - 1];
+  return RULE_YEARS[Math.min(ys[ys.length - 1], Math.max(ys[0], y))];
+}
 
 // Lists whose items carry an `owner`; each separate return keeps its own (a "joint" item splits by share).
 const ARRAYS = ["farms", "householdEmployees", "studentLoans", "paidLeave", "w2s", "interest", "dividends", "retirement", "socialSecurity", "unemploymentForms", "hsa", "businesses", "gambling", "cancelledDebt", "rentals", "k1s", "iraContributions"];
@@ -108,6 +119,7 @@ export function splitInputs(h, who, allocation = {}) {
 
 // One return (one filer or a joint couple): federal, then Minnesota from it.
 export function computeOne(inputs) {
+  const { Fed, MN } = rulesFor(inputs.taxYear);
   const fed = evaluate(Fed.dictionary, inputs);
   const v = (id) => fed.value(id);
   const fedReady = v("refund") !== UNKNOWN;
@@ -126,7 +138,7 @@ export function computeOne(inputs) {
     residency: inputs.mn?.residency || { fullYear: true },
     studentLoans: inputs.studentLoans || [],
     homeBuyerAccount: inputs.mn?.homeBuyerAccount || { interest: 0, nonqualified: 0 },
-    taxYear: inputs.taxYear || 2026,
+    taxYear: inputs.taxYear || Fed.TAX_YEAR,
     bonusHistory: inputs.mn?.bonusHistory || [],
     amtCreditCarry: inputs.mn?.amtCreditCarry || 0,
     fromFederal: fedReady ? {
