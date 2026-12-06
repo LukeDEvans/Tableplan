@@ -99,5 +99,30 @@ export function decryptChat(chatKey, wrapped, ctx) {
     .map((m) => ({ role: m.role, content: typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content : "" }));
 }
 
+// #29: a reply Liv finished while the app was away — the gateway's recorded events,
+// sealed to the person's Liv key (server writes, only their devices read). Bound to
+// the inbox row's ref, owner and key version, like a fact.
+export const AWAY_SEAL_VERSION = 1;
+export function sealAway(boxPub, { awayId, userId, keyVersion }, events) {
+  requireKey("Liv box public key", boxPub);
+  const body = { v: AWAY_SEAL_VERSION, kind: "away", id: String(awayId), user: String(userId), kv: keyVersion, events: Array.isArray(events) ? events : [] };
+  return sodium().crypto_box_seal(pad(utf8(JSON.stringify(body))), boxPub);
+}
+
+export function openAway({ boxPub, boxPriv }, sealed, { awayId, userId, keyVersion }) {
+  requireKey("Liv box public key", boxPub);
+  requireKey("Liv box private key", boxPriv);
+  if (!(sealed instanceof Uint8Array)) throw new Error("away: sealed must be bytes");
+  let body;
+  try { body = JSON.parse(fromUtf8(unpad(sodium().crypto_box_seal_open(sealed, boxPub, boxPriv)))); }
+  catch { throw new Error("away: doesn't open"); }
+  if (body?.v !== AWAY_SEAL_VERSION || body.kind !== "away" || body.id !== String(awayId) || body.user !== String(userId) || body.kv !== keyVersion) {
+    throw new Error("away: belongs somewhere else");
+  }
+  // Only plain event objects with a known type come back.
+  const TYPES = new Set(["text", "tool_ran", "transcript", "tool_calls", "notice", "error", "done", "usage", "meta"]);
+  return (Array.isArray(body.events) ? body.events : []).filter((e) => e && typeof e === "object" && TYPES.has(e.type));
+}
+
 // #22 gating lives with the import-free recall helpers.
 export { recallable } from "./assistant-memory-tools.js";

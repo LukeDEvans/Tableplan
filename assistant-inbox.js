@@ -2,6 +2,8 @@
 // conversation (AI_ASSISTANT_DESIGN.md #30: Duet's status cards; #31 later:
 // household questions). Rows live in assistant_inbox (migration 2026-12-05c).
 //
+// Sealed rows are Liv's own replies finished while the app was away (#29,
+// assistant-away.js) and are read separately.
 // The app reads unread cards only when the chat opens (no polling), shows each
 // once, marks it read, and adds a short note to the conversation so Liv knows
 // what Duet reported and the person can carry on from it.
@@ -12,7 +14,7 @@ export const STATUS_WORDS = Object.freeze({ working: "Working on it", needs_you:
 const SOURCE_WORDS = { duet: "Duet", liv: "Liv", household: "Household" };
 
 export function inboxQuery() {
-  return `assistant_inbox?read_at=is.null&select=id,source,kind,ref,title,status,body,updated_at&order=updated_at.asc&limit=${INBOX_LIMIT}`;
+  return `assistant_inbox?read_at=is.null&sealed=is.null&select=id,source,kind,ref,title,status,body,updated_at&order=updated_at.asc&limit=${INBOX_LIMIT}`;
 }
 
 // One line for the card header, e.g. "Duet · Needs you".

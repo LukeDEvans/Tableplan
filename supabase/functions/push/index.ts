@@ -11,6 +11,8 @@
 //              token; replaces an older token for the same device and kind.
 //   unregister { deviceId } — this device's rows (sign-out).
 //   test       {} — "Test from Liv" to each of my iPhones. At most one every 20 s.
+//   notify     { what: "liv_done" | "liv_needs_you" | "liv_failed" } — Liv finished while
+//              the app was away (#29); fixed words to each of my iPhones.
 //   ring       { delaySecs ≤ 15, video } — a VoIP ring to each of my iPhones, this one
 //              included (Settings › Beta › Call Test: tap, lock the phone, it rings).
 //              Same 20 s limit. The Mac app never registers for calls.
@@ -25,6 +27,11 @@ import { apnsRequest, alertPayload, isDeadToken, providerToken, ringPayload, TOK
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEVICE_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const COOLDOWN_MS = 20_000;
+const NOTIFY_WORDS: Record<string, { title: string; body: string }> = {
+  liv_done: { title: "Liv", body: "Your answer is ready." },
+  liv_needs_you: { title: "Liv", body: "Liv needs your OK to finish." },
+  liv_failed: { title: "Liv", body: "Liv couldn't finish that — open the chat to see why." },
+};
 
 const ALLOWED_ORIGINS = [
   /^https:\/\/effervescent-malabi-e0af55\.netlify\.app$/,
@@ -160,6 +167,17 @@ Deno.serve(async (req) => {
       const delay = Math.max(0, Math.min(15, Number(body.delaySecs) || 0));
       if (delay) await new Promise((r) => setTimeout(r, delay * 1000));
       return reply(200, await sendTo(targets, "voip", ringPayload(crypto.randomUUID(), "Call Test", body.video !== false)), origin);
+    }
+
+    // Liv finished while the app was away (AI_ASSISTANT_DESIGN.md #29). Fixed words
+    // only — the caller picks which, never the text — so nothing private reaches the
+    // lock screen. Called by liv-assistant with the person's own sign-in.
+    if (op === "notify") {
+      const words = NOTIFY_WORDS[String(body.what || "")];
+      if (!words) return reply(400, { error: "what" }, origin);
+      const targets: Row[] = await rest(`live_push_subscriptions?select=id,device_id,platform,env,subscription&user_id=eq.${userId}&platform=eq.apns`);
+      if (!targets.length) return reply(200, { sent: 0, results: [] }, origin);
+      return reply(200, await sendTo(targets, "alert", alertPayload(words.title, words.body, "#liv")), origin);
     }
 
     return reply(400, { error: "op" }, origin);

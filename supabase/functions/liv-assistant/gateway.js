@@ -6,3 +6,5 @@ export { toolSpecsForRequest, assistantAccess } from "../../../assistant-tools.j
 // Step 2: the server-side agent loop and the one tool layer (liv-mcp).
 export { runAgentLoop, createCollector, MAX_ROUNDS } from "../../../assistant-agent-loop.js";
 export { agentToolSpecs, classifyTool, LIV_APP_KEY_ID } from "../../../assistant-tool-layer.js";
+// #29: recording a turn so it can finish while the app is away.
+export { createAwayRecorder, awayStatus, awayTitle } from "../../../assistant-away.js";
