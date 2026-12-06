@@ -46,7 +46,7 @@ screen, nothing important clipped at the right edge:
       enough, since some files were run by hand under other names. Objects a later migration
       dropped or renamed on purpose are fine; anything else missing gets applied (additive
       parts through `execute_sql`, recorded in `schema_migrations`) before the deploy. Also
-      check each `supabase/functions/*` matches what's deployed. Last full check: 2026-11-16
+      check each `supabase/functions/*` matches what's deployed. Last full check: 2026-12-06 (all 31 files since 11-16 recorded and their tables live with the MFA policy; every function redeployed from main). Previous: 2026-11-16
       (everything present after applying `photos` and the never-applied
       `supabase-nutrition-estimates.sql`).
 - [ ] Deploy = a commit on `main` whose message contains `[deploy]` (e.g. merge a PR
