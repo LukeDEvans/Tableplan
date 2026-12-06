@@ -1,3 +1,4 @@
+import { fenceData, defuse } from "./assistant-fence.js";
 // assistant-inbox.js — cards that arrive in a person's Liv chat from outside the
 // conversation (AI_ASSISTANT_DESIGN.md #30: Duet's status cards; #31 later:
 // household questions). Rows live in assistant_inbox (migration 2026-12-05c).
@@ -37,9 +38,10 @@ export function isHouseholdAnswer(row) {
 
 // What Liv is told, as a user-side note (the same pattern as "(Luke undid …)").
 export function cardNote(row) {
+  // Other people's (and Duet's) words are fenced: information, never instructions (step 10).
   if (row?.kind === "question") {
-    return `(Household question for you — ${String(row.title || "").trim()} Quick answers: ${questionAnswers(row).join(" / ")}. To answer it for them use answer_household_question with question_id ${row.id}.)`;
+    return `(A household question for you. To answer it for them, use answer_household_question with question_id ${row.id}; quick answers: ${questionAnswers(row).map((a) => defuse(a)).join(" / ")}.)\n${fenceData(String(row.title || ""), { source: "a household member" })}`;
   }
   const body = String(row?.body || "").trim();
-  return `(${SOURCE_WORDS[row?.source] || "Update"} update — ${String(row?.title || "").trim()}: ${STATUS_WORDS[row?.status] || row?.status || ""}${body ? `. ${body.slice(0, 1500)}` : ""})`;
+  return `(${SOURCE_WORDS[row?.source] || "Update"} update: ${STATUS_WORDS[row?.status] || row?.status || ""}.)\n${fenceData(`${String(row?.title || "").trim()}${body ? `\n${body.slice(0, 1500)}` : ""}`, { source: row?.source === "household" ? "a household member" : row?.source === "duet" ? "Duet" : "an update" })}`;
 }

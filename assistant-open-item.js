@@ -1,3 +1,4 @@
+import { fenceData } from "./assistant-fence.js";
 // assistant-open-item.js — Liv sees the open page (AI_ASSISTANT_DESIGN.md decision #24)
 // and the context engine's housekeeping (step 5). Pure.
 //
@@ -50,7 +51,8 @@ export function openItemBlock(item, access = {}) {
     .map((l) => String(l ?? "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, MAX_LINES);
   let body = lines.join("\n");
   if (body.length > MAX_CHARS) body = `${body.slice(0, MAX_CHARS)}…`;
-  return `OPEN ON SCREEN (${spec.label.toLowerCase()}, id ${item.id}) — "this", "it" or "here" likely means this:\n${String(item.title).trim()}${body ? `\n${body}` : ""}`;
+  // What's on screen can come from anywhere (an imported recipe, an email): fenced (step 10).
+  return `OPEN ON SCREEN (${spec.label.toLowerCase()}, id ${item.id}) — "this", "it" or "here" likely means this:\n${fenceData(`${String(item.title).trim()}${body ? `\n${body}` : ""}`, { source: `the ${spec.label.toLowerCase()} on screen`, max: MAX_CHARS + 200 })}`;
 }
 
 // Two kinds of context in front of a message: a FULL snapshot ("CURRENT CONTEXT:" —

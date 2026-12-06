@@ -18,7 +18,7 @@
 
 import { TOOLS as MCP_READ_TOOLS } from "./supabase/functions/liv-mcp/tools.js";
 import { WRITE_TOOLS as MCP_WRITE_TOOLS } from "./supabase/functions/liv-mcp/write-tools.js";
-import { ASSISTANT_TOOLS, toolAllowed } from "./assistant-tools.js";
+import { ASSISTANT_TOOLS, toolAllowed, requiresConfirmation } from "./assistant-tools.js";
 import { scheduleText } from "./assistant-jobs.js";
 
 // assistant_changes.key_id for changes Liv made inside the app (not a connector key).
@@ -65,6 +65,42 @@ export function serverNeedsConfirm(name, input = {}) {
   if (HOUSEHOLD_ONLY_WRITES.has(name)) return true;
   if (name in VIEW_WRITES) return (input?.view || VIEW_WRITES[name]) === "household";
   return false;
+}
+
+// Decision 18 for the app's own tools (chats not in agent mode — everyone but the
+// owner today): the same rule as the server's. A tool the server covers follows its
+// server twin; the trip tools always change the household's shared trips. `view` is
+// the view on screen — the app's event, task and Watch tools write to it.
+const CLIENT_HOUSEHOLD_WRITES = new Set(["add_travel_idea", "add_trip_itinerary_day", "add_trip_expense", "generate_packing_list"]);
+const CLIENT_TWIN = Object.freeze({ update_task: "complete_task" });
+export function clientNeedsConfirm(name, input = {}, { view = "personal" } = {}) {
+  if (requiresConfirmation(name) || CLIENT_HOUSEHOLD_WRITES.has(name)) return true;
+  const twin = COVERED_BY_SERVER[name] || CLIENT_TWIN[name];
+  if (!twin || !SERVER_TOOL_NAMES.has(twin) || SERVER_READ.has(twin)) return false;
+  return serverNeedsConfirm(twin, { ...input, view: input?.view || view });
+}
+
+// What the confirm card asks for a shared Household change.
+export function householdConfirmQuestion(name, input = {}) {
+  const t = String(input?.title || input?.item || input?.name || input?.recipe || "").trim();
+  const what = {
+    add_grocery_item: `Add "${t}" to the household's shopping list?`,
+    remove_grocery_item: `Take "${t}" off the household's shopping list?`,
+    set_meal: "Change the household's meal plan?",
+    add_trip: `Add the trip "${t}" to the household's trips?`,
+    add_travel_idea: `Add "${t}" to the household's travel ideas?`,
+    add_trip_itinerary_day: "Change the household's trip itinerary?",
+    add_trip_expense: "Add an expense to the household's trip?",
+    generate_packing_list: "Make a packing list on the household's trip?",
+    add_event: `Add "${t}" to the household calendar?`,
+    update_event: `Change "${t}" on the household calendar?`,
+    add_task: `Add the household task "${t}"?`,
+    update_task: `Change the household task "${t}"?`,
+    complete_task: `Tick off the household task "${t}"?`,
+    add_to_watchlist: `Add "${t}" to the household's Watch list?`,
+    mark_watched: `Mark "${t}" watched on the household's Watch list?`,
+  }[name];
+  return what || "Change the household's shared items?";
 }
 
 // "server" | "confirm" | "device" | "unknown". `access` is the Mail / Finance /
