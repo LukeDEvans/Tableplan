@@ -121,3 +121,14 @@ describe("server tools behind a switch (step 3)", () => {
     expect(names({ health: true })).toContain("health_summary");
   });
 });
+
+describe("the share sheet never reads documents or the Wallet (step 3)", () => {
+  it("keeps them, and setting up jobs, out", async () => {
+    const { NOT_IN_SHARE_SHEET } = await import("../assistant-share.js");
+    for (const t of ["search_documents", "read_document", "wallet_cards", "create_job"]) expect(NOT_IN_SHARE_SHEET.has(t)).toBe(true);
+    const src = (await import("node:fs")).readFileSync(new URL("../supabase/functions/liv-assistant/index.ts", import.meta.url), "utf8");
+    const share = src.slice(src.indexOf("async function shareReply"));
+    expect(share).toMatch(/!NOT_IN_SHARE_SHEET\.has\(t\.name\)/);
+    expect(share).toMatch(/if \(NOT_IN_SHARE_SHEET\.has\(name\)\) return "unknown"/);
+  });
+});

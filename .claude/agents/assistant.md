@@ -70,6 +70,11 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
   standing job uses the service key + `x-liv-user`, read-only — see mail.md). **Finance
   (Luke, 2026-12-06): the Finance page's pipeline moves into one shared module the page
   and the server both use, so Liv's server totals always match the page** — its own PR.
+  Documents: `search_documents` (names only — no text in a search, egress) and
+  `read_document` (one file, in parts), everyday files in the person's scopes only (never
+  the Safe), identifiers masked with `taxes/mask.js`. `wallet_cards` (Household + own).
+  Both Liv-only and **never in the share sheet** (`NOT_IN_SHARE_SHEET`). Photos waits
+  until photo rows carry places / labels / text (they hold only dates today).
 - **Contacts:** `find_contact` is a Liv-only liv-mcp tool (`LIV_ONLY_TOOLS`, signed-in
   route sets `ctx.liv`) — a connector key (Duet) never sees contacts.
 

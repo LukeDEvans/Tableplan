@@ -131,6 +131,20 @@ function makeDb(s: ReturnType<typeof svc>, who: { keyId: string; userId: string;
       if (!res.ok && who.auth.jobUser && (res.status === 401 || res.status === 403)) return { unavailable: "Mail can't be read from a standing job until the next app update goes out — it works while you're chatting with Liv." };
       return res.ok ? data : { error: data?.error || `error ${res.status}` };
     },
+    // Everyday documents in the person's own scopes (doc_scope_allows' rule; never
+    // the Safe's doc_ vault tables). A search returns names only — the text comes
+    // with read_document, one file at a time (egress: CLAUDE.md Supabase cautions).
+    documents({ scopes, query, limit }: { scopes: string[]; query: string; limit: number }) {
+      const inList = `(${scopes.map((x) => `"${x.replace(/["\\]/g, "")}"`).join(",")})`;
+      const like = enc(`*${query.replace(/[*,()]/g, " ")}*`);
+      return s.get(`doc_pfiles?scope=in.${enc(inList)}&deleted_at=is.null&or=(name.ilike.${like},body_text.ilike.${like})&select=id,scope,name,kind,doc_date,tags,page_count&order=updated_at.desc&limit=${Math.min(20, Math.max(1, limit))}`);
+    },
+    async document({ id, scopes }: { id: string; scopes: string[] }) {
+      if (!UUID_RE.test(id)) return null;
+      const rows = await s.get(`doc_pfiles?id=eq.${enc(id)}&deleted_at=is.null&select=id,scope,name,doc_date,body_text`);
+      const row = rows?.[0];
+      return row && scopes.includes(row.scope) ? row : null;
+    },
     // The person's own News page rows (never anyone else's).
     news({ userId, query, section, unread, limit }: { userId: string; query: string; section: string; unread: boolean; limit: number }) {
       const like = (v: string) => enc(`*${v.replace(/[*,()]/g, " ")}*`);

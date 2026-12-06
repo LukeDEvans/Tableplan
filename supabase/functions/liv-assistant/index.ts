@@ -26,7 +26,7 @@ import {
   runAgentLoop, createCollector, agentToolSpecs, classifyTool,
   createAwayRecorder, awayStatus, awayTitle, SERVER_TOOL_NAMES, jobPrompt, nextRunAt,
   eventJobPrompt, calendarSnapshot, diffSnapshots, diffEmpty, diffText, dateIn, EVENT_CHECK_MS, parsePlanIcs,
-  parseShareKey, formatShareKey, sameDigest, shareKeyUsable, shareAccess, shareTurnPrompt, SHARE_RULES, SHARE_MAX_MESSAGES, SHARE_HOURLY_CALLS,
+  parseShareKey, formatShareKey, sameDigest, shareKeyUsable, shareAccess, shareTurnPrompt, SHARE_RULES, SHARE_MAX_MESSAGES, SHARE_HOURLY_CALLS, NOT_IN_SHARE_SHEET,
   EVAL_ITEMS, runEvalItem, summarize, passesSwitch, feedbackItems, newerModels, EVAL_STEP_ITEMS, EVAL_STEP_PARALLEL, MODELS,
 } from "./gateway.bundle.js";
 
@@ -527,7 +527,7 @@ async function shareReply(req: Request, origin: string | null): Promise<Response
   const n = Number(used?.headers.get("content-range")?.split("/")[1]);
   if (Number.isFinite(n) && n >= SHARE_HOURLY_CALLS) return reply(429, { code: "RATE", error: "That's a lot of sharing for one hour — try again a little later." }, origin);
   const service = `Bearer ${env("SUPABASE_SERVICE_ROLE_KEY")}`;
-  const tools = agentToolSpecs(access).filter((t: { name: string }) => SERVER_TOOL_NAMES.has(t.name) && t.name !== "create_job");
+  const tools = agentToolSpecs(access).filter((t: { name: string }) => SERVER_TOOL_NAMES.has(t.name) && !NOT_IN_SHARE_SHEET.has(t.name));
   const convo = messages.map((m, i) => (i === 0 && m.role === "user" && typeof m.content === "string" ? { ...m, content: `${SHARE_RULES}\n\n${m.content}` } : i === 0 && m.role === "user" && Array.isArray(m.content) ? { ...m, content: [{ type: "text", text: SHARE_RULES }, ...m.content] } : m));
   const recorder = createAwayRecorder();
   const prompt = shareTurnPrompt(messages);
@@ -539,7 +539,7 @@ async function shareReply(req: Request, origin: string | null): Promise<Response
       messages: convo,
       send,
       classify: (name: string, input: unknown) => {
-        if (name === "create_job") return "unknown";
+        if (NOT_IN_SHARE_SHEET.has(name)) return "unknown";
         const k = classifyTool(name, input, access);
         return k === "device" ? "unknown" : k;
       },
