@@ -52,3 +52,4 @@ Format: `YYYY-MM-DD · symptom · fix · project`
 2026-12-03 · Supabase execute_sql with a whole migration (create table + policies + function + revokes) was blocked by the auto-mode classifier; split into creates, grants, then revokes and it went through · run revokes in their own call · tableplan
 - 2026-12-04 · Supabase functions workflow failed: "Confirmation required … Re-run with --yes" (CLI `latest` now asks before deploying) · added `--yes` to `supabase functions deploy` · Supabase Edge Functions
 2026-12-05 · qa:taxes 'magnifier opens the search box' fails on the first run right after starting the dev server · rerun (cold Vite compile delays focus); passes · tableplan
+2026-12-06 · architecture-boot-safety 'module-eval' test timed out at vitest's 5 s default on a CI runner (passes in ~3.6 s locally) · gave that one test a 30 s timeout · tableplan

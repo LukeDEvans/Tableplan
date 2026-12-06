@@ -80,6 +80,7 @@ import { createPushDevice } from "./push-device.js";
 import { buildWidgetSnapshot, snapshotFingerprint, parseWidgetUrl } from './calendar/widget-snapshot.js';
 import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeLivePush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
+import { syncLivShareKey, LIV_SHARE_OFF_KEY, LIV_SHARE_ID_KEY } from './liv-share-key.js';
 import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.js';
 import { reminderInstances, legacyReminderFolds, reminderSelectValue, reminderValueFromSelect, googleReminderKey, reminderDescription, normalizeReminderValue } from './calendar/reminders.js';
 import { createReminderPrefsStore } from './calendar/reminder-prefs.js';
@@ -3767,11 +3768,32 @@ async function initializeSupabaseAuth() {
 function syncShareTokenForSession(signedIn) {
   const plugin = nativeShareToken();
   if (!plugin) return Promise.resolve("unavailable");
+  syncLivShareKeyForSession(signedIn).catch(() => {});
   return syncReceiptShareToken({
     plugin,
     signedIn,
     storage: localStorage,
     mint: () => callNetlifyFunction("share-receipt", { action: "mint" }),
+  }).catch(() => "failed");
+}
+
+// Liv in the share sheet (#26; liv-share-key.js): this phone's own share key.
+function syncLivShareKeyForSession(signedIn) {
+  const plugin = nativeShareToken();
+  if (!plugin) return Promise.resolve("unavailable");
+  return syncLivShareKey({
+    plugin,
+    signedIn,
+    storage: localStorage,
+    mint: async () => {
+      const res = await fetch(`${supabaseBaseUrl()}/functions/v1/liv-assistant`, {
+        method: "POST",
+        headers: { apikey: supabaseConfig().anonKey, Authorization: `Bearer ${authSession?.access_token || ""}`, "content-type": "application/json" },
+        body: JSON.stringify({ op: "share_key_mint", label: /iPad/.test(navigator.userAgent) ? "iPad" : "iPhone" }),
+      });
+      if (!res.ok) throw new Error(`share key ${res.status}`);
+      return res.json();
+    },
   }).catch(() => "failed");
 }
 
@@ -21300,6 +21322,63 @@ livSettingsExtras.push((host) => {
     },
   })).catch((e) => console.error("[liv activity]", e));
 });
+// Settings › Assistant › Share sheet (#26): this phone on/off, and every phone's
+// key with Revoke. Only on a phone build that has the Liv share key methods.
+livSettingsExtras.push((host) => {
+  if (!authSession?.access_token || localDevMode) return;
+  const plugin = nativeShareToken();
+  const onPhone = Boolean(plugin && typeof plugin.statusLiv === "function");
+  const box = document.createElement("div");
+  box.className = "ai-settings-section liv-share-section";
+  host.appendChild(box);
+  const rest = `${supabaseBaseUrl()}/rest/v1/assistant_share_keys`;
+  const fmt = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "never");
+  async function draw() {
+    let keys = [];
+    try {
+      const res = await fetch(`${rest}?select=id,label,created_at,last_used_at,revoked_at&revoked_at=is.null&order=created_at.desc&limit=10`, { headers: supabaseHeaders(), cache: "no-store" });
+      if (res.ok) keys = await res.json();
+    } catch { /* offline */ }
+    let thisId = "";
+    let off = false;
+    try { thisId = localStorage.getItem(LIV_SHARE_ID_KEY) || ""; off = localStorage.getItem(LIV_SHARE_OFF_KEY) === "1"; } catch { /* storage blocked */ }
+    box.innerHTML = `${infoHeading({ tag: "h4", title: "Share sheet", id: "livShareInfo", text: "Liv in the iPhone share sheet: share a link, text, photos or a PDF from another app and ask her about it. Each phone has its own key, kept on the phone; Liv there can't see Finance, Mail or Health, and anything that needs your OK waits in the app. Revoke a phone's key if you lose it." })}
+      ${onPhone ? `<div class="liv-share-row"><span>${off ? "Off on this phone" : "On for this phone"}</span><button type="button" class="secondary-btn" data-share-toggle>${off ? "Turn on" : "Turn off"}</button></div>` : ""}
+      ${keys.length ? keys.map((k) => `<div class="liv-share-row" data-key-id="${escapeHtml(k.id)}"><span>${escapeHtml(k.label)}${k.id === thisId ? " (this phone)" : ""} · set up ${escapeHtml(fmt(k.created_at))} · last used ${escapeHtml(fmt(k.last_used_at))}</span><button type="button" class="secondary-btn" data-share-revoke>Revoke</button></div>`).join("") : `<p class="muted-label">No phone has Liv in its share sheet yet.</p>`}`;
+  }
+  box.addEventListener("click", async (e) => {
+    const toggle = e.target.closest("[data-share-toggle]");
+    if (toggle) {
+      toggle.disabled = true;
+      let off = false;
+      try { off = localStorage.getItem(LIV_SHARE_OFF_KEY) === "1"; } catch { /* storage blocked */ }
+      try { if (off) localStorage.removeItem(LIV_SHARE_OFF_KEY); else localStorage.setItem(LIV_SHARE_OFF_KEY, "1"); } catch { /* storage blocked */ }
+      if (!off) {
+        // Turning off also revokes this phone's key on the server.
+        const id = localStorage.getItem(LIV_SHARE_ID_KEY);
+        if (id) await fetch(`${rest}?id=eq.${encodeURIComponent(id)}`, { method: "PATCH", headers: { ...supabaseHeaders(), "content-type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify({ revoked_at: new Date().toISOString() }) }).catch(() => {});
+      }
+      await syncLivShareKeyForSession(true);
+      draw();
+      return;
+    }
+    const revoke = e.target.closest("[data-share-revoke]");
+    if (!revoke) return;
+    if (revoke.dataset.armed !== "1") { revoke.dataset.armed = "1"; revoke.textContent = "Revoke?"; return; }
+    revoke.disabled = true;
+    const id = revoke.closest("[data-key-id]")?.dataset.keyId;
+    const res = await fetch(`${rest}?id=eq.${encodeURIComponent(id)}`, { method: "PATCH", headers: { ...supabaseHeaders(), "content-type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify({ revoked_at: new Date().toISOString() }) }).catch(() => null);
+    if (!res?.ok) { revoke.disabled = false; revoke.textContent = "Couldn't revoke"; return; }
+    // Revoking this phone's own key turns the share sheet off here too.
+    if (id && id === localStorage.getItem(LIV_SHARE_ID_KEY)) {
+      try { localStorage.setItem(LIV_SHARE_OFF_KEY, "1"); } catch { /* storage blocked */ }
+      await syncLivShareKeyForSession(true);
+    }
+    draw();
+  });
+  draw();
+});
+
 // Settings › Assistant › Jobs (#28; assistant-jobs-ui.js) — set up by asking Liv.
 livSettingsExtras.push((host) => {
   if (!authSession?.access_token || localDevMode) return;
@@ -47153,7 +47232,8 @@ async function replayLivAway(events, status) {
   const job = events.find((e) => e?.type === "meta" && e.job)?.job;
   const el = appendChatBubble("tool", "");
   el?.classList.add("ai-inbox-card", `is-${status || "done"}`);
-  if (el) el.textContent = job ? `Job · ${job.title}${status === "needs_you" ? " · Needs your OK" : status === "failed" ? " · Didn't finish" : ""}` : status === "needs_you" ? "Liv · Needs your OK" : "Liv · Finished while you were away";
+  const tail = status === "needs_you" ? " · Needs your OK" : status === "failed" ? " · Didn't finish" : "";
+  if (el) el.textContent = job?.kind === "share" ? `Share sheet${tail}` : job ? `Job · ${job.title}${tail}` : status === "needs_you" ? "Liv · Needs your OK" : "Liv · Finished while you were away";
   if (job?.prompt) chatMessages.push({ role: "user", content: String(job.prompt) });
   else if (chatMessages.at(-1)?.role !== "user") chatMessages.push({ role: "user", content: "(Picking up a reply Liv finished while the app was closed.)" });
   await runChatTurn(0, { replay: new Response(eventsToSse(events), { headers: { "content-type": "text/event-stream" } }) });

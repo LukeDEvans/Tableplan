@@ -26,6 +26,7 @@ import {
   runAgentLoop, createCollector, agentToolSpecs, classifyTool,
   createAwayRecorder, awayStatus, awayTitle, SERVER_TOOL_NAMES, jobPrompt, nextRunAt,
   eventJobPrompt, calendarSnapshot, diffSnapshots, diffEmpty, diffText, dateIn, EVENT_CHECK_MS, parsePlanIcs,
+  parseShareKey, formatShareKey, sameDigest, shareKeyUsable, shareAccess, shareTurnPrompt, SHARE_RULES, SHARE_MAX_MESSAGES,
 } from "./gateway.bundle.js";
 
 const ALLOWED_ORIGINS = [
@@ -220,7 +221,7 @@ const ackLooks = () => { const t = Number(env("LIV_AWAY_WAIT_MS")); return Numbe
 // The recorded events → the person's inbox, sealed to their Liv key; then a push with
 // fixed words. Without a Liv key (no Personal Safe) only a note is left (#21: the
 // server never keeps a readable reply).
-async function leaveAwayReply(auth: string, userId: string, events: any[], { title = "", notify = "" }: { title?: string; notify?: string } = {}) {
+async function leaveAwayReply(auth: string, userId: string, events: any[], { title = "", notify = "", quiet = false }: { title?: string; notify?: string; quiet?: boolean } = {}) {
   const status = awayStatus(events);
   const rest = (path: string, init: RequestInit = {}) => fetch(`${env("SUPABASE_URL")}/rest/v1/${path}`, { ...init, headers: { ...svcHeaders(), ...(init.headers || {}) } });
   const awayId = crypto.randomUUID();
@@ -241,7 +242,7 @@ async function leaveAwayReply(auth: string, userId: string, events: any[], { tit
   // Read away replies older than a day are dropped as new ones arrive (bounded).
   rest(`assistant_inbox?user_id=eq.${userId}&source=eq.liv&sealed=not.is.null&read_at=lt.${new Date(Date.now() - 864e5).toISOString()}`, { method: "DELETE" }).catch(() => {});
   rest(`assistant_turn_marks?user_id=eq.${userId}&created_at=lt.${new Date(Date.now() - 864e5).toISOString()}`, { method: "DELETE" }).catch(() => {});
-  await fetch(`${env("SUPABASE_URL")}/functions/v1/push`, {
+  if (!quiet) await fetch(`${env("SUPABASE_URL")}/functions/v1/push`, {
     method: "POST",
     headers: { authorization: auth, apikey: env("SUPABASE_ANON_KEY"), "content-type": "application/json" },
     body: JSON.stringify({ op: "notify", what: `${notify || "liv"}_${status}`, ...(notify ? { to: userId } : {}) }),
@@ -466,6 +467,96 @@ async function runJob(job: any, { prompt: givenPrompt = "", watch_state = null }
   console.log(JSON.stringify({ fn: "liv-assistant", job: job.id, status }));
 }
 
+// ── #26: Liv in the iPhone share sheet ──────────────────────────────────────
+// The extension sends `x-liv-share-key` (minted per phone by the signed-in app,
+// only its SHA-256 kept). Chat-only: server tools, no Finance / Mail / Health,
+// confirmations wait in the app. One JSON reply per turn; the exchange is saved
+// to the person's thread sealed (no push — they're looking at it).
+async function sha256Hex(text: string) {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function mintShareKey(userId: string, label: string) {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const secret = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const id = crypto.randomUUID();
+  const r = await fetch(`${env("SUPABASE_URL")}/rest/v1/assistant_share_keys`, {
+    method: "POST", headers: { ...svcHeaders(), prefer: "return=minimal" },
+    body: JSON.stringify({ id, user_id: userId, label: label.slice(0, 60) || "iPhone", secret_hash: await sha256Hex(secret) }),
+  });
+  return r.ok ? formatShareKey(id, secret) : null;
+}
+
+async function shareKeyUser(key: string): Promise<string | null> {
+  const parsed = parseShareKey(key);
+  if (!parsed) return null;
+  const r = await fetch(`${env("SUPABASE_URL")}/rest/v1/assistant_share_keys?id=eq.${parsed.id}&select=user_id,secret_hash,created_at,revoked_at,last_used_at`, { headers: svcHeaders() }).catch(() => null);
+  const row = r?.ok ? (await r.json().catch(() => []))?.[0] : null;
+  if (!shareKeyUsable(row) || !sameDigest(row.secret_hash, await sha256Hex(parsed.secret))) return null;
+  // "Last used" for the Settings list, at most every 10 minutes.
+  if (!row.last_used_at || Date.now() - Date.parse(row.last_used_at) > 600_000) {
+    fetch(`${env("SUPABASE_URL")}/rest/v1/assistant_share_keys?id=eq.${parsed.id}`, { method: "PATCH", headers: { ...svcHeaders(), prefer: "return=minimal" }, body: JSON.stringify({ last_used_at: new Date().toISOString() }) }).catch(() => {});
+  }
+  return row.user_id;
+}
+
+async function shareReply(req: Request, origin: string | null): Promise<Response> {
+  const userId = await shareKeyUser(req.headers.get("x-liv-share-key") || "");
+  if (!userId) return reply(401, { code: "SHARE_KEY", error: "Open Liv once to set up the share sheet again." }, origin);
+  const raw = await req.text();
+  if (raw.length > MAX_BODY_CHARS) return reply(413, { code: "INVALID", error: "That's too much to share at once." }, origin);
+  let body: Record<string, unknown>;
+  try { body = JSON.parse(raw); } catch { return reply(400, { code: "INVALID", error: "Invalid JSON." }, origin); }
+  const messages = Array.isArray(body.messages) ? (body.messages as any[]).slice(-SHARE_MAX_MESSAGES) : [];
+  if (!messages.length || messages.at(-1)?.role !== "user") return reply(400, { code: "INVALID", error: "messages array required." }, origin);
+  const [rawAccess, bstate, owner] = await Promise.all([loadAccess(userId), budgetState(userId), isOwner(userId)]);
+  const access = shareAccess(rawAccess);
+  let level = "ok";
+  let models = undefined as unknown;
+  if (bstate) {
+    const share = personShare({ userId, shares: bstate.shares, people: bstate.people, total: BUDGET.cap });
+    ({ level } = personBudget({ total: bstate.total, person: bstate.person, share, owner }));
+    models = pinnedModels(bstate.pins);
+  }
+  if (level === "stopped") return reply(429, { code: "BUDGET", error: "Liv has reached this month's spending cap." }, origin);
+  const service = `Bearer ${env("SUPABASE_SERVICE_ROLE_KEY")}`;
+  const tools = agentToolSpecs(access).filter((t: { name: string }) => SERVER_TOOL_NAMES.has(t.name) && t.name !== "create_job");
+  const convo = messages.map((m, i) => (i === 0 && m.role === "user" && typeof m.content === "string" ? { ...m, content: `${SHARE_RULES}\n\n${m.content}` } : i === 0 && m.role === "user" && Array.isArray(m.content) ? { ...m, content: [{ type: "text", text: SHARE_RULES }, ...m.content] } : m));
+  const recorder = createAwayRecorder();
+  const prompt = shareTurnPrompt(messages);
+  recorder.push({ type: "meta", job: { kind: "share", title: "From the share sheet", prompt } });
+  let text = "";
+  const send = (e: any) => { recorder.push(e); if (e?.type === "text") text += String(e.text || ""); };
+  try {
+    await runAgentLoop({
+      messages: convo,
+      send,
+      classify: (name: string, input: unknown) => {
+        if (name === "create_job") return "unknown";
+        const k = classifyTool(name, input, access);
+        return k === "device" ? "unknown" : k;
+      },
+      runServerTool: (name: string, input: unknown) => runLivTool(service, name, input, userId),
+      callModel: async (c: any[]) => {
+        const { model, reason } = routeModel({ messages: c, level, ...(models ? { models } : {}) } as any);
+        const col = createCollector(send);
+        await callModel(model, providerFor(model).request({ model, tools, messages: c, tone: DEFAULT_TONE }), userId, `share:${reason}`, (e) => col.push(e), send);
+        return col.result();
+      },
+    });
+  } catch (e) {
+    send({ type: "error", message: (e as Error)?.message || "Something went wrong." });
+    send({ type: "done" });
+  }
+  const events = recorder.events();
+  const status = awayStatus(events);
+  // Saved to the thread; no push.
+  await leaveAwayReply(service, userId, events, { title: status === "needs_you" ? "Share sheet · needs your OK" : "From the share sheet", quiet: true }).catch(() => {});
+  const ran = events.filter((e: any) => e?.type === "tool_ran" && !e.is_error).map((e: any) => String(e.text || "").slice(0, 200));
+  return reply(200, { text: text.trim() || (status === "failed" ? "Something went wrong — try again." : ""), done: ran, needs_app: status === "needs_you" }, origin);
+}
+
 export async function handle(req: Request): Promise<Response> {
   const origin = req.headers.get("origin");
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
@@ -474,6 +565,7 @@ export async function handle(req: Request): Promise<Response> {
     return reply(503, { code: "UNAVAILABLE", error: "Liv's assistant isn't set up yet." }, origin);
   }
   if (req.headers.get("x-jobs-key")) return runDueJobs(req, origin);
+  if (req.headers.get("x-liv-share-key")) return shareReply(req, origin);
   const userId = await signedInUser(req.headers.get("authorization") || "");
   if (!userId) return reply(401, { code: "INVALID", error: "Not signed in." }, origin);
 
@@ -481,6 +573,11 @@ export async function handle(req: Request): Promise<Response> {
   if (raw.length > MAX_BODY_CHARS) return reply(413, { code: "INVALID", error: "Conversation too long." }, origin);
   let body: Record<string, unknown>;
   try { body = JSON.parse(raw); } catch { return reply(400, { code: "INVALID", error: "Invalid JSON." }, origin); }
+  // #26: the signed-in app mints this phone's Liv share key (only on a phone).
+  if (body.op === "share_key_mint") {
+    const key = await mintShareKey(userId, String(body.label || "iPhone"));
+    return key ? reply(200, { key }, origin) : reply(500, { code: "UNAVAILABLE", error: "Couldn't set up the share sheet." }, origin);
+  }
   const messages = Array.isArray(body.messages) ? (body.messages as unknown[]).slice(-MAX_MESSAGES) : [];
   if (!messages.length) return reply(400, { code: "INVALID", error: "messages array required." }, origin);
   const tone = typeof body.tone === "string" && body.tone in TONES ? body.tone : DEFAULT_TONE;
