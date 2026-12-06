@@ -66,9 +66,6 @@ const SHARED_FILES = {
   "assistant-gateway.js": "assistant (model gateway, AI_ASSISTANT_DESIGN.md)",
   "assistant-web.js": "assistant (read-only web: search + page reader, liv-web Edge Function)",
   "assistant-undo.js": "assistant",
-  "assistant-agent-loop.js": "assistant (server-side agent loop, step 2)",
-  "assistant-tool-layer.js": "assistant (which tools run on the server / device / need an OK, step 2)",
-  "assistant-settings-ui.js": "assistant (Settings › Assistant › Liv: tone, model, budget shares, model versions)",
   "diagnostics.js": "app diagnostics",
   "data-export.js": "whole-app export",
   "auth-account-reset.js": "auth",
@@ -101,7 +98,6 @@ const SHARED_STATE = {
   collapsedSections: "app setting",
   apiUsage: "app-wide usage tracking",
   aiSettings: "assistant",
-  livPrefs: "assistant (Liv tone + owner's model override, per person)",
   configSettingStamps: "config section stamps",
   recreateSettingStamps: "stamps for the whole recreate section (language, leisure, display, views)",
 };
