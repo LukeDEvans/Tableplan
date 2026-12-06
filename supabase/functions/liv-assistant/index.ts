@@ -24,6 +24,7 @@ import {
   createTurn, createSseParser, toolSpecsForRequest, assistantAccess, TONES, DEFAULT_TONE,
   personShare, personBudget, pinnedModels,
   runAgentLoop, createCollector, agentToolSpecs, classifyTool,
+  createAwayRecorder, awayStatus, awayTitle,
 } from "./gateway.bundle.js";
 
 const ALLOWED_ORIGINS = [
@@ -199,16 +200,75 @@ async function runLivTool(auth: string, name: string, input: unknown) {
   return { text: typeof c === "string" ? c : "No result.", isError: Boolean(out?.result?.isError || out?.error) };
 }
 
+// ── #29: finishing while the app is away ─────────────────────────────────────
+const TURN_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+// The app's marks on a turn (assistant_turn_marks): "ack" when it read the whole
+// reply, "stop" when the person tapped Stop. → { ack, stop }.
+async function turnMarks(userId: string, turn: string): Promise<{ ack: boolean; stop: boolean }> {
+  if (!TURN_RE.test(turn)) return { ack: true, stop: false }; // an older app sends no turn id: as before
+  const r = await fetch(`${env("SUPABASE_URL")}/rest/v1/assistant_turn_marks?select=kind&user_id=eq.${userId}&turn_id=eq.${turn}`, { headers: svcHeaders() }).catch(() => null);
+  const rows = r?.ok ? await r.json().catch(() => []) : [];
+  const kinds = new Set((Array.isArray(rows) ? rows : []).map((x: { kind?: string }) => x?.kind));
+  return { ack: kinds.has("ack"), stop: kinds.has("stop") };
+}
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// After the last event: has the app confirmed it? Two looks, 3 s and 10 s after.
+const ackLooks = () => { const t = Number(env("LIV_AWAY_WAIT_MS")); return Number.isFinite(t) && t >= 0 && env("LIV_AWAY_WAIT_MS") ? [t, t] : [3000, 7000]; };
+
+// The recorded events → the person's inbox, sealed to their Liv key; then a push with
+// fixed words. Without a Liv key (no Personal Safe) only a note is left (#21: the
+// server never keeps a readable reply).
+async function leaveAwayReply(auth: string, userId: string, events: any[]) {
+  const status = awayStatus(events);
+  const rest = (path: string, init: RequestInit = {}) => fetch(`${env("SUPABASE_URL")}/rest/v1/${path}`, { ...init, headers: { ...svcHeaders(), ...(init.headers || {}) } });
+  const awayId = crypto.randomUUID();
+  const keyRes = await rest(`assistant_liv_keys?user_id=eq.${userId}&select=key_version,box_pub&order=key_version.desc&limit=1`).catch(() => null);
+  const key = keyRes?.ok ? (await keyRes.json().catch(() => []))?.[0] : null;
+  let row: Record<string, unknown>;
+  if (key?.box_pub) {
+    const { sealAway, loadSodium, toB64, fromB64 } = await import("./seal.bundle.js");
+    await loadSodium();
+    const sealed = toB64(sealAway(fromB64(key.box_pub), { awayId, userId, keyVersion: key.key_version }, events));
+    row = { user_id: userId, source: "liv", kind: "status", ref: awayId, title: awayTitle(status), status, sealed, key_version: key.key_version };
+  } else {
+    row = { user_id: userId, source: "liv", kind: "status", ref: awayId, title: "Finished while the app was closed", status,
+      body: "Liv finished something while the app was closed, but without a Personal Safe the answer can't be kept. Ask again with the app open." };
+  }
+  const ins = await rest("assistant_inbox", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify(row) });
+  if (!ins.ok) { console.error("[liv-assistant] away store", ins.status); return; }
+  // Read away replies older than a day are dropped as new ones arrive (bounded).
+  rest(`assistant_inbox?user_id=eq.${userId}&source=eq.liv&sealed=not.is.null&read_at=lt.${new Date(Date.now() - 864e5).toISOString()}`, { method: "DELETE" }).catch(() => {});
+  rest(`assistant_turn_marks?user_id=eq.${userId}&created_at=lt.${new Date(Date.now() - 864e5).toISOString()}`, { method: "DELETE" }).catch(() => {});
+  await fetch(`${env("SUPABASE_URL")}/functions/v1/push`, {
+    method: "POST",
+    headers: { authorization: auth, apikey: env("SUPABASE_ANON_KEY"), "content-type": "application/json" },
+    body: JSON.stringify({ op: "notify", what: `liv_${status}` }),
+  }).catch(() => {});
+  console.log(JSON.stringify({ fn: "liv-assistant", away: status, sealed: Boolean(key?.box_pub), events: events.length }));
+}
+
 // Agent mode (step 2): the loop runs here; device tools and confirmations go back.
-function agentReply({ req, origin, userId, messages, tone, override, owner, level, local, models, notice, access }: any): Response {
+// #29: the loop runs to the end whether or not the app is still there
+// (EdgeRuntime.waitUntil). An iPhone app that's been put away can still look
+// connected, so the app confirms each turn it read whole ("ack"); with no
+// confirmation a few seconds after the end, the reply waits in the inbox.
+function agentReply({ req, origin, userId, messages, tone, override, owner, level, local, models, notice, access, turn }: any): Response {
   const auth = req.headers.get("authorization") || "";
   const tools = agentToolSpecs(access);
   const enc = new TextEncoder();
+  const recorder = createAwayRecorder();
+  let gone = false;
+  let stopped = false;
   const stream = new ReadableStream({
-    async start(controller) {
+    start(controller) {
       let open = true;
-      const send = (obj: unknown) => { if (open) { try { controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`)); } catch { open = false; } } };
+      const send = (obj: unknown) => {
+        recorder.push(obj);
+        if (open) { try { controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`)); } catch { open = false; gone = true; } }
+      };
       let first = true;
+      const work = (async () => {
       try {
         await runAgentLoop({
           messages,
@@ -216,6 +276,9 @@ function agentReply({ req, origin, userId, messages, tone, override, owner, leve
           classify: (name: string, input: unknown) => classifyTool(name, input, access),
           runServerTool: (name: string, input: unknown) => runLivTool(auth, name, input),
           callModel: async (convo: any[]) => {
+            // Stop on the app's Stop button, even after the app went away.
+            if (gone && !stopped && (await turnMarks(userId, turn)).stop) stopped = true;
+            if (stopped) throw new Error("stopped");
             const { model, reason } = routeModel({ messages: convo, override, overrideAllowed: owner, level, local, ...(models ? { models } : {}) } as any);
             if (first) {
               send({ type: "meta", model: model.id, tier: model.tier, reason, agent: true });
@@ -232,8 +295,21 @@ function agentReply({ req, origin, userId, messages, tone, override, owner, leve
         send({ type: "done" });
       }
       open = false;
-      controller.close();
+      try { controller.close(); } catch { /* already gone */ }
+      // Did the app read it all? If not (and the person didn't tap Stop), keep it.
+      if (stopped || !TURN_RE.test(turn)) return;
+      let marks = { ack: false, stop: false };
+      for (const ms of ackLooks()) {
+        await wait(ms);
+        marks = await turnMarks(userId, turn);
+        if (marks.ack || marks.stop) return;
+      }
+      await leaveAwayReply(auth, userId, recorder.events()).catch((e) => console.error("[liv-assistant] away", (e as Error)?.message));
+      })();
+      const edge = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime;
+      edge?.waitUntil(work);
     },
+    cancel() { gone = true; },
   });
   return new Response(stream, {
     status: 200,
@@ -281,7 +357,8 @@ export async function handle(req: Request): Promise<Response> {
   }
   const { model, reason } = routeModel({ messages: messages as any[], override, overrideAllowed: owner, level, local, ...(models ? { models } : {}) } as any);
   if (body.agent === true) {
-    return agentReply({ req, origin, userId, messages: messages as any[], tone, override, owner, level, local, models, notice, access });
+    const turn = typeof body.turn === "string" && TURN_RE.test(body.turn) ? body.turn : "";
+    return agentReply({ req, origin, userId, messages: messages as any[], tone, override, owner, level, local, models, notice, access, turn });
   }
   const adapter = providerFor(model);
   const tools = toolSpecsForRequest(assistantAccess(access));

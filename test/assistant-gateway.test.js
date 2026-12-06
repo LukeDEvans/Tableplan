@@ -6,7 +6,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
 import { build } from "esbuild";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { bundleLivAssistant } from "../scripts/build-liv-assistant.mjs";
+import { bundleLivAssistant, bundleLivAssistantSeal } from "../scripts/build-liv-assistant.mjs";
 import {
   MODELS, autoTier, routeModel, lastUserText, toolRoundsSinceUser, budgetLevel, turnCost,
   anthropicRequest, openaiMessages, openaiRequest, createTurn, createSseParser, anthropicEvents, openaiEvents,
@@ -191,6 +191,7 @@ describe("streams → the client's events", () => {
 });
 
 // ── The Edge Function end to end ───────────────────────────────────────────────
+let marks, awayRows, pushes;
 let handle, realFetch, env, spend, bstate, owners, claudeQueue, mcpCalls, usageRows, upstreamCalls, claudeBody, flags;
 
 function fakeFetch() {
@@ -209,6 +210,10 @@ function fakeFetch() {
     if (u.pathname === "/rest/v1/rpc/assistant_budget_state") return bstate ? json(bstate) : json({ message: "not found" }, 404);
     if (u.pathname === "/rest/v1/rpc/assistant_month_spend") return spend === "fail" ? json({}, 500) : json(spend);
     if (u.pathname === "/rest/v1/assistant_usage") { usageRows.push(JSON.parse(init.body)); return new Response(null, { status: 201 }); }
+    if (u.pathname === "/rest/v1/assistant_turn_marks") return json(marks.filter((m) => `eq.${m.turn}` === u.searchParams.get("turn_id")).map((m) => ({ kind: m.kind })));
+    if (u.pathname === "/rest/v1/assistant_liv_keys") return json([]);
+    if (u.pathname === "/rest/v1/assistant_inbox") { if ((init.method || "GET") === "POST") awayRows.push(JSON.parse(init.body)); return new Response(null, { status: 201 }); }
+    if (u.pathname === "/functions/v1/push") { pushes.push({ auth, body: JSON.parse(init.body) }); return json({ sent: 1 }); }
     if (u.pathname === "/functions/v1/liv-mcp") {
       const b = JSON.parse(init.body);
       mcpCalls.push({ auth, name: b.params.name, args: b.params.arguments });
@@ -247,7 +252,7 @@ async function post(body, { token = "luke" } = {}) {
 beforeAll(async () => {
   realFetch = globalThis.fetch;
   globalThis.Deno = { env: { get: (k) => env[k] } };
-  const out = await build({ entryPoints: [fileURLToPath(new URL("../supabase/functions/liv-assistant/index.ts", import.meta.url))], bundle: true, format: "esm", write: false, platform: "neutral", logLevel: "silent" });
+  const out = await build({ entryPoints: [fileURLToPath(new URL("../supabase/functions/liv-assistant/index.ts", import.meta.url))], bundle: true, format: "esm", write: false, platform: "neutral", logLevel: "silent", external: ["npm:*", "./seal.bundle.js"] });
   ({ handle } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`));
 });
 afterAll(() => { globalThis.fetch = realFetch; delete globalThis.Deno; });
@@ -255,6 +260,7 @@ beforeEach(() => {
   env = { SUPABASE_URL: URL_BASE, SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "svc", ANTHROPIC_API_KEY: "sk-test" };
   spend = 1.25; bstate = null; claudeQueue = []; mcpCalls = []; owners = [LUKE]; usageRows = []; upstreamCalls = []; claudeBody = null;
   flags = { mail: false, finance: false };
+  marks = []; awayRows = []; pushes = [];
   globalThis.fetch = fakeFetch();
 });
 
@@ -386,8 +392,44 @@ describe("the bundle", () => {
     const committed = readFileSync(new URL("../supabase/functions/liv-assistant/gateway.bundle.js", import.meta.url), "utf8");
     expect(committed).toBe(await bundleLivAssistant());
   });
+  it("the sealing bundle is up to date and imports only libsodium", async () => {
+    const committed = readFileSync(new URL("../supabase/functions/liv-assistant/seal.bundle.js", import.meta.url), "utf8");
+    expect(committed).toBe(await bundleLivAssistantSeal());
+    expect([...committed.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1])).toEqual(["npm:libsodium-wrappers-sumo@0.7.15"]);
+  });
   it("needs nothing Deno lacks (no node:, no DOM)", () => {
     const text = readFileSync(new URL("../supabase/functions/liv-assistant/gateway.bundle.js", import.meta.url), "utf8");
     expect(text).not.toMatch(/from\s+["']node:|require\(|document\.|window\.|localStorage/);
+  });
+});
+
+describe("#29: Liv finishes while the app is away", () => {
+  const until = async (fn, ms = 2000) => { const t = Date.now(); while (!fn() && Date.now() - t < ms) await new Promise((r) => setTimeout(r, 10)); };
+  it("keeps the reply and notifies when the app never confirms it", async () => {
+    env.LIV_AWAY_WAIT_MS = "0";
+    const { events } = await post({ messages: [user("what's for dinner?")], agent: true, turn: "turn_abcdef12" });
+    expect(events.at(-1).type).toBe("done");
+    await until(() => pushes.length > 0);
+    // No Liv key here, so only a note is kept — never a readable reply (#21).
+    expect(awayRows).toHaveLength(1);
+    expect(awayRows[0]).toMatchObject({ user_id: LUKE, source: "liv", kind: "status", status: "done" });
+    expect(awayRows[0].sealed).toBeUndefined();
+    expect(JSON.stringify(awayRows[0])).not.toMatch(/Tikka/);
+    expect(pushes[0]).toEqual({ auth: "Bearer luke", body: { op: "notify", what: "liv_done" } });
+  });
+  it("keeps nothing once the app confirms, or after Stop", async () => {
+    env.LIV_AWAY_WAIT_MS = "0";
+    marks = [{ turn: "turn_acked001", kind: "ack" }, { turn: "turn_stopped1", kind: "stop" }];
+    await post({ messages: [user("hi")], agent: true, turn: "turn_acked001" });
+    await post({ messages: [user("hi")], agent: true, turn: "turn_stopped1" });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(awayRows).toHaveLength(0);
+    expect(pushes).toHaveLength(0);
+  });
+  it("an older app with no turn id works as before", async () => {
+    env.LIV_AWAY_WAIT_MS = "0";
+    await post({ messages: [user("hi")], agent: true });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(awayRows).toHaveLength(0);
   });
 });

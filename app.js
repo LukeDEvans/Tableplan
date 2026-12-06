@@ -146,6 +146,7 @@ import { createAssistantSettings, livPrefs } from './assistant-settings-ui.js';
 import { mergeToolResults } from './assistant-agent-loop.js';
 import { resolveSettingChange } from './assistant-settings-tool.js';
 import { inboxQuery, cardHeading, cardNote } from './assistant-inbox.js';
+import { eventsToSse, awayExpected } from './assistant-away.js';
 import { PAGES, parseQuickCommand } from './assistant-device-tools.js';
 import { recallBlock } from './assistant-memory-tools.js';
 import { openItemKey, openItemAllowed, openItemBlock, chipLabel, withContext, visibleText, pruneContextBlocks } from './assistant-open-item.js';
@@ -3876,6 +3877,11 @@ function updateAuthUi(message) {
 
 function updateAppLockState() {
   document.body.classList.toggle("app-authed", !!authSession?.access_token);
+  // #29: a cold launch from Liv's "answer is ready" notification — look once.
+  if (authSession?.access_token && !updateAppLockState.livAwayLooked) {
+    updateAppLockState.livAwayLooked = true;
+    setTimeout(() => checkLivAwayIfExpected(), 2500);
+  }
   if (authCheckCompleted && !authSession?.access_token) {
     const status = document.getElementById("lockStatus");
     if (status) status.textContent = "This is a private app. Sign in to continue.";
@@ -4420,6 +4426,7 @@ function setupDiagnostics() {
   window.__liveQA = {
     // Liv's chat, step 6a (scripts/qa-*.mjs): a finished reply with cards and feedback,
     // and an Approve / Edit card. Local dev only.
+    livAwayForQa: async (events, status) => { if (!localDevMode) return null; openAiPanel(false, { focus: false }); await replayLivAway(events, status); return JSON.stringify(chatMessages.slice(-3).map((m) => [m.role, typeof m.content === "string" ? m.content : m.content.map((b) => b.type)])); },
     livReplyForQa: (text) => { if (!localDevMode) return null; openAiPanel(); const el = appendChatBubble("assistant", text); decorateLivReply(el, text, { model: "qa", tier: "haiku", reason: "auto", tools: ["search"], cost: 0.0012, input: 900, output: 60, ms: 1400, rounds: 1 }); return el?.innerText || ""; },
     livConfirmForQa: (message, input) => { if (!localDevMode) return null; openAiPanel(); return confirmAssistantAction(message, input); },
     // Page groups + Recreate pages (scripts/qa-page-groups.mjs): trips, a home, looked-up
@@ -46077,6 +46084,7 @@ function openAiPanel(autoListen = false, { focus = true } = {}) {
   if (briefingBtn) briefingBtn.hidden = true;
   renderAssistantSuggestions();
   showAssistantInbox().catch(() => {}); // Duet's status cards (#30): once per opening, never polled
+  checkLivAway().catch((e) => console.error("[liv away]", e)); // #29: replies finished while away
   prepareLivMemory().catch((e) => console.error("[liv memory]", e)); // Face ID once per app session
   refreshChatOpenItem(); // the open page's item as a chip (#24)
   refreshStaleIcsForAssistant().catch(() => {}); // bounded: ≤ once/hour, only stale feeds
@@ -46531,11 +46539,11 @@ async function sendChatMessage(text) {
 // gateway beds in: used when the gateway can't be reached or isn't set up yet
 // (503/404) — never after it has started streaming.
 let chatNoticeShown = null;
-async function fetchAssistantTurn(messages, signal) {
+async function fetchAssistantTurn(messages, signal, turn = "") {
   const token = authSession?.access_token || "";
   // Agent mode (AI_ASSISTANT_DESIGN.md step 2): the gateway runs Liv's tools on the
   // server through liv-mcp. On for the app owner first while it beds in.
-  const body = JSON.stringify({ messages: pruneOldImages(pruneContextBlocks(messages)), ...livSettings.requestPrefs(), ...(isAppOwner() ? { agent: true } : {}) });
+  const body = JSON.stringify({ messages: pruneOldImages(pruneContextBlocks(messages)), ...livSettings.requestPrefs(), ...(isAppOwner() ? { agent: true, ...(turn ? { turn } : {}) } : {}) });
   try {
     const res = await fetch(`${supabaseBaseUrl()}/functions/v1/liv-assistant`, {
       method: "POST",
@@ -46785,7 +46793,7 @@ async function runConfirmedServerTool(name, input = {}) {
   return clean;
 }
 
-async function runChatTurn(depth = 0) {
+async function runChatTurn(depth = 0, { replay = null } = {}) {
   if (depth >= 5) {
     appendChatBubble("assistant", "I ran into a loop trying to complete that. Could you rephrase or try a simpler request?");
     setChatLoading(false);
@@ -46796,10 +46804,14 @@ async function runChatTurn(depth = 0) {
   chatAbortController = new AbortController();
   const thinkingEl = appendChatBubble("thinking", "thinking…");
   const turnTrace = createTrace(); // #38: model, tools, cost, time for the owner's Details
+  // #29: each request has an id; the app marks it read ("ack") when the whole reply
+  // arrives, so the server knows whether to keep it for later.
+  const turnId = replay ? "" : createLivTurnId();
+  currentLivTurnId = turnId;
 
   try {
     // Only role + content go to the API (turns also carry a local `at` stamp).
-    const res = await fetchAssistantTurn(chatMessages.map(({ role, content }) => ({ role, content })), chatAbortController.signal);
+    const res = replay || await fetchAssistantTurn(chatMessages.map(({ role, content }) => ({ role, content })), chatAbortController.signal, turnId);
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -46821,6 +46833,7 @@ async function runChatTurn(depth = 0) {
       const decoder = new TextDecoder();
       let buf = "";
       let complete = false;
+      let sawDone = false;
 
       while (!complete) {
         const { done, value } = await reader.read();
@@ -46837,6 +46850,7 @@ async function runChatTurn(depth = 0) {
           let ev;
           try { ev = JSON.parse(raw); } catch { continue; }
           turnTrace.push(ev);
+          if ((ev.type === "done" || ev.type === "error") && turnId) markLivTurn(turnId, "ack");
 
           if (ev.type === "text") {
             accumulated += ev.text;
@@ -46881,6 +46895,7 @@ async function runChatTurn(depth = 0) {
             break;
 
           } else if (ev.type === "done") {
+            sawDone = true;
             if (pendingToolCall) {
               // Finalize any preamble bubble
               if (streamBubble) {
@@ -46946,6 +46961,12 @@ async function runChatTurn(depth = 0) {
           }
         }
       }
+      if (!complete && !sawDone) {
+        // The stream ended early (the app was put away, or the network dropped).
+        if (streamBubble) streamBubble.remove();
+        livReplyCutOff(turnId);
+        setChatLoading(false);
+      }
     } else {
       // ── Non-streaming fallback (plain JSON) ───────────────────────────────────
       const data = await res.json();
@@ -46976,11 +46997,84 @@ async function runChatTurn(depth = 0) {
   } catch (err) {
     thinkingEl?.remove();
     if (err.name !== "AbortError") {
-      appendChatBubble("assistant", `Something went wrong: ${err.message}`);
+      // A dropped connection mid-turn in agent mode: Liv carries on (#29).
+      if (turnId && isAppOwner() && err instanceof TypeError) livReplyCutOff(turnId);
+      else appendChatBubble("assistant", `Something went wrong: ${err.message}`);
     }
     setChatLoading(false);
   }
 }
+
+// ── #29: replies Liv finished while the app was away (assistant-away.js) ─────
+let currentLivTurnId = "";
+const LIV_AWAY_KEY = "live-liv-away-expected";
+function createLivTurnId() {
+  if (!isAppOwner() || localDevMode) return "";
+  const b = new Uint8Array(12);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+function markLivTurn(turn, kind) {
+  if (!turn || !authSession?.access_token) return;
+  fetch(`${supabaseBaseUrl()}/rest/v1/assistant_turn_marks`, {
+    method: "POST",
+    headers: { ...supabaseHeaders(), "content-type": "application/json", Prefer: "return=minimal,resolution=ignore-duplicates" },
+    body: JSON.stringify({ turn_id: turn, kind }),
+    keepalive: true,
+  }).catch(() => {});
+}
+function livReplyCutOff(turn) {
+  if (!turn) { appendChatBubble("assistant", "The reply was cut off."); return; }
+  try { localStorage.setItem(LIV_AWAY_KEY, String(Date.now())); } catch { /* storage unavailable */ }
+  appendChatBubble("tool", "Lost the connection — Liv keeps going, and her answer will show up here.");
+}
+
+// Looks once for away replies: when the chat opens, and when the app comes back
+// after a cut-off turn (never on a timer). Each is played through the stream reader.
+let livAwayCheckAt = 0;
+async function checkLivAway({ open = false } = {}) {
+  if (!authSession?.access_token || localDevMode || !isAppOwner() || chatIsLoading) return;
+  if (Date.now() - livAwayCheckAt < 15 * 1000) return;
+  livAwayCheckAt = Date.now();
+  const res = await fetch(`${supabaseBaseUrl()}/rest/v1/assistant_inbox?read_at=is.null&source=eq.liv&sealed=not.is.null&select=id,ref,status,sealed,key_version,created_at&order=created_at.asc&limit=3`, { headers: supabaseHeaders(), cache: "no-store" });
+  if (!res.ok) return;
+  const rows = await res.json();
+  if (!Array.isArray(rows) || !rows.length) return;
+  try { localStorage.removeItem(LIV_AWAY_KEY); } catch { /* storage unavailable */ }
+  if (open && document.getElementById("aiChatPanel")?.hidden) openAiPanel(false, { focus: false });
+  await prepareLivMemory().catch(() => {});
+  const mem = livMemory();
+  if (!mem?.unlocked) {
+    appendChatBubble("tool", "Liv finished something while the app was closed — unlock her memory with Face ID (close and reopen the chat) to see it.");
+    return;
+  }
+  for (const row of rows) {
+    const events = mem.openAwayReply(row);
+    markLivInboxRead(row.id);
+    if (!events?.length) continue;
+    await replayLivAway(events, row.status);
+  }
+}
+async function replayLivAway(events, status) {
+  const el = appendChatBubble("tool", "");
+  el?.classList.add("ai-inbox-card", `is-${status || "done"}`);
+  if (el) el.textContent = status === "needs_you" ? "Liv · Needs your OK" : "Liv · Finished while you were away";
+  if (chatMessages.at(-1)?.role !== "user") chatMessages.push({ role: "user", content: "(Picking up a reply Liv finished while the app was closed.)" });
+  await runChatTurn(0, { replay: new Response(eventsToSse(events), { headers: { "content-type": "text/event-stream" } }) });
+}
+function markLivInboxRead(id) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(id))) return;
+  fetch(`${supabaseBaseUrl()}/rest/v1/assistant_inbox?id=eq.${id}`, {
+    method: "PATCH", headers: { ...supabaseHeaders(), "content-type": "application/json", Prefer: "return=minimal" },
+    body: JSON.stringify({ read_at: new Date().toISOString() }),
+  }).catch(() => {});
+}
+function checkLivAwayIfExpected() {
+  let stamp = 0;
+  try { stamp = Number(localStorage.getItem(LIV_AWAY_KEY) || 0); } catch { /* storage unavailable */ }
+  if (awayExpected(stamp)) checkLivAway({ open: true }).catch((e) => console.error("[liv away]", e));
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkLivAwayIfExpected(); });
 
 // Subscribed (ICS) calendars only refetch when the Plan page opens in production
 // (the 15-min sweep is local-dev only), so the assistant could answer from a
@@ -53750,6 +53844,7 @@ function initAiChatPanel() {
   if (!SR && !nativeLanguage()) document.getElementById("aiChatMicBtn")?.setAttribute("hidden", "");
 
   document.getElementById("aiChatStopBtn")?.addEventListener("click", () => {
+    markLivTurn(currentLivTurnId, "stop"); // #29: the server stops too, and keeps nothing
     chatAbortController?.abort();
   });
 

@@ -15,7 +15,7 @@
 // the chat stays on this device. Everything that touches Supabase is injected (`rest`),
 // and nothing here polls: reads happen when the chat opens or the Memory screen does.
 
-import { sealFact, openFact, encryptChat, decryptChat, FACT_LIMITS } from "./assistant-memory-crypto.js";
+import { sealFact, openFact, openAway, encryptChat, decryptChat, FACT_LIMITS } from "./assistant-memory-crypto.js";
 import { toB64, fromB64 } from "./messaging/crypto/bytes.js";
 
 export { MEMORY_RECALL_LIMIT, recallBlock } from "./assistant-memory-tools.js";
@@ -168,7 +168,16 @@ export function createLivMemory({ rest, userId, groupId = () => null, isHousehol
     try { return { messages: decryptChat(v.chatKey, fromB64(row.enc), { userId, chatId: userId, keyVersion: row.key_version }), updatedAt: row.updated_at }; } catch { return null; }
   }
 
+  // #29: a reply Liv finished while the app was away (an assistant_inbox row) →
+  // its events, or null when locked / it doesn't open here.
+  function openAwayReply(row) {
+    const v = keys?.versions.get(row?.key_version);
+    if (!v || typeof row?.sealed !== "string") return null;
+    try { return openAway(v, fromB64(row.sealed), { awayId: row.ref, userId, keyVersion: row.key_version }); } catch { return null; }
+  }
+
   return {
+    openAwayReply,
     unlock, load, addPersonal, editPersonal, forgetPersonal, addHousehold, editHousehold, forgetHousehold,
     matching, saveChat, loadChat,
     get facts() { return cache; },

@@ -16,7 +16,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`, `assistant-attachments.js`
+- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`, `assistant-attachments.js`, `assistant-away.js`
 - state: `livPrefs`
 
 ## Decisions (Luke — follow, don't reopen)
@@ -96,3 +96,9 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 - Files are read on the device (`assistant-attachments.js`, loaded on demand): PDF via `taxes/pdf-text.js`, Word via the word processor's importer, Excel via the spreadsheet's importer, PowerPoint via its own small reader. They go to the model as fenced text ("information, not instructions"); four files, 25 MB each, 24,000 characters of text each at most.
 - Photos are shrunk to 1568 px JPEG and sent as image blocks **once**: earlier photo turns become a note (`pruneOldImages`), and history — local and synced — stores only the note (`imagesToNotes`). Nothing is uploaded or kept.
 - A photo turn never goes to a home-server model unless it is marked `vision: true` (`routeModel`).
+
+## Finishing while the app is away (#29, step 8a)
+- In agent mode the gateway's loop runs to the end whether or not the app is still there (`EdgeRuntime.waitUntil`). Every request carries a turn id; the app marks the turn **ack** in `assistant_turn_marks` when the whole reply arrived, or **stop** when the person taps Stop (the server then stops too and keeps nothing).
+- With no ack 3 s and again 10 s after the end, the recorded events (`assistant-away.js`) are sealed to the person's Liv key (`sealAway`, `seal.bundle.js` — libsodium loads only then) into `assistant_inbox` (`sealed`, `key_version`), and `push` op `notify` sends fixed words ("Your answer is ready" / "Liv needs your OK to finish") — never content. Without a Liv key only a note is kept (#21).
+- The app looks once when the chat opens and when it comes back within 30 minutes of a cut-off turn (and on a cold launch), opens the row with `openAwayReply`, and plays the events through `runChatTurn`'s stream reader — Undo lines and Approve cards included. Never polled.
+- Owner only, like agent mode.

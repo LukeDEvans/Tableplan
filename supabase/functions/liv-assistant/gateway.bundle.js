@@ -1959,6 +1959,43 @@ function agentToolSpecs(access = {}) {
   const device = ASSISTANT_TOOLS.filter((t) => DEVICE_TOOL_NAMES.has(t.name) && toolAllowed(t.name, access)).map(({ name, description, input_schema }) => ({ name, description, input_schema }));
   return [...server, ...device];
 }
+
+// assistant-away.js
+var AWAY_MAX_CHARS = 3e5;
+var AWAY_EXPECT_MS = 30 * 60 * 1e3;
+var KEEP = /* @__PURE__ */ new Set(["text", "tool_ran", "transcript", "tool_calls", "notice", "error", "done", "usage", "meta"]);
+function createAwayRecorder() {
+  const events = [];
+  let size = 0;
+  let overflow = false;
+  return {
+    push(ev) {
+      if (!ev || !KEEP.has(ev.type) || overflow) return;
+      const n = JSON.stringify(ev).length;
+      if (size + n > AWAY_MAX_CHARS) {
+        overflow = true;
+        return;
+      }
+      size += n;
+      events.push(ev);
+    },
+    get finished() {
+      return events.some((e) => e.type === "done");
+    },
+    events() {
+      if (!overflow) return [...events];
+      return [{ type: "text", text: "I finished that while the app was closed, but the answer was too long to keep. Ask me again and I'll redo it." }, { type: "done", stop_reason: "end_turn" }];
+    }
+  };
+}
+function awayStatus(events = []) {
+  if (events.some((e) => e?.type === "tool_calls")) return "needs_you";
+  if (events.some((e) => e?.type === "error")) return "failed";
+  return "done";
+}
+function awayTitle(status) {
+  return status === "needs_you" ? "Needs your OK" : status === "failed" ? "Didn't finish" : "Finished while you were away";
+}
 export {
   BUDGET,
   DEFAULT_TONE,
@@ -1972,9 +2009,12 @@ export {
   anthropicRequest,
   assistantAccess,
   autoTier,
+  awayStatus,
+  awayTitle,
   budgetLevel,
   budgetNotice,
   classifyTool,
+  createAwayRecorder,
   createCollector,
   createSseParser,
   createTurn,
