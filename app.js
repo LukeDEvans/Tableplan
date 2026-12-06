@@ -146,6 +146,8 @@ import { createAssistantSettings, livPrefs } from './assistant-settings-ui.js';
 import { mergeToolResults } from './assistant-agent-loop.js';
 import { resolveSettingChange } from './assistant-settings-tool.js';
 import { inboxQuery, cardHeading, cardNote } from './assistant-inbox.js';
+import { PAGES, parseQuickCommand } from './assistant-device-tools.js';
+import { startTimer as clockStartTimer } from './clock-model.js';
 import { toolRanLine, isServerReadTool, confirmQuestion } from './assistant-tool-layer.js';
 import { makeReaderOrigin, readerReturnTarget, captureScroll, restoreScroll } from './reader-return.js';
 
@@ -46204,6 +46206,28 @@ async function sendChatMessage(text) {
   if (input) { input.value = ""; input.style.height = "auto"; }
   renderChatSearch();
 
+  // Quick commands (decision #35): exact simple ones run here, instantly and free —
+  // offline and after the cap too. Anything else goes to Liv as usual.
+  const quick = parseQuickCommand(text);
+  if (quick) {
+    appendChatBubble("user", text);
+    setChatLoading(true);
+    let reply;
+    try {
+      reply = quick.tool === "add_shopping_items"
+        ? (navigator.onLine === false || !authSession?.access_token
+          ? await runAssistantToolCall("add_grocery_item", { item: quick.input.items.join(", ") })
+          : await runConfirmedServerTool("add_shopping_items", quick.input))
+        : await runAssistantToolCall(quick.tool, quick.input);
+    } finally { setChatLoading(false); }
+    // Kept as plain turns so Liv knows what happened if the chat goes on.
+    chatMessages.push({ role: "user", content: text }, { role: "assistant", content: String(reply || "Done.") });
+    saveChatHistory();
+    speakLivReplyIfTalked(String(reply || "Done."));
+    refreshAfterAssistantChange();
+    return;
+  }
+
   const section = location.hash.replace("#", "") || "home";
   let userContent = text;
   // Re-send the snapshot on a new page, and at least every 30 min so a long-open
@@ -47086,6 +47110,70 @@ async function executeChatTool(name, input) {
           return `Removed "${removed.title}" from reading list.`;
         }
         return `Unknown list "${list}". Use "watchlist" or "reading".`;
+      }
+
+      // ── App control (decision 6; assistant-device-tools.js) ──
+      case "open_page": {
+        const page = String(input.page || "");
+        const open = {
+          home: showHomeApp, calendar: showPlanApp, tasks: showDoApp, meal_plan: showEatApp, recipes: showEatApp,
+          shop: showShopApp, finance: showFinanceApp, news: showNewsApp, scores: showScoresApp, weather: showWeatherApp,
+          watch: showWatchApp, listen: showMediaApp, explore: showExploreApp, document: showDocumentsApp,
+          photos: showPhotosApp, mail: showMailApp, contacts: showContactsApp, leisure: showRecreateApp,
+        }[page];
+        if (!open && page !== "exercise") return `There's no page called "${page}".`;
+        closeAiPanel();
+        if (page === "exercise") location.hash = "#exercise"; else await open();
+        return `Opened ${PAGES[page]}.`;
+      }
+      case "playback": {
+        const action = String(input.action || "");
+        const kind = nowPlayingKind();
+        if (!kind) {
+          if (action === "play" || action === "toggle") { playFromIdle(); return "Playing."; }
+          return "Nothing is playing.";
+        }
+        const playing = nowPlayingIsPlaying();
+        if (action === "pause") { if (playing) nowPlayingToggle(); return "Paused."; }
+        if (action === "play") { if (!playing) nowPlayingToggle(); return "Playing."; }
+        if (action === "toggle") { nowPlayingToggle(); return playing ? "Paused." : "Playing."; }
+        if (action === "skip_forward") { nowPlayingSkip(30); return "Skipped ahead 30 seconds."; }
+        if (action === "skip_back") { nowPlayingSkip(-15); return "Went back 15 seconds."; }
+        return `Unknown playback action "${action}".`;
+      }
+      case "set_timer": {
+        const seconds = Math.round((Number(input.minutes) || 0) * 60 + (Number(input.seconds) || 0));
+        if (!(seconds > 0) || seconds > 24 * 3600) return "Give a timer length between a second and 24 hours.";
+        const label = String(input.label || "").trim().slice(0, 40);
+        // The Clock's own list (so it shows there and can be stopped); on the iPhone
+        // AlarmKit rings it even when locked, as the recipe timer does.
+        let timer = clockStartTimer(seconds, { label, source: "liv" });
+        const sys = systemClockTimer();
+        const sysId = sys ? await sys.start(seconds, label || "Timer") : null;
+        if (sysId) timer = { ...timer, id: sysId, system: true };
+        try {
+          const list = JSON.parse(localStorage.getItem("live-clock-timers-v1") || "[]");
+          localStorage.setItem("live-clock-timers-v1", JSON.stringify([timer, ...(Array.isArray(list) ? list : [])]));
+        } catch { /* storage unavailable — the system timer still rings */ }
+        if (!sysId) setTimeout(() => showMailToast(`⏰ ${label || "Timer"} is done.`), seconds * 1000);
+        const mins = Math.floor(seconds / 60), secs = seconds % 60;
+        const len = [mins ? `${mins} minute${mins === 1 ? "" : "s"}` : "", secs ? `${secs} second${secs === 1 ? "" : "s"}` : ""].filter(Boolean).join(" ");
+        return `Timer set for ${len}${label ? ` (${label})` : ""}${sysId ? "" : " — it rings while Liv is open"}.`;
+      }
+      case "set_alarm": {
+        const m = /^(\d{1,2}):(\d{2})$/.exec(String(input.time || ""));
+        if (!m) return "Give the alarm time as HH:MM.";
+        const hour = Number(m[1]), minute = Number(m[2]);
+        const clock = nativeClock();
+        if (!clock) return "Alarms need the iPhone app — open Clock there.";
+        try {
+          const st = (await clock.authorization())?.state;
+          if (st !== "authorized" && (await clock.requestAuthorization())?.state !== "authorized") return "Allow alarms for Liv in the iPhone's Settings first.";
+          const weekdays = Array.isArray(input.weekdays) ? input.weekdays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
+          await clock.scheduleAlarm({ hour, minute, label: String(input.label || "Alarm").slice(0, 40), weekdays });
+        } catch (e) { return `Couldn't set the alarm: ${e?.message || "error"}.`; }
+        const h12 = hour % 12 || 12;
+        return `Alarm set for ${h12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}.`;
       }
 
       case "change_setting": {
