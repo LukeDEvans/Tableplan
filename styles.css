@@ -28364,3 +28364,9 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .liv-budget-input { width: 5.5rem; }
 .liv-budget-error { color: var(--danger, var(--accent)); font-size: 0.82rem; margin: 6px 0 0; }
 .liv-pin-model { flex: 1 1 auto; font-family: var(--mono, ui-monospace, monospace); font-size: 0.85rem; }
+
+/* Liv's inbox cards — Duet's job status (assistant-inbox.js, decision #30) */
+.ai-chat-msg.ai-inbox-card { border-left: 3px solid var(--accent); display: grid; gap: 4px; }
+.ai-chat-msg.ai-inbox-card.is-needs_you { border-left-color: var(--danger, var(--accent)); }
+.ai-inbox-title { font-weight: 600; }
+.ai-inbox-body { color: var(--muted); font-size: 0.9rem; }

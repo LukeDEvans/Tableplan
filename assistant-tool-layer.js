@@ -24,7 +24,8 @@ import { ASSISTANT_TOOLS, toolAllowed } from "./assistant-tools.js";
 export const LIV_APP_KEY_ID = "00000000-0000-4000-8000-0000000011a0";
 
 // liv-mcp tools Liv in the app doesn't get: diagnostics and the coding log.
-const NOT_FOR_LIV = new Set(["liv_health", "list_improvements", "mark_improvement_done"]);
+// post_status is Duet's way to post cards into Liv's chat (#30); Liv doesn't need it.
+const NOT_FOR_LIV = new Set(["liv_health", "list_improvements", "mark_improvement_done", "post_status"]);
 
 // Old client tools that liv-mcp now covers (the client copy is no longer offered
 // in agent mode). Value = the liv-mcp tool that replaces it.
@@ -35,7 +36,7 @@ export const COVERED_BY_SERVER = Object.freeze({
   add_event: "add_event", update_event: "update_event", delete_event: "delete_event",
   search_recipes: "search_recipes", get_recipe: "get_recipe", add_trip: "add_trip",
   get_calendar_range: "get_calendar_range", list_tasks: "list_tasks", search: "search",
-  log_improvement: "log_improvement",
+  log_improvement: "log_improvement", find_contact: "find_contact",
 });
 
 const serverList = [...MCP_READ_TOOLS, ...MCP_WRITE_TOOLS].filter((t) => !NOT_FOR_LIV.has(t.name));

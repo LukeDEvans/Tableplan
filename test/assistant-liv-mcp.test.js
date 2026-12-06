@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { bundleLivMcp } from "../scripts/build-liv-mcp.mjs";
-import { prepWeekKey, localDateKey, slotText, formatDayMeals, TOOLS } from "../supabase/functions/liv-mcp/tools.js";
+import { prepWeekKey, localDateKey, slotText, formatDayMeals, TOOLS, LIV_ONLY_TOOLS } from "../supabase/functions/liv-mcp/tools.js";
 
 const URL_BASE = "https://noyocjcltrenwdovqrql.supabase.co";
 const LIV_APP_KEY_ID = "00000000-0000-4000-8000-0000000011a0";
@@ -35,7 +35,7 @@ const SIGNED_IN = {
 // Tue 2026-11-17, 10:00 in Minneapolis. The prep week starts Fri 2026-11-13.
 const NOW = new Date("2026-11-17T16:00:00Z");
 
-let handle, realFetch, db, keys, readsOf, limited, health, healthCalls, changes, writes, improvements;
+let handle, realFetch, db, keys, readsOf, limited, health, healthCalls, changes, writes, improvements, inbox;
 const realDate = Date;
 
 function install() {
@@ -108,6 +108,12 @@ function install() {
       const kd = u.searchParams.get("kind")?.replace("eq.", "");
       return json(improvements.filter((x) => (!st || x.status === st) && (!kd || x.kind === kd)).sort((a, b) => a.priority - b.priority));
     }
+    if (u.pathname === "/rest/v1/assistant_inbox") {
+      const row = JSON.parse(init.body);
+      const i = inbox.findIndex((x) => x.user_id === row.user_id && x.source === row.source && x.ref === row.ref);
+      if (i >= 0) inbox[i] = { ...inbox[i], ...row }; else inbox.push({ id: `${String(inbox.length + 1).padStart(8, "0")}-0000-4000-8000-000000000000`, ...row });
+      return json([{ id: (inbox[i] || inbox.at(-1)).id }]);
+    }
     if (u.pathname === "/rest/v1/assistant_changes") {
       const method = init.method || "GET";
       if (method === "POST") { const row = { id: `c${changes.length + 1}`.padEnd(8, "0") + "-0000-4000-8000-000000000000", created_at: new Date().toISOString(), undone_at: null, ...JSON.parse(init.body) }; changes.unshift(row); return json([{ id: row.id }]); }
@@ -140,6 +146,7 @@ beforeEach(() => {
   changes = [];
   writes = [];
   improvements = [];
+  inbox = [];
   readsOf = [];
   healthCalls = [];
   health = {
@@ -256,7 +263,8 @@ describe("MCP protocol", () => {
   });
   it("lists only read-only tools", async () => {
     const body = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
-    expect(body.result.tools.map((t) => t.name).sort()).toEqual(TOOLS.map((t) => t.name).sort());
+    // A connector key never sees the Liv-only tools (contacts).
+    expect(body.result.tools.map((t) => t.name).sort()).toEqual(TOOLS.map((t) => t.name).filter((n) => !LIV_ONLY_TOOLS.has(n)).sort());
     for (const t of body.result.tools) expect(t.annotations.readOnlyHint).toBe(true);
   });
   it("rejects an unknown tool and an unknown method", async () => {
@@ -740,5 +748,39 @@ describe("the improvement log (AI_ASSISTANT_DESIGN.md)", () => {
     const { text } = await call("log_improvement", { kind: "bug", summary: "Undo bubble overlaps the input on small phones", priority: 1 });
     expect(text).toMatch(/^Added to the improvement log \[/);
     expect(improvements.at(-1)).toMatchObject({ kind: "bug", source: "assistant", priority: 1, reporter: LUKE });
+  });
+});
+
+// ── Step 3 (AI_ASSISTANT_DESIGN.md): app guide, contacts for Liv, Duet's status cards ──
+describe("step 3 tools", () => {
+  beforeEach(() => { keys[KEY_ID].scopes = ["read", "write"]; });
+  const asLiv = (name, args = {}) => handle(new Request(`${URL_BASE}/functions/v1/liv-mcp`, {
+    method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${LUKE_JWT}` },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  })).then((r) => r.json());
+
+  it("app_guide answers where things are (#34)", async () => {
+    const r = await call("app_guide", { topic: "how do I turn on dark mode" });
+    expect(r.text).toMatch(/Settings › Display/);
+    expect((await call("app_guide", { topic: "zzzz" })).text).toMatch(/Nothing in Liv's guide/);
+  });
+
+  it("find_contact is Liv's only — a connector key (Duet) never sees contacts", async () => {
+    db[`${G}:contacts`] = { contacts: [{ id: "c1", name: "Dr. Patel", phones: [{ value: "612-555-0100" }] }] };
+    const viaLiv = await asLiv("find_contact", { query: "patel" });
+    expect(viaLiv.result.content[0].text).toMatch(/612-555-0100/);
+    const viaKey = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "find_contact", arguments: { query: "patel" } } })).json();
+    expect(viaKey.error?.message).toMatch(/Unknown tool/);
+    const list = await (await post({ jsonrpc: "2.0", id: 3, method: "tools/list" })).json();
+    expect(list.result.tools.map((t) => t.name)).not.toContain("find_contact");
+  });
+
+  it("post_status puts one card per job in the person's Liv chat, updated in place (#30)", async () => {
+    let r = await call("post_status", { job_id: "plan-1", title: "Next week's meal plan", status: "working" });
+    expect(r.text).toMatch(/posted: working/);
+    r = await call("post_status", { job_id: "plan-1", title: "Next week's meal plan", status: "done", summary: "Planned 7 dinners; cart has 23 items." });
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0]).toMatchObject({ user_id: LUKE, source: "duet", ref: "plan-1", status: "done", body: "Planned 7 dinners; cart has 23 items.", read_at: null });
+    expect((await call("post_status", { job_id: "bad id!", title: "x", status: "done" })).text).toMatch(/job_id/);
   });
 });

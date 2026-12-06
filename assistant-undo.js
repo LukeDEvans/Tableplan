@@ -43,6 +43,7 @@ export const UNDO_KEYS = Object.freeze({
   add_trip_itinerary_day: ["trips"],
   add_trip_expense: ["trips"],
   generate_packing_list: ["trips"],
+  change_setting: ["displayPrefs", "viewDisplayPrefs", "livPrefs"],
 });
 
 // State key → the tombstone key mergeStates filters it by. doPlans is nested

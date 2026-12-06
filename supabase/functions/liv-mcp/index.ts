@@ -134,6 +134,13 @@ function makeDb(s: ReturnType<typeof svc>, who: { keyId: string; userId: string 
       const filters = [status === "all" ? "" : `&status=eq.${status === "done" ? "done" : "open"}`, kind ? `&kind=eq.${enc(kind)}` : ""].join("");
       return s.get(`assistant_improvements?select=id,created_at,source,kind,summary,detail,priority,status,done_note${filters}&order=priority.asc,created_at.asc&limit=${Math.min(100, Math.max(1, limit))}`);
     },
+    // Status cards in the person's Liv chat (decision #30): one card per job, updated in place.
+    async postInbox(card: { ref: string; title: string; status: string; body: string | null }) {
+      const rows = await s.send("POST", "assistant_inbox?on_conflict=user_id,source,ref&select=id",
+        { user_id: who.userId, source: who.keyId === LIV_APP_KEY_ID ? "liv" : "duet", kind: "status", ref: card.ref, title: card.title, status: card.status, body: card.body, updated_at: new Date().toISOString(), read_at: null },
+        "return=representation,resolution=merge-duplicates");
+      return rows?.[0] || null;
+    },
     async addImprovement(row: Record<string, unknown>) {
       const rows = await s.send("POST", "assistant_improvements?select=id", row);
       return rows?.[0] || null;
@@ -215,6 +222,7 @@ async function handleSignedIn(req: Request, token: string, origin: string | null
   let ctx;
   try { ctx = await contextFor(s, user.id, ["read", "write"]); } catch { return json(502, { error: "Couldn't load the account." }, h); }
   if (!ctx) return json(403, { error: "Not in a household." }, h);
+  ctx = { ...ctx, liv: true }; // Liv in the app: gets the Liv-only tools (contacts)
   const out = await handleRpc(msg, { db: makeDb(s, { keyId, userId: user.id }), ctx, now: new Date() });
   return json(out.status, out.body, h);
 }

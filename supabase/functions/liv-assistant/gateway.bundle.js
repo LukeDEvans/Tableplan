@@ -297,6 +297,147 @@ function createSseParser(onData) {
   };
 }
 
+// theme.js
+var THEME_MODES = Object.freeze(["light", "dark", "auto"]);
+var CONTROLS_PLACES = Object.freeze(["top", "bottom"]);
+var THEMES = Object.freeze({
+  classic: Object.freeze({
+    label: "Classic",
+    icon: "",
+    themeColor: Object.freeze({ light: "#2C9993", dark: "#171816" }),
+    swatch: Object.freeze(["#f9e49b", "#32b496", "#003865"])
+  }),
+  halloween: Object.freeze({
+    label: "Halloween",
+    icon: "AppIconHalloween",
+    favicon: "./icon-halloween-32.png",
+    themeColor: Object.freeze({ light: "#1a1714", dark: "#0e0c0b" }),
+    swatch: Object.freeze(["#0e0c0b", "#ff8a1f", "#a77bff"])
+  }),
+  // Luke, 2026-10-20: navy, dusty blue, blush pink, sage green.
+  household: Object.freeze({
+    label: "Household",
+    icon: "",
+    themeColor: Object.freeze({ light: "#24395e", dark: "#121826" }),
+    swatch: Object.freeze(["#24395e", "#8aa6c1", "#e8b4b8", "#a9c4a6"])
+  }),
+  // Luke, 2026-10-20: from the Urban Greens logo (green #78bb34, gray #7e7e7e)
+  // plus black and white.
+  urbangreens: Object.freeze({
+    label: "Urban Greens",
+    icon: "",
+    themeColor: Object.freeze({ light: "#111111", dark: "#0a0a0a" }),
+    swatch: Object.freeze(["#111111", "#78bb34", "#7e7e7e", "#ffffff"])
+  }),
+  // Luke, 2026-11-03: the "Feast" harvest palette — brown #4e2d0a, pumpkin
+  // #dd5705, gold #ecb206, olive #5b540e, cranberry #ac2411.
+  thanksgiving: Object.freeze({
+    label: "Thanksgiving",
+    icon: "",
+    themeColor: Object.freeze({ light: "#4e2d0a", dark: "#1a1208" }),
+    swatch: Object.freeze(["#b4470a", "#ecb206", "#3f6b21", "#ac2411", "#4e2d0a"])
+  }),
+  // Luke, 2026-11-29: red #da2c38, evergreen #226f54, mint #87c38f, a subtle
+  // chocolate #43291f, and a vivid sparkly gold in place of the palette's pale yellow.
+  christmas: Object.freeze({
+    label: "Christmas",
+    // Evergreen with the logo in metallic gold and a few glints (2026-11-29).
+    icon: "AppIconChristmas",
+    themeColor: Object.freeze({ light: "#226f54", dark: "#226f54" }),
+    swatch: Object.freeze(["#da2c38", "#226f54", "#f5c400", "#87c38f"])
+  }),
+  // Sports (Luke, 2026-10-25): his favorite teams, in their official colors.
+  vikings: Object.freeze({
+    label: "Vikings",
+    icon: "",
+    themeColor: Object.freeze({ light: "#4f2683", dark: "#150f22" }),
+    swatch: Object.freeze(["#4f2683", "#ffc62f", "#ffffff"])
+  }),
+  wolves: Object.freeze({
+    label: "Timberwolves & Lynx",
+    icon: "",
+    themeColor: Object.freeze({ light: "#0c2340", dark: "#0a1626" }),
+    swatch: Object.freeze(["#0c2340", "#236192", "#78be20", "#9ea2a2"])
+  }),
+  wild: Object.freeze({
+    label: "Wild",
+    icon: "",
+    themeColor: Object.freeze({ light: "#154734", dark: "#0d1a13" }),
+    swatch: Object.freeze(["#154734", "#a6192e", "#eaaa00", "#ddcba4"])
+  }),
+  twins: Object.freeze({
+    label: "Twins",
+    icon: "",
+    themeColor: Object.freeze({ light: "#002b5c", dark: "#08131f" }),
+    swatch: Object.freeze(["#002b5c", "#d31145", "#b9975b"])
+  }),
+  gophers: Object.freeze({
+    label: "Golden Gophers",
+    icon: "",
+    themeColor: Object.freeze({ light: "#7a0019", dark: "#170a0b" }),
+    swatch: Object.freeze(["#7a0019", "#ffcc33"])
+  }),
+  ajax: Object.freeze({
+    label: "Ajax",
+    icon: "",
+    themeColor: Object.freeze({ light: "#d2122e", dark: "#0f0f0f" }),
+    swatch: Object.freeze(["#d2122e", "#ffffff", "#111111"])
+  }),
+  mnufc: Object.freeze({
+    label: "Minnesota United",
+    icon: "",
+    themeColor: Object.freeze({ light: "#231f20", dark: "#121011" }),
+    swatch: Object.freeze(["#231f20", "#8cd2f4", "#e4e5e6"])
+  })
+});
+var THEME_GROUPS = Object.freeze([
+  Object.freeze({ key: "general", label: "General", themes: Object.freeze(["classic", "household"]) }),
+  Object.freeze({ key: "holiday", label: "Holiday", themes: Object.freeze(["halloween", "thanksgiving", "christmas", "seasonal"]) }),
+  Object.freeze({ key: "business", label: "Business", themes: Object.freeze(["urbangreens"]) }),
+  Object.freeze({ key: "sports", label: "Sports", themes: Object.freeze(["vikings", "wolves", "wild", "twins", "gophers", "ajax", "mnufc"]) })
+]);
+var THEME_CHOICES = Object.freeze(THEME_GROUPS.flatMap((g) => g.themes));
+var SEASONS = Object.freeze([
+  Object.freeze({ theme: "halloween", from: Object.freeze([10, 1]), to: Object.freeze([10, 31]) }),
+  Object.freeze({ theme: "thanksgiving", from: Object.freeze([11, 1]), to: Object.freeze([11, 30]) }),
+  Object.freeze({ theme: "christmas", from: Object.freeze([12, 1]), to: Object.freeze([12, 31]) })
+]);
+
+// assistant-settings-ui.js
+var LIV_TONES = Object.freeze([
+  ["chatty", "Warm and chatty"],
+  ["concise", "Warm but concise"],
+  ["irish", "Warm, light Irish wording"],
+  ["dry", "Dry and concise"]
+]);
+var LIV_MODEL_CHOICES = Object.freeze([
+  ["", "Automatic"],
+  ["haiku", "Haiku (quick)"],
+  ["sonnet", "Sonnet"],
+  ["opus", "Opus"],
+  ["local", "Home server"]
+]);
+
+// assistant-settings-tool.js
+var CHANGEABLE_SETTINGS = Object.freeze({
+  mode: { label: "Display mode", values: THEME_MODES, words: { light: "Light", dark: "Dark", auto: "Auto (follows the phone)" } },
+  theme: { label: "Theme", values: THEME_CHOICES, words: Object.fromEntries(THEME_CHOICES.map((k) => [k, THEMES[k]?.label || (k === "seasonal" ? "Seasonal" : k)])) },
+  layout: { label: "Layout", values: CONTROLS_PLACES, words: { top: "Top-down", bottom: "Bottom-up" } },
+  tone: { label: "Liv's tone", values: LIV_TONES.map(([k]) => k), words: Object.fromEntries(LIV_TONES) }
+});
+var CHANGE_SETTING_TOOL = Object.freeze({
+  name: "change_setting",
+  description: "Change one of the person's own settings right away (it can be undone from the chat): mode (light, dark, auto), theme (classic, household, halloween, thanksgiving, christmas, seasonal, urbangreens, or a team: vikings, wolves, wild, twins, gophers, ajax, mnufc), layout (top = Top-down, bottom = Bottom-up) or tone (chatty, concise, irish, dry). For anything else, use app_guide and tell them where it is in Settings.",
+  input_schema: {
+    type: "object",
+    properties: {
+      setting: { type: "string", enum: Object.keys(CHANGEABLE_SETTINGS) },
+      value: { type: "string", description: 'The new value, e.g. "dark", "christmas", "bottom", "dry".' }
+    },
+    required: ["setting", "value"]
+  }
+});
+
 // assistant-tools.js
 var BASE_TOOLS = [
   {
@@ -869,7 +1010,8 @@ var TOOL_META = {
   delete_event: { risk: "destructive" },
   remove_from_list: { risk: "destructive" }
 };
-var ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS].map((t) => Object.freeze({
+var SETTINGS_TOOLS = [CHANGE_SETTING_TOOL];
+var ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS, ...SETTINGS_TOOLS].map((t) => Object.freeze({
   access: "write",
   risk: "normal",
   gate: null,
@@ -1353,6 +1495,17 @@ var WRITE_TOOLS = [
     } }
   },
   {
+    name: "post_status",
+    title: "Post a status card to Liv",
+    description: "Post or update a status card in Luke's Liv chat for a job you're doing for him (decision #30): working, needs_you (you're waiting on him) or done / failed, with a short summary. Use the same job_id for every update of one job so the card updates in place. When done, put the outcome in summary \u2014 he can carry on the conversation in Liv.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["job_id", "title", "status"], properties: {
+      job_id: { type: "string", description: "Your id for this job (letters, digits, - or _), the same on every update." },
+      title: { type: "string", description: `What the job is, e.g. "Next week's meal plan + Shipt cart".` },
+      status: { type: "string", enum: ["working", "needs_you", "done", "failed"] },
+      summary: { type: "string", description: "Progress, what you need from him, or the result (a few lines)." }
+    } }
+  },
+  {
     name: "list_recent_changes",
     title: "Recent changes",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -1369,7 +1522,117 @@ var WRITE_TOOLS = [
 ];
 var WRITE_TOOL_NAMES = new Set(WRITE_TOOLS.map((t) => t.name));
 
+// assistant-app-guide.js
+var GUIDE = Object.freeze([
+  {
+    id: "views",
+    keys: ["view", "views", "personal", "household", "business", "swipe", "band"],
+    text: "Liv has three views: Personal (just you), Household (shared with your household) and Business. Only the app owner has all three; everyone else has Household. Swipe anywhere on the landing page to switch views. Personal shows Calendar, News, Finance, Document, Watch, Listen, Photos, Mail, Exercise and Leisure; Household shows Calendar, Meal Plan, Finance, Shop, Watch, Listen and Explore; Business shows Calendar and Document. Overview (the day's write-up) is the first entry in Personal's menu."
+  },
+  {
+    id: "menus",
+    keys: ["menu", "landing", "page menu", "navigate", "open"],
+    text: "The landing page lists the current view's pages. On any page, tap the page title for the page menu; it marks the page you're on, and swiping its view band changes which view's pages it lists."
+  },
+  {
+    id: "liv-button",
+    keys: ["liv button", "chat", "talk", "voice", "hold"],
+    text: "The Liv button sits in one top corner: tap it to chat with Liv, hold it to talk (she answers aloud when you talked). The opposite corner is the tools button."
+  },
+  {
+    id: "tools",
+    keys: ["tools", "nine dots", "scan", "camera", "calculator", "clock", "alarm", "timer", "stopwatch", "wallet", "shazam", "song"],
+    text: "The tools button opens a grid of tools, three to a row: Scan (opens the scanner at once, then asks where the scan goes), Camera, Shazam (starts listening at once; History lists songs found), Calculator, Clock (alarms, timers, stopwatch, world clocks) and Wallet (cards, barcodes, tickets; IDs live in the Safe). Profile and Settings are tiles there too; on a page with its own settings, Settings shows that page's settings first."
+  },
+  {
+    id: "settings",
+    keys: ["settings", "preferences"],
+    text: "Settings is in the tools button. Each settings window keeps its title, back arrow and \u2715 at the top; \u2715 closes. Descriptions sit behind the small (i) buttons."
+  },
+  {
+    id: "display",
+    keys: ["display", "theme", "dark", "light", "mode", "colour", "color", "holiday", "christmas", "halloween", "layout", "top-down", "bottom-up", "logo", "icon"],
+    text: "Settings \u203A Display: Light, Dark or Auto; the theme (Classic, Household, holiday themes, Urban Greens, team themes); per-view looks and names; your own logo; the seasonal app icon; and Layout \u2014 Top-down (header at the top, dock at the bottom) or Bottom-up (header along the bottom, dock at the top). Mode, theme and layout are each person's own. Liv can change mode, theme, layout and her tone for you."
+  },
+  {
+    id: "assistant",
+    keys: ["assistant", "liv settings", "tone", "budget", "model", "finance access", "mail access", "health access", "improvement log"],
+    text: "Settings \u203A Assistant: Liv's tone (each person's own: warm and chatty, warm but concise, warm with light Irish wording, dry and concise); for the owner, the model choice, each person's share of the $15 monthly AI budget and the model versions. Switches there let Liv read Finance and Exercise health data (off by default); email access is in Mail \u203A gear \u203A Automation."
+  },
+  {
+    id: "calendar",
+    keys: ["calendar", "event", "events", "month", "week", "agenda", "reminder", "google", "amion", "mj work"],
+    text: "Calendar is in every view. Month view on the phone shows dots per day with the chosen day's events; swipe to change month. Tasks live inside the Calendar. Calendars can be combined from several outside links (e.g. MJ Work from AMiON) under their Sources list. Reminders come from Liv, only to the person who asked for one."
+  },
+  {
+    id: "meal-plan",
+    keys: ["meal plan", "meals", "dinner", "lunch", "breakfast", "recipe", "recipes", "cook"],
+    text: "Meal Plan is in Household. The week starts with Friday dinner (shopping is Friday afternoon). Events from calendars ticked \u201CShow on Meal Plan\u201D appear on the meals they cover. Recipes live in the recipe box; a recently deleted recipe stays 30 days."
+  },
+  {
+    id: "shop",
+    keys: ["shop", "shopping", "grocery", "groceries", "list", "checklist", "pantry", "inventory", "receipt", "shipt"],
+    text: "Shop is in Household: Checklist \xB7 Shop \xB7 Inventory. The shopping list builds from the meal plan plus items you add. Receipts are scanned with Scan (it asks Household, Personal or Business). Liv adds to the shopping list only after you OK it."
+  },
+  {
+    id: "finance",
+    keys: ["finance", "money", "transactions", "budget", "accounts", "receipts", "bank", "simplefin", "taxes", "return", "refund"],
+    text: "Finance is in Personal and Household: Transactions \xB7 Budget \xB7 Accounts. Charges needing review are underlined in red. Receipts match to bank transactions; categories are set item by item. Bank links (SimpleFIN), alerts and personal accounts are in Finance's settings. The Taxes button is on Transactions."
+  },
+  {
+    id: "news",
+    keys: ["news", "article", "articles", "saved", "scores", "sports", "paper"],
+    text: "News opens on the Front page; swipe the section header to change section (it cycles), or tap it for the list. Scores is its own section. Saved articles are in the sidebar (\u2630). Newspaper sign-ins are in News \u203A Sync Settings."
+  },
+  {
+    id: "listen",
+    keys: ["listen", "podcast", "podcasts", "music", "radio", "audiobook", "books", "queue", "up next"],
+    text: "Listen holds Music, Podcasts, Radio and Books with one search bar at the top that picks the best result from all of them. The mini-player in the dock opens Now Playing; the queue is your own in every view."
+  },
+  {
+    id: "watch",
+    keys: ["watch", "movie", "movies", "tv", "show", "shows", "watchlist", "streaming"],
+    text: "Watch keeps a shared Household list and your own Personal list; list tabs are in its \u2630 menu. Tapping a title can open it in its streaming app."
+  },
+  {
+    id: "document",
+    keys: ["document", "documents", "safe", "word", "spreadsheet", "slides", "passwords", "file", "files"],
+    text: "Document holds everyday papers (Household, Personal, Business) and the Safe, end-to-end encrypted behind Face ID. The word processor, spreadsheet and slides open there. Passwords live in the Safe's sidebar. Liv never reads the Safe."
+  },
+  {
+    id: "photos",
+    keys: ["photos", "photo", "pictures", "screenshots", "album"],
+    text: "Photos (Personal for now) gathers your iCloud and Google photos: All, Favourites, Recently deleted. Deleting in Liv deletes everywhere. Editing uses Markup."
+  },
+  {
+    id: "mail",
+    keys: ["mail", "email", "inbox", "contacts", "message", "messages"],
+    text: "Mail is in Personal; Contacts opens inside it from the folder list. Mail's AI features each have a switch in Mail \u203A gear \u203A Automation."
+  },
+  {
+    id: "explore",
+    keys: ["explore", "trip", "trips", "travel", "vacation"],
+    text: "Explore is in Household: shared trips in Local, Regional, National and Global rows, sorted by distance from home; each row ends in a + to add one."
+  },
+  {
+    id: "exercise",
+    keys: ["exercise", "workout", "workouts", "apple watch", "health", "rings"],
+    text: "Exercise (Personal) shows workout cards by kind \u2014 Strength, Cardio, Games. Apple Watch workouts that match nothing wait in \u201CFrom Apple Watch\u201D to be filed."
+  },
+  {
+    id: "leisure",
+    keys: ["leisure", "dutch", "language", "sailing", "piano"],
+    text: "Leisure (Personal) holds hobbies: Dutch practice (flashcards, matching, listening, speaking \u2014 built from your Rosetta Stone words), the sailing log and piano."
+  },
+  {
+    id: "undo",
+    keys: ["undo", "activity", "what did you do", "changes"],
+    text: "Every change Liv makes shows an Undo under it in the chat. She asks before deleting anything or changing shared Household things (shopping list, meal plan, shared calendar, trips)."
+  }
+]);
+
 // supabase/functions/liv-mcp/tools.js
+var LIV_ONLY_TOOLS = Object.freeze(/* @__PURE__ */ new Set(["find_contact"]));
 var SERVER_INFO = Object.freeze({ name: "liv", title: "Liv", version: "0.2.0" });
 var SUPPORTED_PROTOCOLS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);
 var INSTRUCTIONS = [
@@ -1508,6 +1771,18 @@ var TOOLS = [
     }, additionalProperties: false }
   },
   {
+    name: "app_guide",
+    title: "Liv's guide to the app",
+    description: 'How Liv (the app) works: where pages, buttons and settings are and what they do. Use it for "how do I\u2026" or "where is\u2026" questions about the app before answering.',
+    inputSchema: { type: "object", properties: { topic: { type: "string", description: 'The question or topic, e.g. "dark mode", "scan a receipt", "views".' } }, additionalProperties: false }
+  },
+  {
+    name: "find_contact",
+    title: "Find a contact",
+    description: "Look up people in the household's contacts by name, group, email or phone: phone numbers, emails, birthdays, addresses, groups and notes.",
+    inputSchema: { type: "object", required: ["query"], properties: { query: { type: "string", description: "Name, group, email or phone fragment." } }, additionalProperties: false }
+  },
+  {
     name: "list_trips",
     title: "Trips",
     description: "The household's trips in Explore (ideas, planning, booked, under way), with dates and destinations.",
@@ -1537,7 +1812,7 @@ var HEALTH_LIMITS = Object.freeze({
 
 // assistant-tool-layer.js
 var LIV_APP_KEY_ID = "00000000-0000-4000-8000-0000000011a0";
-var NOT_FOR_LIV = /* @__PURE__ */ new Set(["liv_health", "list_improvements", "mark_improvement_done"]);
+var NOT_FOR_LIV = /* @__PURE__ */ new Set(["liv_health", "list_improvements", "mark_improvement_done", "post_status"]);
 var COVERED_BY_SERVER = Object.freeze({
   add_task: "add_task",
   complete_task: "complete_task",
@@ -1556,7 +1831,8 @@ var COVERED_BY_SERVER = Object.freeze({
   get_calendar_range: "get_calendar_range",
   list_tasks: "list_tasks",
   search: "search",
-  log_improvement: "log_improvement"
+  log_improvement: "log_improvement",
+  find_contact: "find_contact"
 });
 var serverList = [...TOOLS, ...WRITE_TOOLS].filter((t) => !NOT_FOR_LIV.has(t.name));
 var SERVER_TOOL_NAMES = Object.freeze(new Set(serverList.map((t) => t.name)));

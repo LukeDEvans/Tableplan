@@ -144,6 +144,8 @@ import { installInputClear } from './input-clear.js';
 import { createAssistantConnectorsPanel } from './assistant-connectors-ui.js';
 import { createAssistantSettings, livPrefs } from './assistant-settings-ui.js';
 import { mergeToolResults } from './assistant-agent-loop.js';
+import { resolveSettingChange } from './assistant-settings-tool.js';
+import { inboxQuery, cardHeading, cardNote } from './assistant-inbox.js';
 import { toolRanLine, isServerReadTool, confirmQuestion } from './assistant-tool-layer.js';
 import { makeReaderOrigin, readerReturnTarget, captureScroll, restoreScroll } from './reader-return.js';
 
@@ -45962,12 +45964,52 @@ function openAiPanel(autoListen = false, { focus = true } = {}) {
   const briefingBtn = document.getElementById("aiChatBriefingBtn");
   if (briefingBtn) briefingBtn.hidden = true;
   renderAssistantSuggestions();
+  showAssistantInbox().catch(() => {}); // Duet's status cards (#30): once per opening, never polled
   refreshStaleIcsForAssistant().catch(() => {}); // bounded: ≤ once/hour, only stale feeds
   requestAnimationFrame(() => panel.classList.add("is-open"));
   if (autoListen) {
     setTimeout(() => startLivTalk({ hold: false }), 150);
   } else if (focus) {
     document.getElementById("aiChatInput")?.focus();
+  }
+}
+
+// ── Liv's inbox (assistant-inbox.js; decision #30) ───────────────────────────
+// Unread cards (Duet's job status) shown when the chat opens: one read per
+// opening, at most once a minute, then each card is marked read.
+let assistantInboxAt = 0;
+async function showAssistantInbox() {
+  if (!authSession?.access_token || Date.now() - assistantInboxAt < 60 * 1000) return;
+  assistantInboxAt = Date.now();
+  const res = await fetch(`${supabaseBaseUrl()}/rest/v1/${inboxQuery()}`, { headers: supabaseHeaders(), cache: "no-store" });
+  if (!res.ok) return;
+  const rows = await res.json();
+  if (!Array.isArray(rows) || !rows.length) return;
+  for (const row of rows) {
+    const el = appendChatBubble("tool", "");
+    if (!el) continue;
+    el.classList.add("ai-inbox-card", `is-${row.status || "update"}`);
+    const head = document.createElement("strong");
+    head.textContent = cardHeading(row);
+    const title = document.createElement("div");
+    title.className = "ai-inbox-title";
+    title.textContent = row.title || "";
+    el.append(head, title);
+    if (row.body) {
+      const body = document.createElement("div");
+      body.className = "ai-inbox-body";
+      body.innerHTML = renderMarkdown(String(row.body));
+      el.append(body);
+    }
+    chatMessages.push({ role: "user", content: cardNote(row) });
+  }
+  saveChatHistory();
+  const ids = rows.map((r) => r.id).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  if (ids.length) {
+    fetch(`${supabaseBaseUrl()}/rest/v1/assistant_inbox?id=in.(${ids.join(",")})`, {
+      method: "PATCH", headers: { ...supabaseHeaders(), "content-type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify({ read_at: new Date().toISOString() }),
+    }).catch(() => {});
   }
 }
 
@@ -46620,6 +46662,7 @@ function attachAssistantUndo(bubble, record, resultText) {
     }
     undo.deletions.forEach(({ key, id }) => recordDeletion(key, id));
     record.undone = true;
+    if ("displayPrefs" in undo.patch || "viewDisplayPrefs" in undo.patch) applyThemeMode();
     persist();
     render();
     btn.replaceWith(Object.assign(document.createElement("span"), { className: "ai-chat-undone", textContent: "Undone" }));
@@ -47043,6 +47086,16 @@ async function executeChatTool(name, input) {
           return `Removed "${removed.title}" from reading list.`;
         }
         return `Unknown list "${list}". Use "watchlist" or "reading".`;
+      }
+
+      case "change_setting": {
+        // Decision #34: the person's own settings, by Liv (assistant-settings-tool.js).
+        const r = resolveSettingChange(input.setting, input.value);
+        if (!r.ok) return r.message;
+        if (r.setting === "tone") livSettings.setPref("tone", r.value);
+        else setDisplayPref(r.setting === "layout" ? "controls" : r.setting, r.value);
+        render();
+        return `${r.label} is now ${r.word}.`;
       }
 
       case "log_improvement": {
