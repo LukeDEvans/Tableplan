@@ -191,7 +191,7 @@ describe("streams → the client's events", () => {
 });
 
 // ── The Edge Function end to end ───────────────────────────────────────────────
-let marks, awayRows, pushes;
+let marks, awayRows, pushes, claimable, jobPatches;
 let handle, realFetch, env, spend, bstate, owners, claudeQueue, mcpCalls, usageRows, upstreamCalls, claudeBody, flags;
 
 function fakeFetch() {
@@ -210,6 +210,9 @@ function fakeFetch() {
     if (u.pathname === "/rest/v1/rpc/assistant_budget_state") return bstate ? json(bstate) : json({ message: "not found" }, 404);
     if (u.pathname === "/rest/v1/rpc/assistant_month_spend") return spend === "fail" ? json({}, 500) : json(spend);
     if (u.pathname === "/rest/v1/assistant_usage") { usageRows.push(JSON.parse(init.body)); return new Response(null, { status: 201 }); }
+    if (u.pathname === "/rest/v1/rpc/liv_jobs_key_ok") return json(JSON.parse(init.body).p_key === "k".repeat(40));
+    if (u.pathname === "/rest/v1/rpc/assistant_jobs_claim") { const out = claimable; claimable = []; return json(out); }
+    if (u.pathname === "/rest/v1/assistant_jobs") { jobPatches.push({ id: u.searchParams.get("id"), body: JSON.parse(init.body) }); return new Response(null, { status: 204 }); }
     if (u.pathname === "/rest/v1/assistant_turn_marks") return json(marks.filter((m) => `eq.${m.turn}` === u.searchParams.get("turn_id")).map((m) => ({ kind: m.kind })));
     if (u.pathname === "/rest/v1/assistant_liv_keys") return json([]);
     if (u.pathname === "/rest/v1/assistant_inbox") { if ((init.method || "GET") === "POST") awayRows.push(JSON.parse(init.body)); return new Response(null, { status: 201 }); }
@@ -260,7 +263,7 @@ beforeEach(() => {
   env = { SUPABASE_URL: URL_BASE, SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "svc", ANTHROPIC_API_KEY: "sk-test" };
   spend = 1.25; bstate = null; claudeQueue = []; mcpCalls = []; owners = [LUKE]; usageRows = []; upstreamCalls = []; claudeBody = null;
   flags = { mail: false, finance: false };
-  marks = []; awayRows = []; pushes = [];
+  marks = []; awayRows = []; pushes = []; claimable = []; jobPatches = [];
   globalThis.fetch = fakeFetch();
 });
 
@@ -431,5 +434,49 @@ describe("#29: Liv finishes while the app is away", () => {
     await post({ messages: [user("hi")], agent: true });
     await new Promise((r) => setTimeout(r, 100));
     expect(awayRows).toHaveLength(0);
+  });
+});
+
+describe("#28: standing jobs run on their own", () => {
+  const fire = (key) => handle(new Request("https://fn/liv-assistant", { method: "POST", headers: { "x-jobs-key": key, authorization: "Bearer anon", "content-type": "application/json" }, body: "{}" }));
+  const JOB = { id: "00000001-0000-4000-8000-00000000000a", user_id: LUKE, title: "Friday shop list", instruction: "Build the shop list from next week's meal plan.", kind: "time", schedule: { days: [5], time: "12:00" }, tz: "America/Chicago", runs: 3 };
+
+  it("refuses a call without the jobs key", async () => {
+    expect((await fire("nope")).status).toBe(401);
+    expect((await fire("x".repeat(40))).status).toBe(401);
+  });
+
+  it("claims a due job, runs it as its owner, leaves the result and schedules the next run", async () => {
+    claimable = [JOB];
+    env.SUPABASE_SERVICE_ROLE_KEY = "svc";
+    const res = await fire("k".repeat(40));
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ claimed: 1 });
+    // The model got the job's own words, with server tools only.
+    const call = upstreamCalls.find((c) => c.host === "anthropic");
+    expect(call.body.messages[0].content).toMatch(/STANDING JOB "Friday shop list"/);
+    const names = call.body.tools.map((t) => t.name);
+    expect(names).toContain("get_meal_plan");
+    expect(names).not.toContain("create_job");
+    expect(names).not.toContain("open_page");
+    // Cost counts toward the owner.
+    expect(usageRows.at(-1)).toMatchObject({ user_id: LUKE, reason: expect.stringMatching(/^job:/) });
+    // Result: no Liv key in this test, so a note card; push to the owner with the job words.
+    expect(awayRows[0]).toMatchObject({ user_id: LUKE, source: "liv", status: "done", title: "Friday shop list · done" });
+    expect(pushes[0]).toEqual({ auth: "Bearer svc", body: { op: "notify", what: "liv_job_done", to: LUKE } });
+    // Next run is the following Friday noon; runs counted; released.
+    const patch = jobPatches.at(-1);
+    expect(patch.id).toBe(`eq.${JOB.id}`);
+    expect(patch.body).toMatchObject({ running_since: null, last_status: "done", runs: 4 });
+    expect(new Date(patch.body.next_run_at).getUTCDay()).toBe(5);
+    expect(Date.parse(patch.body.next_run_at)).toBeGreaterThan(Date.now());
+  });
+
+  it("skips a run when the owner is over the cap", async () => {
+    claimable = [JOB];
+    bstate = { total: 31, person: 31, shares: {}, people: [LUKE], pins: {} };
+    await fire("k".repeat(40));
+    expect(upstreamCalls.filter((c) => c.host === "anthropic")).toHaveLength(0);
+    expect(jobPatches.at(-1).body).toMatchObject({ last_status: "skipped" });
   });
 });

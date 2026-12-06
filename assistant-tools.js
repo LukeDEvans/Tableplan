@@ -500,6 +500,43 @@ const EXTRA_TOOLS = [
     }
   },
   {
+    name: "create_job",
+    description: "Set up a standing job (something Liv does on a schedule, e.g. \"Fridays at noon, build the shop list from next week's meal plan\"). Runs on the server while the person may be away; anything needing their OK waits as an Approve card. The person approves the job first.",
+    input_schema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "A short name." },
+        instruction: { type: "string", description: "What to do each time, in full." },
+        days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } },
+        time: { type: "string", description: "HH:MM, 24-hour, the person's time zone." }
+      },
+      required: ["title", "instruction", "days", "time"]
+    }
+  },
+  {
+    name: "list_jobs",
+    description: "The person's standing jobs with ids, schedules, next runs and how the last run went.",
+    input_schema: { type: "object", properties: {} }
+  },
+  {
+    name: "update_job",
+    description: "Pause, resume, rename, or change the instruction or schedule of a standing job (id from list_jobs).",
+    input_schema: {
+      type: "object",
+      properties: {
+        job_id: { type: "string" }, paused: { type: "boolean" }, title: { type: "string" }, instruction: { type: "string" },
+        days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } },
+        time: { type: "string" }
+      },
+      required: ["job_id"]
+    }
+  },
+  {
+    name: "delete_job",
+    description: "Delete a standing job (id from list_jobs).",
+    input_schema: { type: "object", properties: { job_id: { type: "string" } }, required: ["job_id"] }
+  },
+  {
     name: "search",
     description: "Find anything in Liv by name or words in it, across all of Luke's views: recipes (incl. ingredients), tasks, calendar events, trips and trip ideas, Watch lists, saved articles, podcasts, the shopping list and contacts. Returns ranked results with kind, view, date and id. Use it first when Luke names something without saying where it is.",
     input_schema: {
@@ -622,6 +659,9 @@ const TOOL_META = {
   remember: { access: "log" }, forget: { access: "log" },
   // Household questions (#31): cards in someone's Liv chat, not app data — nothing to undo.
   ask_household: { access: "log" }, answer_household_question: { access: "log" },
+  // Standing jobs (#28): server rows, not app data; creating and deleting ask first.
+  create_job: { access: "log", risk: "destructive" }, list_jobs: { access: "read" },
+  update_job: { access: "log" }, delete_job: { access: "log", risk: "destructive" },
   open_page: { access: "control" }, playback: { access: "control" }, set_timer: { access: "control" }, set_alarm: { access: "control" },
   // Removals — confirmation-first
   delete_task: { risk: "destructive" },

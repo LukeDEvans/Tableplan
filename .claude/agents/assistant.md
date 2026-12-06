@@ -16,7 +16,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`, `assistant-attachments.js`, `assistant-away.js`
+- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`, `assistant-attachments.js`, `assistant-away.js`, `assistant-jobs.js`, `assistant-jobs-ui.js`
 - state: `livPrefs`
 
 ## Decisions (Luke — follow, don't reopen)
@@ -107,3 +107,10 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 - liv-mcp `ask_household` (to, question, answers) and `answer_household_question` (question_id, answer) — Liv only (`LIV_ONLY_TOOLS`), also offered to the app's own tools so non-agent chats have them. Same household only; never to yourself; 10 open questions per person at most.
 - The question is an `assistant_inbox` row on the other person (kind `question`, `from_user`, `answers`); the answer comes back to the asker as a status card (ref `ans-<question id>`) with **Carry on**. Each side gets a push with fixed words plus the member's display name (`push` op `notify`, service to service).
 - In the app the question card has its quick answers plus "Or reply…"; it stays unread until answered. Answering goes through liv-mcp, so only the person asked can answer, once.
+
+## Standing jobs (#28, step 8c)
+- Timed jobs: days + a time in the person's time zone (`assistant-jobs.js`: parsing, next run with DST via Intl, the run's prompt). Table `assistant_jobs` (migration 2026-12-06d): the person reads, pauses, edits and deletes their own; only the service creates them (liv-mcp `create_job`, which **always asks first** — `ALWAYS_CONFIRM` in the tool layer) and claims them (`assistant_jobs_claim`).
+- liv-mcp tools (Liv only): `create_job`, `list_jobs`, `update_job` (pause / resume / rename / reschedule), `delete_job` (asks first). Also in the app's tool list for chats not in agent mode. 10 per person.
+- pg_cron `liv-jobs-run` every 5 min fires only when a job is due; liv-assistant (header `x-jobs-key`, checked against Vault `liv_jobs_key`) claims up to 2 and runs each in the background as its owner: server tools only, no `create_job`, liv-mcp through the service key + `x-liv-user`, the owner's budget and pins (over the cap → skipped), usage reason `job:…`. The run's events (first a `meta` with the job's title and prompt) go to the owner's chat sealed (#29 path) with a fixed-words push; anything needing an OK waits there as a card. Then next_run_at, runs, last status.
+- Settings › Assistant › Jobs (`assistant-jobs-ui.js`): pause / resume, edit (name, what to do, days, time), delete (tap twice). Away replies (and so job results) are now picked up for everyone, not just the owner.
+- Event-triggered jobs (e.g. "when MJ Work changes") are the next step (8d).

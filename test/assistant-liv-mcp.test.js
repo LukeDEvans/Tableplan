@@ -35,7 +35,7 @@ const SIGNED_IN = {
 // Tue 2026-11-17, 10:00 in Minneapolis. The prep week starts Fri 2026-11-13.
 const NOW = new Date("2026-11-17T16:00:00Z");
 
-let handle, realFetch, db, keys, readsOf, limited, health, healthCalls, changes, writes, improvements, inbox, pushes;
+let handle, realFetch, db, keys, readsOf, limited, health, healthCalls, changes, writes, improvements, inbox, pushes, jobs;
 const realDate = Date;
 
 function install() {
@@ -63,6 +63,16 @@ function install() {
     }
     if (u.pathname === "/rest/v1/live_group_members" && u.searchParams.get("group_id")) {
       return json(u.searchParams.get("group_id") === `eq.${G}` ? [{ user_id: LUKE, display_name: "Luke" }, { user_id: MJ, display_name: "Marijane" }] : []);
+    }
+    if (u.pathname === "/rest/v1/assistant_jobs") {
+      const method = init.method || "GET";
+      const id = u.searchParams.get("id")?.replace("eq.", "");
+      const uid = u.searchParams.get("user_id")?.replace("eq.", "");
+      const mine = jobs.filter((j) => (!id || j.id === id) && (!uid || j.user_id === uid));
+      if (method === "GET") return json(mine);
+      if (method === "POST") { const row = { id: `${String(jobs.length + 1).padStart(8, "0")}-0000-4000-8000-00000000000a`, paused: false, ...JSON.parse(init.body) }; jobs.push(row); return json([{ id: row.id }]); }
+      if (method === "PATCH") { mine.forEach((j) => Object.assign(j, JSON.parse(init.body))); return json(mine.map((j) => ({ id: j.id }))); }
+      if (method === "DELETE") { jobs = jobs.filter((j) => !mine.includes(j)); return json(mine.map((j) => ({ id: j.id, title: j.title }))); }
     }
     if (u.pathname === "/functions/v1/push") { pushes.push({ auth: init.headers?.authorization, body: JSON.parse(init.body) }); return json({ sent: 1 }); }
     if (u.pathname === "/rest/v1/live_group_members") {
@@ -166,6 +176,7 @@ beforeEach(() => {
   improvements = [];
   inbox = [];
   pushes = [];
+  jobs = [];
   readsOf = [];
   healthCalls = [];
   health = {
@@ -823,6 +834,55 @@ describe("step 3 tools", () => {
     // Connector keys (Duet) don't get them.
     const viaKey = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "ask_household", arguments: { to: "Marijane", question: "hi?" } } })).json();
     expect(viaKey.error?.message).toMatch(/Unknown tool/);
+  });
+
+  it("standing jobs: set up, listed, paused and deleted — the person's own only (#28)", async () => {
+    // NOW is pinned for this file; the first run is the next Friday noon in Chicago after it.
+    let r = await asLiv("create_job", { title: "Friday shop list", instruction: "Build the shop list from next week's meal plan.", days: ["fri"], time: "12:00" });
+    expect(r.result.content[0].text).toMatch(/Set up "Friday shop list" — Fridays at 12:00 PM\. First run: Fri/);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({ user_id: LUKE, title: "Friday shop list", kind: "time", schedule: { days: [5], time: "12:00" }, tz: "America/Chicago" });
+    expect(new Date(jobs[0].next_run_at).getUTCDay()).toBe(5);
+    expect((await asLiv("create_job", { title: "Bad", instruction: "Something useful", days: [], time: "12:00" })).result.content[0].text).toMatch(/which days/);
+    r = await asLiv("list_jobs");
+    expect(r.result.content[0].text).toMatch(/Friday shop list \[.+\] — Fridays at 12:00 PM \(next /);
+    const id = jobs[0].id;
+    r = await asLiv("update_job", { job_id: id, paused: true });
+    expect(r.result.content[0].text).toMatch(/Paused/);
+    expect(jobs[0]).toMatchObject({ paused: true, next_run_at: null });
+    r = await asLiv("update_job", { job_id: id, paused: false, time: "11:30" });
+    expect(jobs[0]).toMatchObject({ paused: false, schedule: { days: [5], time: "11:30" } });
+    expect(jobs[0].next_run_at).toBeTruthy();
+    // Marijane can't touch Luke's job.
+    const asMj = (name, args = {}) => handle(new Request(`${URL_BASE}/functions/v1/liv-mcp`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${MJ_JWT}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    })).then((x) => x.json());
+    expect((await asMj("delete_job", { job_id: id })).result.content[0].text).toMatch(/No job/);
+    expect((await asLiv("delete_job", { job_id: id })).result.content[0].text).toMatch(/Deleted the job "Friday shop list"/);
+    expect(jobs).toHaveLength(0);
+    // Duet's key doesn't get them.
+    const viaKey = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_jobs", arguments: {} } })).json();
+    expect(viaKey.error?.message).toMatch(/Unknown tool/);
+  });
+
+  it("a standing job's run acts as its owner through the service key and x-liv-user", async () => {
+    globalThis.Deno.env.get = (k) => ({ SUPABASE_URL: URL_BASE, SUPABASE_SERVICE_ROLE_KEY: "svc-jwt.a.b" })[k];
+    try {
+      const run = (headers) => handle(new Request(`${URL_BASE}/functions/v1/liv-mcp`, {
+        method: "POST", headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_jobs", arguments: {} } }),
+      }));
+      jobs = [{ id: "00000001-0000-4000-8000-00000000000a", user_id: MJ, title: "Hers", instruction: "x", schedule: { days: [1], time: "09:00" }, tz: "America/Chicago", paused: false }];
+      let out = await (await run({ authorization: "Bearer svc-jwt.a.b", "x-liv-user": MJ })).json();
+      expect(out.result.content[0].text).toMatch(/Hers/);
+      out = await (await run({ authorization: "Bearer svc-jwt.a.b", "x-liv-user": LUKE })).json();
+      expect(out.result.content[0].text).toBe("No standing jobs.");
+      // Without the service key, x-liv-user means nothing.
+      expect((await run({ authorization: `Bearer ${LUKE_JWT}`, "x-liv-user": MJ }).then((x) => x.json())).result.content[0].text).toBe("No standing jobs.");
+    } finally {
+      globalThis.Deno.env.get = (k) => ({ SUPABASE_URL: URL_BASE, SUPABASE_SERVICE_ROLE_KEY: "svc" })[k];
+    }
   });
 
   it("post_status puts one card per job in the person's Liv chat, updated in place (#30)", async () => {

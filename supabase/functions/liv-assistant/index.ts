@@ -24,7 +24,7 @@ import {
   createTurn, createSseParser, toolSpecsForRequest, assistantAccess, TONES, DEFAULT_TONE,
   personShare, personBudget, pinnedModels,
   runAgentLoop, createCollector, agentToolSpecs, classifyTool,
-  createAwayRecorder, awayStatus, awayTitle,
+  createAwayRecorder, awayStatus, awayTitle, SERVER_TOOL_NAMES, jobPrompt, nextRunAt,
 } from "./gateway.bundle.js";
 
 const ALLOWED_ORIGINS = [
@@ -188,10 +188,10 @@ async function callModel(model: any, payload: unknown, userId: string, reason: s
 }
 
 // A liv-mcp tool, run as the signed-in person (their own token; liv-mcp checks it).
-async function runLivTool(auth: string, name: string, input: unknown) {
+async function runLivTool(auth: string, name: string, input: unknown, jobUser = "") {
   const r = await fetch(`${env("SUPABASE_URL")}/functions/v1/liv-mcp`, {
     method: "POST",
-    headers: { authorization: auth, apikey: env("SUPABASE_ANON_KEY"), "content-type": "application/json" },
+    headers: { authorization: auth, apikey: env("SUPABASE_ANON_KEY"), "content-type": "application/json", ...(jobUser ? { "x-liv-user": jobUser } : {}) },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input } }),
   });
   if (!r.ok) return { text: r.status === 403 ? "Liv can't use that tool." : "That didn't work just now — nothing was changed.", isError: true };
@@ -219,7 +219,7 @@ const ackLooks = () => { const t = Number(env("LIV_AWAY_WAIT_MS")); return Numbe
 // The recorded events → the person's inbox, sealed to their Liv key; then a push with
 // fixed words. Without a Liv key (no Personal Safe) only a note is left (#21: the
 // server never keeps a readable reply).
-async function leaveAwayReply(auth: string, userId: string, events: any[]) {
+async function leaveAwayReply(auth: string, userId: string, events: any[], { title = "", notify = "" }: { title?: string; notify?: string } = {}) {
   const status = awayStatus(events);
   const rest = (path: string, init: RequestInit = {}) => fetch(`${env("SUPABASE_URL")}/rest/v1/${path}`, { ...init, headers: { ...svcHeaders(), ...(init.headers || {}) } });
   const awayId = crypto.randomUUID();
@@ -230,10 +230,10 @@ async function leaveAwayReply(auth: string, userId: string, events: any[]) {
     const { sealAway, loadSodium, toB64, fromB64 } = await import("./seal.bundle.js");
     await loadSodium();
     const sealed = toB64(sealAway(fromB64(key.box_pub), { awayId, userId, keyVersion: key.key_version }, events));
-    row = { user_id: userId, source: "liv", kind: "status", ref: awayId, title: awayTitle(status), status, sealed, key_version: key.key_version };
+    row = { user_id: userId, source: "liv", kind: "status", ref: awayId, title: (title || awayTitle(status)).slice(0, 120), status, sealed, key_version: key.key_version };
   } else {
-    row = { user_id: userId, source: "liv", kind: "status", ref: awayId, title: "Finished while the app was closed", status,
-      body: "Liv finished something while the app was closed, but without a Personal Safe the answer can't be kept. Ask again with the app open." };
+    row = { user_id: userId, source: "liv", kind: "status", ref: awayId, title: (title || "Finished while the app was closed").slice(0, 120), status,
+      body: "Liv finished this, but without a Personal Safe the answer can't be kept — ask her in the chat to see it again." };
   }
   const ins = await rest("assistant_inbox", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify(row) });
   if (!ins.ok) { console.error("[liv-assistant] away store", ins.status); return; }
@@ -243,7 +243,7 @@ async function leaveAwayReply(auth: string, userId: string, events: any[]) {
   await fetch(`${env("SUPABASE_URL")}/functions/v1/push`, {
     method: "POST",
     headers: { authorization: auth, apikey: env("SUPABASE_ANON_KEY"), "content-type": "application/json" },
-    body: JSON.stringify({ op: "notify", what: `liv_${status}` }),
+    body: JSON.stringify({ op: "notify", what: `${notify || "liv"}_${status}`, ...(notify ? { to: userId } : {}) }),
   }).catch(() => {});
   console.log(JSON.stringify({ fn: "liv-assistant", away: status, sealed: Boolean(key?.box_pub), events: events.length }));
 }
@@ -317,6 +317,89 @@ function agentReply({ req, origin, userId, messages, tone, override, owner, leve
   });
 }
 
+// ── #28: standing jobs ───────────────────────────────────────────────────────
+// pg_cron (migration 2026-12-06d) calls with x-jobs-key when a job is due. Up to two
+// are claimed per call and run in the background, each as its owner: server tools
+// only (through liv-mcp with the service key and x-liv-user), the owner's budget and
+// pinned models, cost logged to them. The run's events go to their chat sealed, like a
+// reply finished while away (#29); anything needing an OK waits there as a card.
+const JOBS_PER_CALL = 2;
+async function svcRpc(fn: string, args: Record<string, unknown>) {
+  const r = await fetch(`${env("SUPABASE_URL")}/rest/v1/rpc/${fn}`, { method: "POST", headers: svcHeaders(), body: JSON.stringify(args) });
+  return r.ok ? r.json() : null;
+}
+
+async function runDueJobs(req: Request, origin: string | null): Promise<Response> {
+  const key = req.headers.get("x-jobs-key") || "";
+  const ok = key.length >= 32 && key.length <= 200 && (await svcRpc("liv_jobs_key_ok", { p_key: key }).catch(() => false)) === true;
+  if (!ok) return reply(401, { code: "INVALID", error: "Not allowed." }, origin);
+  const jobs = (await svcRpc("assistant_jobs_claim", { p_limit: JOBS_PER_CALL }).catch(() => null)) || [];
+  const work = (async () => {
+    for (const job of Array.isArray(jobs) ? jobs : []) {
+      await runJob(job).catch((e) => console.error("[liv-assistant] job", (e as Error)?.message));
+    }
+  })();
+  const edge = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime;
+  if (edge) edge.waitUntil(work); else await work;
+  return reply(202, { claimed: Array.isArray(jobs) ? jobs.length : 0 }, origin);
+}
+
+async function finishJob(job: any, status: string, note: string) {
+  const now = Date.now();
+  const next = job.kind === "time" ? nextRunAt(job.schedule, job.tz, now) : null;
+  await fetch(`${env("SUPABASE_URL")}/rest/v1/assistant_jobs?id=eq.${job.id}`, {
+    method: "PATCH", headers: { ...svcHeaders(), prefer: "return=minimal" },
+    body: JSON.stringify({ running_since: null, last_run_at: new Date(now).toISOString(), last_status: status, last_note: note.slice(0, 200), runs: (Number(job.runs) || 0) + 1, next_run_at: next ? new Date(next).toISOString() : null }),
+  }).catch(() => {});
+}
+
+async function runJob(job: any) {
+  const userId = String(job.user_id || "");
+  const [access, bstate, owner] = await Promise.all([loadAccess(userId), budgetState(userId), isOwner(userId)]);
+  let level = "ok";
+  let models = undefined as unknown;
+  if (bstate) {
+    const share = personShare({ userId, shares: bstate.shares, people: bstate.people, total: BUDGET.cap });
+    ({ level } = personBudget({ total: bstate.total, person: bstate.person, share, owner }));
+    models = pinnedModels(bstate.pins);
+  }
+  if (level === "stopped") return finishJob(job, "skipped", "The month's AI spending cap was reached.");
+  const service = `Bearer ${env("SUPABASE_SERVICE_ROLE_KEY")}`;
+  // Server tools only — nothing on a phone runs; a job can't start other jobs.
+  const tools = agentToolSpecs(access).filter((t: { name: string }) => SERVER_TOOL_NAMES.has(t.name) && t.name !== "create_job");
+  const prompt = jobPrompt(job, Date.now());
+  const recorder = createAwayRecorder();
+  // Recorded first so the app can put the job's own words back into the conversation.
+  recorder.push({ type: "meta", job: { id: job.id, title: job.title, prompt } });
+  const send = (e: unknown) => recorder.push(e);
+  try {
+    await runAgentLoop({
+      messages: [{ role: "user", content: prompt }],
+      send,
+      classify: (name: string, input: unknown) => {
+        if (name === "create_job") return "unknown";
+        const k = classifyTool(name, input, access);
+        return k === "device" ? "unknown" : k;
+      },
+      runServerTool: (name: string, input: unknown) => runLivTool(service, name, input, userId),
+      callModel: async (convo: any[]) => {
+        const { model, reason } = routeModel({ messages: convo, level, ...(models ? { models } : {}) } as any);
+        const col = createCollector(send);
+        await callModel(model, providerFor(model).request({ model, tools, messages: convo, tone: DEFAULT_TONE }), userId, `job:${reason}`, (e) => col.push(e), send);
+        return col.result();
+      },
+    });
+  } catch (e) {
+    send({ type: "error", message: (e as Error)?.message || "Something went wrong." });
+    send({ type: "done" });
+  }
+  const events = recorder.events();
+  const status = awayStatus(events);
+  await leaveAwayReply(service, userId, events, { title: `${job.title} · ${status === "needs_you" ? "needs your OK" : status === "failed" ? "didn't finish" : "done"}`, notify: "liv_job" });
+  await finishJob(job, status, status === "failed" ? "The run hit an error — see the chat." : "");
+  console.log(JSON.stringify({ fn: "liv-assistant", job: job.id, status }));
+}
+
 export async function handle(req: Request): Promise<Response> {
   const origin = req.headers.get("origin");
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
@@ -324,6 +407,7 @@ export async function handle(req: Request): Promise<Response> {
   if (env("LIV_ASSISTANT_DISABLED") === "1" || !env("ANTHROPIC_API_KEY")) {
     return reply(503, { code: "UNAVAILABLE", error: "Liv's assistant isn't set up yet." }, origin);
   }
+  if (req.headers.get("x-jobs-key")) return runDueJobs(req, origin);
   const userId = await signedInUser(req.headers.get("authorization") || "");
   if (!userId) return reply(401, { code: "INVALID", error: "Not signed in." }, origin);
 

@@ -659,6 +659,126 @@ function search(index, query, { limit = 20, types = null, view = null, today = n
   return results.slice(0, Math.max(1, Math.min(100, Number(limit) || 20)));
 }
 
+// assistant-jobs.js
+var JOB_LIMITS = Object.freeze({ perPerson: 10, title: 80, instruction: 2e3 });
+var DEFAULT_TZ = "America/Chicago";
+var DAY_KEYS = Object.freeze(["sun", "mon", "tue", "wed", "thu", "fri", "sat"]);
+var DAY_WORDS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+var DAY_NAMES = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
+var clean = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+function validTimeZone(tz) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: String(tz) });
+    return Boolean(tz);
+  } catch {
+    return false;
+  }
+}
+function parseDays(input) {
+  const out = /* @__PURE__ */ new Set();
+  const add = (v) => {
+    if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 6) {
+      out.add(v);
+      return;
+    }
+    const t = String(v ?? "").toLowerCase().trim();
+    if (!t) return;
+    if (/^(every ?day|daily|all|each day)$/.test(t)) {
+      for (let i2 = 0; i2 < 7; i2++) out.add(i2);
+      return;
+    }
+    if (/^week ?days?$/.test(t)) {
+      for (let i2 = 1; i2 <= 5; i2++) out.add(i2);
+      return;
+    }
+    if (/^week ?ends?$/.test(t)) {
+      out.add(0);
+      out.add(6);
+      return;
+    }
+    const i = DAY_KEYS.findIndex((k) => t.startsWith(k));
+    if (i >= 0) out.add(i);
+  };
+  if (Array.isArray(input)) input.forEach(add);
+  else String(input ?? "").split(/[,/&]|\band\b/).forEach(add);
+  return out.size ? [...out].sort((a, b) => a - b) : null;
+}
+function parseTime(input) {
+  const t = String(input ?? "").toLowerCase().replace(/\s+/g, "").replace(/\./g, "");
+  if (t === "noon") return "12:00";
+  if (t === "midnight") return "00:00";
+  const m = /^(\d{1,2})(?::(\d{2}))?(am|pm)?$/.exec(t);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = Number(m[2] || 0);
+  if (min > 59) return null;
+  if (m[3]) {
+    if (h < 1 || h > 12) return null;
+    h = h % 12 + (m[3] === "pm" ? 12 : 0);
+  }
+  if (h > 23) return null;
+  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+function normalizeSchedule({ days, time } = {}) {
+  const d = parseDays(days);
+  if (!d) return { error: "Say which days (e.g. Fridays, weekdays, every day)." };
+  const t = parseTime(time);
+  if (!t) return { error: "Say what time (e.g. 12:00 or 6:30pm)." };
+  return { days: d, time: t };
+}
+function normalizeJob(input = {}) {
+  const title = clean(input.title, JOB_LIMITS.title);
+  if (title.length < 2) return { error: "Give the job a short name." };
+  const instruction = String(input.instruction ?? "").trim().slice(0, JOB_LIMITS.instruction);
+  if (instruction.length < 5) return { error: "Say what the job should do." };
+  const schedule = normalizeSchedule(input.schedule || input);
+  if (schedule.error) return { error: schedule.error };
+  const tz = validTimeZone(input.tz) ? String(input.tz) : DEFAULT_TZ;
+  return { job: { title, instruction, kind: "time", schedule: { days: schedule.days, time: schedule.time }, tz } };
+}
+function partsIn(tz, ms) {
+  const f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", weekday: "short" });
+  const p = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { y: Number(p.year), mo: Number(p.month), d: Number(p.day), h: Number(p.hour), mi: Number(p.minute), s: Number(p.second), wd: DAY_WORDS.indexOf(p.weekday) };
+}
+function zonedTime(tz, y, mo, d, h, mi) {
+  const want = Date.UTC(y, mo - 1, d, h, mi);
+  let guess = want;
+  for (let i = 0; i < 3; i++) {
+    const p = partsIn(tz, guess);
+    const seen = Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi);
+    const diff = want - seen;
+    if (!diff) break;
+    guess += diff;
+  }
+  return guess;
+}
+function nextRunAt(schedule, tz = DEFAULT_TZ, fromMs = Date.now()) {
+  const days = parseDays(schedule?.days);
+  const time = parseTime(schedule?.time);
+  if (!days || !time) return null;
+  const zone = validTimeZone(tz) ? tz : DEFAULT_TZ;
+  const [h, mi] = time.split(":").map(Number);
+  const today = partsIn(zone, fromMs);
+  for (let i = 0; i < 8; i++) {
+    const day = new Date(Date.UTC(today.y, today.mo - 1, today.d + i, 12));
+    if (!days.includes(day.getUTCDay())) continue;
+    const at = zonedTime(zone, day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), h, mi);
+    if (at > fromMs) return at;
+  }
+  return null;
+}
+function scheduleText(schedule) {
+  const days = parseDays(schedule?.days) || [];
+  const time = parseTime(schedule?.time);
+  const key = days.join(",");
+  const when = key === "0,1,2,3,4,5,6" ? "Every day" : key === "1,2,3,4,5" ? "Weekdays" : key === "0,6" ? "Weekends" : days.length === 1 ? DAY_NAMES[days[0]] : days.map((d) => DAY_WORDS[d]).join(", ");
+  if (!time) return when;
+  const [h, m] = time.split(":").map(Number);
+  return `${when} at ${(h + 11) % 12 + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+var JOB_STATUS_WORDS = Object.freeze({ done: "Done", needs_you: "Waiting for your OK", failed: "Didn't finish", skipped: "Skipped" });
+
 // grocery-list-stamps.js
 function groceryKey(value) {
   return String(value || "").toLowerCase().replace(/^[\d\s./-]+/, "").replace(/\s+/g, " ").trim();
@@ -714,8 +834,8 @@ var MEAL_MEMBERS = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner" };
 var PEOPLE = { luke: "Luke", mj: "MJ", marijane: "MJ", sophia: "Sophia" };
 var DATE_RE2 = /^\d{4}-\d{2}-\d{2}$/;
 var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-var clean = (v, max = 300) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
-var norm = (v) => clean(v).toLowerCase();
+var clean2 = (v, max = 300) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+var norm = (v) => clean2(v).toLowerCase();
 function weekdayOf(key) {
   const [y, m, d] = key.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
@@ -762,13 +882,13 @@ function findOne(list2, title, extra = () => true, label = "item") {
   const pool = list2.filter((x) => x && extra(x));
   const exact = pool.filter((x) => norm(x.title || x.name) === q);
   const hits = exact.length ? exact : pool.filter((x) => norm(x.title || x.name).includes(q));
-  if (!hits.length) return { error: `No ${label} matching "${clean(title)}".` };
-  if (hits.length > 1) return { error: `${hits.length} ${label}s match "${clean(title)}": ${hits.slice(0, 6).map((x) => `"${clean(x.title || x.name, 60)}"${x.date ? ` (${x.date})` : ""}`).join(", ")}. Be more specific${label === "event" ? " or give the date" : ""}.` };
+  if (!hits.length) return { error: `No ${label} matching "${clean2(title)}".` };
+  if (hits.length > 1) return { error: `${hits.length} ${label}s match "${clean2(title)}": ${hits.slice(0, 6).map((x) => `"${clean2(x.title || x.name, 60)}"${x.date ? ` (${x.date})` : ""}`).join(", ")}. Be more specific${label === "event" ? " or give the date" : ""}.` };
   return { item: hits[0] };
 }
 function eventFields(args, base = {}) {
   const out = { ...base };
-  if (args.title != null || args.new_title != null) out.title = clean(args.new_title ?? args.title, 200);
+  if (args.title != null || args.new_title != null) out.title = clean2(args.new_title ?? args.title, 200);
   const date = args.new_date ?? (base.id ? void 0 : args.date);
   if (date != null) {
     if (!DATE_RE2.test(date)) return { error: "Dates are YYYY-MM-DD." };
@@ -788,15 +908,15 @@ function eventFields(args, base = {}) {
     out.startTime = null;
     out.endTime = null;
   } else if (out.startTime) out.allDay = false;
-  if (args.notes != null) out.notes = clean(args.notes, 2e3);
-  if (args.location != null) out.location = clean(args.location) ? { name: clean(args.location) } : null;
+  if (args.notes != null) out.notes = clean2(args.notes, 2e3);
+  if (args.location != null) out.location = clean2(args.location) ? { name: clean2(args.location) } : null;
   return { event: out };
 }
 async function addEvent(db, ctx, args, { newId, now }) {
   const view = args.view || "personal";
   const bad = checkView(ctx, view, ["personal", "household", "business"]);
   if (bad) return { text: bad };
-  if (!clean(args.title)) return { text: "An event needs a title." };
+  if (!clean2(args.title)) return { text: "An event needs a title." };
   if (!DATE_RE2.test(args.date || "")) return { text: "An event needs a date (YYYY-MM-DD)." };
   const f = eventFields(args);
   if (f.error) return { text: f.error };
@@ -862,7 +982,7 @@ async function addTask(db, ctx, args, { newId, now, today }) {
   const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
   const bad = checkView(ctx, view, ["personal", "household"]);
   if (bad) return { text: bad };
-  const title = clean(args.title, 200);
+  const title = clean2(args.title, 200);
   if (!title) return { text: "A task needs a title." };
   const ref = rowRef(ctx, view, "do");
   const task = { id: newId("task"), title, done: false, createdAt: now.toISOString() };
@@ -947,7 +1067,7 @@ async function deleteTask(db, ctx, args) {
 }
 async function shopping(db, ctx, args, { now }, add) {
   if (!viewsFor(ctx).includes("household")) return { text: "Shop is a Household page, and Household isn't available." };
-  const items = (Array.isArray(args.items) ? args.items : [args.items]).map((i) => clean(i, 120)).filter(Boolean).slice(0, 50);
+  const items = (Array.isArray(args.items) ? args.items : [args.items]).map((i) => clean2(i, 120)).filter(Boolean).slice(0, 50);
   if (!items.length) return { text: "No items given." };
   const ref = rowRef(ctx, "household", "grocery");
   const iso = now.toISOString();
@@ -1009,17 +1129,17 @@ async function setMeal(db, ctx, args, _env, clear = false) {
   if (!clear) {
     const special = norm(args.special);
     if (special === "out" || special === "leftovers") {
-      value = `special-meal::${encodeURIComponent(special)}::${encodeURIComponent(clean(args.note, 200))}`;
+      value = `special-meal::${encodeURIComponent(special)}::${encodeURIComponent(clean2(args.note, 200))}`;
       label = special === "out" ? "Out" : "Leftovers";
-    } else if (clean(args.recipe)) {
+    } else if (clean2(args.recipe)) {
       const recipes = await db.recipes(null);
       const m = findOne((recipes || []).map((r) => ({ ...r, title: r.name })), args.recipe, () => true, "recipe");
       if (m.error) return { text: `${m.error} (Use "text" for something that isn't in the recipe box.)` };
       value = String(m.item.id);
       label = m.item.name;
-    } else if (clean(args.text)) {
-      value = `grocery-item::${encodeURIComponent(clean(args.text, 120))}::1`;
-      label = clean(args.text, 120);
+    } else if (clean2(args.text)) {
+      value = `grocery-item::${encodeURIComponent(clean2(args.text, 120))}::1`;
+      label = clean2(args.text, 120);
     } else return { text: "Give a recipe (name from the recipe box), text, or special: out / leftovers." };
   }
   const { week, dayId } = mealDayFor(args.date, args.meal);
@@ -1042,7 +1162,7 @@ async function addWatch(db, ctx, args, { newId, now }) {
   const view = args.view || "household";
   const bad = checkView(ctx, view, ["personal", "household"]);
   if (bad) return { text: bad };
-  const title = clean(args.title, 200);
+  const title = clean2(args.title, 200);
   if (!title) return { text: "A title is needed." };
   const type = args.type === "tv" ? "tv" : "movie";
   const year = Number.isInteger(args.year) ? args.year : null;
@@ -1105,7 +1225,7 @@ async function setWatchStatus(db, ctx, args, { today }) {
 }
 async function addTrip(db, ctx, args, { newId, now }) {
   if (!viewsFor(ctx).includes("household")) return { text: "Explore is a Household page, and Household isn't available." };
-  const name = clean(args.name, 120);
+  const name = clean2(args.name, 120);
   if (!name) return { text: "A trip needs a name." };
   for (const k of ["start_date", "end_date"]) if (args[k] && !DATE_RE2.test(args[k])) return { text: `${k} is YYYY-MM-DD.` };
   const status = ["idea", "planning", "booked"].includes(args.status) ? args.status : "planning";
@@ -1114,7 +1234,7 @@ async function addTrip(db, ctx, args, { newId, now }) {
   const trip = {
     id: newId("trip"),
     name,
-    destination: clean(args.destination, 160),
+    destination: clean2(args.destination, 160),
     status,
     startDate: args.start_date || "",
     endDate: args.end_date || "",
@@ -1124,7 +1244,7 @@ async function addTrip(db, ctx, args, { newId, now }) {
     logistics: [],
     expenses: [],
     packingList: [],
-    notes: clean(args.notes, 2e3),
+    notes: clean2(args.notes, 2e3),
     saved: [],
     refs: [],
     createdAt: iso,
@@ -1170,7 +1290,7 @@ async function applyUndo(db, ctx, undo, { newId }) {
         state[undo.key] = [...Array.isArray(state[undo.key]) ? state[undo.key] : [], item];
         return { changed: true };
       });
-      return `Put "${clean(item.title || item.name, 80)}" back.`;
+      return `Put "${clean2(item.title || item.name, 80)}" back.`;
     }
     case "restoreTask": {
       const task = { ...undo.task, id: newId("task") };
@@ -1184,7 +1304,7 @@ async function applyUndo(db, ctx, undo, { newId }) {
         }
         return { changed: true };
       });
-      return `Put the task "${clean(task.title, 80)}" back.`;
+      return `Put the task "${clean2(task.title, 80)}" back.`;
     }
     case "replace": {
       let found = false;
@@ -1417,6 +1537,46 @@ var WRITE_TOOLS = [
     } }
   },
   {
+    name: "create_job",
+    title: "Set up a standing job",
+    description: `Set up a standing job (decision #28): something Liv does on a schedule \u2014 e.g. "Fridays at noon, build the shop list from next week's meal plan". It runs on the server while the person may be away; anything that needs their OK waits for them as an Approve card. Write the instruction as the full task in their words. The person approves it first.`,
+    annotations: WRITE,
+    inputSchema: { type: "object", additionalProperties: false, required: ["title", "instruction", "days", "time"], properties: {
+      title: { type: "string", description: 'A short name, e.g. "Friday shop list".' },
+      instruction: { type: "string", description: "What to do each time, in full." },
+      days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] }, description: "Days it runs." },
+      time: { type: "string", description: "Time of day, 24-hour HH:MM, in the person's time zone." }
+    } }
+  },
+  {
+    name: "list_jobs",
+    title: "Standing jobs",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: "The person's standing jobs: name, schedule, next run, paused or not, how the last run went, with ids.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {} }
+  },
+  {
+    name: "update_job",
+    title: "Change a standing job",
+    annotations: WRITE,
+    description: "Pause, resume, rename, change the instruction or the schedule of one of the person's standing jobs (id from list_jobs).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["job_id"], properties: {
+      job_id: { type: "string" },
+      paused: { type: "boolean" },
+      title: { type: "string" },
+      instruction: { type: "string" },
+      days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } },
+      time: { type: "string", description: "HH:MM" }
+    } }
+  },
+  {
+    name: "delete_job",
+    title: "Delete a standing job",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    description: "Delete one of the person's standing jobs (id from list_jobs).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["job_id"], properties: { job_id: { type: "string" } } }
+  },
+  {
     name: "list_recent_changes",
     title: "Recent changes",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -1474,7 +1634,7 @@ var WRITE_HANDLERS = {
 };
 var HOUSEHOLD_LIMITS = Object.freeze({ open: 10, question: 500, answer: 500, answers: 4, answerWord: 40 });
 function pickMember(members = [], to = "", selfId = "") {
-  const want = clean(to, 60).toLowerCase();
+  const want = clean2(to, 60).toLowerCase();
   if (!want) return { error: "Say who to ask." };
   const others = members.filter((m) => m.user_id !== selfId && m.display_name);
   const exact = others.filter((m) => m.display_name.toLowerCase() === want);
@@ -1491,14 +1651,14 @@ function pickMember(members = [], to = "", selfId = "") {
 function cleanAnswers(list2) {
   const out = [];
   for (const a of Array.isArray(list2) ? list2 : []) {
-    const t = clean(a, HOUSEHOLD_LIMITS.answerWord);
+    const t = clean2(a, HOUSEHOLD_LIMITS.answerWord);
     if (t && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
     if (out.length >= HOUSEHOLD_LIMITS.answers) break;
   }
   return out.length >= 2 ? out : ["Yes", "No"];
 }
 async function askHousehold(db, ctx, args) {
-  const question = clean(args.question, HOUSEHOLD_LIMITS.question);
+  const question = clean2(args.question, HOUSEHOLD_LIMITS.question);
   if (question.length < 3) return "Write the question to ask.";
   const members = await db.householdMembers(ctx.groupId) || [];
   const { member, error } = pickMember(members, args.to, ctx.userId);
@@ -1510,7 +1670,7 @@ async function askHousehold(db, ctx, args) {
     source: "household",
     kind: "question",
     ref: db.newId(),
-    title: clean(`${me}: ${question}`, 120),
+    title: clean2(`${me}: ${question}`, 120),
     body: question.length > 100 ? question : null,
     from_user: ctx.userId,
     answers: cleanAnswers(args.answers),
@@ -1523,7 +1683,7 @@ async function askHousehold(db, ctx, args) {
 async function answerHouseholdQuestion(db, ctx, args) {
   const id = String(args.question_id || "");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return "That isn't a question id.";
-  const answer = clean(args.answer, HOUSEHOLD_LIMITS.answer);
+  const answer = clean2(args.answer, HOUSEHOLD_LIMITS.answer);
   if (!answer) return "Give an answer.";
   const q = await db.inboxRow(id);
   if (!q || q.user_id !== ctx.userId || q.kind !== "question") return "No question with that id for you.";
@@ -1538,7 +1698,7 @@ async function answerHouseholdQuestion(db, ctx, args) {
       source: "household",
       kind: "status",
       ref: `ans-${id}`,
-      title: clean(`${me} answered: ${asked}`, 120),
+      title: clean2(`${me} answered: ${asked}`, 120),
       body: answer,
       status: "done",
       from_user: ctx.userId
@@ -1546,6 +1706,49 @@ async function answerHouseholdQuestion(db, ctx, args) {
     await db.notify(q.from_user, "household_answer", me);
   }
   return `Answered "${answer}".`;
+}
+var JOB_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+var whenText = (ms, tz) => ms ? new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(ms)) : "not scheduled";
+async function createJob(db, ctx, args, env) {
+  const { job, error } = normalizeJob({ ...args, tz: ctx.tz });
+  if (error) return error;
+  if (await db.countJobs(ctx.userId) >= JOB_LIMITS.perPerson) return `You already have ${JOB_LIMITS.perPerson} standing jobs \u2014 delete or change one first.`;
+  const next = nextRunAt(job.schedule, job.tz, env.now.getTime());
+  const row = await db.insertJob({ ...job, user_id: ctx.userId, next_run_at: next ? new Date(next).toISOString() : null });
+  if (!row) return "Couldn't set up the job.";
+  return `Set up "${job.title}" \u2014 ${scheduleText(job.schedule)}. First run: ${whenText(next, job.tz)}. It's under Settings \u203A Assistant \u203A Jobs to pause, edit or delete.`;
+}
+async function listJobs(db, ctx) {
+  const rows = await db.jobsFor(ctx.userId) || [];
+  if (!rows.length) return "No standing jobs.";
+  return rows.map((j) => {
+    const next = j.paused ? "paused" : `next ${whenText(Date.parse(j.next_run_at), j.tz)}`;
+    const last = j.last_status ? `; last run: ${JOB_STATUS_WORDS[j.last_status] || j.last_status}` : "";
+    return `- ${j.title} [${j.id}] \u2014 ${scheduleText(j.schedule)} (${next}${last}): ${String(j.instruction).slice(0, 160)}`;
+  }).join("\n");
+}
+async function updateJob(db, ctx, args, env) {
+  const id = String(args.job_id || "");
+  if (!JOB_ID_RE.test(id)) return "That isn't a job id (see list_jobs).";
+  const cur = await db.job(id, ctx.userId);
+  if (!cur) return "No job with that id.";
+  const schedule = {
+    days: args.days !== void 0 ? args.days : cur.schedule?.days,
+    time: args.time !== void 0 ? args.time : cur.schedule?.time
+  };
+  const { job, error } = normalizeJob({ title: args.title ?? cur.title, instruction: args.instruction ?? cur.instruction, ...schedule, tz: cur.tz });
+  if (error) return error;
+  const paused = typeof args.paused === "boolean" ? args.paused : cur.paused;
+  const next = paused ? null : nextRunAt(job.schedule, job.tz, env.now.getTime());
+  const row = await db.patchJob(id, ctx.userId, { title: job.title, instruction: job.instruction, schedule: job.schedule, paused, next_run_at: next ? new Date(next).toISOString() : null, updated_at: env.now.toISOString() });
+  if (!row) return "Couldn't change the job.";
+  return paused ? `Paused "${job.title}".` : `"${job.title}" \u2014 ${scheduleText(job.schedule)}. Next run: ${whenText(next, job.tz)}.`;
+}
+async function deleteJob(db, ctx, args) {
+  const id = String(args.job_id || "");
+  if (!JOB_ID_RE.test(id)) return "That isn't a job id (see list_jobs).";
+  const row = await db.deleteJob(id, ctx.userId);
+  return row ? `Deleted the job "${row.title}".` : "No job with that id.";
 }
 async function runWriteTool(name, db, ctx, args, env) {
   if (name === "list_recent_changes") {
@@ -1557,15 +1760,15 @@ async function runWriteTool(name, db, ctx, args, env) {
     if (ctx.role !== "admin") return "The improvement log is for Luke only.";
     if (name === "log_improvement") {
       const kind = ["bug", "feature", "instructions", "eval"].includes(args.kind) ? args.kind : null;
-      const summary = clean(args.summary, 300);
+      const summary = clean2(args.summary, 300);
       if (!kind || summary.length < 3) return "Give a kind and a one-line summary.";
       const priority = [1, 2, 3].includes(Number(args.priority)) ? Number(args.priority) : 2;
-      const row2 = await db.addImprovement({ kind, summary, detail: clean(args.detail, 2e3) || null, priority, source: "assistant", reporter: ctx.userId });
+      const row2 = await db.addImprovement({ kind, summary, detail: clean2(args.detail, 2e3) || null, priority, source: "assistant", reporter: ctx.userId });
       return row2?.id ? `Added to the improvement log [${row2.id}]: ${summary}` : "Couldn't add it.";
     }
     const id = String(args.id || "");
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return "That isn't an improvement id (see list_improvements).";
-    const note = clean(args.note, 1e3);
+    const note = clean2(args.note, 1e3);
     if (!note) return "Say what was done in note.";
     const status = args.status === "dismissed" ? "dismissed" : "done";
     const row = await db.closeImprovement(id, { status, note, at: env.now.toISOString() });
@@ -1575,12 +1778,16 @@ async function runWriteTool(name, db, ctx, args, env) {
     const jobId = String(args.job_id || "").trim();
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) return "job_id must be 1\u201364 letters, digits, - or _.";
     const status = ["working", "needs_you", "done", "failed"].includes(args.status) ? args.status : null;
-    const title = clean(args.title, 120);
+    const title = clean2(args.title, 120);
     if (!status || title.length < 2) return "Give a title and a status (working, needs_you, done or failed).";
-    const row = await db.postInbox({ ref: jobId, title, status, body: clean(args.summary, 4e3) || null });
+    const row = await db.postInbox({ ref: jobId, title, status, body: clean2(args.summary, 4e3) || null });
     return row ? `Status card ${status === "done" ? "updated: done" : `posted: ${status.replace("_", " ")}`} \u2014 "${title}".` : "Couldn't post the card.";
   }
   if (name === "ask_household") return askHousehold(db, ctx, args);
+  if (name === "create_job") return createJob(db, ctx, args, env);
+  if (name === "list_jobs") return listJobs(db, ctx, env);
+  if (name === "update_job") return updateJob(db, ctx, args, env);
+  if (name === "delete_job") return deleteJob(db, ctx, args);
   if (name === "answer_household_question") return answerHouseholdQuestion(db, ctx, args);
   if (name === "undo_change") {
     const row = args.change_id ? await db.change(String(args.change_id)) : (await db.changes(30) || []).find((r) => r.undo && !r.undone_at && r.tool !== "undo_change");
@@ -1730,7 +1937,7 @@ function guideFor(topic = "", { limit = 3 } = {}) {
 }
 
 // supabase/functions/liv-mcp/tools.js
-var LIV_ONLY_TOOLS = Object.freeze(/* @__PURE__ */ new Set(["find_contact", "ask_household", "answer_household_question"]));
+var LIV_ONLY_TOOLS = Object.freeze(/* @__PURE__ */ new Set(["find_contact", "ask_household", "answer_household_question", "create_job", "list_jobs", "update_job", "delete_job"]));
 var SERVER_INFO = Object.freeze({ name: "liv", title: "Liv", version: "0.2.0" });
 var SUPPORTED_PROTOCOLS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);
 var TIME_ZONE = "America/Chicago";

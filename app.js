@@ -21294,6 +21294,22 @@ livSettingsExtras.push((host) => {
     },
   })).catch((e) => console.error("[liv activity]", e));
 });
+// Settings › Assistant › Jobs (#28; assistant-jobs-ui.js) — set up by asking Liv.
+livSettingsExtras.push((host) => {
+  if (!authSession?.access_token || localDevMode) return;
+  const rest = `${supabaseBaseUrl()}/rest/v1/assistant_jobs`;
+  const json = { ...supabaseHeaders(), "content-type": "application/json", Prefer: "return=minimal" };
+  import("./assistant-jobs-ui.js").then(({ renderJobsSection }) => renderJobsSection(host, {
+    escapeHtml: (v) => escapeHtml(v), infoHeading: (o) => infoHeading(o),
+    load: async () => {
+      const res = await fetch(`${rest}?select=id,title,instruction,schedule,tz,paused,next_run_at,last_run_at,last_status&order=created_at.asc&limit=20`, { headers: supabaseHeaders(), cache: "no-store" });
+      if (!res.ok) throw new Error(`jobs ${res.status}`);
+      return res.json();
+    },
+    save: async (id, patch) => (await fetch(`${rest}?id=eq.${encodeURIComponent(id)}`, { method: "PATCH", headers: json, body: JSON.stringify(patch) }).catch(() => null))?.ok === true,
+    remove: async (id) => (await fetch(`${rest}?id=eq.${encodeURIComponent(id)}`, { method: "DELETE", headers: json }).catch(() => null))?.ok === true,
+  })).catch((e) => console.error("[liv jobs]", e));
+});
 let livMemoryInstance = null;
 let createLivMemoryFn = null;
 async function loadLivMemory() {
@@ -47102,7 +47118,8 @@ function livReplyCutOff(turn) {
 // after a cut-off turn (never on a timer). Each is played through the stream reader.
 let livAwayCheckAt = 0;
 async function checkLivAway({ open = false } = {}) {
-  if (!authSession?.access_token || localDevMode || !isAppOwner() || chatIsLoading) return;
+  // Everyone: away replies come from agent mode (owner) and standing jobs (anyone, #28).
+  if (!authSession?.access_token || localDevMode || chatIsLoading) return;
   if (Date.now() - livAwayCheckAt < 15 * 1000) return;
   livAwayCheckAt = Date.now();
   const res = await fetch(`${supabaseBaseUrl()}/rest/v1/assistant_inbox?read_at=is.null&source=eq.liv&sealed=not.is.null&select=id,ref,status,sealed,key_version,created_at&order=created_at.asc&limit=3`, { headers: supabaseHeaders(), cache: "no-store" });
@@ -47125,10 +47142,14 @@ async function checkLivAway({ open = false } = {}) {
   }
 }
 async function replayLivAway(events, status) {
+  // A standing job's run (#28) carries the job's own words, so the conversation
+  // can carry on from them (e.g. after approving a card).
+  const job = events.find((e) => e?.type === "meta" && e.job)?.job;
   const el = appendChatBubble("tool", "");
   el?.classList.add("ai-inbox-card", `is-${status || "done"}`);
-  if (el) el.textContent = status === "needs_you" ? "Liv · Needs your OK" : "Liv · Finished while you were away";
-  if (chatMessages.at(-1)?.role !== "user") chatMessages.push({ role: "user", content: "(Picking up a reply Liv finished while the app was closed.)" });
+  if (el) el.textContent = job ? `Job · ${job.title}${status === "needs_you" ? " · Needs your OK" : status === "failed" ? " · Didn't finish" : ""}` : status === "needs_you" ? "Liv · Needs your OK" : "Liv · Finished while you were away";
+  if (job?.prompt) chatMessages.push({ role: "user", content: String(job.prompt) });
+  else if (chatMessages.at(-1)?.role !== "user") chatMessages.push({ role: "user", content: "(Picking up a reply Liv finished while the app was closed.)" });
   await runChatTurn(0, { replay: new Response(eventsToSse(events), { headers: { "content-type": "text/event-stream" } }) });
 }
 function markLivInboxRead(id) {
@@ -47191,6 +47212,7 @@ function describeAssistantRead(name, input) {
     case "find_contact": return `Looked up contact "${input.query}"`;
     case "ask_household": return `Asked ${input.to || "the household"} a question`;
     case "answer_household_question": return `Answered: ${input.answer || ""}`;
+    case "list_jobs": return "Looked at your standing jobs";
     case "search": return `Searched Liv for "${input.query}"`;
     case "get_weather": return "Checked the weather";
     case "query_transactions": return "Looked at transactions";
@@ -47209,6 +47231,7 @@ function describeAssistantRemoval(name, input) {
   if (name === "delete_task") return `Delete the task matching "${t}"?`;
   if (name === "delete_event") return `Delete the calendar event matching "${t}"?`;
   if (name === "remove_from_list") return `Remove "${t}" from your ${input?.list === "reading" ? "reading list" : "watchlist"}?`;
+  if (name === "create_job" || name === "delete_job") return confirmQuestion(name, input);
   return `Allow "${name}"?`;
 }
 
@@ -47242,7 +47265,8 @@ async function runAssistantToolCall(name, input = {}) {
   }
   if (isLogTool(name)) {
     const resultText = await executeChatTool(name, input);
-    appendChatBubble("tool", resultText.startsWith("Noted") ? `📝 ${resultText}` : `✕ ${resultText}`);
+    const icon = resultText.startsWith("Noted") ? "📝" : ["ask_household", "answer_household_question", "create_job", "update_job", "delete_job"].includes(name) ? "✓" : "✕";
+    appendChatBubble("tool", `${icon} ${resultText}`);
     return resultText;
   }
   if (isReadTool(name)) {
@@ -47955,7 +47979,8 @@ async function executeChatTool(name, input) {
 
       // #31: household questions go through liv-mcp (any signed-in person).
       case "ask_household":
-      case "answer_household_question": {
+      case "answer_household_question":
+      case "create_job": case "list_jobs": case "update_job": case "delete_job": {
         if (localDevMode || !authSession?.access_token) return "Household questions need you to be signed in.";
         const out = await callLivMcp(name, input);
         return out.text;

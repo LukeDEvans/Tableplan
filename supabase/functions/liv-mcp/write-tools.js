@@ -21,6 +21,7 @@
 // Pure apart from the injected `db` and `newId`: no fetch, no clock reads.
 
 import { normalizePlanEvents } from "../../../calendar/model.js";
+import { normalizeJob, nextRunAt, scheduleText, JOB_LIMITS, JOB_STATUS_WORDS } from "../../../assistant-jobs.js";
 import { scopeForView, rowIdForScope, VIEW_LABELS, VIEW_TOGGLE_SECTIONS, availableViews } from "../../../views.js";
 import { addTombstone } from "../../../state-sync.js";
 import { stampGroceryAdd, stampGroceryRemove, groceryKey } from "../../../grocery-list-stamps.js";
@@ -578,6 +579,30 @@ export const WRITE_TOOLS = [
     inputSchema: { type: "object", additionalProperties: false, required: ["question_id", "answer"], properties: {
       question_id: { type: "string", description: "The question card's id." },
       answer: { type: "string", description: "The answer, e.g. \"Yes\" or a short reply." } } } },
+  { name: "create_job", title: "Set up a standing job",
+    description: "Set up a standing job (decision #28): something Liv does on a schedule — e.g. \"Fridays at noon, build the shop list from next week's meal plan\". It runs on the server while the person may be away; anything that needs their OK waits for them as an Approve card. Write the instruction as the full task in their words. The person approves it first.",
+    annotations: WRITE,
+    inputSchema: { type: "object", additionalProperties: false, required: ["title", "instruction", "days", "time"], properties: {
+      title: { type: "string", description: "A short name, e.g. \"Friday shop list\"." },
+      instruction: { type: "string", description: "What to do each time, in full." },
+      days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] }, description: "Days it runs." },
+      time: { type: "string", description: "Time of day, 24-hour HH:MM, in the person's time zone." } } } },
+  { name: "list_jobs", title: "Standing jobs", annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: "The person's standing jobs: name, schedule, next run, paused or not, how the last run went, with ids.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {} } },
+  { name: "update_job", title: "Change a standing job", annotations: WRITE,
+    description: "Pause, resume, rename, change the instruction or the schedule of one of the person's standing jobs (id from list_jobs).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["job_id"], properties: {
+      job_id: { type: "string" },
+      paused: { type: "boolean" },
+      title: { type: "string" },
+      instruction: { type: "string" },
+      days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } },
+      time: { type: "string", description: "HH:MM" } } } },
+  { name: "delete_job", title: "Delete a standing job",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    description: "Delete one of the person's standing jobs (id from list_jobs).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["job_id"], properties: { job_id: { type: "string" } } } },
   { name: "list_recent_changes", title: "Recent changes", annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     description: "The last changes made through this connector, newest first, with ids for undo_change.",
     inputSchema: { type: "object", additionalProperties: false, properties: { limit: { type: "integer", minimum: 1, maximum: 30 } } } },
@@ -690,6 +715,55 @@ async function answerHouseholdQuestion(db, ctx, args) {
   return `Answered "${answer}".`;
 }
 
+// ── Standing jobs (decision #28; assistant-jobs.js) ──────────────────────────
+const JOB_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const whenText = (ms, tz) => (ms ? new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(ms)) : "not scheduled");
+
+async function createJob(db, ctx, args, env) {
+  const { job, error } = normalizeJob({ ...args, tz: ctx.tz });
+  if (error) return error;
+  if ((await db.countJobs(ctx.userId)) >= JOB_LIMITS.perPerson) return `You already have ${JOB_LIMITS.perPerson} standing jobs — delete or change one first.`;
+  const next = nextRunAt(job.schedule, job.tz, env.now.getTime());
+  const row = await db.insertJob({ ...job, user_id: ctx.userId, next_run_at: next ? new Date(next).toISOString() : null });
+  if (!row) return "Couldn't set up the job.";
+  return `Set up "${job.title}" — ${scheduleText(job.schedule)}. First run: ${whenText(next, job.tz)}. It's under Settings › Assistant › Jobs to pause, edit or delete.`;
+}
+
+async function listJobs(db, ctx) {
+  const rows = (await db.jobsFor(ctx.userId)) || [];
+  if (!rows.length) return "No standing jobs.";
+  return rows.map((j) => {
+    const next = j.paused ? "paused" : `next ${whenText(Date.parse(j.next_run_at), j.tz)}`;
+    const last = j.last_status ? `; last run: ${JOB_STATUS_WORDS[j.last_status] || j.last_status}` : "";
+    return `- ${j.title} [${j.id}] — ${scheduleText(j.schedule)} (${next}${last}): ${String(j.instruction).slice(0, 160)}`;
+  }).join("\n");
+}
+
+async function updateJob(db, ctx, args, env) {
+  const id = String(args.job_id || "");
+  if (!JOB_ID_RE.test(id)) return "That isn't a job id (see list_jobs).";
+  const cur = await db.job(id, ctx.userId);
+  if (!cur) return "No job with that id.";
+  const schedule = {
+    days: args.days !== undefined ? args.days : cur.schedule?.days,
+    time: args.time !== undefined ? args.time : cur.schedule?.time,
+  };
+  const { job, error } = normalizeJob({ title: args.title ?? cur.title, instruction: args.instruction ?? cur.instruction, ...schedule, tz: cur.tz });
+  if (error) return error;
+  const paused = typeof args.paused === "boolean" ? args.paused : cur.paused;
+  const next = paused ? null : nextRunAt(job.schedule, job.tz, env.now.getTime());
+  const row = await db.patchJob(id, ctx.userId, { title: job.title, instruction: job.instruction, schedule: job.schedule, paused, next_run_at: next ? new Date(next).toISOString() : null, updated_at: env.now.toISOString() });
+  if (!row) return "Couldn't change the job.";
+  return paused ? `Paused "${job.title}".` : `"${job.title}" — ${scheduleText(job.schedule)}. Next run: ${whenText(next, job.tz)}.`;
+}
+
+async function deleteJob(db, ctx, args) {
+  const id = String(args.job_id || "");
+  if (!JOB_ID_RE.test(id)) return "That isn't a job id (see list_jobs).";
+  const row = await db.deleteJob(id, ctx.userId);
+  return row ? `Deleted the job "${row.title}".` : "No job with that id.";
+}
+
 export async function runWriteTool(name, db, ctx, args, env) {
   if (name === "list_recent_changes") {
     const rows = await db.changes(Math.min(30, Math.max(1, Number(args.limit) || 10)));
@@ -726,6 +800,10 @@ export async function runWriteTool(name, db, ctx, args, env) {
     return row ? `Status card ${status === "done" ? "updated: done" : `posted: ${status.replace("_", " ")}`} — "${title}".` : "Couldn't post the card.";
   }
   if (name === "ask_household") return askHousehold(db, ctx, args);
+  if (name === "create_job") return createJob(db, ctx, args, env);
+  if (name === "list_jobs") return listJobs(db, ctx, env);
+  if (name === "update_job") return updateJob(db, ctx, args, env);
+  if (name === "delete_job") return deleteJob(db, ctx, args);
   if (name === "answer_household_question") return answerHouseholdQuestion(db, ctx, args);
   if (name === "undo_change") {
     // No id: the latest change that can still be undone (not an undo itself).
