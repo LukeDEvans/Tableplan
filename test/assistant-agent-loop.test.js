@@ -41,7 +41,7 @@ describe("runAgentLoop", () => {
     const { callModel } = script([{ text: "On it.", calls: [
       { id: "a", name: "get_meal_plan", input: {} },
       { id: "b", name: "set_meal", input: { date: "2026-12-11", meal: "dinner", text: "Tacos" } },
-      { id: "c", name: "get_weather", input: {} },
+      { id: "c", name: "set_timer", input: { minutes: 5 } },
     ] }]);
     const out = await runAgentLoop({
       messages: [user("tacos friday, and weather?")], callModel, send: (e) => events.push(e),
@@ -49,7 +49,7 @@ describe("runAgentLoop", () => {
     });
     expect(out.handedOff).toBe(true);
     const tc = events.find((e) => e.type === "tool_calls");
-    expect(tc.calls.map((c) => [c.name, c.confirm])).toEqual([["set_meal", true], ["get_weather", false]]);
+    expect(tc.calls.map((c) => [c.name, c.confirm])).toEqual([["set_meal", true], ["set_timer", false]]);
     expect(tc.preamble).toBe("On it.");
     const tr = events.find((e) => e.type === "transcript");
     expect(tr.partial_results.map((r) => r.tool_use_id)).toEqual(["a"]);

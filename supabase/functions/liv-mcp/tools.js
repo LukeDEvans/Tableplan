@@ -28,10 +28,11 @@ import { SOURCES, SOURCE_TYPES, toSearchDocsForViews, buildIndex, search as sear
 import { WRITE_TOOLS, WRITE_TOOL_NAMES, runWriteTool } from "./write-tools.js";
 import { findContacts, formatContacts } from "../../../assistant-queries.js";
 import { guideFor } from "../../../assistant-app-guide.js";
+import { SERVER_READ_TOOLS, SERVER_READ_HANDLERS, SERVER_READ_LIV_ONLY } from "./server-reads.js";
 
 // Tools only Liv in the app gets (signed in as the person, ctx.liv) — never a
 // connector key. Contacts stay out of Duet (DUET_CONNECTOR_DESIGN.md).
-export const LIV_ONLY_TOOLS = Object.freeze(new Set(["find_contact", "ask_household", "answer_household_question", "create_job", "list_jobs", "update_job", "delete_job"]));
+export const LIV_ONLY_TOOLS = Object.freeze(new Set(["find_contact", "ask_household", "answer_household_question", "create_job", "list_jobs", "update_job", "delete_job", ...SERVER_READ_LIV_ONLY]));
 
 export const SERVER_INFO = Object.freeze({ name: "liv", title: "Liv", version: "0.2.0" });
 export const SUPPORTED_PROTOCOLS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);
@@ -408,9 +409,10 @@ export const TOOLS = [
     description: "The household's trips in Explore (ideas, planning, booked, under way), with dates and destinations.",
     inputSchema: { type: "object", properties: { include_completed: { type: "boolean", description: "Default false." } }, additionalProperties: false },
   },
-].map((t) => ({ ...t, annotations: READ_ONLY }));
+].map((t) => ({ ...t, annotations: READ_ONLY })).concat(SERVER_READ_TOOLS);
 
 const HANDLERS = {
+  ...SERVER_READ_HANDLERS,
   async household_memory(db, ctx) {
     const rows = (await db.householdMemory?.(ctx.groupId)) || [];
     if (!rows.length) return "Nothing saved in Household memory yet.";
