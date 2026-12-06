@@ -713,6 +713,7 @@ export function createTaxesModule(deps) {
         ${married ? select(`farms.${i}.owner`, "Whose", owners, "taxpayer") : ""}
         <div class="tax-two">${field(`farms.${i}.raised`, "Sales of crops and livestock you raised", { sources })}${field(`farms.${i}.coop`, "Co-op distributions (1099-PATR)", { sources })}</div>
         <div class="tax-two">${field(`farms.${i}.agPayments`, "Government program payments (CCC-1099-G)", { sources })}${field(`farms.${i}.coopDeduction`, "Co-op's §199A(g) deduction (1099-PATR box 6)", { sources })}</div>
+        ${field(`farms.${i}.qualifiedPayments`, "Qualified payments (1099-PATR box 7)", { sources })}
         ${field(`farms.${i}.customHire`, "Custom hire and machine work")}
         <div class="tax-two">${field(`farms.${i}.resaleSales`, "Sales of livestock bought to resell")}${field(`farms.${i}.resaleCost`, "What that livestock cost")}</div>
         <div class="tax-two">${field(`farms.${i}.cropInsurance`, "Crop insurance received")}${field(`farms.${i}.cropDeferred`, "Of that, put off to next year")}</div>

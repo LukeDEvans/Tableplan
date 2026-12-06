@@ -302,12 +302,17 @@ export function salesSummary(sales = [], { year = null, lookback = [] } = {}) {
   const pos = sales.reduce((t, s) => t + Math.max(0, s.section1231), 0);
   const activePos = sales.filter((s) => !s.rental).reduce((t, s) => t + Math.max(0, s.section1231), 0);
   const active = longTerm > 0 && pos > 0 ? longTerm * activePos / pos : 0;
+  // The ordinary part from rental property (recapture, a §1231 loss, its share of the
+  // look-back amount) — investment income for the NIIT.
+  const rentalPos = sales.filter((s) => s.rental).reduce((t, s) => t + Math.max(0, s.section1231), 0);
+  const rentalOrdinary = sales.filter((s) => s.rental).reduce((t, s) => t + s.ordinary + (net1231 < 0 ? Math.min(0, s.section1231) : 0), 0) + (net1231 >= 0 && pos > 0 ? recaptured * rentalPos / pos : 0);
   return {
     ordinary: r2(ordinary + (net1231 < 0 ? net1231 : 0) + recaptured),   // Form 4797 line 18 → Schedule 1 line 4
     longTerm: r2(longTerm),                                               // → Schedule D line 11
     recaptured1231: r2(recaptured),                                       // Form 4797 line 8
     unrecaptured1250: r2(unrecaptured1250),
     activeGain: r2(active),
+    rentalOrdinary: r2(rentalOrdinary),
     lossesLeft,
   };
 }

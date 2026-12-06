@@ -43,6 +43,12 @@ export function diagnose({ facts = {}, inputs = {}, one = null, status = "mfj", 
   if (missing.length) push("fix", "missing", `The return is still waiting on: ${missing.slice(0, 6).join(", ")}${missing.length > 6 ? "…" : ""}.`, "Estimate");
   if (!status || status === "undecided") push("fix", "status", "Choose jointly or separately before filing (Liv shows which costs less).", "Filing status");
 
+  // A farm card started by reading a 1099-PATR, with nothing else on it: patronage from
+  // personal (not farm or business) purchases isn't income.
+  (facts.farms || []).forEach((fm, i) => {
+    if (fm.fromForms && !["raised", "resaleSales", "expenses", "customHire", "other"].some((k) => n(fm[k]) > 0)) push("check", `farm-from-coop-${i}`, "A farm was started from a co-op's 1099-PATR and has nothing else on it — patronage from personal purchases isn't income; remove the farm if the co-op isn't for a farm or business.", "Farm");
+  });
+
   // ── People ─────────────────────────────────────────────────────────────────────
   // (A dependent with no name is in the basic checks below.)
 
@@ -69,7 +75,8 @@ export function diagnose({ facts = {}, inputs = {}, one = null, status = "mfj", 
   for (const who of ["taxpayer", "spouse"]) {
     const ws = (inputs.w2s || []).filter((w) => (w.owner || "taxpayer") === who);
     const wages = ws.reduce((t, w) => t + n(w.wages), 0);
-    if (ws.length > 1 && wages > 184500) push("check", `ss-excess-${who}`, `${who === "spouse" ? "Your spouse" : "You"} had more than one job and over $184,500 of wages: Social Security withheld over $11,439 comes back as a credit (Schedule 3 line 11) — check the W-2s' box 4.`, "W-2s");
+    const wb = year === 2025 ? 176100 : 184500;   // the Social Security wage base (SSA)
+    if (ws.length > 1 && wages > wb) push("check", `ss-excess-${who}`, `${who === "spouse" ? "Your spouse" : "You"} had more than one job and over ${money(wb)} of wages: Social Security withheld over ${money(Math.round(wb * 6.2) / 100)} comes back as a credit (Schedule 3 line 11) — check the W-2s' box 4.`, "W-2s");
   }
   // Interest from a bank with withholding but no interest.
   for (const [i, x] of (inputs.interest || []).entries()) if (n(x.withheld) > 0 && !n(x.amount)) push("check", `int-${i}`, `${x.payer || "A 1099-INT"} shows tax withheld but no interest.`, "Interest and dividends");

@@ -76,9 +76,12 @@ function farmFormTotals(f, fm, i, all, sources) {
   const first = all.findIndex((x) => (x.owner || "taxpayer") === owner) === i;
   const forms = first ? Object.values(f.farmForms || {}).filter((x) => (x.owner || "taxpayer") === owner) : [];
   const out = {};
-  for (const k of ["coop", "coopDeduction", "agPayments", "withheld"]) {
+  for (const k of ["coop", "coopDeduction", "agPayments", "withheld", "qualifiedPayments"]) {
     if (has(fm[k])) { out[k] = num(fm[k]) || 0; continue; }
     const total = Math.round(forms.reduce((t, x) => t + (Number(x[k]) || 0), 0) * 100) / 100;
+    // Box 7 unknown (no form gave it, none typed): null, so the rules estimate it from
+    // the co-op distributions.
+    if (k === "qualifiedPayments" && !forms.some((x) => x[k] != null)) { out[k] = null; continue; }
     out[k] = total;
     if (total) sources[`farms.${i}.${k}`] = "read";
   }
@@ -91,6 +94,8 @@ function activityOwner(f, activity) {
   const list = { business: f.businesses, farm: f.farms, rental: f.rentals }[kind] || [];
   return list?.[Number(i)]?.owner || "taxpayer";
 }
+
+const yearsList = (l) => (Array.isArray(l) ? l : []).filter((x) => Number(x?.year) && Number(x?.amount) > 0).map((x) => ({ year: Number(x.year), amount: Number(x.amount) }));
 
 export function householdInputs(saved = {}, { financeTotals = {}, filingStatus = "undecided", lastYear = null, taxYear = null } = {}) {
   // Last year's carryovers fill this year's carry-in fields nobody typed (taxes/carryovers.js).
@@ -241,7 +246,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     })),
     amtItems: { iso: num(f.amtItems?.iso) || 0, privateBonds: num(f.amtItems?.privateBonds) || 0, other: num(f.amtItems?.other) || 0 },
     foreignIncome: has(f.foreignIncome) ? num(f.foreignIncome) : null,
-    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0, section179: num(f.carryovers?.section179) || 0, qbiLoss: num(f.carryovers?.qbiLoss) || 0, adoption: num(f.carryovers?.adoption) || 0, section1231Losses: (f.carryovers?.section1231Losses || []).filter((x) => Number(x?.year) && Number(x?.amount) > 0).map((x) => ({ year: Number(x.year), amount: Number(x.amount) })), cropInsurance: num(f.carryovers?.cropInsurance) || 0, conservation: num(f.carryovers?.conservation) || 0 },
+    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0, foreignTaxYears: yearsList(f.carryovers?.foreignTaxYears), adoptionYears: yearsList(f.carryovers?.adoptionYears), section179: num(f.carryovers?.section179) || 0, qbiLoss: num(f.carryovers?.qbiLoss) || 0, adoption: num(f.carryovers?.adoption) || 0, section1231Losses: (f.carryovers?.section1231Losses || []).filter((x) => Number(x?.year) && Number(x?.amount) > 0).map((x) => ({ year: Number(x.year), amount: Number(x.amount) })), cropInsurance: num(f.carryovers?.cropInsurance) || 0, conservation: num(f.carryovers?.conservation) || 0 },
     // Form 8606: after-tax money already in traditional IRAs, and their Dec 31 value.
     iraBasis: Object.fromEntries(["taxpayer", "spouse"].map((o) => [o, { prior: num(f.iraBasis?.[o]?.prior) || 0, yearEndValue: num(f.iraBasis?.[o]?.yearEndValue) || 0 }])),
     students: (f.students || []).filter((x) => x && (num(x.expenses) || 0) > 0).map((x) => ({
@@ -348,6 +353,7 @@ export const NOT_COVERED_TEXT = Object.freeze({
   mnAmtCredit: "Minnesota minimum tax credit (Schedule M1MTC) — Liv carries the whole AMT forward; only the part from timing items (depreciation and the like) really counts",
   mnPartYear: "Minnesota part of the year — credits taken by the same share (check Schedule M1NR's rules)",
   kiddieTax: "A child's investment income over $2,700 (Form 8615)", householdEmployee: "Household employee taxes (Schedule H)",
+  carryoverExpired: "Part of a foreign tax or adoption credit carryover is past its last year (10 / 5 years) and was dropped",
   adoptionCarryforward: "Adoption credit carried to next year", homeSalePartial: "Home sale without the full exclusion (partial exclusion rules)",
   marketDiscount: "Accrued market discount on a bond sale (ordinary income)", itemizedLimit37: "Itemized deduction limit in the top bracket",
   dependentCareBenefitsOverLimit: "Dependent care benefits over the tax-free limit",

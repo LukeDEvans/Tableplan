@@ -1002,7 +1002,7 @@ export function federalRules(P, YEAR) {
         g("scheduleCs").forEach((c, i) => list.push({ key: c.key, name: c.b.name || `Business ${i + 1}`, profit: c.profit, wages: clamp0(c.b.wagesPaid), ubia: ubiaOf(c.key), sstb: Boolean(c.b.sstb), se: true }));
         const pay = g("farmPayroll");
         // A farm's share of income from co-op patronage (for the §199A(b)(7) patron reduction).
-        g("scheduleFs").forEach((c, i) => list.push({ key: c.key, name: c.b.name || `Farm ${i + 1}`, profit: c.profit, wages: clamp0(pay[i]?.wages), ubia: ubiaOf(c.key), sstb: false, se: true, coopShare: c.gross > 0 ? Math.min(1, clamp0(c.b.coop) / c.gross) : 0 }));
+        g("scheduleFs").forEach((c, i) => list.push({ key: c.key, name: c.b.name || `Farm ${i + 1}`, profit: c.profit, wages: clamp0(pay[i]?.wages), ubia: ubiaOf(c.key), sstb: false, se: true, coopShare: c.gross > 0 ? Math.min(1, clamp0(c.b.qualifiedPayments ?? c.b.coop) / c.gross) : 0 }));
         g("k1s").forEach((k, i) => { if (Number(k.qbi)) list.push({ key: `k1:${i}`, name: k.entity || `K-1 ${i + 1}`, profit: Number(k.qbi) || 0, wages: clamp0(k.w2Wages), ubia: clamp0(k.ubia), sstb: Boolean(k.sstb), se: false }); });
         const saleOrd = g("qbiSaleOrdinary");
         for (const b of list) b.seProfit = b.profit;
@@ -1121,10 +1121,28 @@ export function federalRules(P, YEAR) {
         return round2(clamp0(expenses) * rate);
       },
     },
+    // Foreign tax (10 years) and adoption credit (5 years) carried in, by the year each
+    // came from (`carryovers.foreignTaxYears` / `adoptionYears`, kept by taxes/carryovers.js).
+    // What's past its last year is dropped. A typed total that doesn't match the years
+    // counts as carried from last year.
+    carryVintages: {
+      compute: (g) => {
+        const co = g("carryovers") || {};
+        const year = g("taxYear");
+        const one = (total, list, life) => {
+          const t = clamp0(total);
+          let rows = (list || []).filter((x) => Number(x?.year) && clamp0(x.amount) > 0).map((x) => ({ year: Number(x.year), amount: round2(clamp0(x.amount)) })).sort((a, b) => a.year - b.year);
+          if (!rows.length || Math.abs(sum(rows, (x) => x.amount) - t) >= 1) rows = t > 0 ? [{ year: year - 1, amount: round2(t) }] : [];
+          const live = rows.filter((x) => year <= x.year + life);
+          return { list: live, total: round2(sum(live, (x) => x.amount)), expired: round2(sum(rows, (x) => x.amount) - sum(live, (x) => x.amount)) };
+        };
+        return { foreignTax: one(co.foreignTax, co.foreignTaxYears, 10), adoption: one(co.adoption, co.adoptionYears, 5) };
+      },
+    },
     foreignTaxCredit: {                                                                       // Schedule 3 line 1 (election, no 1116)
       compute: (g) => {
         const paid = clamp0(g("foreignTaxPaid"));
-        const carry = clamp0((g("carryovers") || {}).foreignTax);
+        const carry = g("carryVintages").foreignTax.total;
         const limit = P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single;
         // The election (no Form 1116) can't use a carryover.
         if (paid > 0 && paid <= limit && !carry) return round2(Math.min(paid, g("incomeTax")));
@@ -1192,7 +1210,7 @@ export function federalRules(P, YEAR) {
       compute: (g) => {
         const A = P.adoption;
         const kids = g("adoptions").filter((a) => clamp0(a.expenses) > 0);
-        const carry = clamp0((g("carryovers") || {}).adoption);
+        const carry = g("carryVintages").adoption.total;
         // Filing separately: no credit this year, but a carryforward isn't lost — it waits.
         if (g("filingStatus") === "mfs") return { refundable: 0, nonrefundable: 0, held: round2(carry) };
         if (!kids.length) return { refundable: 0, nonrefundable: round2(carry) };
@@ -1245,7 +1263,7 @@ export function federalRules(P, YEAR) {
         const ctc = take(g("childCreditBeforeLimit"));
         const adoption = take(g("adoptionCredit").nonrefundable);
         // Form 8801 line 25: regular tax less the credits above, less tentative minimum tax.
-        const amtRoom = clamp0(g("incomeTax") - (ftc + care + education + savers + ctc + adoption) - g("tentativeMinimumTax"));
+        const amtRoom = clamp0(g("incomeTax") + g("form8814").tax - (ftc + care + education + savers + ctc + adoption) - g("tentativeMinimumTax"));
         const amtCredit = take(Math.min(clamp0((g("carryovers") || {}).amtCredit), amtRoom));
         return { ftc, care, education, savers, ctc, adoption, amtCredit };
       },
@@ -1347,12 +1365,16 @@ export function federalRules(P, YEAR) {
         return qdcgTax(base, g("preferentialIncome"), g("filingStatus"), amtOrdinaryTax);
       },
     },
-    amt: { compute: (g) => round2(clamp0(g("tentativeMinimumTax") - (g("incomeTax") - g("foreignTaxCredit")))) },          // Sch 2 line 1 (6251)
+    // Form 6251 line 10: regular tax = Form 1040 line 16 — Form 8814's tax included, without
+    // Schedule J (§55(c)(2)) — less the foreign tax credit.
+    amt: { compute: (g) => round2(clamp0(g("tentativeMinimumTax") - (g("incomeTax") + g("form8814").tax - g("foreignTaxCredit")))) },          // Sch 2 line 1 (6251)
     niit: {                                                                                   // Form 8960
       compute: (g) => {
         const status = g("filingStatus");
         // Gains on selling things used in a business or farm you work in aren't investment income.
-        const nii = clamp0(g("taxableInterest") + g("ordinaryDividends") + clamp0(g("capitalGainLine")) - g("assetSales").activeGain + g("form8814").ordinaryPart);
+        // Rentals and passive K-1s are investment income (Form 8960 line 4a), and so is the
+        // ordinary part of selling rental property (line 5a / 7) — not a business you work in.
+        const nii = clamp0(g("taxableInterest") + g("ordinaryDividends") + clamp0(g("capitalGainLine")) - g("assetSales").activeGain + g("form8814").ordinaryPart + g("passiveResult").allowed + g("assetSales").rentalOrdinary);
         const over = clamp0(g("magi") - P.niit.threshold[status] );
         return round2(Math.min(nii, over) * P.niit.rate);
       },
@@ -1420,6 +1442,36 @@ export function federalRules(P, YEAR) {
         return round2(Math.min(fresh, clamp0(-g("farmIncome"))));
       },
     },
+    // Foreign tax and adoption credit carried out, by year. Foreign tax: this year's tax is
+    // used before carryovers, the oldest carryover first (Form 1116); adoption: carryovers
+    // first, oldest first, then this year's credit (Form 8839).
+    vintagesOut: {
+      compute: (g) => {
+        const year = g("taxYear");
+        const used = g("creditStack");
+        const V = g("carryVintages");
+        const take = (list, n) => { let left = clamp0(n); return list.map((x) => { const u = Math.min(left, x.amount); left -= u; return { ...x, amount: round2(x.amount - u) }; }).filter((x) => x.amount >= 0.005); };
+        let ft = V.foreignTax.list;
+        const paid = clamp0(g("foreignTaxPaid"));
+        const elected = paid > 0 && paid <= (P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single) && !V.foreignTax.total;
+        if (!elected && g("foreignIncome") != null) {
+          ft = take(ft, clamp0(used.ftc - paid));
+          const fresh = round2(clamp0(paid - used.ftc));
+          if (fresh > 0) ft = [...ft, { year, amount: fresh }];
+        } else if (elected) ft = [];
+        const ac = g("adoptionCredit");
+        let ad = take(V.adoption.list, used.adoption);
+        const fromCarry = Math.min(V.adoption.total, clamp0(used.adoption));
+        const freshAd = round2(clamp0(ac.nonrefundable - V.adoption.total - clamp0(used.adoption - fromCarry)));
+        if (freshAd > 0) ad = [...ad, { year, amount: freshAd }];
+        // Filing separately: the carry waits (the years still count).
+        if (ac.held) ad = V.adoption.list;
+        return {
+          foreignTax: round2(sum(ft, (x) => x.amount)), foreignTaxYears: ft,
+          adoption: round2(sum(ad, (x) => x.amount)), adoptionYears: ad,
+        };
+      },
+    },
     carryoversOut: {
       compute: (g) => {
         const co = g("carryovers") || {};
@@ -1440,16 +1492,7 @@ export function federalRules(P, YEAR) {
           charity: g("charityCarryOut"),
           nol: g("nolCarryOut"),
           amtCredit: round2(clamp0(clamp0(co.amtCredit) - used.amtCredit) + g("amtCreditGenerated")),
-          // Foreign tax not used this year (Form 1116 only; 10 years forward).
-          foreignTax: (() => {
-            const paid = clamp0(g("foreignTaxPaid")); const carry = clamp0(co.foreignTax);
-            const elected = paid > 0 && paid <= (P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single) && !carry;
-            if (elected) return 0;
-            if (g("foreignIncome") == null) return round2(carry);
-            return round2(clamp0(paid + carry - used.ftc));
-          })(),
-          // Adoption credit not usable this year (5 years forward).
-          adoption: round2(clamp0(g("adoptionCredit").nonrefundable - used.adoption) + (g("adoptionCredit").held || 0)),
+          ...g("vintagesOut"),
           section179: g("section179").carryOut,
           qbiLoss: g("qbiBusinesses").lossOut,
           section1231Losses: g("assetSales").lossesLeft,
@@ -1467,6 +1510,7 @@ export function federalRules(P, YEAR) {
         const co = g("carryovers") || {};
         if (clamp0(co.nol) > 0 && g("itemizing")) out.push("nolItemizedLimit");
         if (clamp0(co.foreignTax) > 0 && g("foreignIncome") == null) out.push("foreignTaxCarryover");
+        if (g("carryVintages").foreignTax.expired > 0 || g("carryVintages").adoption.expired > 0) out.push("carryoverExpired");
         if (g("excessBusinessLoss") > 0) out.push("excessBusinessLoss");
         const dep = g("depreciation");
         if (dep.section179OverDollarLimit > 0) out.push("section179DollarLimit");
