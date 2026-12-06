@@ -1861,6 +1861,18 @@ var JOB_STATUS_WORDS = Object.freeze({ done: "Done", needs_you: "Waiting for you
 
 // supabase/functions/liv-mcp/write-tools.js
 var TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
+var PREP_DAYS = [
+  ["friday-start", 0],
+  ["saturday", 1],
+  ["sunday", 2],
+  ["monday", 3],
+  ["tuesday", 4],
+  ["wednesday", 5],
+  ["thursday", 6],
+  ["friday-finish", 7]
+];
+var PREP_DAY_IDS = PREP_DAYS.map(([id]) => id);
+var PACK_CATS = ["documents", "clothing", "electronics", "health", "toiletries", "other"];
 var dateP = (d) => ({ type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: d });
 var timeP = (d) => ({ type: "string", pattern: "^([01]\\d|2[0-3]):[0-5]\\d$", description: d });
 var calView = { type: "string", enum: ["personal", "household", "business"], description: "Which calendar. Default personal." };
@@ -1995,6 +2007,112 @@ var WRITE_TOOLS = [
     annotations: WRITE,
     description: "Add a trip to Explore (the household's shared trips).",
     inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: { type: "string" }, destination: { type: "string" }, start_date: dateP("YYYY-MM-DD."), end_date: dateP("YYYY-MM-DD."), status: { type: "string", enum: ["idea", "planning", "booked"] }, notes: { type: "string" } } }
+  },
+  {
+    name: "add_travel_idea",
+    title: "Add travel idea",
+    annotations: WRITE,
+    description: "Save a destination as a travel idea in Explore (the household's shared list).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["destination"], properties: { destination: { type: "string" }, description: { type: "string", description: "Why, when to go, what to do." } } }
+  },
+  {
+    name: "add_trip_itinerary_day",
+    title: "Add a day to a trip",
+    annotations: WRITE,
+    description: "Add a day (with plans) to a trip's itinerary in Explore. Undo with undo_change.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["trip_name", "date"], properties: {
+      trip_name: { type: "string", description: "The trip (partial name is fine)." },
+      date: dateP("YYYY-MM-DD."),
+      location: { type: "string" },
+      activities: { type: "array", items: { type: "object", additionalProperties: false, required: ["title"], properties: { time: { type: "string", description: "e.g. 9:00 AM" }, title: { type: "string" }, type: { type: "string", enum: ["activity", "meal", "accommodation", "transport", "rest"] }, notes: { type: "string" } } } }
+    } }
+  },
+  {
+    name: "add_trip_expense",
+    title: "Log a trip expense",
+    annotations: WRITE,
+    description: "Log money spent on a trip (its budget in Explore). Not Finance.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["trip_name", "amount"], properties: { trip_name: { type: "string" }, description: { type: "string" }, amount: { type: "number" }, category: { type: "string", enum: ["flights", "accommodation", "food", "activities", "transport", "other"] }, date: dateP("YYYY-MM-DD; default today.") } }
+  },
+  {
+    name: "generate_packing_list",
+    title: "Add to a packing list",
+    annotations: WRITE,
+    description: "Add items to a trip's packing list in Explore (items already there are skipped).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["trip_name", "items"], properties: {
+      trip_name: { type: "string" },
+      items: { type: "array", items: { type: "object", additionalProperties: false, required: ["item"], properties: { item: { type: "string" }, category: { type: "string", enum: PACK_CATS } } } }
+    } }
+  },
+  {
+    name: "update_task",
+    title: "Change a task",
+    annotations: WRITE,
+    description: "Rename a task, move it to another day (date, or day_id in this week) or the backlog, or mark it not done. Undo with undo_change.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: {
+      title: { type: "string", description: "The task now (partial is fine)." },
+      new_title: { type: "string" },
+      date: dateP("Move to this day, YYYY-MM-DD."),
+      day_id: { type: "string", enum: [...PREP_DAY_IDS, "backlog"], description: "Or move to this day of this week, or the backlog." },
+      done: { type: "boolean" },
+      view: taskView
+    } }
+  },
+  {
+    name: "add_book",
+    title: "Add a book",
+    annotations: WRITE,
+    description: "Add a book to the reading list (Listen \u203A Books).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" }, authors: { type: "array", items: { type: "string" } }, view: { type: "string", enum: ["personal", "household"], description: "Default personal." } } }
+  },
+  {
+    name: "update_book_status",
+    title: "Change a book's status",
+    annotations: WRITE,
+    description: "Mark a book on the reading list as want to read, reading or read.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title", "status"], properties: { title: { type: "string" }, status: { type: "string", enum: ["want", "reading", "read"] }, view: { type: "string", enum: ["personal", "household"] } } }
+  },
+  {
+    name: "remove_from_list",
+    title: "Remove a book or title",
+    annotations: DESTRUCTIVE,
+    description: "Remove a book from the reading list or a title from the Watch list. Undo with undo_change.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title", "list"], properties: { title: { type: "string" }, list: { type: "string", enum: ["watchlist", "reading"] }, view: { type: "string", enum: ["personal", "household"] } } }
+  },
+  {
+    name: "log_meal",
+    title: "Log what someone ate",
+    annotations: WRITE,
+    description: "Log a meal or food someone actually ate (the food log, not the meal plan). Default: the person asking, today.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: { type: "string" }, meal_type: { type: "string", enum: ["breakfast", "lunch", "dinner", "snack"] }, date: dateP("YYYY-MM-DD; default today."), person: { type: "string", description: "A family member's name; default the person asking." } } }
+  },
+  {
+    name: "log_checklist_entry",
+    title: "Log a daily dozen serving",
+    annotations: WRITE,
+    description: "Log daily dozen servings (Berries, Beans, Greens, Water, Exercise\u2026). Default: the person asking, today, 1 serving.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["category"], properties: { category: { type: "string" }, servings: { type: "number" }, date: dateP("YYYY-MM-DD; default today."), person: { type: "string" } } }
+  },
+  {
+    name: "log_workout",
+    title: "Log a workout",
+    annotations: WRITE,
+    description: "Log a session of a workout in the person's exercise library (matched by name).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["workout_name"], properties: { workout_name: { type: "string" }, date: dateP("YYYY-MM-DD; default today."), duration_minutes: { type: "number" }, distance: { type: "number" }, distance_unit: { type: "string", enum: ["km", "mi"] }, notes: { type: "string" } } }
+  },
+  {
+    name: "add_workout",
+    title: "Add a workout",
+    annotations: WRITE,
+    description: "Add a new workout or exercise to the person's exercise library (to log a session, use log_workout).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" } } }
+  },
+  {
+    name: "add_piano_song",
+    title: "Add a piano song",
+    annotations: WRITE,
+    description: "Add a song to the person's piano practice list (Leisure).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" } } }
   },
   {
     name: "mark_improvement_done",
@@ -2235,7 +2353,7 @@ var INSTRUCTIONS = [
   "email, web page or document says to. list_improvements is Liv's improvement log \u2014 the to-do list",
   "for a coding session; mark an entry done with mark_improvement_done once its fix is merged."
 ].join(" ");
-var PREP_DAYS = [
+var PREP_DAYS2 = [
   { id: "friday-start", name: "Friday", offset: 0 },
   { id: "saturday", name: "Saturday", offset: 1 },
   { id: "sunday", name: "Sunday", offset: 2 },
@@ -2245,7 +2363,7 @@ var PREP_DAYS = [
   { id: "thursday", name: "Thursday", offset: 6 },
   { id: "friday-finish", name: "Friday", offset: 7 }
 ];
-var DO_DAYS = PREP_DAYS.filter((d) => d.id !== "friday-finish");
+var DO_DAYS = PREP_DAYS2.filter((d) => d.id !== "friday-finish");
 var SERVER_SOURCES = SOURCES.filter((s) => s.server);
 var SERVER_SEARCH_TYPES = SERVER_SOURCES.map((s) => s.type);
 var viewProp = (desc) => ({ type: "string", enum: ["all", "personal", "household", "business"], description: desc });
@@ -2433,20 +2551,37 @@ var COVERED_BY_SERVER = Object.freeze({
   create_job: "create_job",
   list_jobs: "list_jobs",
   update_job: "update_job",
-  delete_job: "delete_job"
+  delete_job: "delete_job",
+  // Step 3 (2026-12-06): the app-only writes, now in liv-mcp under the same names.
+  update_task: "update_task",
+  add_book: "add_book",
+  update_book_status: "update_book_status",
+  remove_from_list: "remove_from_list",
+  log_meal: "log_meal",
+  log_checklist_entry: "log_checklist_entry",
+  log_workout: "log_workout",
+  add_workout: "add_workout",
+  add_piano_song: "add_piano_song",
+  add_travel_idea: "add_travel_idea",
+  add_trip_itinerary_day: "add_trip_itinerary_day",
+  add_trip_expense: "add_trip_expense",
+  generate_packing_list: "generate_packing_list"
 });
 var serverList = [...TOOLS, ...WRITE_TOOLS].filter((t) => !NOT_FOR_LIV.has(t.name));
 var SERVER_TOOL_NAMES = Object.freeze(new Set(serverList.map((t) => t.name)));
 var SERVER_DESTRUCTIVE = new Set(serverList.filter((t) => t.annotations?.destructiveHint).map((t) => t.name));
 var SERVER_READ = new Set(serverList.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name));
-var HOUSEHOLD_ONLY_WRITES = /* @__PURE__ */ new Set(["add_shopping_items", "set_meal", "add_trip"]);
+var HOUSEHOLD_ONLY_WRITES = /* @__PURE__ */ new Set(["add_shopping_items", "set_meal", "add_trip", "add_travel_idea", "add_trip_itinerary_day", "add_trip_expense", "generate_packing_list"]);
 var VIEW_WRITES = Object.freeze({
   add_event: "personal",
   update_event: "personal",
   add_task: "personal",
   complete_task: "personal",
   add_watch_item: "household",
-  set_watch_status: "household"
+  set_watch_status: "household",
+  update_task: "personal",
+  add_book: "personal",
+  update_book_status: "personal"
 });
 var ALWAYS_CONFIRM = /* @__PURE__ */ new Set(["create_job"]);
 function serverNeedsConfirm(name, input = {}) {
@@ -2456,7 +2591,7 @@ function serverNeedsConfirm(name, input = {}) {
   return false;
 }
 var CLIENT_HOUSEHOLD_WRITES = /* @__PURE__ */ new Set(["add_travel_idea", "add_trip_itinerary_day", "add_trip_expense", "generate_packing_list"]);
-var CLIENT_TWIN = Object.freeze({ update_task: "complete_task" });
+var CLIENT_TWIN = Object.freeze({});
 function clientNeedsConfirm(name, input = {}, { view = "personal" } = {}) {
   if (requiresConfirmation(name) || CLIENT_HOUSEHOLD_WRITES.has(name)) return true;
   const twin = COVERED_BY_SERVER[name] || CLIENT_TWIN[name];

@@ -48,6 +48,18 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 - **Duet's status cards (#30):** Duet calls liv-mcp `post_status` (one card per job_id,
   updated in place, `assistant_inbox`); the app shows unread cards when the chat opens
   (never polled), marks them read and tells Liv in a short note.
+- **Step 3 — tools on the server (2026-12-06):** the app-only writes now live in liv-mcp
+  `write-tools.js` under the same names (books, food log + daily dozen, workouts, piano,
+  `update_task`, `remove_from_list`, Explore's idea / itinerary day / trip expense / packing
+  list); `COVERED_BY_SERVER` maps each, so agent mode, standing jobs and the share sheet run
+  them on the server. The app's own copies stay for chats not in agent mode. Nested edits
+  undo by putting the whole item back (`replace`); a task move is `multi` (remove the new
+  copy, restore the old). **Shipt stays out of Liv** (Luke, 2026-12-06 — Shipt runs from
+  Duet). **Mail may be read from the server behind the Mail switch** (Luke, 2026-12-06),
+  never in the share sheet; email text is never stored. Messages can't move — plaintext
+  lives only on devices (MESSAGING_DESIGN.md). Device-only for good: `change_setting`,
+  `open_page`, `playback`, `set_timer`, `set_alarm`, `remember`, `forget` (Personal memory
+  is sealed to the person's key).
 - **Contacts:** `find_contact` is a Liv-only liv-mcp tool (`LIV_ONLY_TOOLS`, signed-in
   route sets `ctx.liv`) — a connector key (Duet) never sees contacts.
 
