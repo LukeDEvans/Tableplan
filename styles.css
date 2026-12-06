@@ -28380,3 +28380,8 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .liv-memory-add { display: flex; gap: 8px; margin-top: 8px; }
 .liv-memory-add input { flex: 1 1 auto; }
 .liv-memory-warning { color: var(--danger, var(--accent)); font-size: 0.85rem; }
+
+/* Chat with Liv: the open page's item (assistant-open-item.js, decision #24) */
+.ai-chat-open-item { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; margin: 0 10px 6px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--surface-2, var(--surface)); border: 1px solid var(--border-subtle, var(--line)); color: var(--ink); font-size: 0.8rem; }
+.ai-chat-open-item-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-chat-open-item-x { border: 0; background: transparent; color: var(--muted); width: 22px; height: 22px; border-radius: 50%; cursor: pointer; font-size: 0.75rem; }

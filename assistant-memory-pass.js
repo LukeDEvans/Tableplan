@@ -35,7 +35,7 @@ export function transcriptText(messages = []) {
     if (m?.role !== "user" && m?.role !== "assistant") continue;
     let t = typeof m.content === "string" ? m.content
       : Array.isArray(m.content) ? m.content.filter((b) => b?.type === "text").map((b) => b.text || "").join("\n") : "";
-    if (m.role === "user" && t.startsWith("CURRENT CONTEXT:")) t = t.split("\n\n---\n\n")[1] || "";
+    if (m.role === "user" && (t.startsWith("CURRENT CONTEXT:") || t.startsWith("CONTEXT UPDATE:"))) t = t.split("\n\n---\n\n")[1] || "";
     if (/^\((?:Luke|.+?) undid this change|^\((?:Duet|Liv|Household) update/.test(t)) continue;
     t = t.trim();
     if (t) lines.push(`${m.role === "user" ? "PERSON" : "LIV"}: ${t}`);
