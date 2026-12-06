@@ -16,7 +16,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`
+- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`
 - state: `livPrefs`
 
 ## Decisions (Luke — follow, don't reopen)
@@ -78,3 +78,12 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
   turns keep just the person's words. Universal search is the `search` tool (server in
   agent mode, device otherwise). A new open-item type is one branch in `detectOpenItem`
   plus a line in `OPEN_ITEM_TYPES`.
+- **Chat experience 6a (#32, #37, #38):** Liv shows items as tappable cards with
+  `[[type:id]]` lines (system prompt; ids only from tool results or context) —
+  `assistant-chat-cards.js` splits them, `assistant-chat-ui.js` renders and opens them.
+  Confirmations are Approve / Edit / Cancel cards; typing or saying "yes"/"no" answers
+  the waiting card; edits go into the tool call and Liv is told. 👍/👎 under every
+  finished reply: only the owner's own 👎 keeps the request + reply (eval cases) —
+  `assistant_feedback`'s insert policy enforces it. The owner gets Details on his replies
+  (model, tools, cost, time from the gateway's `usage` events) and Admin › Liv traces
+  (`assistant_recent_turns`, `assistant_feedback_tally` — no content).

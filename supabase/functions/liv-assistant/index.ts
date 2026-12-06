@@ -139,7 +139,7 @@ async function logUsage(row: Record<string, unknown>) {
 }
 
 // One model call (either provider), streamed through `onEvent`; logs its usage.
-async function callModel(model: any, payload: unknown, userId: string, reason: string, onEvent: (e: any) => void) {
+async function callModel(model: any, payload: unknown, userId: string, reason: string, onEvent: (e: any) => void, emit?: (e: any) => void) {
   const adapter = providerFor(model);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), MODEL_TIMEOUT_MS);
@@ -174,12 +174,15 @@ async function callModel(model: any, payload: unknown, userId: string, reason: s
     onEvent({ type: "error", message: (e as Error)?.name === "AbortError" ? "The model took too long." : "Couldn't reach the model." });
   } finally {
     clearTimeout(timer);
+    const cost_usd = turnCost(model, usage);
     await logUsage({
       user_id: userId, provider: model.provider, model: model.id, tier: model.tier, reason,
       input_tokens: usage.input, output_tokens: usage.output,
       cache_read_tokens: usage.cacheRead, cache_write_tokens: usage.cacheWrite,
-      cost_usd: turnCost(model, usage),
+      cost_usd,
     });
+    // For the owner's trace view (#38): tokens and cost only, no content.
+    emit?.({ type: "usage", model: model.id, input_tokens: usage.input, output_tokens: usage.output, cost_usd });
   }
 }
 
@@ -220,7 +223,7 @@ function agentReply({ req, origin, userId, messages, tone, override, owner, leve
               first = false;
             }
             const col = createCollector(send);
-            await callModel(model, providerFor(model).request({ model, tools, messages: convo, tone }), userId, reason, (e) => col.push(e));
+            await callModel(model, providerFor(model).request({ model, tools, messages: convo, tone }), userId, reason, (e) => col.push(e), send);
             return col.result();
           },
         });
@@ -316,7 +319,11 @@ export async function handle(req: Request): Promise<Response> {
       let open = true;
       const send = (obj: unknown) => { if (open) { try { controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`)); } catch { open = false; } } };
       const usage = emptyUsage();
-      const turn = createTurn(send);
+      // The usage event (#38: tokens and cost for the owner's trace) goes just before "done".
+      const turn = createTurn((obj: any) => {
+        if (obj?.type === "done") send({ type: "usage", model: model.id, input_tokens: usage.input, output_tokens: usage.output, cost_usd: turnCost(model, usage) });
+        send(obj);
+      });
       send({ type: "meta", model: model.id, tier: model.tier, reason });
       if (notice) send({ type: "notice", level, text: notice });
       const feed = createSseParser((ev: unknown) => { for (const e of adapter.events(ev, usage)) turn.push(e); });

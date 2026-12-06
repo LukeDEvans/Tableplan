@@ -28385,3 +28385,28 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .ai-chat-open-item { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; margin: 0 10px 6px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--surface-2, var(--surface)); border: 1px solid var(--border-subtle, var(--line)); color: var(--ink); font-size: 0.8rem; }
 .ai-chat-open-item-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-chat-open-item-x { border: 0; background: transparent; color: var(--muted); width: 22px; height: 22px; border-radius: 50%; cursor: pointer; font-size: 0.75rem; }
+
+/* Liv's chat, step 6a (assistant-chat-ui.js): app cards, Approve / Edit, 👍/👎, Details */
+.ai-app-card { display: flex; align-items: center; gap: 10px; width: 100%; margin: 6px 0; padding: 8px 10px; border: 1px solid var(--border-subtle, var(--line)); border-radius: 12px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; font: inherit; }
+.ai-app-card:hover { border-color: var(--accent); }
+.ai-app-card-icon { font-size: 1.2rem; flex: 0 0 auto; }
+.ai-app-card-body { display: grid; min-width: 0; }
+.ai-app-card-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-app-card-sub { font-size: 0.8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-chat-confirm-edit { border: 1px solid var(--border-subtle, var(--line)); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.ai-chat-confirm-form { display: grid; gap: 6px; margin: 8px 0; }
+.ai-chat-confirm-field { display: grid; gap: 2px; font-size: 0.8rem; color: var(--muted); }
+.ai-chat-confirm-field input, .ai-chat-confirm-field textarea { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border-subtle, var(--line)); border-radius: 8px; padding: 5px 8px; }
+.ai-feedback { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.ai-feedback-btn, .ai-trace-btn, .ai-feedback-send { border: 0; background: transparent; cursor: pointer; font-size: 0.85rem; color: var(--muted); padding: 2px 6px; border-radius: 6px; }
+.ai-feedback-btn:hover, .ai-trace-btn:hover { background: var(--surface-2, var(--surface)); }
+.ai-feedback.is-sent .ai-feedback-btn { opacity: 0.55; }
+.ai-feedback-note { display: inline-flex; gap: 4px; flex: 1 1 auto; }
+.ai-feedback-note input { flex: 1 1 auto; min-width: 0; font: inherit; font-size: 0.8rem; padding: 3px 6px; border: 1px solid var(--border-subtle, var(--line)); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.ai-trace-btn { margin-left: auto; text-decoration: underline; }
+.ai-trace { white-space: pre-wrap; font-size: 0.75rem; color: var(--muted); margin-top: 4px; padding: 6px 8px; border-radius: 8px; background: var(--surface-2, var(--surface)); font-family: var(--mono, ui-monospace, monospace); }
+.liv-trace-row { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 5px 0; border-top: 1px solid var(--border-subtle, var(--line)); font-size: 0.82rem; }
+.liv-trace-when { color: var(--muted); min-width: 7.5rem; }
+.liv-trace-who { font-weight: 600; }
+.liv-trace-model { color: var(--muted); }
+.liv-trace-cost { margin-left: auto; font-family: var(--mono, ui-monospace, monospace); }
