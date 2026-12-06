@@ -16,7 +16,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`, `assistant-attachments.js`, `assistant-away.js`, `assistant-jobs.js`, `assistant-jobs-ui.js`
+- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`, `assistant-attachments.js`, `assistant-away.js`, `assistant-jobs.js`, `assistant-jobs-ui.js`, `assistant-share.js`, `liv-share-key.js`
 - state: `livPrefs`
 
 ## Decisions (Luke — follow, don't reopen)
@@ -122,3 +122,8 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 - Links: `liv-widget://liv` (chat) and `liv-widget://liv?mode=talk` (listening) — `calendar/widget-snapshot.js parseWidgetUrl` → app.js `openFromWidget` → `openAiPanel` / `startLivTalk`.
 - Native: App Shortcuts `TalkToLivIntent` / `ChatWithLivIntent` (`LivShortcuts`, end of MainViewController.swift — Action Button, Siri, Spotlight; Info.plist `INAlternativeAppNames` adds "Liv" to the app's name "Live"); in the widget extension the "Ask Liv" widget (small, medium, Lock Screen circle) and the Control Center / Lock Screen controls `LivTalkControl` / `LivChatControl` (OpenURLIntent).
 - The Apple Watch app is built later with the Health plan's Watch work (Luke, 2026-12-06). The share-sheet chat uses a Liv share key, chat-only, revocable (Luke, 2026-12-06; step 9b).
+
+## Liv in the share sheet (#26, step 9b)
+- One Liv share key per phone (Luke, 2026-12-06): minted by the signed-in app (`liv-share-key.js` → liv-assistant `op: "share_key_mint"`), kept in the shared keychain item `liv-share` (ShareToken plugin `setLiv` / `clearLiv` / `statusLiv` — separate methods so an older build can't overwrite the receipt token). Table `assistant_share_keys` (migration 2026-12-06f): only the SHA-256 of the secret; the person reads label/dates and revokes their own. Settings › Assistant › Share sheet: on/off for this phone, every phone's key with Revoke.
+- The extension (ShareViewController.swift) is a Liv sheet: what was shared (link, text, pictures, PDF text), buttons Summarize / Add to calendar / Save recipe / Add to my list (+ Send to Finance for pictures or a PDF — the old receipt flow), a chat box. It calls liv-assistant with `x-liv-share-key` (+ the public anon key for Supabase's gateway).
+- Gateway share mode (`shareReply`, `assistant-share.js`): chat-only — server tools only, Finance / Mail / Health always off (`shareAccess`), no `create_job`, confirmations wait in the app; one JSON reply `{ text, done, needs_app }`; usage reason `share:…`. Each exchange is saved to the thread sealed (#29 path, `meta.job.kind = "share"`, no push).
