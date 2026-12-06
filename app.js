@@ -149,6 +149,8 @@ import { inboxQuery, cardHeading, cardNote } from './assistant-inbox.js';
 import { PAGES, parseQuickCommand } from './assistant-device-tools.js';
 import { recallBlock } from './assistant-memory-tools.js';
 import { openItemKey, openItemAllowed, openItemBlock, chipLabel, withContext, visibleText, pruneContextBlocks } from './assistant-open-item.js';
+import { typedAnswer, createTrace, stripCards } from './assistant-chat-cards.js';
+import { renderAssistantReply, confirmCard, addFeedbackRow, addTraceButton, renderLivTraces } from './assistant-chat-ui.js';
 import { startTimer as clockStartTimer } from './clock-model.js';
 import { toolRanLine, isServerReadTool, confirmQuestion } from './assistant-tool-layer.js';
 import { makeReaderOrigin, readerReturnTarget, captureScroll, restoreScroll } from './reader-return.js';
@@ -4416,6 +4418,10 @@ function setupDiagnostics() {
   // persist/merge + boot-empty guards + auto-rule dedup directly, instead of
   // fragile gesture/UI simulation.
   window.__liveQA = {
+    // Liv's chat, step 6a (scripts/qa-*.mjs): a finished reply with cards and feedback,
+    // and an Approve / Edit card. Local dev only.
+    livReplyForQa: (text) => { if (!localDevMode) return null; openAiPanel(); const el = appendChatBubble("assistant", text); decorateLivReply(el, text, { model: "qa", tier: "haiku", reason: "auto", tools: ["search"], cost: 0.0012, input: 900, output: 60, ms: 1400, rounds: 1 }); return el?.innerText || ""; },
+    livConfirmForQa: (message, input) => { if (!localDevMode) return null; openAiPanel(); return confirmAssistantAction(message, input); },
     // Page groups + Recreate pages (scripts/qa-page-groups.mjs): trips, a home, looked-up
     // places (so Explore sorts without the network), workouts and sailing entries.
     // Local dev only.
@@ -21463,13 +21469,29 @@ function renderContextSettingsDialog(kind) {
     "call-test": "Call Test",
     "apple-health": "Apple Health",
     "assistant-keys": "Connected Assistants",
-    "ai-log": "AI Action Log"
+    "ai-log": "AI Action Log",
+    "liv-traces": "Liv traces"
   };
   const isSubPanel = !["general", "watch", "watch-services", "radio", "recreate", "read-sync", "mail-ai", "apple-health"].includes(kind);
   elements.contextSettingsBackBtn.hidden = !isSubPanel;
   elements.contextSettingsBackBtn.dataset.parent = SETTINGS_PANEL_PARENT[kind] || "general";
   elements.contextSettingsTitle.textContent = titles[kind] || "Settings";
   setContextSettingsTitleInfo("");
+  if (kind === "liv-traces") {
+    // Admin tools › Liv traces (#38): recent turns for everyone — model, cost,
+    // timing; never content — and the 👍/👎 tally. App owner only (the RPCs check).
+    setContextSettingsTitleInfo("Every Liv turn across the app: who, which model, tokens and cost. Nobody's words are stored or shown here. Tap Details under one of your own replies in the chat for its tools and timing.");
+    elements.contextSettingsBody.innerHTML = `<div id="livTracesHost"></div>`;
+    renderLivTraces(document.getElementById("livTracesHost"), {
+      escapeHtml: (v) => escapeHtml(v),
+      rpc: async (name, args) => {
+        const res = await fetch(`${supabaseBaseUrl()}/rest/v1/rpc/${name}`, { method: "POST", headers: { ...supabaseHeaders(), "content-type": "application/json" }, body: JSON.stringify(args) });
+        if (!res.ok) throw new Error(`${name} ${res.status}`);
+        return res.json();
+      },
+    });
+    return;
+  }
   if (kind === "general") {
     // Settings list (Luke, 2026-10-14). Admin holds account tools, API usage and
     // Beta — features still being developed.
@@ -21492,6 +21514,7 @@ function renderContextSettingsDialog(kind) {
             <button type="button" data-context-settings-action="admin-households">Households</button>
             <button type="button" data-context-settings-action="restore-backup">Restore Backup</button>
             <button type="button" data-context-settings-action="beta">Beta</button>
+            <button type="button" data-context-settings-action="liv-traces">Liv traces</button>
           </div>
         </div>
       ` : ""}
@@ -22361,6 +22384,7 @@ function handleContextSettingsAction(event) {
     "export-data": () => closeAndRun(exportMyData),
     "reload-app": () => reloadForNewerBuild(),
     "admin-pages": () => renderContextSettingsDialog("admin-pages"),
+    "liv-traces": () => renderContextSettingsDialog("liv-traces"),
     "admin-users": () => openFromSettingsWithBack(elements.adminUsersDialog, openAdminUsersDialog),
     "admin-households": () => openFromSettingsWithBack(elements.adminHouseholdsDialog, openAdminHouseholdsDialog),
     "auto-rules": () => closeAndRun(openAutoRulesDialog),
@@ -46242,7 +46266,9 @@ function appendChatBubble(role, text) {
   if (!container) return null;
   const el = document.createElement("div");
   el.className = `ai-chat-msg ai-chat-msg--${role}`;
-  if (role === "assistant" || role === "tool") {
+  if (role === "assistant") {
+    renderAssistantReply(el, text, livCardDeps); // app cards (#32)
+  } else if (role === "tool") {
     el.innerHTML = renderMarkdown(text);
   } else {
     el.textContent = text;
@@ -46327,6 +46353,15 @@ function loadChatHistory() {
 
 async function sendChatMessage(text) {
   text = text.trim();
+  // A card waiting for an answer takes a typed or spoken "yes" / "no" (#32).
+  if (text && pendingChatConfirm && typedAnswer(text)) {
+    const answer = typedAnswer(text);
+    const input = document.getElementById("aiChatInput");
+    if (input) { input.value = ""; input.style.height = "auto"; }
+    renderChatSearch();
+    pendingChatConfirm(answer);
+    return;
+  }
   if (!text || chatIsLoading) return;
   trackUsage("claude_chat");
   const input = document.getElementById("aiChatInput");
@@ -46411,6 +46446,51 @@ async function fetchAssistantTurn(messages, signal) {
     body,
     signal
   });
+}
+
+// ── App cards, feedback and traces (#32, #37, #38; assistant-chat-ui.js) ─────
+// A card names an item Liv pointed at with [[type:id]]; tapping it opens it.
+const livCardDeps = {
+  renderMarkdown: (t) => renderMarkdown(t),
+  resolveCard: (type, id) => {
+    try {
+      if (type === "recipe") { const r = recipeForSlot(id); return r ? { title: r.name, subtitle: [r.prepTime, (r.tags || []).slice(0, 2).join(", ")].filter(Boolean).join(" · ") } : null; }
+      if (type === "event") { const e = (state.planEvents || []).find((x) => x.id === id); return e ? { title: e.title, subtitle: [e.date, e.startTime].filter(Boolean).join(" ") } : null; }
+      if (type === "trip") { const t = (state.trips || []).find((x) => x.id === id); return t ? { title: t.name || t.title || t.destination, subtitle: [t.startDate, t.destination].filter(Boolean).join(" · ") } : null; }
+      if (type === "watch") { const w = (state.watchItems || []).find((x) => String(x.id) === String(id)); return w ? { title: w.title, subtitle: [w.type === "tv" ? "Show" : "Movie", w.year].filter(Boolean).join(" · ") } : null; }
+      if (type === "article") { const a = readerArticle(id); return a ? { title: a.title, subtitle: a.publication || a.source || "" } : null; }
+      if (type === "task") return { title: "Task", subtitle: "Open Tasks" };
+      if (type === "transaction") return assistantAccessFlags().finance ? { title: "Transaction", subtitle: "Open in Finance" } : null;
+    } catch { /* not found */ }
+    return null;
+  },
+  openCard: async (type, id) => {
+    try {
+      if (type === "recipe") { closeAiPanel(); openRecipeView(id); }
+      else if (type === "event") { const e = (state.planEvents || []).find((x) => x.id === id); closeAiPanel(); if (e) openPlanEventDialog(e.date, e.id); }
+      else if (type === "trip") { closeAiPanel(); exploreOpenTripId = id; await showExploreApp(); }
+      else if (type === "watch") { closeAiPanel(); await showWatchApp(); }
+      else if (type === "article") { closeAiPanel(); await showNewsApp(); showArticleInReader(id); }
+      else if (type === "task") { closeAiPanel(); await showDoApp(); }
+      else if (type === "transaction") { closeAiPanel(); await showFinanceApp(); }
+    } catch (e) { console.error("[liv card]", e); }
+  },
+};
+
+// 👍/👎 on every finished reply (#37) and, for the app owner, Details (#38).
+function decorateLivReply(el, text, trace) {
+  const lastUser = [...chatMessages].reverse().find((m) => m.role === "user" && typeof m.content === "string" && !m.content.startsWith("("));
+  addFeedbackRow(el, {
+    request: lastUser ? visibleText(lastUser.content) : "", reply: stripCards(text), model: trace?.model || "", isOwner: isAppOwner(),
+    save: async (row) => {
+      const res = await fetch(`${supabaseBaseUrl()}/rest/v1/assistant_feedback`, {
+        method: "POST", headers: { ...supabaseHeaders(), "content-type": "application/json", Prefer: "return=minimal" },
+        body: JSON.stringify({ user_id: authSession?.user?.id, ...row }),
+      });
+      if (!res.ok) throw new Error(`feedback ${res.status}`);
+    },
+  });
+  if (isAppOwner() && trace) addTraceButton(el, trace);
 }
 
 // ── Liv sees the open page (#24; assistant-open-item.js) ─────────────────────
@@ -46583,9 +46663,12 @@ function appendAgentToolLine(line, changeId) {
 
 // A server tool that needs the person's OK (decision 18): Approve card, then liv-mcp.
 async function runConfirmedServerTool(name, input = {}) {
-  const ok = await confirmAssistantAction(confirmQuestion(name, input));
-  if (!ok) return "They declined — nothing was changed. Don't retry unless they ask.";
+  const answer = await confirmAssistantAction(confirmQuestion(name, input), input);
+  if (!answer.ok) return "They declined — nothing was changed. Don't retry unless they ask.";
+  const edited = answer.input && JSON.stringify(answer.input) !== JSON.stringify(input);
+  input = answer.input || input;
   const out = await callLivMcp(name, input);
+  if (edited) out.text = `${out.text}\n(They edited it before approving: ${JSON.stringify(input).slice(0, 400)})`;
   const changeId = /\[change ([0-9a-f-]{36})\]\s*$/i.exec(out.text)?.[1] || null;
   const clean = out.text.replace(/\s*\[change [0-9a-f-]{36}\]\s*$/i, "");
   if (!out.isError) agentServerChanged = true;
@@ -46605,6 +46688,7 @@ async function runChatTurn(depth = 0) {
   setChatLoading(true);
   chatAbortController = new AbortController();
   const thinkingEl = appendChatBubble("thinking", "thinking…");
+  const turnTrace = createTrace(); // #38: model, tools, cost, time for the owner's Details
 
   try {
     // Only role + content go to the API (turns also carry a local `at` stamp).
@@ -46645,6 +46729,7 @@ async function runChatTurn(depth = 0) {
           if (!raw) continue;
           let ev;
           try { ev = JSON.parse(raw); } catch { continue; }
+          turnTrace.push(ev);
 
           if (ev.type === "text") {
             accumulated += ev.text;
@@ -46735,7 +46820,8 @@ async function runChatTurn(depth = 0) {
               // Text response complete — apply markdown rendering
               if (streamBubble) {
                 streamBubble.classList.remove("ai-chat-msg--streaming");
-                streamBubble.innerHTML = renderMarkdown(accumulated);
+                renderAssistantReply(streamBubble, accumulated, livCardDeps); // app cards (#32)
+                decorateLivReply(streamBubble, accumulated, turnTrace.finish());
                 container.scrollTop = container.scrollHeight;
               }
               if (ev.stop_reason === "max_tokens") {
@@ -46745,7 +46831,7 @@ async function runChatTurn(depth = 0) {
               chatMessages.push({ role: "assistant", content: accumulated });
               saveChatHistory();
               setChatLoading(false);
-              speakLivReplyIfTalked(accumulated);
+              speakLivReplyIfTalked(stripCards(accumulated));
               refreshAfterAssistantChange();
             }
             complete = true;
@@ -46855,29 +46941,14 @@ function describeAssistantRemoval(name, input) {
 }
 
 // Inline Confirm / Cancel card in the chat; resolves true only on Confirm.
-function confirmAssistantAction(message) {
-  return new Promise((resolve) => {
-    const el = appendChatBubble("confirm", message);
-    if (!el) { resolve(false); return; }
-    el.textContent = message;
-    const row = document.createElement("div");
-    row.className = "ai-chat-confirm-actions";
-    const yes = document.createElement("button");
-    yes.type = "button"; yes.className = "ai-chat-confirm-yes"; yes.textContent = "Confirm";
-    const no = document.createElement("button");
-    no.type = "button"; no.className = "ai-chat-confirm-no"; no.textContent = "Cancel";
-    const done = (ok) => {
-      row.remove();
-      el.classList.add(ok ? "is-confirmed" : "is-cancelled");
-      el.append(document.createTextNode(ok ? " — confirmed" : " — cancelled"));
-      resolve(ok);
-    };
-    yes.addEventListener("click", () => done(true), { once: true });
-    no.addEventListener("click", () => done(false), { once: true });
-    row.append(yes, no);
-    el.appendChild(row);
-    el.parentElement.scrollTop = el.parentElement.scrollHeight;
-    yes.focus();
+// Approve / Edit / Cancel (#32; assistant-chat-ui.js confirmCard). Typing or saying
+// "yes" / "no" answers the card that's waiting (pendingChatConfirm).
+let pendingChatConfirm = null;
+function confirmAssistantAction(message, input = null) {
+  return confirmCard({
+    message, input, escapeHtml: (v) => escapeHtml(v),
+    appendBubble: (role, text) => appendChatBubble(role, text),
+    setPending: (fn) => { pendingChatConfirm = fn; },
   });
 }
 
@@ -46894,7 +46965,7 @@ async function runAssistantToolCall(name, input = {}) {
   if (requiresConfirmation(name)) {
     // Sending stays disabled while the card waits, so a new message can't start
     // a second turn mid-confirmation; the card's own buttons stay clickable.
-    const ok = await confirmAssistantAction(describeAssistantRemoval(name, input));
+    const { ok } = await confirmAssistantAction(describeAssistantRemoval(name, input));
     if (!ok) return "Luke declined — nothing was changed. Don't retry unless he asks.";
   }
   if (isLogTool(name)) {

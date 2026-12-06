@@ -276,6 +276,7 @@ describe("liv-assistant", () => {
     expect(events).toEqual([
       { type: "meta", model: "claude-haiku-5-5", tier: "haiku", reason: "auto" },
       { type: "text", text: "Tikka " }, { type: "text", text: "masala tonight!" },
+      { type: "usage", model: "claude-haiku-5-5", input_tokens: 6000, output_tokens: 300, cost_usd: turnCost(MODELS.haiku, { input: 6000, cacheRead: 8000, output: 300 }) },
       { type: "done", stop_reason: "end_turn" },
     ]);
     expect(upstreamCalls[0].key).toBe("sk-test");
