@@ -51,3 +51,4 @@ Format: `YYYY-MM-DD · symptom · fix · project`
 - 2026-11-30 · PR merge via `gh api` denied by auto mode · the allow rule matches only `gh api -X PUT repos/LukeDEvans/tableplan/pulls/…` as its own command, lowercase repo — `Tableplan` or a `cd … &&` chain falls through · Tableplan
 2026-12-03 · Supabase execute_sql with a whole migration (create table + policies + function + revokes) was blocked by the auto-mode classifier; split into creates, grants, then revokes and it went through · run revokes in their own call · tableplan
 - 2026-12-04 · Supabase functions workflow failed: "Confirmation required … Re-run with --yes" (CLI `latest` now asks before deploying) · added `--yes` to `supabase functions deploy` · Supabase Edge Functions
+2026-12-05 · qa:taxes 'magnifier opens the search box' fails on the first run right after starting the dev server · rerun (cold Vite compile delays focus); passes · tableplan

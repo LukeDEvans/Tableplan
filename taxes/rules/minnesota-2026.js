@@ -137,436 +137,446 @@ export const P = Object.freeze({
   marriage: { minLesser: 31000, minJointTaxable: 49000, halfJointStandard: 15300, max: 1894, tableBelow: 125000 },
 });
 
-const band = (table, income) => { let row = null; for (const r of table) if (income >= r[0]) row = r; return row; };
+// ---- the rules, built from a year's table -----------------------------------------------
+// `minnesotaRules(P, YEAR)`: everything below reads only its own P (minnesota-2025.js
+// reuses it over the 2025 table).
+export function minnesotaRules(P, YEAR) {
+  const band = (table, income) => { let row = null; for (const r of table) if (income >= r[0]) row = r; return row; };
 
-// Schedule M1RENT: household income, rent paid (CRP line 3 total), CRP line A total,
-// and line 5 income (for the line-A fraction).
-export function rentersCredit({ householdIncome, rentPaid, crpLineA = 0, line5Income = 0 }) {
-  const hi = clamp0(householdIncome);
-  if (hi >= P.rentersLimit || !(rentPaid > 0)) return 0;
-  const [, pct, copay, max] = band(P.renters, hi);
-  const rcpt = rentPaid * P.rentPortion;
-  const credit = Math.min(max, clamp0(rcpt - pct * hi) * (1 - copay));
-  const frac = crpLineA > 0 && line5Income > 0 ? Math.round((line5Income / (line5Income + crpLineA)) * 1e5) / 1e5 : 1;
-  return dollars(credit * frac);
-}
-
-// Form M1PR Refund Worksheet: household income (line 13), property tax (line 16).
-export function homesteadRefund({ householdIncome, propertyTax }) {
-  const hi = clamp0(householdIncome);
-  if (hi >= P.homesteadLimit || !(propertyTax > 0)) return 0;
-  const [, decimal, percentage, cap] = band(P.homestead, hi);
-  const over = propertyTax - hi * decimal;
-  if (over <= 0) return 0;
-  return dollars(Math.min(over * percentage, cap));
-}
-
-// Schedule M1PR-SR: this year's and last year's net property tax on the homestead.
-export function specialRefund({ propertyTax, priorPropertyTax }) {
-  const S = P.specialRefund;
-  if (!(priorPropertyTax > 0) || !(propertyTax > 0)) return 0;
-  const increase = propertyTax - priorPropertyTax;
-  if (increase <= priorPropertyTax * S.minRate || increase < S.minIncrease) return 0;
-  return dollars(Math.min(S.max, S.rate * (increase - Math.max(priorPropertyTax * S.minRate, S.minIncrease))));
-}
-
-// Tax on the rate schedules (no table rounding), for the marriage credit's steps.
-const scheduleTax = (x, status) => bracketTax(clamp0(x), P.brackets[status]);
-
-// Schedule M1MA. lesser: the lesser-earning spouse's earned income; jointTaxable: M1 line 9.
-export function marriageCredit(lesser, jointTaxable) {
-  const M = P.marriage;
-  if (lesser < M.minLesser || jointTaxable < M.minJointTaxable) return 0;
-  let e = lesser; let ti = jointTaxable;
-  if (lesser < M.tableBelow) {
-    e = Math.floor(lesser / 1000) * 1000 + 500;
-    ti = M.minJointTaxable + Math.floor((jointTaxable - M.minJointTaxable) / 10000) * 10000 + 5000;
+  // Schedule M1RENT: household income, rent paid (CRP line 3 total), CRP line A total,
+  // and line 5 income (for the line-A fraction).
+  function rentersCredit({ householdIncome, rentPaid, crpLineA = 0, line5Income = 0 }) {
+    const hi = clamp0(householdIncome);
+    if (hi >= P.rentersLimit || !(rentPaid > 0)) return 0;
+    const [, pct, copay, max] = band(P.renters, hi);
+    const rcpt = rentPaid * P.rentPortion;
+    const credit = Math.min(max, clamp0(rcpt - pct * hi) * (1 - copay));
+    const frac = crpLineA > 0 && line5Income > 0 ? Math.round((line5Income / (line5Income + crpLineA)) * 1e5) / 1e5 : 1;
+    return dollars(credit * frac);
   }
-  const a = clamp0(e - M.halfJointStandard);
-  const b = ti - a;
-  if (b <= 0) return 0;
-  const credit = scheduleTax(ti, "mfj") - (scheduleTax(a, "single") + scheduleTax(b, "single"));
-  return Math.min(M.max, Math.max(0, Math.round(credit)));
-}
 
-// The 529 credit's maximum after the phase-out, for AGI and filing status.
-export function credit529Max(agi, status) {
-  const C = P.credit529;
-  if (status !== "mfj" && status !== "qss") return clamp0(C.max - C.individualRate * clamp0(agi - C.first));
-  if (agi <= C.second) return Math.max(C.jointFloor, C.max - C.jointRate * clamp0(agi - C.first));
-  return clamp0(C.jointFloor - C.jointRate * (agi - C.second));
-}
-
-const W = (extra = {}) => ({ writable: true, ...extra });
-const isJoint = (s) => s === "mfj" || s === "qss";
-
-// The Minnesota tax: under $90,000 the midpoint of a $100 band ($0–$20 is zero), else
-// the brackets; rounded to the dollar.
-export function minnesotaTax(taxable, status) {
-  const x = clamp0(taxable);
-  const table = P.brackets[status === "qss" ? "mfj" : status];
-  if (x < 90000) {
-    if (x < 20) return 0;
-    const mid = x < 100 ? 60 : Math.floor(x / 100) * 100 + 50;
-    return dollars(bracketTax(mid, table));
+  // Form M1PR Refund Worksheet: household income (line 13), property tax (line 16).
+  function homesteadRefund({ householdIncome, propertyTax }) {
+    const hi = clamp0(householdIncome);
+    if (hi >= P.homesteadLimit || !(propertyTax > 0)) return 0;
+    const [, decimal, percentage, cap] = band(P.homestead, hi);
+    const over = propertyTax - hi * decimal;
+    if (over <= 0) return 0;
+    return dollars(Math.min(over * percentage, cap));
   }
-  return dollars(bracketTax(x, table));
+
+  // Schedule M1PR-SR: this year's and last year's net property tax on the homestead.
+  function specialRefund({ propertyTax, priorPropertyTax }) {
+    const S = P.specialRefund;
+    if (!(priorPropertyTax > 0) || !(propertyTax > 0)) return 0;
+    const increase = propertyTax - priorPropertyTax;
+    if (increase <= priorPropertyTax * S.minRate || increase < S.minIncrease) return 0;
+    return dollars(Math.min(S.max, S.rate * (increase - Math.max(priorPropertyTax * S.minRate, S.minIncrease))));
+  }
+
+  // Tax on the rate schedules (no table rounding), for the marriage credit's steps.
+  const scheduleTax = (x, status) => bracketTax(clamp0(x), P.brackets[status]);
+
+  // Schedule M1MA. lesser: the lesser-earning spouse's earned income; jointTaxable: M1 line 9.
+  function marriageCredit(lesser, jointTaxable) {
+    const M = P.marriage;
+    if (lesser < M.minLesser || jointTaxable < M.minJointTaxable) return 0;
+    let e = lesser; let ti = jointTaxable;
+    if (lesser < M.tableBelow) {
+      e = Math.floor(lesser / 1000) * 1000 + 500;
+      ti = M.minJointTaxable + Math.floor((jointTaxable - M.minJointTaxable) / 10000) * 10000 + 5000;
+    }
+    const a = clamp0(e - M.halfJointStandard);
+    const b = ti - a;
+    if (b <= 0) return 0;
+    const credit = scheduleTax(ti, "mfj") - (scheduleTax(a, "single") + scheduleTax(b, "single"));
+    return Math.min(M.max, Math.max(0, Math.round(credit)));
+  }
+
+  // The 529 credit's maximum after the phase-out, for AGI and filing status.
+  function credit529Max(agi, status) {
+    const C = P.credit529;
+    if (status !== "mfj" && status !== "qss") return clamp0(C.max - C.individualRate * clamp0(agi - C.first));
+    if (agi <= C.second) return Math.max(C.jointFloor, C.max - C.jointRate * clamp0(agi - C.first));
+    return clamp0(C.jointFloor - C.jointRate * (agi - C.second));
+  }
+
+  const W = (extra = {}) => ({ writable: true, ...extra });
+  const isJoint = (s) => s === "mfj" || s === "qss";
+
+  // The Minnesota tax: under $90,000 the midpoint of a $100 band ($0–$20 is zero), else
+  // the brackets; rounded to the dollar.
+  function minnesotaTax(taxable, status) {
+    const x = clamp0(taxable);
+    const table = P.brackets[status === "qss" ? "mfj" : status];
+    if (x < 90000) {
+      if (x < 20) return 0;
+      const mid = x < 100 ? 60 : Math.floor(x / 100) * 100 + 50;
+      return dollars(bracketTax(mid, table));
+    }
+    return dollars(bracketTax(x, table));
+  }
+
+  const dictionary = {
+    filingStatus: W(),
+    fromFederal: W(),                  // { agi, ssBenefits, itemizing, dependents: n, qualifyingChildrenMN: n, earnedIncome, earnedBySpouse: { taxpayer, spouse }, charityCash }
+    taxpayer: W({ default: { age65: false, blind: false } }),
+    spouse: W({ default: { age65: false, blind: false } }),
+    mnWithholding: W({ default: 0 }),  // W-2 box 17 (MN) + 1099 state withholding
+    mnEstimatedPayments: W({ default: 0 }),
+    contributions529: W({ default: 0 }),
+    usBondInterest: W({ default: 0 }),
+    k12Children: W({ default: [] }),
+    // Part-year residents (Schedule M1NR): { fullYear: false, mnIncome } — Minnesota-source
+    // income, including everything earned while living here.
+    residency: W({ default: { fullYear: true } }),
+    studentLoans: W({ default: [] }),   // [{ owner, payments, interest, originalAmount }]
+    homeBuyerAccount: W({ default: { interest: 0, nonqualified: 0 } }), // Schedule M1HOME
+    // Schedule M1MB (Minn. Stat. 290.0131 subd. 9, 290.0133 subd. 11–12, 290.0134 subd. 13;
+    // 2026 law HF 2438 kept it): 80% of federal bonus depreciation is added back the year
+    // it's taken, then subtracted a fifth a year over the next five years. (Minnesota
+    // follows federal §179 for property placed in service from 2020 on.)
+    taxYear: W({ default: YEAR }),
+    amtCreditCarry: W({ default: 0 }),       // Minnesota AMT credit carried in (Schedule M1MTC)
+    bonusHistory: W({ default: [] }),        // [{ year, addition }] from earlier returns   // [{ band: "k6"|"7-12", expenses (credit-eligible), tuition }]
+    mnUnsupported: W({ default: {} }), // { workingFamilyCredit, dependentCare, k12, mnItemized }
+    // Home (Luke, 2026-12-04): renters claim M1RENT on the M1; owners file M1PR apart.
+    housing: W({ default: { type: "none" } }), // { type: "rent"|"own"|"none", rentPaid, crpLineA, propertyTax, priorPropertyTax, nontaxableIncome, pretaxRetirement, retirementContributions, disabled }
+
+    agi: { compute: (g) => round2(g("fromFederal").agi) },                                   // M1 line 1
+    subtraction529Max: { compute: (g) => Math.min(clamp0(g("contributions529")), isJoint(g("filingStatus")) ? P.subtraction529.mfj : P.subtraction529.other) },
+    credit529Possible: { compute: (g) => Math.min(P.credit529.rate * clamp0(g("contributions529")), credit529Max(g("agi"), g("filingStatus"))) },
+    // Both ways, keep whichever leaves less tax (Schedule M1529: one or the other).
+    use529Credit: {
+      compute: (g) => {
+        if (!(g("contributions529") > 0) || !(g("credit529Possible") > 0)) return false;
+        const base = g("agi") - clamp0(g("usBondInterest")) - g("standardDeduction") - g("exemptions");
+        const status = g("filingStatus");
+        const withSub = clamp0(minnesotaTax(clamp0(base - g("subtraction529Max")), status) - g("marriageCreditFor")(clamp0(base - g("subtraction529Max"))));
+        const withCredit = clamp0(minnesotaTax(clamp0(base), status) - g("marriageCreditFor")(clamp0(base)) - g("credit529Possible"));
+        return withCredit < withSub;
+      },
+    },
+    subtraction529: { compute: (g) => (g("use529Credit") ? 0 : g("subtraction529Max")) },
+    credit529: { compute: (g) => (g("use529Credit") ? dollars(g("credit529Possible")) : 0) },
+    socialSecuritySubtraction: {                                                              // M1M line 12
+      compute: (g) => {
+        const f = g("fromFederal");
+        const benefits = clamp0(f.ssBenefits);
+        const taxable = clamp0(benefits - clamp0(f.nontaxableSS));
+        if (!taxable) return 0;
+        const status = g("filingStatus");
+        const key = isJoint(status) ? "mfj" : status === "mfs" ? "mfs" : "other";
+        const S = P.socialSecurity;
+        const over = clamp0(g("agi") - S.simplified[key]);
+        const steps = Math.min(10, Math.ceil(over / (status === "mfs" ? S.step.mfs : S.step.other)));
+        const simplified = clamp0(taxable * (1 - 0.1 * steps));
+        // Worksheet for line 14 steps 9–19: AGI with the student loan deduction added back.
+        const provisional = g("agi") + clamp0(f.studentLoanDeduction) - taxable + clamp0(f.taxExemptInterest) + benefits / 2;
+        const alternate = clamp0(Math.min(taxable, S.alternateMax[key]) - 0.2 * clamp0(provisional - S.alternateStart[key]));
+        return dollars(Math.max(simplified, alternate));
+      },
+    },
+    // Schedule M1ED: the credit first, then the subtraction for what's left.
+    k12: {
+      compute: (g) => {
+        const kids = g("k12Children").filter((k) => k && (k.band === "k6" || k.band === "7-12"));
+        if (!kids.length) return { credit: 0, subtraction: 0 };
+        const K = P.k12;
+        const over = clamp0(g("agi") - K.threshold);
+        const max = clamp0(K.perChild * kids.length - (kids.length === 1 ? 1 : 2) * Math.floor(over / 4));
+        let room = max; let credit = 0; let subtraction = 0;
+        for (const k of kids) {
+          const exp = clamp0(k.expenses);
+          const c = Math.min(K.rate * exp, room);
+          room -= c; credit += c;
+          subtraction += Math.min(clamp0(exp - c / K.rate) + clamp0(k.tuition), K.subtraction[k.band]);
+        }
+        return { credit: dollars(credit), subtraction: dollars(subtraction) };
+      },
+    },
+    k12Credit: { compute: (g) => g("k12").credit },
+    charitySubtraction: {                                                                     // M1M line 13
+      compute: (g) => {
+        const it = g("fromFederal").itemized || {};
+        const gifts = clamp0(it.charityCash) + clamp0(it.charityNonCash);
+        if (gifts <= P.charitySubtraction.floor) return 0;
+        return dollars(P.charitySubtraction.rate * clamp0(gifts - 0.01 * clamp0(g("agi")) - P.charitySubtraction.floor));
+      },
+    },
+    // The charity subtraction only applies without M1SA — taken from the standard-deduction
+    // side so the itemizing choice doesn't loop on itself.
+    // Schedule M1HOME: interest is subtracted (M1M line 29); a nonqualified withdrawal's
+    // amount is added (M1M line 5) and taxed 10% more (M1 line 14).
+    homeBuyerSubtraction: { compute: (g) => round2(clamp0((g("homeBuyerAccount") || {}).interest)) },
+    bonusAddition: { compute: (g) => round2(0.8 * clamp0(g("fromFederal").bonusDepreciation)) },
+    bonusSubtraction: {
+      compute: (g) => {
+        const y = g("taxYear");
+        return round2(sum(g("bonusHistory").filter((b) => b.year >= y - 5 && b.year <= y - 1), (b) => clamp0(b.addition) / 5));
+      },
+    },
+    bonusCarryOut: {
+      compute: (g) => {
+        const y = g("taxYear");
+        const keep = g("bonusHistory").filter((b) => b.year >= y - 4 && b.year < y && b.addition > 0);
+        const now = g("bonusAddition");
+        return now > 0 ? [...keep, { year: y, addition: now }] : keep;
+      },
+    },
+    homeBuyerAddition: { compute: (g) => round2(clamp0((g("homeBuyerAccount") || {}).nonqualified)) },
+    homeBuyerExtraTax: { compute: (g) => dollars(0.10 * g("homeBuyerAddition")) },
+    subtractionsBeforeCharity: { compute: (g) => round2(g("bonusSubtraction") + g("homeBuyerSubtraction") + g("subtraction529") + clamp0(g("usBondInterest")) + g("k12").subtraction + g("socialSecuritySubtraction")) },
+    subtractions: { compute: (g) => round2(g("subtractionsBeforeCharity") + (g("mnItemizing") ? 0 : g("charitySubtraction"))) }, // M1M → M1 line 6
+    standardDeduction: {
+      compute: (g) => {
+        const status = g("filingStatus");
+        const t = g("taxpayer"); const s = g("spouse");
+        const married = status === "mfj" || status === "mfs" || status === "qss";
+        let n = (t.age65 ? 1 : 0) + (t.blind ? 1 : 0);
+        if (isJoint(status)) n += (s.age65 ? 1 : 0) + (s.blind ? 1 : 0);
+        return P.standard[status] + n * (married ? P.additionalStandard.married : P.additionalStandard.unmarried);
+      },
+    },
+    exemptions: {
+      compute: (g) => {
+        const n = g("fromFederal").dependents || 0;
+        if (!n) return 0;
+        const status = g("filingStatus");
+        const over = clamp0(g("agi") - P.exemptionLimitStart[status]);
+        const steps = Math.ceil(over / (status === "mfs" ? P.exemptionStep.mfs : P.exemptionStep.other));
+        return round2(n * P.dependentExemption * clamp0(1 - 0.02 * steps));
+      },
+    },
+    itemizedRaw: {
+      compute: (g) => {
+        const f = g("fromFederal");
+        const it = f.itemized || {};
+        const I = P.itemized;
+        const agi = g("agi");
+        const medical = clamp0(clamp0(it.medical) - I.medicalFloor * agi);
+        const taxes = Math.min(clamp0(it.realEstateTax) + clamp0(it.personalPropertyTax), g("filingStatus") === "mfs" ? I.taxCap.mfs : I.taxCap.other);
+        const charity = clamp0(clamp0(it.charityCash) + clamp0(it.charityNonCash) - I.charityFloor * agi);
+        return { medical: round2(medical), taxes: round2(taxes), mortgage: round2(clamp0(f.mortgageInterestDeduction)), charity: round2(charity), losses: round2(clamp0(f.gamblingLosses)) };
+      },
+    },
+    // The 3% / 10% / 80% limit (medical and losses aren't limited).
+    deductionCut: {
+      compute: (g) => (limited) => {
+        const status = g("filingStatus");
+        const agi = g("agi");
+        if (agi > P.deductionLimitTop) return 0.8 * limited;
+        const start = status === "mfs" ? P.deductionLimitStart.mfs : P.deductionLimitStart.other;
+        const second = status === "mfs" ? P.deductionLimitSecond.mfs : P.deductionLimitSecond.other;
+        const cut = 0.03 * Math.min(clamp0(agi - start), second - start) + 0.10 * clamp0(agi - second);
+        return Math.min(cut, 0.8 * limited);
+      },
+    },
+    itemizedDeductions: {                                                                     // M1SA
+      compute: (g) => {
+        const r = g("itemizedRaw");
+        const limited = r.taxes + r.mortgage + r.charity;
+        return round2(r.medical + r.losses + limited - g("deductionCut")(limited));
+      },
+    },
+    standardAfterLimit: { compute: (g) => round2(g("standardDeduction") - g("deductionCut")(g("standardDeduction"))) },
+    // Minnesota may itemize whether or not the federal return did.
+    mnItemizing: { compute: (g) => g("itemizedDeductions") > g("standardAfterLimit") + g("charitySubtraction") },
+    deduction: { compute: (g) => (g("mnItemizing") ? g("itemizedDeductions") : g("standardAfterLimit")) },                      // M1 line 4
+    taxableIncome: { compute: (g) => round2(clamp0(g("agi") + g("homeBuyerAddition") + g("bonusAddition") - g("subtractions") - g("deduction") - g("exemptions"))) }, // M1 line 9
+    dependentCareCredit: {                                                                    // M1CD (refundable)
+      compute: (g) => {
+        const f = g("fromFederal");
+        const D = P.dependentCare;
+        const n = f.careQualifying || 0;
+        if (!n || g("filingStatus") === "mfs") return 0;
+        const earned = f.earnedBySpouse || {};
+        const lowest = isJoint(g("filingStatus")) ? Math.min(earned.taxpayer || 0, earned.spouse || 0) : earned.taxpayer || 0;
+        const expenses = Math.min(clamp0(f.dependentCareExpenses), clamp0((n >= 2 ? D.limitTwo : D.limitOne) - clamp0(f.dependentCareBenefits)), clamp0(lowest));
+        const agi = g("agi");
+        const rate = Math.max(D.low, D.top - Math.ceil(clamp0(agi - D.floor) / D.step) / 100);
+        return dollars(clamp0(expenses * rate - D.phaseRate * clamp0(agi - D.phaseStart)));
+      },
+    },
+    taxFullYear: { compute: (g) => minnesotaTax(g("taxableIncome"), g("filingStatus")) },     // M1 line 10
+    // M1NR: Minnesota's share = Minnesota income ÷ federal AGI (0–100%). Credits are
+    // taken by the same share here (M1NR's own credit rules are flagged).
+    residencyRatio: {
+      compute: (g) => {
+        const r = g("residency") || {};
+        if (r.fullYear !== false) return 1;
+        const agi = g("agi");
+        if (agi <= 0) return 1;
+        return Math.min(1, Math.max(0, Math.round((Number(r.mnIncome) || 0) / agi * 10000) / 10000));
+      },
+    },
+    tax: { compute: (g) => dollars(g("taxFullYear") * g("residencyRatio")) },                // M1 line 10 / M1NR
+    // The marriage credit as a function of taxable income (the 529 choice tries two).
+    marriageCreditFor: {
+      compute: (g) => {
+        if (!isJoint(g("filingStatus"))) return () => 0;
+        const e = g("fromFederal").earnedBySpouse || {};
+        const both = (e.taxpayer || 0) > 0 && (e.spouse || 0) > 0;
+        const lesser = Math.min(e.taxpayer || 0, e.spouse || 0);
+        return (ti) => (both ? marriageCredit(lesser, ti) : 0);
+      },
+    },
+    marriageCredit: { compute: (g) => g("marriageCreditFor")(g("taxableIncome")) },           // M1C line 1
+    studentLoanCredit: {                                                                      // M1SLC
+      compute: (g) => {
+        const S = P.studentLoan;
+        const earned = g("fromFederal").earnedBySpouse || {};
+        const agi = g("agi");
+        let total = 0;
+        for (const l of g("studentLoans")) {
+          const who = l.owner === "spouse" ? "spouse" : "taxpayer";
+          const a = clamp0(clamp0(l.payments) - S.rate * clamp0(agi - S.agiFloor));
+          const c = Math.min(a, clamp0(earned[who]), clamp0(l.interest) + S.originalRate * clamp0(l.originalAmount), S.max);
+          total += clamp0(c);
+        }
+        return dollars(total);
+      },
+    },
+    nonrefundableCredits: { compute: (g) => Math.min(g("tax"), dollars((g("marriageCredit") + g("credit529") + g("studentLoanCredit")) * g("residencyRatio"))) },
+    // Schedule M1CWFC (refundable): the child credit and the working family credit,
+    // phased out together by 12% of the greater of AGI or earned income over $38,770
+    // (joint) / $32,680.
+    childAndWorkingFamily: {
+      compute: (g) => {
+        const f = g("fromFederal");
+        const kids = f.qualifyingChildrenMN || 0;
+        const older = Math.min(3, f.olderChildrenMN || 0);
+        const earned = clamp0(f.earnedIncome);
+        const W = P.workingFamily;
+        const wfc = f.eitcEligible && (earned > 0) ? W.rate * Math.min(earned, W.earnedAmount) + W.older[older] : 0;
+        const ctc = kids * P.childCredit.perChild;
+        const base = Math.max(g("agi"), earned);
+        const th = isJoint(g("filingStatus")) ? P.childCredit.threshold.mfj : P.childCredit.threshold.other;
+        const rate = !kids && older ? W.olderOnlyRate : P.childCredit.rate;
+        const total = clamp0(ctc + wfc - rate * clamp0(base - th));
+        return { total: dollars(total), ctc, wfc };
+      },
+    },
+    childCredit: { compute: (g) => (g("childAndWorkingFamily").ctc ? Math.min(g("childAndWorkingFamily").total, g("childAndWorkingFamily").ctc) : 0) },
+    workingFamilyCredit: { compute: (g) => clamp0(g("childAndWorkingFamily").total - g("childCredit")) },
+    // Household income for M1RENT (line 10): M1 line 1 less the 65+/disabled and
+    // dependent subtractions.
+    rentHouseholdIncome: {
+      compute: (g) => {
+        const H = P.household;
+        const t = g("taxpayer"); const s = g("spouse"); const h = g("housing") || {};
+        const older = t.age65 || (isJoint(g("filingStatus")) && s.age65) || h.disabled;
+        const deps = H.dependents[Math.min(g("fromFederal").dependents || 0, 5)];
+        return clamp0(g("agi") - (older ? H.age65OrDisabled : 0) - deps);
+      },
+    },
+    rentersCredit: {                                                                           // M1RENT → M1REF line 4
+      compute: (g) => {
+        const h = g("housing") || {};
+        if (h.type !== "rent") return 0;
+        return rentersCredit({ householdIncome: g("rentHouseholdIncome"), rentPaid: Number(h.rentPaid) || 0, crpLineA: Number(h.crpLineA) || 0, line5Income: g("agi") });
+      },
+    },
+    // Household income for M1PR (line 13): adds nontaxable income (incl. pre-tax
+    // retirement deferrals), then subtracts 65+/disabled, dependents and retirement
+    // contributions (up to $7,500 / $15,000 joint).
+    homeHouseholdIncome: {
+      compute: (g) => {
+        const H = P.household;
+        const h = g("housing") || {};
+        const joint = isJoint(g("filingStatus"));
+        const added = clamp0(h.nontaxableIncome) + clamp0(h.pretaxRetirement) + clamp0(g("fromFederal").nontaxableSS);
+        const t = g("taxpayer"); const s = g("spouse");
+        const older = t.age65 || (joint && s.age65) || h.disabled;
+        const deps = H.dependents[Math.min(g("fromFederal").dependents || 0, 5)];
+        const retire = Math.min(clamp0(h.retirementContributions), joint ? H.retirementCap.joint : H.retirementCap.other);
+        return clamp0(g("agi") + added - (older ? H.age65OrDisabled : 0) - deps - retire);
+      },
+    },
+    homesteadRefund: {                                                                         // Form M1PR line 17 (filed apart)
+      compute: (g) => {
+        const h = g("housing") || {};
+        return h.type === "own" ? homesteadRefund({ householdIncome: g("homeHouseholdIncome"), propertyTax: Number(h.propertyTax) || 0 }) : 0;
+      },
+    },
+    homesteadSpecialRefund: {                                                                  // Schedule M1PR-SR (filed apart)
+      compute: (g) => {
+        const h = g("housing") || {};
+        return h.type === "own" ? specialRefund({ propertyTax: Number(h.propertyTax) || 0, priorPropertyTax: Number(h.priorPropertyTax) || 0 }) : 0;
+      },
+    },
+    // Schedule M1MT. AMTI (simplified — lines 1–20): federal AGI, plus the federal AMT
+    // adjustments (Form 6251 lines 2c–3: stock options, private activity bonds, others) and
+    // Minnesota additions, less the itemized deductions Minnesota AMT allows (medical,
+    // charity), the state refund and Minnesota's subtractions. Compared with the tax from
+    // the table (M1 line 10) on a full-year basis, then the part-year share.
+    mnAmti: {
+      compute: (g) => {
+        const f = g("fromFederal");
+        const r = g("itemizedRaw");
+        const allowed = g("mnItemizing") ? r.medical + r.charity : 0;
+        return round2(g("agi") + clamp0(f.amtAdjustments) + g("bonusAddition") + g("homeBuyerAddition") - allowed - clamp0(f.taxableStateRefund) - g("subtractions"));
+      },
+    },
+    mnAmt: {                                                                                  // M1 line 11
+      compute: (g) => {
+        const A = P.amt;
+        const s = g("filingStatus");
+        const k = s === "mfj" || s === "qss" ? "mfj" : s === "mfs" ? "mfs" : "other";
+        const amti = clamp0(g("mnAmti"));
+        const exemption = clamp0(A.exemption[k] - 0.25 * clamp0(amti - A.phaseStart[k]));
+        const tentative = A.rate * clamp0(amti - exemption);
+        return dollars(clamp0(tentative - g("taxFullYear")) * g("residencyRatio"));
+      },
+    },
+    mnTentativeMinimum: {
+      compute: (g) => {
+        const A = P.amt;
+        const s = g("filingStatus");
+        const k = s === "mfj" || s === "qss" ? "mfj" : s === "mfs" ? "mfs" : "other";
+        const amti = clamp0(g("mnAmti"));
+        const exemption = clamp0(A.exemption[k] - 0.25 * clamp0(amti - A.phaseStart[k]));
+        return dollars(A.rate * clamp0(amti - exemption) * g("residencyRatio"));
+      },
+    },
+    // Schedule M1MTC: Minnesota AMT paid in earlier years comes back in a year the regular
+    // tax (after the other credits) is above the tentative minimum tax. Liv carries the whole
+    // AMT forward; strictly only the part from timing items (depreciation and the like)
+    // counts, not itemized deductions — the flag says so.
+    mnAmtCreditAllowed: {
+      compute: (g) => {
+        const carry = clamp0(g("amtCreditCarry"));
+        if (!(carry > 0) || g("mnAmt") > 0) return 0;
+        return dollars(Math.min(carry, clamp0(g("tax") - g("nonrefundableCredits") - g("mnTentativeMinimum"))));
+      },
+    },
+    mnAmtCreditOut: { compute: (g) => round2(clamp0(g("amtCreditCarry")) - g("mnAmtCreditAllowed") + g("mnAmt")) },
+    totalTax: { compute: (g) => round2(g("tax") + g("mnAmt") - g("nonrefundableCredits") - g("mnAmtCreditAllowed") + g("homeBuyerExtraTax")) },             // M1 line 17-ish
+    // Part-year residents take the child and working family credit (and the others) by the
+    // M1NR percentage (Minn. Stat. 290.0671); a full-year nonresident gets none of it, nor
+    // the renter's credit (M1CWFC: "full- or part-year resident").
+    refundableCredits: { compute: (g) => (g("residency")?.notResident ? 0 : dollars((g("childAndWorkingFamily").total + g("k12Credit") + g("dependentCareCredit")) * g("residencyRatio") + g("rentersCredit"))) },
+    payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("refundableCredits")) },
+    refund: { compute: (g) => round2(clamp0(g("payments") - g("totalTax"))) },
+    owed: { compute: (g) => round2(clamp0(g("totalTax") - g("payments"))) },
+
+    notCovered: {
+      compute: (g) => {
+        const status = g("filingStatus");
+        const f = g("fromFederal");
+        const agi = g("agi");
+        const out = Object.entries(g("mnUnsupported") || {}).filter(([, v]) => v).map(([k]) => k);
+        if (g("residencyRatio") < 1) out.push("mnPartYear");
+        if (g("mnAmt") > 0 || g("mnAmtCreditAllowed") > 0) out.push("mnAmtCredit");
+        if (P.homesteadTableYear && P.homesteadTableYear !== YEAR && g("homesteadRefund") > 0) out.push("homesteadTableYear");
+        return out;
+      },
+    },
+  };
+
+  return { dictionary, rentersCredit, homesteadRefund, specialRefund, marriageCredit, credit529Max, minnesotaTax };
 }
 
-export const dictionary = {
-  filingStatus: W(),
-  fromFederal: W(),                  // { agi, ssBenefits, itemizing, dependents: n, qualifyingChildrenMN: n, earnedIncome, earnedBySpouse: { taxpayer, spouse }, charityCash }
-  taxpayer: W({ default: { age65: false, blind: false } }),
-  spouse: W({ default: { age65: false, blind: false } }),
-  mnWithholding: W({ default: 0 }),  // W-2 box 17 (MN) + 1099 state withholding
-  mnEstimatedPayments: W({ default: 0 }),
-  contributions529: W({ default: 0 }),
-  usBondInterest: W({ default: 0 }),
-  k12Children: W({ default: [] }),
-  // Part-year residents (Schedule M1NR): { fullYear: false, mnIncome } — Minnesota-source
-  // income, including everything earned while living here.
-  residency: W({ default: { fullYear: true } }),
-  studentLoans: W({ default: [] }),   // [{ owner, payments, interest, originalAmount }]
-  homeBuyerAccount: W({ default: { interest: 0, nonqualified: 0 } }), // Schedule M1HOME
-  // Schedule M1MB (Minn. Stat. 290.0131 subd. 9, 290.0133 subd. 11–12, 290.0134 subd. 13;
-  // 2026 law HF 2438 kept it): 80% of federal bonus depreciation is added back the year
-  // it's taken, then subtracted a fifth a year over the next five years. (Minnesota
-  // follows federal §179 for property placed in service from 2020 on.)
-  taxYear: W({ default: 2026 }),
-  amtCreditCarry: W({ default: 0 }),       // Minnesota AMT credit carried in (Schedule M1MTC)
-  bonusHistory: W({ default: [] }),        // [{ year, addition }] from earlier returns   // [{ band: "k6"|"7-12", expenses (credit-eligible), tuition }]
-  mnUnsupported: W({ default: {} }), // { workingFamilyCredit, dependentCare, k12, mnItemized }
-  // Home (Luke, 2026-12-04): renters claim M1RENT on the M1; owners file M1PR apart.
-  housing: W({ default: { type: "none" } }), // { type: "rent"|"own"|"none", rentPaid, crpLineA, propertyTax, priorPropertyTax, nontaxableIncome, pretaxRetirement, retirementContributions, disabled }
-
-  agi: { compute: (g) => round2(g("fromFederal").agi) },                                   // M1 line 1
-  subtraction529Max: { compute: (g) => Math.min(clamp0(g("contributions529")), isJoint(g("filingStatus")) ? P.subtraction529.mfj : P.subtraction529.other) },
-  credit529Possible: { compute: (g) => Math.min(P.credit529.rate * clamp0(g("contributions529")), credit529Max(g("agi"), g("filingStatus"))) },
-  // Both ways, keep whichever leaves less tax (Schedule M1529: one or the other).
-  use529Credit: {
-    compute: (g) => {
-      if (!(g("contributions529") > 0) || !(g("credit529Possible") > 0)) return false;
-      const base = g("agi") - clamp0(g("usBondInterest")) - g("standardDeduction") - g("exemptions");
-      const status = g("filingStatus");
-      const withSub = clamp0(minnesotaTax(clamp0(base - g("subtraction529Max")), status) - g("marriageCreditFor")(clamp0(base - g("subtraction529Max"))));
-      const withCredit = clamp0(minnesotaTax(clamp0(base), status) - g("marriageCreditFor")(clamp0(base)) - g("credit529Possible"));
-      return withCredit < withSub;
-    },
-  },
-  subtraction529: { compute: (g) => (g("use529Credit") ? 0 : g("subtraction529Max")) },
-  credit529: { compute: (g) => (g("use529Credit") ? dollars(g("credit529Possible")) : 0) },
-  socialSecuritySubtraction: {                                                              // M1M line 12
-    compute: (g) => {
-      const f = g("fromFederal");
-      const benefits = clamp0(f.ssBenefits);
-      const taxable = clamp0(benefits - clamp0(f.nontaxableSS));
-      if (!taxable) return 0;
-      const status = g("filingStatus");
-      const key = isJoint(status) ? "mfj" : status === "mfs" ? "mfs" : "other";
-      const S = P.socialSecurity;
-      const over = clamp0(g("agi") - S.simplified[key]);
-      const steps = Math.min(10, Math.ceil(over / (status === "mfs" ? S.step.mfs : S.step.other)));
-      const simplified = clamp0(taxable * (1 - 0.1 * steps));
-      // Worksheet for line 14 steps 9–19: AGI with the student loan deduction added back.
-      const provisional = g("agi") + clamp0(f.studentLoanDeduction) - taxable + clamp0(f.taxExemptInterest) + benefits / 2;
-      const alternate = clamp0(Math.min(taxable, S.alternateMax[key]) - 0.2 * clamp0(provisional - S.alternateStart[key]));
-      return dollars(Math.max(simplified, alternate));
-    },
-  },
-  // Schedule M1ED: the credit first, then the subtraction for what's left.
-  k12: {
-    compute: (g) => {
-      const kids = g("k12Children").filter((k) => k && (k.band === "k6" || k.band === "7-12"));
-      if (!kids.length) return { credit: 0, subtraction: 0 };
-      const K = P.k12;
-      const over = clamp0(g("agi") - K.threshold);
-      const max = clamp0(K.perChild * kids.length - (kids.length === 1 ? 1 : 2) * Math.floor(over / 4));
-      let room = max; let credit = 0; let subtraction = 0;
-      for (const k of kids) {
-        const exp = clamp0(k.expenses);
-        const c = Math.min(K.rate * exp, room);
-        room -= c; credit += c;
-        subtraction += Math.min(clamp0(exp - c / K.rate) + clamp0(k.tuition), K.subtraction[k.band]);
-      }
-      return { credit: dollars(credit), subtraction: dollars(subtraction) };
-    },
-  },
-  k12Credit: { compute: (g) => g("k12").credit },
-  charitySubtraction: {                                                                     // M1M line 13
-    compute: (g) => {
-      const it = g("fromFederal").itemized || {};
-      const gifts = clamp0(it.charityCash) + clamp0(it.charityNonCash);
-      if (gifts <= P.charitySubtraction.floor) return 0;
-      return dollars(P.charitySubtraction.rate * clamp0(gifts - 0.01 * clamp0(g("agi")) - P.charitySubtraction.floor));
-    },
-  },
-  // The charity subtraction only applies without M1SA — taken from the standard-deduction
-  // side so the itemizing choice doesn't loop on itself.
-  // Schedule M1HOME: interest is subtracted (M1M line 29); a nonqualified withdrawal's
-  // amount is added (M1M line 5) and taxed 10% more (M1 line 14).
-  homeBuyerSubtraction: { compute: (g) => round2(clamp0((g("homeBuyerAccount") || {}).interest)) },
-  bonusAddition: { compute: (g) => round2(0.8 * clamp0(g("fromFederal").bonusDepreciation)) },
-  bonusSubtraction: {
-    compute: (g) => {
-      const y = g("taxYear");
-      return round2(sum(g("bonusHistory").filter((b) => b.year >= y - 5 && b.year <= y - 1), (b) => clamp0(b.addition) / 5));
-    },
-  },
-  bonusCarryOut: {
-    compute: (g) => {
-      const y = g("taxYear");
-      const keep = g("bonusHistory").filter((b) => b.year >= y - 4 && b.year < y && b.addition > 0);
-      const now = g("bonusAddition");
-      return now > 0 ? [...keep, { year: y, addition: now }] : keep;
-    },
-  },
-  homeBuyerAddition: { compute: (g) => round2(clamp0((g("homeBuyerAccount") || {}).nonqualified)) },
-  homeBuyerExtraTax: { compute: (g) => dollars(0.10 * g("homeBuyerAddition")) },
-  subtractionsBeforeCharity: { compute: (g) => round2(g("bonusSubtraction") + g("homeBuyerSubtraction") + g("subtraction529") + clamp0(g("usBondInterest")) + g("k12").subtraction + g("socialSecuritySubtraction")) },
-  subtractions: { compute: (g) => round2(g("subtractionsBeforeCharity") + (g("mnItemizing") ? 0 : g("charitySubtraction"))) }, // M1M → M1 line 6
-  standardDeduction: {
-    compute: (g) => {
-      const status = g("filingStatus");
-      const t = g("taxpayer"); const s = g("spouse");
-      const married = status === "mfj" || status === "mfs" || status === "qss";
-      let n = (t.age65 ? 1 : 0) + (t.blind ? 1 : 0);
-      if (isJoint(status)) n += (s.age65 ? 1 : 0) + (s.blind ? 1 : 0);
-      return P.standard[status] + n * (married ? P.additionalStandard.married : P.additionalStandard.unmarried);
-    },
-  },
-  exemptions: {
-    compute: (g) => {
-      const n = g("fromFederal").dependents || 0;
-      if (!n) return 0;
-      const status = g("filingStatus");
-      const over = clamp0(g("agi") - P.exemptionLimitStart[status]);
-      const steps = Math.ceil(over / (status === "mfs" ? P.exemptionStep.mfs : P.exemptionStep.other));
-      return round2(n * P.dependentExemption * clamp0(1 - 0.02 * steps));
-    },
-  },
-  itemizedRaw: {
-    compute: (g) => {
-      const f = g("fromFederal");
-      const it = f.itemized || {};
-      const I = P.itemized;
-      const agi = g("agi");
-      const medical = clamp0(clamp0(it.medical) - I.medicalFloor * agi);
-      const taxes = Math.min(clamp0(it.realEstateTax) + clamp0(it.personalPropertyTax), g("filingStatus") === "mfs" ? I.taxCap.mfs : I.taxCap.other);
-      const charity = clamp0(clamp0(it.charityCash) + clamp0(it.charityNonCash) - I.charityFloor * agi);
-      return { medical: round2(medical), taxes: round2(taxes), mortgage: round2(clamp0(f.mortgageInterestDeduction)), charity: round2(charity), losses: round2(clamp0(f.gamblingLosses)) };
-    },
-  },
-  // The 3% / 10% / 80% limit (medical and losses aren't limited).
-  deductionCut: {
-    compute: (g) => (limited) => {
-      const status = g("filingStatus");
-      const agi = g("agi");
-      if (agi > P.deductionLimitTop) return 0.8 * limited;
-      const start = status === "mfs" ? P.deductionLimitStart.mfs : P.deductionLimitStart.other;
-      const second = status === "mfs" ? P.deductionLimitSecond.mfs : P.deductionLimitSecond.other;
-      const cut = 0.03 * Math.min(clamp0(agi - start), second - start) + 0.10 * clamp0(agi - second);
-      return Math.min(cut, 0.8 * limited);
-    },
-  },
-  itemizedDeductions: {                                                                     // M1SA
-    compute: (g) => {
-      const r = g("itemizedRaw");
-      const limited = r.taxes + r.mortgage + r.charity;
-      return round2(r.medical + r.losses + limited - g("deductionCut")(limited));
-    },
-  },
-  standardAfterLimit: { compute: (g) => round2(g("standardDeduction") - g("deductionCut")(g("standardDeduction"))) },
-  // Minnesota may itemize whether or not the federal return did.
-  mnItemizing: { compute: (g) => g("itemizedDeductions") > g("standardAfterLimit") + g("charitySubtraction") },
-  deduction: { compute: (g) => (g("mnItemizing") ? g("itemizedDeductions") : g("standardAfterLimit")) },                      // M1 line 4
-  taxableIncome: { compute: (g) => round2(clamp0(g("agi") + g("homeBuyerAddition") + g("bonusAddition") - g("subtractions") - g("deduction") - g("exemptions"))) }, // M1 line 9
-  dependentCareCredit: {                                                                    // M1CD (refundable)
-    compute: (g) => {
-      const f = g("fromFederal");
-      const D = P.dependentCare;
-      const n = f.careQualifying || 0;
-      if (!n || g("filingStatus") === "mfs") return 0;
-      const earned = f.earnedBySpouse || {};
-      const lowest = isJoint(g("filingStatus")) ? Math.min(earned.taxpayer || 0, earned.spouse || 0) : earned.taxpayer || 0;
-      const expenses = Math.min(clamp0(f.dependentCareExpenses), clamp0((n >= 2 ? D.limitTwo : D.limitOne) - clamp0(f.dependentCareBenefits)), clamp0(lowest));
-      const agi = g("agi");
-      const rate = Math.max(D.low, D.top - Math.ceil(clamp0(agi - D.floor) / D.step) / 100);
-      return dollars(clamp0(expenses * rate - D.phaseRate * clamp0(agi - D.phaseStart)));
-    },
-  },
-  taxFullYear: { compute: (g) => minnesotaTax(g("taxableIncome"), g("filingStatus")) },     // M1 line 10
-  // M1NR: Minnesota's share = Minnesota income ÷ federal AGI (0–100%). Credits are
-  // taken by the same share here (M1NR's own credit rules are flagged).
-  residencyRatio: {
-    compute: (g) => {
-      const r = g("residency") || {};
-      if (r.fullYear !== false) return 1;
-      const agi = g("agi");
-      if (agi <= 0) return 1;
-      return Math.min(1, Math.max(0, Math.round((Number(r.mnIncome) || 0) / agi * 10000) / 10000));
-    },
-  },
-  tax: { compute: (g) => dollars(g("taxFullYear") * g("residencyRatio")) },                // M1 line 10 / M1NR
-  // The marriage credit as a function of taxable income (the 529 choice tries two).
-  marriageCreditFor: {
-    compute: (g) => {
-      if (!isJoint(g("filingStatus"))) return () => 0;
-      const e = g("fromFederal").earnedBySpouse || {};
-      const both = (e.taxpayer || 0) > 0 && (e.spouse || 0) > 0;
-      const lesser = Math.min(e.taxpayer || 0, e.spouse || 0);
-      return (ti) => (both ? marriageCredit(lesser, ti) : 0);
-    },
-  },
-  marriageCredit: { compute: (g) => g("marriageCreditFor")(g("taxableIncome")) },           // M1C line 1
-  studentLoanCredit: {                                                                      // M1SLC
-    compute: (g) => {
-      const S = P.studentLoan;
-      const earned = g("fromFederal").earnedBySpouse || {};
-      const agi = g("agi");
-      let total = 0;
-      for (const l of g("studentLoans")) {
-        const who = l.owner === "spouse" ? "spouse" : "taxpayer";
-        const a = clamp0(clamp0(l.payments) - S.rate * clamp0(agi - S.agiFloor));
-        const c = Math.min(a, clamp0(earned[who]), clamp0(l.interest) + S.originalRate * clamp0(l.originalAmount), S.max);
-        total += clamp0(c);
-      }
-      return dollars(total);
-    },
-  },
-  nonrefundableCredits: { compute: (g) => Math.min(g("tax"), dollars((g("marriageCredit") + g("credit529") + g("studentLoanCredit")) * g("residencyRatio"))) },
-  // Schedule M1CWFC (refundable): the child credit and the working family credit,
-  // phased out together by 12% of the greater of AGI or earned income over $38,770
-  // (joint) / $32,680.
-  childAndWorkingFamily: {
-    compute: (g) => {
-      const f = g("fromFederal");
-      const kids = f.qualifyingChildrenMN || 0;
-      const older = Math.min(3, f.olderChildrenMN || 0);
-      const earned = clamp0(f.earnedIncome);
-      const W = P.workingFamily;
-      const wfc = f.eitcEligible && (earned > 0) ? W.rate * Math.min(earned, W.earnedAmount) + W.older[older] : 0;
-      const ctc = kids * P.childCredit.perChild;
-      const base = Math.max(g("agi"), earned);
-      const th = isJoint(g("filingStatus")) ? P.childCredit.threshold.mfj : P.childCredit.threshold.other;
-      const rate = !kids && older ? W.olderOnlyRate : P.childCredit.rate;
-      const total = clamp0(ctc + wfc - rate * clamp0(base - th));
-      return { total: dollars(total), ctc, wfc };
-    },
-  },
-  childCredit: { compute: (g) => (g("childAndWorkingFamily").ctc ? Math.min(g("childAndWorkingFamily").total, g("childAndWorkingFamily").ctc) : 0) },
-  workingFamilyCredit: { compute: (g) => clamp0(g("childAndWorkingFamily").total - g("childCredit")) },
-  // Household income for M1RENT (line 10): M1 line 1 less the 65+/disabled and
-  // dependent subtractions.
-  rentHouseholdIncome: {
-    compute: (g) => {
-      const H = P.household;
-      const t = g("taxpayer"); const s = g("spouse"); const h = g("housing") || {};
-      const older = t.age65 || (isJoint(g("filingStatus")) && s.age65) || h.disabled;
-      const deps = H.dependents[Math.min(g("fromFederal").dependents || 0, 5)];
-      return clamp0(g("agi") - (older ? H.age65OrDisabled : 0) - deps);
-    },
-  },
-  rentersCredit: {                                                                           // M1RENT → M1REF line 4
-    compute: (g) => {
-      const h = g("housing") || {};
-      if (h.type !== "rent") return 0;
-      return rentersCredit({ householdIncome: g("rentHouseholdIncome"), rentPaid: Number(h.rentPaid) || 0, crpLineA: Number(h.crpLineA) || 0, line5Income: g("agi") });
-    },
-  },
-  // Household income for M1PR (line 13): adds nontaxable income (incl. pre-tax
-  // retirement deferrals), then subtracts 65+/disabled, dependents and retirement
-  // contributions (up to $7,500 / $15,000 joint).
-  homeHouseholdIncome: {
-    compute: (g) => {
-      const H = P.household;
-      const h = g("housing") || {};
-      const joint = isJoint(g("filingStatus"));
-      const added = clamp0(h.nontaxableIncome) + clamp0(h.pretaxRetirement) + clamp0(g("fromFederal").nontaxableSS);
-      const t = g("taxpayer"); const s = g("spouse");
-      const older = t.age65 || (joint && s.age65) || h.disabled;
-      const deps = H.dependents[Math.min(g("fromFederal").dependents || 0, 5)];
-      const retire = Math.min(clamp0(h.retirementContributions), joint ? H.retirementCap.joint : H.retirementCap.other);
-      return clamp0(g("agi") + added - (older ? H.age65OrDisabled : 0) - deps - retire);
-    },
-  },
-  homesteadRefund: {                                                                         // Form M1PR line 17 (filed apart)
-    compute: (g) => {
-      const h = g("housing") || {};
-      return h.type === "own" ? homesteadRefund({ householdIncome: g("homeHouseholdIncome"), propertyTax: Number(h.propertyTax) || 0 }) : 0;
-    },
-  },
-  homesteadSpecialRefund: {                                                                  // Schedule M1PR-SR (filed apart)
-    compute: (g) => {
-      const h = g("housing") || {};
-      return h.type === "own" ? specialRefund({ propertyTax: Number(h.propertyTax) || 0, priorPropertyTax: Number(h.priorPropertyTax) || 0 }) : 0;
-    },
-  },
-  // Schedule M1MT. AMTI (simplified — lines 1–20): federal AGI, plus the federal AMT
-  // adjustments (Form 6251 lines 2c–3: stock options, private activity bonds, others) and
-  // Minnesota additions, less the itemized deductions Minnesota AMT allows (medical,
-  // charity), the state refund and Minnesota's subtractions. Compared with the tax from
-  // the table (M1 line 10) on a full-year basis, then the part-year share.
-  mnAmti: {
-    compute: (g) => {
-      const f = g("fromFederal");
-      const r = g("itemizedRaw");
-      const allowed = g("mnItemizing") ? r.medical + r.charity : 0;
-      return round2(g("agi") + clamp0(f.amtAdjustments) + g("bonusAddition") + g("homeBuyerAddition") - allowed - clamp0(f.taxableStateRefund) - g("subtractions"));
-    },
-  },
-  mnAmt: {                                                                                  // M1 line 11
-    compute: (g) => {
-      const A = P.amt;
-      const s = g("filingStatus");
-      const k = s === "mfj" || s === "qss" ? "mfj" : s === "mfs" ? "mfs" : "other";
-      const amti = clamp0(g("mnAmti"));
-      const exemption = clamp0(A.exemption[k] - 0.25 * clamp0(amti - A.phaseStart[k]));
-      const tentative = A.rate * clamp0(amti - exemption);
-      return dollars(clamp0(tentative - g("taxFullYear")) * g("residencyRatio"));
-    },
-  },
-  mnTentativeMinimum: {
-    compute: (g) => {
-      const A = P.amt;
-      const s = g("filingStatus");
-      const k = s === "mfj" || s === "qss" ? "mfj" : s === "mfs" ? "mfs" : "other";
-      const amti = clamp0(g("mnAmti"));
-      const exemption = clamp0(A.exemption[k] - 0.25 * clamp0(amti - A.phaseStart[k]));
-      return dollars(A.rate * clamp0(amti - exemption) * g("residencyRatio"));
-    },
-  },
-  // Schedule M1MTC: Minnesota AMT paid in earlier years comes back in a year the regular
-  // tax (after the other credits) is above the tentative minimum tax. Liv carries the whole
-  // AMT forward; strictly only the part from timing items (depreciation and the like)
-  // counts, not itemized deductions — the flag says so.
-  mnAmtCreditAllowed: {
-    compute: (g) => {
-      const carry = clamp0(g("amtCreditCarry"));
-      if (!(carry > 0) || g("mnAmt") > 0) return 0;
-      return dollars(Math.min(carry, clamp0(g("tax") - g("nonrefundableCredits") - g("mnTentativeMinimum"))));
-    },
-  },
-  mnAmtCreditOut: { compute: (g) => round2(clamp0(g("amtCreditCarry")) - g("mnAmtCreditAllowed") + g("mnAmt")) },
-  totalTax: { compute: (g) => round2(g("tax") + g("mnAmt") - g("nonrefundableCredits") - g("mnAmtCreditAllowed") + g("homeBuyerExtraTax")) },             // M1 line 17-ish
-  // Part-year residents take the child and working family credit (and the others) by the
-  // M1NR percentage (Minn. Stat. 290.0671); a full-year nonresident gets none of it, nor
-  // the renter's credit (M1CWFC: "full- or part-year resident").
-  refundableCredits: { compute: (g) => (g("residency")?.notResident ? 0 : dollars((g("childAndWorkingFamily").total + g("k12Credit") + g("dependentCareCredit")) * g("residencyRatio") + g("rentersCredit"))) },
-  payments: { compute: (g) => round2(g("mnWithholding") + g("mnEstimatedPayments") + g("refundableCredits")) },
-  refund: { compute: (g) => round2(clamp0(g("payments") - g("totalTax"))) },
-  owed: { compute: (g) => round2(clamp0(g("totalTax") - g("payments"))) },
-
-  notCovered: {
-    compute: (g) => {
-      const status = g("filingStatus");
-      const f = g("fromFederal");
-      const agi = g("agi");
-      const out = Object.entries(g("mnUnsupported") || {}).filter(([, v]) => v).map(([k]) => k);
-      if (g("residencyRatio") < 1) out.push("mnPartYear");
-      if (g("mnAmt") > 0 || g("mnAmtCreditAllowed") > 0) out.push("mnAmtCredit");
-      return out;
-    },
-  },
-};
+export const { dictionary, rentersCredit, homesteadRefund, specialRefund, marriageCredit, credit529Max, minnesotaTax } = minnesotaRules(P, TAX_YEAR);
 
 export const LINES = Object.freeze({ "1": "agi", "6": "subtractions", "4": "deduction", "9": "taxableIncome", "M1CD": "dependentCareCredit", "10": "tax", "11": "mnAmt", "M1C-1": "marriageCredit", "M1C-7": "credit529", "M1REF-4": "rentersCredit", "M1CWFC": "childAndWorkingFamily", "M1ED": "k12Credit", "refund": "refund", "owed": "owed", "M1PR-17": "homesteadRefund", "M1PR-SR": "homesteadSpecialRefund" });

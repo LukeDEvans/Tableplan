@@ -28,7 +28,17 @@ export const P = Object.freeze({
   // §168(k) for property acquired before Jan 20, 2025, by year placed in service.
   bonusOld: { 2018: 1, 2019: 1, 2020: 1, 2021: 1, 2022: 1, 2023: 0.8, 2024: 0.6, 2025: 0.4, 2026: 0.2 },
   auto: { firstBonus: 20300, firstNoBonus: 12300, second: 19800, third: 11900, later: 7160 },
+  // §179 by tax year (2025: OBBBA $2,500,000 / $4,000,000, SUV $31,300 — Form 4562
+  // instructions). Car caps by the year the car was placed in service (Rev. Proc.
+  // 2024-13, 2025-16, 2026-15): a car keeps its own year's caps for life.
+  section179ByYear: { 2025: { limit: 2500000, phaseStart: 4000000, suvCap: 31300 } },
+  autoByYear: {
+    2024: { firstBonus: 20400, firstNoBonus: 12400, second: 19800, third: 11900, later: 7160 },
+    2025: { firstBonus: 20200, firstNoBonus: 12200, second: 19600, third: 11800, later: 7060 },
+  },
 });
+const s179For = (year) => P.section179ByYear[year] || P.section179;
+const autoFor = (year) => P.autoByYear[year] || (year > 2026 || !year ? P.auto : year === 2026 ? P.auto : P.autoByYear[2024]);
 
 // Pub. 946 table A-1 (200% DB, half-year) and the 150% DB half-year tables (A-1 15/20 yr).
 const TABLES = {
@@ -136,7 +146,7 @@ export function schedule(a, { midQuarter = false } = {}) {
   // §179 first, then bonus, then MACRS on what's left.
   let rest = basis;
   if (method === "179") {
-    const cap = cls.suv ? P.section179.suvCap : Infinity;
+    const cap = cls.suv ? s179For(start).suvCap : Infinity;
     const s = Math.min(rest, cap, a.section179 == null || a.section179 === "" ? rest : Math.max(0, Number(a.section179) || 0));
     put(start, "s179", s); rest -= s;
   }
@@ -163,7 +173,7 @@ export function schedule(a, { midQuarter = false } = {}) {
 // smaller of the cost and the cap; after that the 5-year table on what's left, each year
 // capped; past the table, the rest at the later cap until it's all taken.
 function autoSchedule(a, { start, basis, soldYear, pct, method, listedLow }) {
-  const A = P.auto;
+  const A = autoFor(start);
   const out = {};
   const put = (y, e) => { out[y] = { s179: r2(e.s179 || 0), bonus: r2(e.bonus || 0), regular: r2(e.regular || 0), total: r2((e.s179 || 0) + (e.bonus || 0) + (e.regular || 0)) }; };
   const share = pct / 100;
@@ -242,7 +252,7 @@ export function depreciationFor(assets = [], year) {
       sales.push({ id: a.id, name: a.name || cls.label, activity: act, owner: a.owner || "taxpayer", amount, adjusted, gain, ordinary: r2(ordinary), section1231: r2(s1231), unrecaptured1250: r2(unrecaptured1250), rental: act.startsWith("rental:") });
     }
   }
-  const S = P.section179;
+  const S = s179For(year);
   const dollarLimit = Math.max(0, S.limit - Math.max(0, placedCost - S.phaseStart));
   return {
     byActivity, rows, sales,
