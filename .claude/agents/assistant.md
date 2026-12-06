@@ -16,7 +16,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`
+- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`
 - state: `livPrefs`
 
 ## Decisions (Luke — follow, don't reopen)
@@ -87,3 +87,6 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
   `assistant_feedback`'s insert policy enforces it. The owner gets Details on his replies
   (model, tools, cost, time from the gateway's `usage` events) and Admin › Liv traces
   (`assistant_recent_turns`, `assistant_feedback_tally` — no content).
+- **Activity (#33):** Settings › Assistant › Activity merges `assistant_my_changes` (the
+  person's own server changes, Liv's and Duet's, no undo payload) with the app's
+  on-device `aiActionLog`, by day; Undo runs liv-mcp `undo_change`.
