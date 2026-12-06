@@ -21264,6 +21264,24 @@ livSettingsExtras.push(async (host) => {
 });
 // assistant-memory.js pulls in libsodium (~1 MB), so it's loaded on first use —
 // livMemory() is null until loadLivMemory() has run (the chat's first opening).
+// Settings › Assistant › Activity (#33; assistant-activity.js).
+livSettingsExtras.push((host) => {
+  if (!authSession?.access_token || localDevMode) return;
+  import("./assistant-activity.js").then(({ renderActivitySection }) => renderActivitySection(host, {
+    escapeHtml: (v) => escapeHtml(v), infoHeading: (o) => infoHeading(o),
+    localLog: () => (Array.isArray(state.aiActionLog) ? state.aiActionLog : []),
+    loadServer: async () => {
+      const res = await fetch(`${supabaseBaseUrl()}/rest/v1/rpc/assistant_my_changes`, { method: "POST", headers: { ...supabaseHeaders(), "content-type": "application/json" }, body: JSON.stringify({ p_limit: 200 }) });
+      if (!res.ok) throw new Error(`activity ${res.status}`);
+      return res.json();
+    },
+    undo: async (id) => {
+      const out = await callLivMcp("undo_change", { change_id: id });
+      if (!out.isError) { agentServerChanged = true; refreshAfterAssistantChange(); }
+      return !out.isError;
+    },
+  })).catch((e) => console.error("[liv activity]", e));
+});
 let livMemoryInstance = null;
 let createLivMemoryFn = null;
 async function loadLivMemory() {

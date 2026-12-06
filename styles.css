@@ -28410,3 +28410,10 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .liv-trace-who { font-weight: 600; }
 .liv-trace-model { color: var(--muted); }
 .liv-trace-cost { margin-left: auto; font-family: var(--mono, ui-monospace, monospace); }
+
+/* Settings › Assistant › Activity (assistant-activity.js, #33) */
+.liv-activity-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border-subtle, var(--line)); font-size: 0.88rem; }
+.liv-activity-row.is-undone .liv-activity-text { text-decoration: line-through; color: var(--muted); }
+.liv-activity-time { color: var(--muted); min-width: 4.2rem; font-size: 0.8rem; }
+.liv-activity-text { flex: 1 1 auto; }
+.liv-activity-src { color: var(--muted); font-size: 0.75rem; margin-left: 4px; }
