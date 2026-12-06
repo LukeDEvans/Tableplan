@@ -377,7 +377,7 @@ describe("liv-assistant", () => {
   });
   it("rejects empty or oversized conversations", async () => {
     expect((await post({ messages: [] })).res.status).toBe(400);
-    expect((await post({ messages: [user("x".repeat(500_000))] })).res.status).toBe(413);
+    expect((await post({ messages: [user("x".repeat(1_900_000))] })).res.status).toBe(413);
   });
 });
 

@@ -34,7 +34,7 @@ const ALLOWED_ORIGINS = [
   /^http:\/\/127\.0\.0\.1:4174$/,
 ];
 const MAX_MESSAGES = 60;
-const MAX_BODY_CHARS = 400_000;
+const MAX_BODY_CHARS = 1_800_000; // room for four shrunk photos (#25)
 const MODEL_TIMEOUT_MS = 90_000;
 
 const env = (k: string) => ((globalThis as any).Deno?.env.get(k) || "").trim();
