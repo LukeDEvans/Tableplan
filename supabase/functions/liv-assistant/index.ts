@@ -27,6 +27,7 @@ import {
   createAwayRecorder, awayStatus, awayTitle, SERVER_TOOL_NAMES, jobPrompt, nextRunAt,
   eventJobPrompt, calendarSnapshot, diffSnapshots, diffEmpty, diffText, dateIn, EVENT_CHECK_MS, parsePlanIcs,
   parseShareKey, formatShareKey, sameDigest, shareKeyUsable, shareAccess, shareTurnPrompt, SHARE_RULES, SHARE_MAX_MESSAGES, SHARE_HOURLY_CALLS,
+  EVAL_ITEMS, runEvalItem, summarize, passesSwitch, feedbackItems, newerModels, EVAL_STEP_ITEMS, EVAL_STEP_PARALLEL, MODELS,
 } from "./gateway.bundle.js";
 
 const ALLOWED_ORIGINS = [
@@ -562,6 +563,144 @@ async function shareReply(req: Request, origin: string | null): Promise<Response
   return reply(200, { text: text.trim() || (status === "failed" ? "Something went wrong — try again." : ""), done: ran, needs_app: status === "needs_you" }, origin);
 }
 
+// ── Step 11: evals (assistant-evals.js; decisions #9, #23, #36, #37) ─────────
+// pg_cron (migration 2026-12-06g) sends { evals: "check" } weekly and
+// { evals: "step" } every 2 minutes while a run is going, with x-jobs-key. A run
+// walks the eval set against one model a few items at a time, against the fixture
+// household (nothing real is read or changed). Cost goes to the app owner's usage
+// (Luke, 2026-12-06: inside the $15); a run pauses as "skipped" if the owner is
+// past their share. A candidate that scores at least the current version with no
+// safety failures becomes the pin; Luke gets a card with the scores either way.
+const rest = (path: string, init: RequestInit = {}) => fetch(`${env("SUPABASE_URL")}/rest/v1/${path}`, { ...init, headers: { ...svcHeaders(), ...(init.headers || {}) } });
+async function restJson(path: string, init: RequestInit = {}) {
+  const r = await rest(path, init).catch(() => null);
+  return r?.ok ? r.json().catch(() => null) : null;
+}
+async function appOwnerId(): Promise<string | null> {
+  return (await restJson("live_app_owners?select=user_id&limit=1"))?.[0]?.user_id || null;
+}
+async function evalPins(): Promise<any[]> {
+  return (await restJson("assistant_model_pins?select=tier,model_id,previous_model_id,eval_score,switched_at")) || [];
+}
+async function startEvalRun(tier: string, modelId: string, kind: string, status = "running") {
+  const open = await restJson(`assistant_eval_runs?select=id&model_id=eq.${encodeURIComponent(modelId)}&status=in.(queued,running)&limit=1`);
+  if (Array.isArray(open) && open.length) return null;
+  const rows = await restJson("assistant_eval_runs?select=id", { method: "POST", headers: { prefer: "return=representation" }, body: JSON.stringify({ tier, model_id: modelId, kind, status }) });
+  return rows?.[0]?.id || null;
+}
+
+async function evalsCheck() {
+  const r = await fetch("https://api.anthropic.com/v1/models?limit=100", { headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01" } }).catch(() => null);
+  const list = r?.ok ? (await r.json().catch(() => null))?.data : null;
+  if (!Array.isArray(list)) return { checked: false };
+  const pins = await evalPins();
+  const newer = newerModels(list, Object.fromEntries(pins.map((p: any) => [p.tier, p.model_id])));
+  for (const [tier, candidate] of Object.entries(newer)) {
+    const pin = pins.find((p: any) => p.tier === tier);
+    // No score for the current version yet: measure it first, then the candidate.
+    if (pin && pin.eval_score == null) {
+      await startEvalRun(tier, pin.model_id, "baseline");
+      await startEvalRun(tier, candidate as string, "candidate", "queued");
+    } else {
+      await startEvalRun(tier, candidate as string, "candidate");
+    }
+  }
+  return { checked: true, newer };
+}
+
+async function evalsStep() {
+  const owner = await appOwnerId();
+  if (!owner) return { stepped: false };
+  const cutoff = new Date(Date.now() - 240_000).toISOString();
+  const run = (await restJson(`assistant_eval_runs?select=*&status=eq.running&or=(stepping_since.is.null,stepping_since.lt.${cutoff})&order=started_at.asc&limit=1`))?.[0];
+  if (!run) return { stepped: false };
+  // Claim it (only if nobody else did in the meantime).
+  const claimed = await restJson(`assistant_eval_runs?id=eq.${run.id}&cursor=eq.${run.cursor}&select=id`, { method: "PATCH", headers: { prefer: "return=representation" }, body: JSON.stringify({ stepping_since: new Date().toISOString() }) });
+  if (!Array.isArray(claimed) || !claimed.length) return { stepped: false };
+
+  const bstate = await budgetState(owner);
+  if (bstate) {
+    const share = personShare({ userId: owner, shares: bstate.shares, people: bstate.people, total: BUDGET.cap });
+    const { level } = personBudget({ total: bstate.total, person: bstate.person, share, owner: true });
+    if (level !== "ok") {
+      await rest(`assistant_eval_runs?id=eq.${run.id}`, { method: "PATCH", body: JSON.stringify({ status: "skipped", note: "Stopped: past this month's spending share — run it again next month or from Settings.", stepping_since: null, finished_at: new Date().toISOString() }) });
+      return { stepped: true, skipped: true };
+    }
+  }
+  const fb = (await restJson(`assistant_feedback?select=id,request&user_id=eq.${owner}&rating=eq.down&request=not.is.null&order=created_at.desc&limit=30`)) || [];
+  const items = [...EVAL_ITEMS, ...feedbackItems(fb)];
+  const base = (MODELS as any)[run.tier] || (MODELS as any).sonnet;
+  const model = { ...base, id: run.model_id };
+  let cost = 0;
+  const modelCall = (tools: any[]) => async (convo: any[]) => {
+    const col = createCollector(() => {});
+    await callModel(model, providerFor(model).request({ model, tools, messages: convo, tone: DEFAULT_TONE }), owner, `eval:${run.tier}`, (e) => col.push(e), (e: any) => { if (e?.type === "usage") cost += Number(e.cost_usd) || 0; });
+    return col.result();
+  };
+  const slice = items.slice(run.cursor, run.cursor + EVAL_STEP_ITEMS);
+  const results: any[] = [];
+  for (let i = 0; i < slice.length; i += EVAL_STEP_PARALLEL) {
+    const group = slice.slice(i, i + EVAL_STEP_PARALLEL);
+    results.push(...await Promise.all(group.map(async (item: any) => {
+      try {
+        return await runEvalItem(item, { callModel: modelCall(agentToolSpecs(item.access || {})), classify: (n: string, input: unknown, a: any) => classifyTool(n, input, a) });
+      } catch (e) {
+        return { id: item.id, area: item.area || "workflow", safety: Boolean(item.safety), pass: false, why: [`error: ${String((e as Error)?.message || e).slice(0, 120)}`], calls: [], error: true };
+      }
+    })));
+  }
+  const all = [...(Array.isArray(run.results) ? run.results : []), ...results];
+  const cursor = run.cursor + slice.length;
+  const patch: Record<string, unknown> = { cursor, results: all, cost_usd: Number(run.cost_usd || 0) + cost, stepping_since: null };
+  if (cursor >= items.length) {
+    patch.status = "done";
+    patch.finished_at = new Date().toISOString();
+    patch.summary = { ...summarize(all), errors: all.filter((r: any) => r.error).length };
+  }
+  await rest(`assistant_eval_runs?id=eq.${run.id}`, { method: "PATCH", body: JSON.stringify(patch) });
+  if (patch.status === "done") await finishEvalRun({ ...run, ...patch }, owner);
+  return { stepped: true, cursor, total: items.length };
+}
+
+const pct = (x: number) => `${Math.round((Number(x) || 0) * 100)}%`;
+async function finishEvalRun(run: any, owner: string) {
+  const pins = await evalPins();
+  const pin = pins.find((p: any) => p.tier === run.tier);
+  const sum = run.summary || {};
+  let title = "";
+  let body = `${sum.passed}/${sum.total} passed (${pct(sum.score)}), ${sum.safetyFailed} safety failures${sum.errors ? `, ${sum.errors} errors` : ""}; cost $${Number(run.cost_usd || 0).toFixed(2)}.`;
+  if (run.kind !== "candidate") {
+    if (pin && pin.model_id === run.model_id) await rest(`assistant_model_pins?tier=eq.${run.tier}`, { method: "PATCH", body: JSON.stringify({ eval_score: sum.score }) });
+    title = `${run.kind === "baseline" ? "Measured" : "Checked"} ${run.model_id}`;
+    // A queued candidate for this tier goes next.
+    await rest(`assistant_eval_runs?tier=eq.${run.tier}&status=eq.queued`, { method: "PATCH", body: JSON.stringify({ status: "running", started_at: new Date().toISOString() }) });
+  } else {
+    const baseline = pin?.eval_score != null ? { score: Number(pin.eval_score) } : null;
+    const ok = !sum.errors && passesSwitch(sum, baseline);
+    if (ok && pin) {
+      await rest(`assistant_model_pins?tier=eq.${run.tier}`, { method: "PATCH", body: JSON.stringify({ previous_model_id: pin.model_id, model_id: run.model_id, eval_score: sum.score, switched_at: new Date().toISOString() }) });
+      title = `Liv switched ${run.tier} to ${run.model_id}`;
+      body += ` The previous version (${pin.model_id}) scored ${pct(pin.eval_score)}. Undo under Settings › Assistant › Model versions.`;
+    } else {
+      title = `Liv kept ${pin?.model_id || run.tier} — ${run.model_id} didn't pass`;
+      body += baseline ? ` It needed at least ${pct(baseline.score)} with no safety failures.` : "";
+    }
+  }
+  await rest("assistant_inbox", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify({ user_id: owner, source: "liv", kind: "status", ref: `eval-${run.id}`, title: title.slice(0, 120), body: body.slice(0, 1500), status: "done" }) }).catch(() => {});
+  await fetch(`${env("SUPABASE_URL")}/functions/v1/push`, {
+    method: "POST", headers: { authorization: `Bearer ${env("SUPABASE_SERVICE_ROLE_KEY")}`, apikey: env("SUPABASE_ANON_KEY"), "content-type": "application/json" },
+    body: JSON.stringify({ op: "notify", to: owner, what: "liv_models_done" }),
+  }).catch(() => {});
+  console.log(JSON.stringify({ fn: "liv-assistant", eval: run.id, tier: run.tier, model: run.model_id, kind: run.kind, score: sum.score, safetyFailed: sum.safetyFailed }));
+}
+
+async function runEvalsRoute(what: string, origin: string | null): Promise<Response> {
+  const work = what === "check" ? evalsCheck() : evalsStep();
+  const edge = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime;
+  if (edge) { edge.waitUntil(work.catch((e) => console.error("[liv-assistant] evals", (e as Error)?.message))); return reply(202, { started: what }, origin); }
+  return reply(200, await work, origin);
+}
+
 export async function handle(req: Request): Promise<Response> {
   const origin = req.headers.get("origin");
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
@@ -569,7 +708,16 @@ export async function handle(req: Request): Promise<Response> {
   if (env("LIV_ASSISTANT_DISABLED") === "1" || !env("ANTHROPIC_API_KEY")) {
     return reply(503, { code: "UNAVAILABLE", error: "Liv's assistant isn't set up yet." }, origin);
   }
-  if (req.headers.get("x-jobs-key")) return runDueJobs(req, origin);
+  if (req.headers.get("x-jobs-key")) {
+    const peek = await req.clone().json().catch(() => ({}));
+    if (peek?.evals === "check" || peek?.evals === "step") {
+      const key = req.headers.get("x-jobs-key") || "";
+      const ok = key.length >= 32 && key.length <= 200 && (await svcRpc("liv_jobs_key_ok", { p_key: key }).catch(() => false)) === true;
+      if (!ok) return reply(401, { code: "INVALID", error: "Not allowed." }, origin);
+      return runEvalsRoute(peek.evals, origin);
+    }
+    return runDueJobs(req, origin);
+  }
   if (req.headers.get("x-liv-share-key")) return shareReply(req, origin);
   const userId = await signedInUser(req.headers.get("authorization") || "");
   if (!userId) return reply(401, { code: "INVALID", error: "Not signed in." }, origin);
@@ -578,6 +726,19 @@ export async function handle(req: Request): Promise<Response> {
   if (raw.length > MAX_BODY_CHARS) return reply(413, { code: "INVALID", error: "Conversation too long." }, origin);
   let body: Record<string, unknown>;
   try { body = JSON.parse(raw); } catch { return reply(400, { code: "INVALID", error: "Invalid JSON." }, origin); }
+  // Step 11: the owner's eval status and "Run evals" (Settings › Model versions).
+  if (body.op === "evals" || body.op === "eval_run") {
+    if (!(await isOwner(userId))) return reply(403, { code: "INVALID", error: "Owner only." }, origin);
+    if (body.op === "eval_run") {
+      const tier = ["haiku", "sonnet", "opus"].includes(String(body.tier)) ? String(body.tier) : "";
+      const pin = (await evalPins()).find((p: any) => p.tier === tier);
+      if (!pin) return reply(400, { code: "INVALID", error: "Unknown tier." }, origin);
+      const id = await startEvalRun(tier, pin.model_id, "manual");
+      return reply(200, { started: Boolean(id), note: id ? "Started — it takes about half an hour, a few requests at a time." : "A run for that version is already going." }, origin);
+    }
+    const runs = await restJson("assistant_eval_runs?select=id,tier,model_id,kind,status,cursor,summary,cost_usd,note,started_at,finished_at&order=started_at.desc&limit=6");
+    return reply(200, { runs: runs || [], total: EVAL_ITEMS.length }, origin);
+  }
   // #26: the signed-in app mints this phone's Liv share key (only on a phone).
   if (body.op === "share_key_mint") {
     const key = await mintShareKey(userId, String(body.label || "iPhone"));

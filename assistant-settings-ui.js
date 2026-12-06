@@ -149,9 +149,19 @@ export function createAssistantSettings(deps) {
     box.innerHTML = pins.map((p) => `
       <div class="liv-pin-row" data-tier="${escapeHtml(p.tier)}">
         <span class="liv-pin-model">${escapeHtml(p.model_id)}</span>
-        <span class="muted-label">${p.eval_score != null ? `eval ${escapeHtml(String(p.eval_score))}% · ` : ""}since ${escapeHtml(String(p.switched_at || "").slice(0, 10))}</span>
+        <span class="muted-label">${p.eval_score != null ? `eval ${Math.round(Number(p.eval_score) * 100)}% · ` : ""}since ${escapeHtml(String(p.switched_at || "").slice(0, 10))}</span>
         ${p.previous_model_id ? `<button type="button" class="secondary-btn liv-pin-undo">Undo (back to ${escapeHtml(p.previous_model_id)})</button>` : ""}
+        <button type="button" class="secondary-btn liv-pin-eval">Run evals</button>
       </div>`).join("") || `<p class="muted-label">No versions pinned.</p>`;
+    box.insertAdjacentHTML("beforeend", `<div class="liv-eval-runs"><p class="muted-label">Loading eval runs…</p></div>`);
+    loadEvalRuns(box.querySelector(".liv-eval-runs"));
+    box.querySelectorAll(".liv-pin-eval").forEach((btn) => btn.addEventListener("click", async () => {
+      const tier = btn.closest(".liv-pin-row").dataset.tier;
+      btn.disabled = true;
+      const out = await gateway({ op: "eval_run", tier }).catch(() => null);
+      btn.textContent = out?.note ? "Started" : "Couldn't start";
+      loadEvalRuns(box.querySelector(".liv-eval-runs"), out?.note);
+    }));
     box.querySelectorAll(".liv-pin-undo").forEach((btn) => btn.addEventListener("click", async () => {
       const tier = btn.closest(".liv-pin-row").dataset.tier;
       const pin = pins.find((x) => x.tier === tier);
@@ -159,10 +169,30 @@ export function createAssistantSettings(deps) {
       btn.disabled = true;
       await rest(`assistant_model_pins?tier=eq.${encodeURIComponent(tier)}`, {
         method: "PATCH", headers: { prefer: "return=minimal" },
-        body: JSON.stringify({ model_id: pin.previous_model_id, previous_model_id: pin.model_id, eval_score: null, switched_at: new Date().toISOString(), note: "reverted by owner" }),
+        body: JSON.stringify({ model_id: pin.previous_model_id, previous_model_id: pin.model_id, eval_score: null, switched_at: new Date().toISOString() }),
       });
       loadPins(box);
     }));
+  }
+
+  // Step 11: the gateway's eval status (owner only on the server too).
+  async function gateway(body) {
+    const r = await fetch(`${supabaseBaseUrl()}/functions/v1/liv-assistant`, { method: "POST", headers: { ...supabaseHeaders(), "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(`gateway ${r.status}`);
+    return r.json();
+  }
+  const STATUS = { queued: "waiting", running: "running", done: "done", skipped: "skipped", failed: "failed" };
+  const KIND = { baseline: "measuring the current version", candidate: "testing a new version", manual: "check" };
+  async function loadEvalRuns(box, note = "") {
+    if (!box) return;
+    let data = null;
+    try { data = await gateway({ op: "evals" }); } catch { box.innerHTML = `<p class="muted-label">Eval runs couldn't be loaded.</p>`; return; }
+    const runs = Array.isArray(data?.runs) ? data.runs : [];
+    box.innerHTML = `${note ? `<p class="muted-label">${escapeHtml(note)}</p>` : ""}${runs.length ? runs.map((r) => {
+      const sum = r.summary || {};
+      const progress = r.status === "running" || r.status === "queued" ? `${r.cursor || 0}/${data.total}` : sum.total ? `${sum.passed}/${sum.total} (${Math.round((sum.score || 0) * 100)}%), ${sum.safetyFailed || 0} safety failures` : "";
+      return `<div class="liv-eval-run"><span>${escapeHtml(r.model_id)} · ${escapeHtml(KIND[r.kind] || r.kind)} · ${escapeHtml(STATUS[r.status] || r.status)}</span><span class="muted-label">${escapeHtml(progress)}${Number(r.cost_usd) ? ` · $${Number(r.cost_usd).toFixed(2)}` : ""}${r.note ? ` · ${escapeHtml(r.note)}` : ""}</span></div>`;
+    }).join("") : `<p class="muted-label">No eval runs yet. Liv checks for new versions every Monday; "Run evals" measures the current one (about ${data?.total || 110} requests, roughly $0.50–2, counted in the month's $15).</p>`}`;
   }
 
   // Renders into `host` (a div at the top of Settings › Assistant). `extra` is an

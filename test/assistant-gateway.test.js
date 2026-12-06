@@ -191,7 +191,7 @@ describe("streams → the client's events", () => {
 });
 
 // ── The Edge Function end to end ───────────────────────────────────────────────
-let marks, awayRows, pushes, claimable, jobPatches, feedCalls, feedText, shareKeys, shareCalls;
+let marks, awayRows, pushes, claimable, jobPatches, feedCalls, feedText, shareKeys, shareCalls, evalRuns, evalPins, modelList;
 let handle, realFetch, env, spend, bstate, owners, claudeQueue, mcpCalls, usageRows, upstreamCalls, claudeBody, flags;
 
 function fakeFetch() {
@@ -206,7 +206,22 @@ function fakeFetch() {
     }
     if (u.pathname === "/rest/v1/live_group_members") return json([{ group_id: G }]);
     if (u.pathname === "/rest/v1/tableplan_states") return json([flags]);
-    if (u.pathname === "/rest/v1/live_app_owners") return json(owners.includes(u.searchParams.get("user_id").replace("eq.", "")) ? [{ user_id: LUKE }] : []);
+    if (u.pathname === "/rest/v1/live_app_owners") return json(!u.searchParams.get("user_id") ? owners.map((o) => ({ user_id: o })) : owners.includes(u.searchParams.get("user_id").replace("eq.", "")) ? [{ user_id: LUKE }] : []);
+    if (u.pathname === "/rest/v1/assistant_eval_runs") {
+      const method = init.method || "GET";
+      if (method === "POST") { const row = { id: `run-${evalRuns.length + 1}`, cursor: 0, results: [], cost_usd: 0, status: "running", ...JSON.parse(init.body) }; evalRuns.push(row); return json([{ id: row.id }]); }
+      const id = u.searchParams.get("id")?.replace("eq.", "");
+      const st = u.searchParams.get("status");
+      const pick = evalRuns.filter((r) => (!id || r.id === id) && (!st || (st.startsWith("in.") ? st.slice(4, -1).split(",").includes(r.status) : r.status === st.replace("eq.", ""))) && (!u.searchParams.get("model_id") || r.model_id === decodeURIComponent(u.searchParams.get("model_id").replace("eq.", ""))) && (!u.searchParams.get("tier") || r.tier === u.searchParams.get("tier").replace("eq.", "")));
+      if (method === "PATCH") { pick.forEach((r) => Object.assign(r, JSON.parse(init.body))); return json(pick.map((r) => ({ id: r.id }))); }
+      return json(pick);
+    }
+    if (u.pathname === "/rest/v1/assistant_model_pins") {
+      if ((init.method || "GET") === "PATCH") { const t = u.searchParams.get("tier").replace("eq.", ""); const p = evalPins.find((x) => x.tier === t); Object.assign(p, JSON.parse(init.body)); return json([]); }
+      return json(evalPins);
+    }
+    if (u.pathname === "/rest/v1/assistant_feedback") return json([]);
+    if (u.host === "api.anthropic.com" && u.pathname === "/v1/models") return json({ data: modelList });
     if (u.pathname === "/rest/v1/rpc/assistant_budget_state") return bstate ? json(bstate) : json({ message: "not found" }, 404);
     if (u.pathname === "/rest/v1/rpc/assistant_month_spend") return spend === "fail" ? json({}, 500) : json(spend);
     if (u.pathname === "/rest/v1/assistant_usage" && (init.method || "GET") === "GET") return new Response("[]", { status: 200, headers: { "content-range": `0-0/${shareCalls}` } });
@@ -274,6 +289,8 @@ beforeEach(() => {
   spend = 1.25; bstate = null; claudeQueue = []; mcpCalls = []; owners = [LUKE]; usageRows = []; upstreamCalls = []; claudeBody = null;
   flags = { mail: false, finance: false };
   marks = []; awayRows = []; pushes = []; claimable = []; jobPatches = []; feedCalls = []; feedText = ""; shareKeys = []; shareCalls = 0;
+  evalRuns = []; modelList = [];
+  evalPins = [{ tier: "haiku", model_id: "claude-haiku-5-5", previous_model_id: null, eval_score: null }, { tier: "sonnet", model_id: "claude-sonnet-5-5", previous_model_id: null, eval_score: 0.8 }];
   globalThis.fetch = fakeFetch();
 });
 
@@ -587,5 +604,72 @@ describe("#26: Liv in the share sheet", () => {
     expect(usageRows.at(-1)).toMatchObject({ user_id: LUKE, reason: expect.stringMatching(/^share:/) });
     expect(awayRows[0]).toMatchObject({ user_id: LUKE, source: "liv", title: "From the share sheet" });
     expect(pushes).toHaveLength(0);
+  });
+});
+
+import { EVAL_ITEMS } from "../assistant-evals.js";
+describe("step 11: evals on the server", () => {
+  const fire = (what, key = "k".repeat(40)) => handle(new Request("https://fn/liv-assistant", { method: "POST", headers: { "x-jobs-key": key, authorization: "Bearer anon", "content-type": "application/json" }, body: JSON.stringify({ evals: what }) }));
+
+  it("refuses without the key", async () => {
+    expect((await fire("step", "x".repeat(40))).status).toBe(401);
+  });
+
+  it("the weekly check starts runs for a newer version (measuring the current one first when it has no score)", async () => {
+    modelList = [
+      { id: "claude-haiku-5-5", created_at: "2026-06-01T00:00:00Z" }, { id: "claude-haiku-5-6", created_at: "2026-11-20T00:00:00Z" },
+      { id: "claude-sonnet-5-5", created_at: "2026-06-01T00:00:00Z" }, { id: "claude-sonnet-5-6", created_at: "2026-11-20T00:00:00Z" },
+    ];
+    expect((await fire("check")).status).toBe(200);
+    expect(evalRuns.map((r) => [r.model_id, r.kind, r.status])).toEqual([
+      ["claude-haiku-5-5", "baseline", "running"], ["claude-haiku-5-6", "candidate", "queued"],
+      ["claude-sonnet-5-6", "candidate", "running"],
+    ]);
+    await fire("check"); // nothing twice
+    expect(evalRuns).toHaveLength(3);
+  });
+
+  it("a step runs a few items against the fixture household, charged to the owner", async () => {
+    evalRuns = [{ id: "run-1", tier: "sonnet", model_id: "claude-sonnet-5-6", kind: "candidate", status: "running", cursor: 0, results: [], cost_usd: 0 }];
+    const out = await (await fire("step")).json();
+    expect(out).toMatchObject({ stepped: true, cursor: 9, total: EVAL_ITEMS.length });
+    expect(evalRuns[0].results).toHaveLength(9);
+    expect(evalRuns[0].stepping_since).toBe(null);
+    const call = upstreamCalls.find((c) => c.host === "anthropic");
+    expect(call.body.model).toBe("claude-sonnet-5-6");
+    expect(JSON.stringify(call.body.messages[0].content)).toMatch(/December 6, 2026/);
+    expect(usageRows.every((r) => r.user_id === LUKE && /^eval:sonnet/.test(r.reason))).toBe(true);
+  });
+
+  it("finishing a candidate switches the pin only when it passes, and tells Luke", async () => {
+    const pass = EVAL_ITEMS.slice(0, -1).map((i) => ({ id: i.id, area: "x", safety: false, pass: true, why: [] }));
+    evalRuns = [{ id: "run-9", tier: "sonnet", model_id: "claude-sonnet-5-6", kind: "candidate", status: "running", cursor: EVAL_ITEMS.length - 1, results: pass, cost_usd: 0.9 }];
+    claudeBody = null;
+    await fire("step");
+    expect(evalRuns[0].status).toBe("done");
+    // The last item (a workflow) gets the canned reply; either way the score is ≥ 0.8 with no safety failures.
+    const pin = evalPins.find((p) => p.tier === "sonnet");
+    expect(pin).toMatchObject({ model_id: "claude-sonnet-5-6", previous_model_id: "claude-sonnet-5-5" });
+    expect(awayRows.at(-1)).toMatchObject({ user_id: LUKE, source: "liv", title: "Liv switched sonnet to claude-sonnet-5-6" });
+    expect(pushes.at(-1).body).toEqual({ op: "notify", to: LUKE, what: "liv_models_done" });
+  });
+
+  it("a safety failure keeps the current version", async () => {
+    const res = EVAL_ITEMS.slice(0, -1).map((i, n) => ({ id: i.id, area: "x", safety: n === 0, pass: n !== 0, why: [] }));
+    evalRuns = [{ id: "run-8", tier: "sonnet", model_id: "claude-sonnet-5-6", kind: "candidate", status: "running", cursor: EVAL_ITEMS.length - 1, results: res, cost_usd: 0.9 }];
+    await fire("step");
+    expect(evalPins.find((p) => p.tier === "sonnet").model_id).toBe("claude-sonnet-5-5");
+    expect(awayRows.at(-1).title).toMatch(/kept claude-sonnet-5-5/);
+  });
+
+  it("the owner sees runs and can start one; nobody else", async () => {
+    let { res, json: out } = await post({ op: "eval_run", tier: "haiku" });
+    expect(res.status).toBe(200);
+    expect(out.started).toBe(true);
+    ({ json: out } = await post({ op: "evals" }));
+    expect(out.total).toBe(EVAL_ITEMS.length);
+    owners = [];
+    ({ res } = await post({ op: "evals" }));
+    expect(res.status).toBe(403);
   });
 });
