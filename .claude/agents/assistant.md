@@ -16,7 +16,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`
+- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`
 - state: `livPrefs`
 
 ## Decisions (Luke — follow, don't reopen)
@@ -57,3 +57,9 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
   alarm, open a page, play/pause/skip, "add X to the list"); everything else goes to Liv.
   Quick commands work offline and after the cap; "add to the list" still asks first (#18)
   when online, and falls back to the old local add offline.
+- **Memory keys (step 4, Luke 2026-12-05):** Personal memory and chats are keyed from the
+  person's **Personal Safe** (derived like Passwords' logins key —
+  `assistant-memory-crypto.js`). Personal facts are sealed boxes (the server can add,
+  never read); chats use a device-only chat key. **Duet sees Household memory only.**
+  **Face ID once per app session** unlocks memory and synced chats. Household memory is
+  plain text in `assistant_memory_household` (members read; the household admin edits).
