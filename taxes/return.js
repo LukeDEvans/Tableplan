@@ -99,6 +99,7 @@ export function splitInputs(h, who, allocation = {}) {
     if (part != null && h.carryovers?.[k]) out.carryovers[k] = round2(h.carryovers[k] * part);
   }
   // §1231 losses from earlier years go with the business or farm property too.
+  for (const k of ["foreignTaxYears", "adoptionYears"]) if ((h.carryovers?.[k] || []).length) out.carryovers[k] = h.carryovers[k].map((x) => ({ ...x, amount: round2(x.amount * share("carryovers")) }));
   if ((h.carryovers?.section1231Losses || []).length) {
     const part = workPart ?? share("carryovers");
     out.carryovers.section1231Losses = h.carryovers.section1231Losses.map((x) => ({ ...x, amount: round2(x.amount * part) }));
