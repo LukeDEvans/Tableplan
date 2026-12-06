@@ -45,6 +45,7 @@ export const COVERED_BY_SERVER = Object.freeze({
   log_meal: "log_meal", log_checklist_entry: "log_checklist_entry", log_workout: "log_workout", add_workout: "add_workout",
   add_piano_song: "add_piano_song", add_travel_idea: "add_travel_idea", add_trip_itinerary_day: "add_trip_itinerary_day",
   add_trip_expense: "add_trip_expense", generate_packing_list: "generate_packing_list",
+  get_weather: "get_weather", web_search: "web_search", read_web_page: "read_web_page",
 });
 
 const serverList = [...MCP_READ_TOOLS, ...MCP_WRITE_TOOLS].filter((t) => !NOT_FOR_LIV.has(t.name));

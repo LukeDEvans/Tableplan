@@ -59,7 +59,11 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
   never in the share sheet; email text is never stored. Messages can't move — plaintext
   lives only on devices (MESSAGING_DESIGN.md). Device-only for good: `change_setting`,
   `open_page`, `playback`, `set_timer`, `set_alarm`, `remember`, `forget` (Personal memory
-  is sealed to the person's key).
+  is sealed to the person's key). Server reads live in liv-mcp `server-reads.js`:
+  `web_search` / `read_web_page` (Liv only — through liv-web as the same person; a job
+  passes the service key + `x-liv-user`, which liv-web accepts), `get_weather` (the
+  Weather page's NWS proxy; the saved place, a named town, or the Home town), and
+  `news_headlines` (the person's own `news_articles`, fenced).
 - **Contacts:** `find_contact` is a Liv-only liv-mcp tool (`LIV_ONLY_TOOLS`, signed-in
   route sets `ctx.liv`) — a connector key (Duet) never sees contacts.
 

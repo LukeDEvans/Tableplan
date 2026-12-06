@@ -86,8 +86,34 @@ type Mutate = (state: Record<string, unknown>) => { changed?: boolean } | Promis
 const enc = encodeURIComponent;
 
 // The one database surface tools.js / write-tools.js see.
-function makeDb(s: ReturnType<typeof svc>, who: { keyId: string; userId: string }) {
+// Where the weather proxy lives (the Weather page's own; no key, no database).
+const SITE_URL = () => env("LIV_SITE_URL") || "https://effervescent-malabi-e0af55.netlify.app";
+
+function makeDb(s: ReturnType<typeof svc>, who: { keyId: string; userId: string; auth?: { token: string; jobUser?: string } }) {
   return {
+    // liv-web as the same person (its hourly cap and usage log apply): their own
+    // sign-in, or — for a standing job — the service key with x-liv-user.
+    async web(payload: Record<string, unknown>) {
+      if (!who.auth?.token) throw new Error("no sign-in");
+      const res = await fetch(`${env("SUPABASE_URL")}/functions/v1/liv-web`, {
+        method: "POST",
+        headers: { "content-type": "application/json", apikey: env("SUPABASE_ANON_KEY")!, authorization: `Bearer ${who.auth.token}`, ...(who.auth.jobUser ? { "x-liv-user": who.auth.jobUser } : {}) },
+        body: JSON.stringify(payload),
+      });
+      return res.json().catch(() => ({ error: `error ${res.status}` }));
+    },
+    async weather(params: Record<string, unknown>) {
+      const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
+      const res = await fetch(`${SITE_URL()}/.netlify/functions/weather?${q}`, { signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw new Error(`weather ${res.status}`);
+      return res.json();
+    },
+    // The person's own News page rows (never anyone else's).
+    news({ userId, query, section, unread, limit }: { userId: string; query: string; section: string; unread: boolean; limit: number }) {
+      const like = (v: string) => enc(`*${v.replace(/[*,()]/g, " ")}*`);
+      const f = [query ? `&title=ilike.${like(query)}` : "", section ? `&section=ilike.${like(section)}` : "", unread ? "&read_at=is.null" : ""].join("");
+      return s.get(`news_articles?user_id=eq.${enc(userId)}&hidden_at=is.null${f}&select=title,paper,section,url,published_at,read_at&order=published_at.desc.nullslast&limit=${Math.min(25, Math.max(1, limit))}`);
+    },
     // Read-change-write one section row, the way a phone saves (app.js section
     // writes): only if updated_at still matches what was read, retried; the new
     // stateUpdatedAt makes this copy the newer one in the app's merge.
@@ -293,7 +319,8 @@ async function handleSignedIn(req: Request, token: string, origin: string | null
   try { ctx = await contextFor(s, user.id, ["read", "write"]); } catch { return json(502, { error: "Couldn't load the account." }, h); }
   if (!ctx) return json(403, { error: "Not in a household." }, h);
   ctx = { ...ctx, liv: true }; // Liv in the app: gets the Liv-only tools (contacts)
-  const out = await handleRpc(msg, { db: makeDb(s, { keyId, userId: user.id }), ctx, now: new Date() });
+  const auth = jobUser && token === service ? { token, jobUser } : { token };
+  const out = await handleRpc(msg, { db: makeDb(s, { keyId, userId: user.id, auth }), ctx, now: new Date() });
   return json(out.status, out.body, h);
 }
 

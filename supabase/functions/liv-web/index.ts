@@ -122,7 +122,14 @@ export async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
   if (req.method !== "POST") return reply(405, { error: "Method not allowed." }, origin);
   if (env("LIV_WEB_DISABLED") === "1") return reply(503, { code: "OFF", error: "Liv's web access is switched off." }, origin);
-  const userId = await signedInUser(req.headers.get("authorization") || "");
+  // A standing job runs as its owner (liv-mcp passes the service key and x-liv-user);
+  // the same caps and usage log apply to them.
+  const authz = req.headers.get("authorization") || "";
+  const jobUser = req.headers.get("x-liv-user") || "";
+  const service = env("SUPABASE_SERVICE_ROLE_KEY");
+  const userId = service && authz === `Bearer ${service}` && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobUser)
+    ? jobUser
+    : await signedInUser(authz);
   if (!userId) return reply(401, { error: "Not signed in." }, origin);
 
   let body: Record<string, unknown>;
