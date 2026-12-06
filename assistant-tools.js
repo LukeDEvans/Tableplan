@@ -18,6 +18,7 @@
 // the ASSISTANT_CHAT_MODEL env var. The model gateway (assistant-gateway.js)
 // picks its own per request.
 import { CHANGE_SETTING_TOOL } from "./assistant-settings-tool.js";
+import { DEVICE_TOOLS } from "./assistant-device-tools.js";
 
 export const ASSISTANT_CHAT_MODEL = "claude-sonnet-5-5";
 
@@ -590,6 +591,8 @@ const TOOL_META = {
   // Writes to the improvement log (a server table), never to the person's data —
   // nothing to undo, so it's neither "read" nor "write" (AI_ASSISTANT_DESIGN.md).
   log_improvement: { access: "log" },
+  // App control (decision 6) — acts on the device, changes no data.
+  open_page: { access: "control" }, playback: { access: "control" }, set_timer: { access: "control" }, set_alarm: { access: "control" },
   // Removals — confirmation-first
   delete_task: { risk: "destructive" },
   delete_event: { risk: "destructive" },
@@ -598,8 +601,10 @@ const TOOL_META = {
 
 // Decision #34: Liv changes the person's own settings (assistant-settings-tool.js).
 const SETTINGS_TOOLS = [CHANGE_SETTING_TOOL];
+// Decision 6: Liv controls the app — pages, playback, timers, alarms (assistant-device-tools.js).
+const APP_CONTROL_TOOLS = DEVICE_TOOLS;
 
-export const ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS, ...SETTINGS_TOOLS].map((t) => Object.freeze({
+export const ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS, ...SETTINGS_TOOLS, ...APP_CONTROL_TOOLS].map((t) => Object.freeze({
   access: "write",
   risk: "normal",
   gate: null,

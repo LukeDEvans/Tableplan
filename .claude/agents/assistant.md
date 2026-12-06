@@ -16,7 +16,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`
+- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`
 - state: `livPrefs`
 
 ## Decisions (Luke — follow, don't reopen)
@@ -51,3 +51,9 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 - **Contacts:** `find_contact` is a Liv-only liv-mcp tool (`LIV_ONLY_TOOLS`, signed-in
   route sets `ctx.liv`) — a connector key (Duet) never sees contacts.
 
+- **App control (decision 6) and quick commands (#35):** `assistant-device-tools.js` —
+  device tools `open_page`, `playback`, `set_timer` (Clock list + AlarmKit), `set_alarm`
+  (iPhone only), access "control". `parseQuickCommand` handles only exact shapes (timer,
+  alarm, open a page, play/pause/skip, "add X to the list"); everything else goes to Liv.
+  Quick commands work offline and after the cap; "add to the list" still asks first (#18)
+  when online, and falls back to the old local add offline.

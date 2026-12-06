@@ -438,6 +438,60 @@ var CHANGE_SETTING_TOOL = Object.freeze({
   }
 });
 
+// assistant-device-tools.js
+var PAGES = Object.freeze({
+  home: "Home",
+  calendar: "Calendar",
+  tasks: "Tasks",
+  meal_plan: "Meal Plan",
+  recipes: "Recipes",
+  shop: "Shop",
+  finance: "Finance",
+  news: "News",
+  scores: "Scores",
+  weather: "Weather",
+  watch: "Watch",
+  listen: "Listen",
+  explore: "Explore",
+  document: "Document",
+  photos: "Photos",
+  mail: "Mail",
+  contacts: "Contacts",
+  exercise: "Exercise",
+  leisure: "Leisure"
+});
+var PLAYBACK_ACTIONS = Object.freeze(["play", "pause", "toggle", "skip_forward", "skip_back"]);
+var DEVICE_TOOLS = Object.freeze([
+  {
+    name: "open_page",
+    description: 'Open a page of the app for the person ("open my receipts" \u2192 finance). Closes the chat so they can see it.',
+    input_schema: { type: "object", properties: { page: { type: "string", enum: Object.keys(PAGES) } }, required: ["page"] }
+  },
+  {
+    name: "playback",
+    description: "Control what's playing in Listen (podcast, audiobook, article read aloud, radio): play, pause, toggle, skip_forward (30 s) or skip_back (15 s).",
+    input_schema: { type: "object", properties: { action: { type: "string", enum: [...PLAYBACK_ACTIONS] } }, required: ["action"] }
+  },
+  {
+    name: "set_timer",
+    description: "Start a timer on the phone (it rings even when the phone is locked, on the iPhone).",
+    input_schema: { type: "object", properties: {
+      minutes: { type: "number", minimum: 0, maximum: 1440 },
+      seconds: { type: "number", minimum: 0, maximum: 3600 },
+      label: { type: "string", description: 'e.g. "Pasta".' }
+    }, required: [] }
+  },
+  {
+    name: "set_alarm",
+    description: "Set an alarm on the phone for a time (24-hour HH:MM), optionally repeating on weekdays (0 = Sunday \u2026 6 = Saturday).",
+    input_schema: { type: "object", properties: {
+      time: { type: "string", pattern: "^([01]?\\d|2[0-3]):[0-5]\\d$" },
+      label: { type: "string" },
+      weekdays: { type: "array", items: { type: "integer", minimum: 0, maximum: 6 } }
+    }, required: ["time"] }
+  }
+]);
+
 // assistant-tools.js
 var BASE_TOOLS = [
   {
@@ -1005,13 +1059,19 @@ var TOOL_META = {
   // Writes to the improvement log (a server table), never to the person's data —
   // nothing to undo, so it's neither "read" nor "write" (AI_ASSISTANT_DESIGN.md).
   log_improvement: { access: "log" },
+  // App control (decision 6) — acts on the device, changes no data.
+  open_page: { access: "control" },
+  playback: { access: "control" },
+  set_timer: { access: "control" },
+  set_alarm: { access: "control" },
   // Removals — confirmation-first
   delete_task: { risk: "destructive" },
   delete_event: { risk: "destructive" },
   remove_from_list: { risk: "destructive" }
 };
 var SETTINGS_TOOLS = [CHANGE_SETTING_TOOL];
-var ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS, ...SETTINGS_TOOLS].map((t) => Object.freeze({
+var APP_CONTROL_TOOLS = DEVICE_TOOLS;
+var ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS, ...SETTINGS_TOOLS, ...APP_CONTROL_TOOLS].map((t) => Object.freeze({
   access: "write",
   risk: "normal",
   gate: null,
