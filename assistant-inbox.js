@@ -14,7 +14,7 @@ export const STATUS_WORDS = Object.freeze({ working: "Working on it", needs_you:
 const SOURCE_WORDS = { duet: "Duet", liv: "Liv", household: "Household" };
 
 export function inboxQuery() {
-  return `assistant_inbox?read_at=is.null&sealed=is.null&select=id,source,kind,ref,title,status,body,updated_at&order=updated_at.asc&limit=${INBOX_LIMIT}`;
+  return `assistant_inbox?read_at=is.null&sealed=is.null&select=id,source,kind,ref,title,status,body,answers,answered_at,updated_at&order=updated_at.asc&limit=${INBOX_LIMIT}`;
 }
 
 // One line for the card header, e.g. "Duet · Needs you".
@@ -22,8 +22,24 @@ export function cardHeading(row) {
   return `${SOURCE_WORDS[row?.source] || "Update"} · ${STATUS_WORDS[row?.status] || "Update"}`;
 }
 
+// #31: a household question waiting for this person's answer.
+export function isOpenQuestion(row) {
+  return row?.kind === "question" && !row?.answered_at;
+}
+export function questionAnswers(row) {
+  const list = Array.isArray(row?.answers) ? row.answers.map((a) => String(a).trim()).filter(Boolean).slice(0, 4) : [];
+  return list.length >= 2 ? list : ["Yes", "No"];
+}
+// The answer card on the asker's side (posted by liv-mcp with ref "ans-<question id>").
+export function isHouseholdAnswer(row) {
+  return row?.source === "household" && row?.kind === "status" && /^ans-/.test(String(row?.ref || ""));
+}
+
 // What Liv is told, as a user-side note (the same pattern as "(Luke undid …)").
 export function cardNote(row) {
+  if (row?.kind === "question") {
+    return `(Household question for you — ${String(row.title || "").trim()} Quick answers: ${questionAnswers(row).join(" / ")}. To answer it for them use answer_household_question with question_id ${row.id}.)`;
+  }
   const body = String(row?.body || "").trim();
   return `(${SOURCE_WORDS[row?.source] || "Update"} update — ${String(row?.title || "").trim()}: ${STATUS_WORDS[row?.status] || row?.status || ""}${body ? `. ${body.slice(0, 1500)}` : ""})`;
 }

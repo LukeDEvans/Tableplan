@@ -13,6 +13,8 @@
 //   test       {} — "Test from Liv" to each of my iPhones. At most one every 20 s.
 //   notify     { what: "liv_done" | "liv_needs_you" | "liv_failed" } — Liv finished while
 //              the app was away (#29); fixed words to each of my iPhones.
+//              With the service key instead of a sign-in: { to, what: "household_question" |
+//              "household_answer", from } — liv-mcp telling another household member (#31).
 //   ring       { delaySecs ≤ 15, video } — a VoIP ring to each of my iPhones, this one
 //              included (Settings › Beta › Call Test: tap, lock the phone, it rings).
 //              Same 20 s limit. The Mac app never registers for calls.
@@ -32,6 +34,14 @@ const NOTIFY_WORDS: Record<string, { title: string; body: string }> = {
   liv_needs_you: { title: "Liv", body: "Liv needs your OK to finish." },
   liv_failed: { title: "Liv", body: "Liv couldn't finish that — open the chat to see why." },
 };
+// The words for a notify: fixed, apart from a household member's display name
+// (letters, spaces, - and ' only, 40 at most).
+function notifyWords(what: string, from: string) {
+  const name = from.normalize("NFC").replace(/[^\p{L}\p{M} '\-]/gu, "").trim().slice(0, 40) || "Someone";
+  if (what === "household_question") return { title: "Liv", body: `${name} asked you something.` };
+  if (what === "household_answer") return { title: "Liv", body: `${name} answered your question.` };
+  return NOTIFY_WORDS[what] || null;
+}
 
 const ALLOWED_ORIGINS = [
   /^https:\/\/effervescent-malabi-e0af55\.netlify\.app$/,
@@ -129,7 +139,17 @@ Deno.serve(async (req) => {
   const op = typeof body?.op === "string" ? body.op : "";
 
   try {
-    const userId = await whoIs(req.headers.get("authorization") || "");
+    // Service to service (liv-mcp, household questions #31): notify another person.
+    const auth = req.headers.get("authorization") || "";
+    if (op === "notify" && SERVICE() && auth === `Bearer ${SERVICE()}`) {
+      const to = String(body.to || "");
+      const words = notifyWords(String(body.what || ""), String(body.from || ""));
+      if (!UUID_RE.test(to) || !words) return reply(400, { error: "notify" }, origin);
+      const targets: Row[] = await rest(`live_push_subscriptions?select=id,device_id,platform,env,subscription&user_id=eq.${to}&platform=eq.apns`);
+      if (!targets.length) return reply(200, { sent: 0, results: [] }, origin);
+      return reply(200, await sendTo(targets, "alert", alertPayload(words.title, words.body, "#liv")), origin);
+    }
+    const userId = await whoIs(auth);
     if (!userId) return reply(401, { error: "sign in" }, origin);
 
     if (op === "register") {
@@ -173,7 +193,7 @@ Deno.serve(async (req) => {
     // only — the caller picks which, never the text — so nothing private reaches the
     // lock screen. Called by liv-assistant with the person's own sign-in.
     if (op === "notify") {
-      const words = NOTIFY_WORDS[String(body.what || "")];
+      const words = String(body.what || "").startsWith("liv_") ? notifyWords(String(body.what || ""), "") : null;
       if (!words) return reply(400, { error: "what" }, origin);
       const targets: Row[] = await rest(`live_push_subscriptions?select=id,device_id,platform,env,subscription&user_id=eq.${userId}&platform=eq.apns`);
       if (!targets.length) return reply(200, { sent: 0, results: [] }, origin);

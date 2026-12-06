@@ -145,7 +145,7 @@ import { createAssistantConnectorsPanel } from './assistant-connectors-ui.js';
 import { createAssistantSettings, livPrefs } from './assistant-settings-ui.js';
 import { mergeToolResults } from './assistant-agent-loop.js';
 import { resolveSettingChange } from './assistant-settings-tool.js';
-import { inboxQuery, cardHeading, cardNote } from './assistant-inbox.js';
+import { inboxQuery, cardHeading, cardNote, isOpenQuestion, questionAnswers, isHouseholdAnswer } from './assistant-inbox.js';
 import { eventsToSse, awayExpected } from './assistant-away.js';
 import { PAGES, parseQuickCommand } from './assistant-device-tools.js';
 import { recallBlock } from './assistant-memory-tools.js';
@@ -4426,6 +4426,7 @@ function setupDiagnostics() {
   window.__liveQA = {
     // Liv's chat, step 6a (scripts/qa-*.mjs): a finished reply with cards and feedback,
     // and an Approve / Edit card. Local dev only.
+    householdQuestionForQa: (row) => { if (!localDevMode) return null; openAiPanel(false, { focus: false }); renderHouseholdQuestion(row); return true; },
     livAwayForQa: async (events, status) => { if (!localDevMode) return null; openAiPanel(false, { focus: false }); await replayLivAway(events, status); return JSON.stringify(chatMessages.slice(-3).map((m) => [m.role, typeof m.content === "string" ? m.content : m.content.map((b) => b.type)])); },
     livReplyForQa: (text) => { if (!localDevMode) return null; openAiPanel(); const el = appendChatBubble("assistant", text); decorateLivReply(el, text, { model: "qa", tier: "haiku", reason: "auto", tools: ["search"], cost: 0.0012, input: 900, output: 60, ms: 1400, rounds: 1 }); return el?.innerText || ""; },
     livConfirmForQa: (message, input) => { if (!localDevMode) return null; openAiPanel(); return confirmAssistantAction(message, input); },
@@ -46136,6 +46137,7 @@ async function showAssistantInbox() {
   const rows = await res.json();
   if (!Array.isArray(rows) || !rows.length) return;
   for (const row of rows) {
+    if (isOpenQuestion(row)) { renderHouseholdQuestion(row); continue; }
     const el = appendChatBubble("tool", "");
     if (!el) continue;
     el.classList.add("ai-inbox-card", `is-${row.status || "update"}`);
@@ -46151,15 +46153,82 @@ async function showAssistantInbox() {
       body.innerHTML = renderMarkdown(String(row.body));
       el.append(body);
     }
+    if (isHouseholdAnswer(row)) {
+      // #31: Liv acts on the answer when the person says so (subject to #18).
+      const go = document.createElement("button");
+      go.type = "button";
+      go.className = "ai-inbox-answer";
+      go.textContent = "Carry on";
+      go.addEventListener("click", () => { go.disabled = true; sendChatMessage(`${row.title} — "${row.body || ""}". Carry on with what we were doing.`); }, { once: true });
+      el.append(go);
+    }
     chatMessages.push({ role: "user", content: cardNote(row) });
   }
   saveChatHistory();
-  const ids = rows.map((r) => r.id).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  // Open questions stay unread until they're answered.
+  const ids = rows.filter((r) => !isOpenQuestion(r)).map((r) => r.id).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   if (ids.length) {
     fetch(`${supabaseBaseUrl()}/rest/v1/assistant_inbox?id=in.(${ids.join(",")})`, {
       method: "PATCH", headers: { ...supabaseHeaders(), "content-type": "application/json", Prefer: "return=minimal" },
       body: JSON.stringify({ read_at: new Date().toISOString() }),
     }).catch(() => {});
+  }
+}
+
+// #31: a household question card — quick answers, or a typed reply. Shown each time
+// the chat opens until answered; Liv is told about it once per app session.
+const householdQuestionsNoted = new Set();
+function renderHouseholdQuestion(row) {
+  const el = appendChatBubble("tool", "");
+  if (!el) return;
+  el.classList.add("ai-inbox-card", "is-needs_you", "ai-household-question");
+  const head = document.createElement("strong");
+  head.textContent = "Household · Question for you";
+  const title = document.createElement("div");
+  title.className = "ai-inbox-title";
+  title.textContent = row.title || "";
+  el.append(head, title);
+  if (row.body) {
+    const body = document.createElement("div");
+    body.className = "ai-inbox-body";
+    body.textContent = row.body;
+    el.append(body);
+  }
+  const actions = document.createElement("div");
+  actions.className = "ai-inbox-actions";
+  const answer = async (text) => {
+    const clean = String(text || "").trim();
+    if (!clean) return;
+    actions.querySelectorAll("button, input").forEach((b) => { b.disabled = true; });
+    const out = await callLivMcp("answer_household_question", { question_id: row.id, answer: clean });
+    actions.remove();
+    const done = document.createElement("div");
+    done.className = "ai-inbox-body";
+    done.textContent = out.isError ? out.text : `You answered: ${clean}`;
+    el.append(done);
+    if (!out.isError) chatMessages.push({ role: "user", content: `(I answered the household question "${row.title}": ${clean})` });
+    saveChatHistory();
+  };
+  for (const a of questionAnswers(row)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ai-inbox-answer";
+    b.textContent = a;
+    b.addEventListener("click", () => answer(a));
+    actions.append(b);
+  }
+  const reply = document.createElement("input");
+  reply.type = "text";
+  reply.className = "ai-inbox-reply";
+  reply.placeholder = "Or reply…";
+  reply.maxLength = 500;
+  reply.setAttribute("data-no-clear", "");
+  reply.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); answer(reply.value); } });
+  actions.append(reply);
+  el.append(actions);
+  if (!householdQuestionsNoted.has(row.id)) {
+    householdQuestionsNoted.add(row.id);
+    chatMessages.push({ role: "user", content: cardNote(row) });
   }
 }
 
@@ -47120,6 +47189,8 @@ function describeAssistantRead(name, input) {
     case "get_calendar_range": return `Checked calendar ${input.start_date}${input.end_date && input.end_date !== input.start_date ? ` → ${input.end_date}` : ""}`;
     case "list_tasks": return "Checked tasks";
     case "find_contact": return `Looked up contact "${input.query}"`;
+    case "ask_household": return `Asked ${input.to || "the household"} a question`;
+    case "answer_household_question": return `Answered: ${input.answer || ""}`;
     case "search": return `Searched Liv for "${input.query}"`;
     case "get_weather": return "Checked the weather";
     case "query_transactions": return "Looked at transactions";
@@ -47882,6 +47953,13 @@ async function executeChatTool(name, input) {
           ...hits.map((r) => `  - [${r.type}] ${r.title}${[r.detail, r.date, viewLabel(r.view) || r.view].filter(Boolean).length ? ` · ${[r.detail, r.date, viewLabel(r.view) || r.view].filter(Boolean).join(" · ")}` : ""} [id ${r.id}]`)].join("\n");
       }
 
+      // #31: household questions go through liv-mcp (any signed-in person).
+      case "ask_household":
+      case "answer_household_question": {
+        if (localDevMode || !authSession?.access_token) return "Household questions need you to be signed in.";
+        const out = await callLivMcp(name, input);
+        return out.text;
+      }
       case "find_contact": {
         const q = String(input.query || "").trim();
         if (!q) return "No search text provided.";
