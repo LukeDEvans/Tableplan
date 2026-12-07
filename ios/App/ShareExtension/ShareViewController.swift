@@ -3,7 +3,7 @@ import ImageIO
 import PDFKit
 import UniformTypeIdentifiers
 
-// "Live" in the iOS share sheet. Two things in one sheet:
+// "Liv" in the iOS share sheet. Two things in one sheet:
 //
 // • Liv (AI_ASSISTANT_DESIGN.md #26): share a link, text, photos or a PDF from any
 //   app and ask Liv about it — "Add to calendar", "Save recipe", "Summarize", or
@@ -86,7 +86,7 @@ final class ShareViewController: UIViewController, UITextFieldDelegate {
             buildChips()
             if key == nil {
                 setBusy(false)
-                append("Liv isn't set up in the share sheet on this phone yet — open Live once while signed in (or turn it on under Settings › Assistant › Share sheet).", who: nil)
+                append("Liv isn't set up in the share sheet on this phone yet — open Liv once while signed in (or turn it on under Settings › Assistant › Share sheet).", who: nil)
             }
         }
         guard let key else { return }
@@ -230,7 +230,7 @@ final class ShareViewController: UIViewController, UITextFieldDelegate {
     private func ask(_ text: String) {
         guard gathered, !busy else { return }
         guard let key = ShareTokenStore.load(account: ShareTokenStore.livAccount) else {
-            append("Open Live once while signed in, then share again.", who: nil)
+            append("Open Liv once while signed in, then share again.", who: nil)
             return
         }
         append(text, who: "You")
@@ -242,7 +242,7 @@ final class ShareViewController: UIViewController, UITextFieldDelegate {
                 setBusy(false)
                 for line in reply.done { append("✓ \(line)", who: nil) }
                 if !reply.text.isEmpty { append(reply.text, who: "Liv") }
-                if reply.needsApp { append("It's waiting in Live for your OK — open Live to approve it.", who: nil) }
+                if reply.needsApp { append("It's waiting in Liv for your OK — open Liv to approve it.", who: nil) }
                 if let error = reply.error {
                     append(error, who: nil)
                     messages.removeLast() // let them try again
@@ -310,7 +310,7 @@ final class ShareViewController: UIViewController, UITextFieldDelegate {
     private func sendToFinance() async {
         guard !busy else { return }
         guard let token = ShareTokenStore.load() else {
-            append("Open Live and sign in once, then share again.", who: nil)
+            append("Open Liv and sign in once, then share again.", who: nil)
             return
         }
         // Pictures, a PDF, or text — an emailed receipt, or an order page from Safari.

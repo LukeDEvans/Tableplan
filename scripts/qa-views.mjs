@@ -85,25 +85,7 @@ try {
   const font = await page.evaluate(() => getComputedStyle(document.querySelector("#homeViewBand .view-band-name")).fontFamily);
   check(/Great Vibes/.test(font), "the band uses the script face", font);
   check((await visibleIn("#homeViewBand .view-band-step")).length === 0, "no chevrons on the landing band (swipe the page instead)");
-  check(await page.evaluate(() => { const o = document.getElementById("homeOverviewBtn"); const first = document.getElementById("homePlanBtn"); return !!o?.offsetParent && o.getBoundingClientRect().bottom <= first.getBoundingClientRect().top; }), "Overview sits at the top of the landing links");
-  check(!(await page.evaluate(() => document.getElementById("homeBriefing")?.offsetParent)), "no overview under the landing links");
-
-  console.log("The Overview window (Personal only)");
-  await page.click("#homeOverviewBtn");
-  await page.waitForTimeout(400);
-  const ov = await page.evaluate(() => { const d = document.getElementById("overviewDialog"); return d?.open ? d.textContent.replace(/\s+/g, " ") : ""; });
-  check(/Overview/.test(ov) && /Calendar/.test(ov) && /Tasks/.test(ov), "Overview opens a window with the write-up", ov.slice(0, 90));
-  check(await fits(), "the Overview window fits 390px");
-  await shot("overview");
-  await page.click("#closeOverviewBtn");
-  await page.waitForTimeout(200);
-  check(!(await page.evaluate(() => document.getElementById("overviewDialog").open)), "Close shuts it");
-  await page.click("#homeOverviewBtn");
-  await page.waitForTimeout(300);
-  await page.click("#hbCalPanel");
-  await page.waitForTimeout(500);
-  check(await area() === "plan" && !(await page.evaluate(() => document.getElementById("overviewDialog").open)), "its Calendar panel closes it and opens the Calendar");
-  await goHome();
+  check(!(await page.evaluate(() => document.getElementById("homeOverviewBtn") || document.getElementById("overviewDialog"))), "no Overview entry or window (Liv handles it — Luke, 2026-12-06)");
   check(JSON.stringify(await flatPages("#homePageGroups")) === JSON.stringify(["Calendar", "News", "Finance", "Document", "Watch", "Listen", "Photos", "Message", "Exercise", "Leisure"]) && (await visibleIn("#homePageGroups .page-group-head")).length === 0, "Personal: its pages flat, no Tasks / Weather / Scores / Meal Plan / Shop / Explore", (await flatPages("#homePageGroups")).join(", "));
   await shot("personal");
 
@@ -116,7 +98,6 @@ try {
   check((await visibleIn("#homePageGroups .page-group-head")).length === 0, "no group headings in Household");
   check(await palette() === "household", "Household wears the Household theme", await palette());
   check(await fits(), "Household landing fits 390px");
-  check(!(await page.evaluate(() => document.getElementById("homeOverviewBtn").offsetParent)), "no Overview in Household");
   await shot("household");
   await swipe("#homeViewBand", 90);
   check(await view() === "business", "finger right again → Business (wraps)");
@@ -169,7 +150,6 @@ try {
   check(await view() === "household" && await area() === "plan" && (await page.evaluate(() => window.__liveQA.scopes())).plan === "household", "the page doesn't change yet: still Household's Calendar");
   check(await palette() === "household", "…in Household's look");
   check(!(await page.evaluate(() => document.querySelector("#pageTitleMenu").hidden)), "the menu stays open");
-  check(!!(await page.evaluate(() => document.getElementById("titleOverviewBtn").offsetParent)), "Overview is listed at the top of Personal's menu");
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(300);
   check(await bandName("#headerViewBand") === "Business" && JSON.stringify(await flatPages("#pageTitleMenu")) === JSON.stringify(["Calendar", "Document"]), "→ key steps the menu to Business");
@@ -203,11 +183,9 @@ try {
   await page.waitForTimeout(300);
   await page.click('#headerViewBand [data-view-step="1"]'); // → Personal (menu only)
   await page.waitForTimeout(300);
-  await page.evaluate(() => document.querySelector("#titleOverviewBtn").click());
+  await page.evaluate(() => document.querySelector("#titlePlanBtn").click());
   await page.waitForTimeout(500);
-  check(await view() === "personal" && await page.evaluate(() => document.getElementById("overviewDialog").open), "Overview from the menu switches to Personal and opens over the page");
-  await page.click("#closeOverviewBtn");
-  await page.waitForTimeout(200);
+  check(await view() === "personal" && await area() === "plan", "picking Calendar from Personal's menu switches to Personal");
   await goHome();
   await page.keyboard.press("ArrowLeft"); // Personal → Household for the next part
   await page.waitForTimeout(400);
@@ -434,7 +412,6 @@ try {
   check(await view() === "household", "Household only");
   check(await bandName("#homeViewBand") === "Household", "the band reads Household");
   check((await visibleIn("#homeViewBand .view-band-step")).length === 0, "no chevrons");
-  check(!(await page.evaluate(() => document.getElementById("homeOverviewBtn").offsetParent)), "no Overview for her");
   await swipe("#homeViewBand", 90);
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(300);

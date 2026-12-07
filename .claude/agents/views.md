@@ -1,6 +1,6 @@
 ---
 name: views
-description: Use for changes to the Personal / Household / Business views and the page menus — the view band and its swipes, which pages each view lists, which data row each page reads in each view (scopeForView / alignScopesToView), the leak guards, Personal's layers, the Overview window, routes with a view prefix, and the landing / page-title menus (page-groups.js, pageNavButtons). Owns views.js and page-groups.js. Not the Display screen or themes (settings agent).
+description: Use for changes to the Personal / Household / Business views and the page menus — the view band and its swipes, which pages each view lists, which data row each page reads in each view (scopeForView / alignScopesToView), the leak guards, Personal's layers, routes with a view prefix, and the landing / page-title menus (page-groups.js, pageNavButtons). Owns views.js and page-groups.js. Not the Display screen or themes (settings agent).
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
@@ -33,7 +33,7 @@ scoping**, so it is still shared infrastructure: every change here is flagged to
 - **`page-groups.js`**: `PAGE_GROUPS` and the (now flat) menu markup helpers.
 - **`app.js`**, the sections under "Views: Personal, Household, Business": `applyView`,
   `stepCurrentView`, `menuViewKey` / `commitMenuView`, `wireLandingSwipe`,
-  `alignScopesToView`, `loadBusinessSpace`, `openOverview`, and `pageNavButtons()`.
+  `alignScopesToView`, `loadBusinessSpace`, and `pageNavButtons()`.
   `setSectionScope` and the shadow store are **state-sync infra** you call, not own —
   changing them is a shared-infra change.
 - **Data:** `state.viewLayers` (per person, stamped). The admin's per-view looks
@@ -54,7 +54,7 @@ scoping**, so it is still shared infrastructure: every change here is flagged to
   Calendar), Weather (the dock) or Scores (a News section). A new page goes in
   `PAGE_GROUPS`, both menus' markup, `pageNavButtons()` and `VIEW_PAGES` for every view
   that should hold it — `test/architecture-page-groups.test.js` checks they agree.
-- **Overview** is the first menu entry, Personal only, and opens `#overviewDialog`.
+- **No Overview entry** (Luke, 2026-12-06): the Overview window and its menu entries were removed — Liv (the assistant) gives the day's rundown now. Don't bring back a briefing entry in the menus.
 - Meal Plan, Shop and Explore are Household's only; Explore's trips are the household's
   list in every view. The Business calendar shows only its own events
   (`planShowsAppData()`), and business events never feed the meal plan.
