@@ -5,7 +5,9 @@ and during work — recorded here instead of halting the main line of work. Fix 
 check off (`[x]`) when addressed; delete when resolved and no longer useful as history.
 
 Entry shape:
-`- [ ] **[SEV] short title** (area · file:line · YYYY-MM-DD)` + what's wrong → failure
+`- [ ] **[P2] "Couldn't play this Apple Music track" now and then on the iPhone** (music · AppleMusicPlugin.swift setQueue/play · 2026-12-06)
+      Reported by Luke. No device logs to read, so the cause is inferred: the native catalog lookup and `ApplicationMusicPlayer.play()` had no retry, so one network blip or an unprepared player failed the song. Fix: one retry for the lookup, prepare + one retry for play, a plain "isn't available" message when the asked-for song is missing (it used to start the next song quietly), and the error's domain/code in the message. → If it still happens after the TestFlight build, the Xcode console line `apple music play failed` now says which step failed. Verdict: INFERRED.
+- [ ] **[SEV] short title** (area · file:line · YYYY-MM-DD)` + what's wrong → failure
 scenario → optional suggestion → Verdict. Severity: **P0** (data loss / boot hang /
 security), **P1** (real bug / silent behavior change), **P2** (test gap / scope creep),
 **P3** (nit / simplification).

@@ -132,23 +132,28 @@ public class AppleMusicPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         Task { @MainActor in
             do {
-                let request = MusicCatalogResourceRequest<Song>(matching: \.id, memberOf: ids.map { MusicItemID($0) })
-                let response = try await request.response()
+                // The catalog lookup is a network call; on a flaky connection (the
+                // light rail, a lift) it fails now and then, so it gets a second try.
+                let response = try await Self.withRetry {
+                    try await MusicCatalogResourceRequest<Song>(matching: \.id, memberOf: ids.map { MusicItemID($0) }).response()
+                }
                 // The response isn't guaranteed to keep the requested order.
                 var byId: [String: Song] = [:]
                 for song in response.items { byId[song.id.rawValue] = song }
-                let songs = ids.compactMap { byId[$0] }
-                if songs.isEmpty {
-                    call.reject("None of these songs are available in your Apple Music storefront")
+                // The song asked for must be first: if it's missing, say so rather
+                // than quietly starting the next one in the queue.
+                guard byId[ids[0]] != nil else {
+                    call.reject("This song isn't available in your Apple Music storefront", "UNAVAILABLE")
                     return
                 }
+                let songs = ids.compactMap { byId[$0] }
                 self.player.queue = ApplicationMusicPlayer.Queue(for: songs)
                 self.observeQueue()
-                if autoplay { try await self.player.play() }
+                if autoplay { try await self.startPlayback() }
                 call.resolve(["count": songs.count])
                 self.emitChange()
             } catch {
-                call.reject("Couldn't queue Apple Music songs: \(error.localizedDescription)")
+                call.reject("Couldn't queue Apple Music songs: \(Self.describe(error))")
             }
         }
     }
@@ -156,12 +161,37 @@ public class AppleMusicPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func play(_ call: CAPPluginCall) {
         Task { @MainActor in
             do {
-                try await self.player.play()
+                try await self.startPlayback()
                 call.resolve()
             } catch {
-                call.reject("Apple Music couldn't play: \(error.localizedDescription)")
+                call.reject("Apple Music couldn't play: \(Self.describe(error))")
             }
         }
+    }
+
+    // ApplicationMusicPlayer.play() right after a new queue sometimes fails the
+    // first time (the player isn't prepared yet). Prepare and try once more.
+    @MainActor private func startPlayback() async throws {
+        do {
+            try await player.play()
+        } catch {
+            try await Task.sleep(nanoseconds: 400_000_000)
+            try await player.prepareToPlay()
+            try await player.play()
+        }
+    }
+
+    @MainActor private static func withRetry<T>(_ op: () async throws -> T) async throws -> T {
+        do { return try await op() } catch {
+            try await Task.sleep(nanoseconds: 600_000_000)
+            return try await op()
+        }
+    }
+
+    // The error's domain and code too, so a failure seen on the phone can be traced.
+    private static func describe(_ error: Error) -> String {
+        let ns = error as NSError
+        return "\(error.localizedDescription) [\(ns.domain) \(ns.code)]"
     }
 
     @objc func pause(_ call: CAPPluginCall) {

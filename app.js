@@ -39283,8 +39283,10 @@ async function startOwnedMusicTrack(canonical, provider, gen = musicStartGen) {
     await provider.play(canonical, { upcoming }); // sets the provider's queue to this track (+ upcoming), then plays
   } catch (e) {
     if (gen !== musicStartGen) return false; // superseded — the newer start owns the session; don't tear it down
-    console.warn("apple music play failed", e);
-    showVoiceToast("Couldn't play this Apple Music track");
+    console.warn("apple music play failed", e?.code || "", e?.message || e);
+    // A song missing from the storefront is worth saying plainly; anything else
+    // (the native side has already retried) keeps the general message.
+    showVoiceToast(e?.code === "UNAVAILABLE" ? "This song isn't available in Apple Music here" : "Couldn't play this Apple Music track");
     teardownOwnedMusic();
     return false;
   }
