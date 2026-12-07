@@ -24,6 +24,8 @@
 	<dict>
 		<key>NSExtensionAttributes</key>
 		<dict>
+			<key>NSExtensionJavaScriptPreprocessingFile</key>
+			<string>SharePage</string>
 			<key>NSExtensionActivationRule</key>
 			<string>SUBQUERY (
     extensionItems, $extensionItem,
@@ -33,6 +35,7 @@
         || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf"
         || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url"
         || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.apple.property-list"
     ).@count &gt;= 1
 ).@count &gt;= 1</string>
 		</dict>
