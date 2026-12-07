@@ -10,6 +10,7 @@ Each entry: what shipped · PR · post-deploy steps.
 
 ---
 
+- **Economist articles play The Economist's own narration** · PR (claude/economist-narration) · iPhone only — ships with the TestFlight build the merge starts; no Netlify deploy needed. When the phone fetches an Economist article signed in, Liv also finds the narrator's audio file and Listen plays it instead of Liv's voice (falls back to Liv's voice if none is found or it won't load). Unverified against a real Economist page (see ECONOMIST_AUDIO_DESIGN.md). Luke (iPhone, next build): play an Economist article in Listen — the Economist narrator means it works; Liv's voice means it didn't find the audio, so tell Claude.
 - **Liv's weather: a street address as the Home town works** · PR (claude/liv-weather-home-address) · `liv-mcp` redeploys on merge — no Netlify deploy. With the Weather page on "current location" and the Home town saved as a full address, `get_weather` found no place; it now tries the address without the street (city, state; then the city). Claude after merge: call `get_weather` through the Liv connector and check it answers for Minneapolis.
       → 2026-12-07 01:50Z (Claude, server): verified — `get_weather` through the Liv connector answers for Minneapolis, Minnesota.
 - **Liv's weather: "Tonight: low 25°" late in the day** · PR (claude/liv-weather-tonight) · `liv-mcp` redeploys on merge. When only tonight is left, the forecast line showed the low twice ("Today: 25° / 25°"). Claude after merge: `get_weather` in the evening shows "Tonight: low …".
