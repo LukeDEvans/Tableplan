@@ -1040,6 +1040,9 @@ describe("step 3: web, weather and News on the server (2026-12-06)", () => {
     expect(t).toMatch(/Today: 31° \/ 19°, .*70% chance/);
     expect(t).toMatch(/Wed: 33°/);
     expect(t).toMatch(/Alerts: Winter Weather Advisory/);
+    const { foldDays } = await import("../supabase/functions/liv-mcp/server-reads.js");
+    const late = foldDays([{ startTime: "2026-11-17T18:00:00-06:00", isDaytime: false, temperatureF: 19, description: "Cloudy" }], "America/Chicago", new Date("2026-11-18T02:00:00Z"));
+    expect(late[0]).toMatchObject({ name: "Tonight", high: null, low: 19 });
     expect(await asLiv("get_weather", { place: "Duluth" })).toMatch(/^Duluth, Minnesota, USA:/);
     expect(await asLiv("get_weather", { place: "Atlantis" })).toMatch(/Couldn't find "Atlantis"/);
     db[`${G}:config`] = { travelHome: "Duluth" };

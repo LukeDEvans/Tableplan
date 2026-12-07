@@ -111,8 +111,10 @@ export function foldDays(periods = [], tz = "America/Chicago", now = new Date())
     const cond = conditionFor({ icon: src.icon, shortForecast: src.description, isDaytime: true });
     let name = k === today ? "Today" : "";
     if (!name) { try { name = new Date(ps[0].startTime).toLocaleDateString("en-US", { timeZone: tz, weekday: "short" }); } catch { name = ps[0].name || k; } }
+    // Late in the day only tonight is left: a low, no high.
+    if (!day && k === today) name = "Tonight";
     return {
-      name, high: day ? day.temperatureF : (temps.length ? Math.max(...temps) : null), low: night ? night.temperatureF : (temps.length ? Math.min(...temps) : null),
+      name, high: day ? day.temperatureF : null, low: night ? night.temperatureF : (temps.length ? Math.min(...temps) : null),
       pop: Math.max(0, ...ps.map((p) => p.precipProbabilityPercent || 0)), condition: cond ? conditionLabel(cond.key) : clean(src.description, 60),
     };
   });
@@ -125,7 +127,8 @@ export function weatherText(snapshot, label, now = new Date()) {
   const head = [`${label || snapshot?.location?.label || "Weather"}: ${Math.round(c.temperatureF)}°F`, clean(c.description, 60)].filter(Boolean).join(", ");
   const extra = [c.apparentTemperatureF != null ? `feels like ${Math.round(c.apparentTemperatureF)}°F` : "", c.humidityPercent != null ? `humidity ${Math.round(c.humidityPercent)}%` : "",
     c.windMph != null ? `wind ${Math.round(c.windMph)} mph${c.windDirectionCardinal ? ` ${c.windDirectionCardinal}` : ""}` : ""].filter(Boolean).join(", ");
-  const days = foldDays(snapshot?.daily || [], tz, now).slice(0, 5).map((d) => `  ${d.name}: ${d.high ?? "–"}° / ${d.low ?? "–"}°, ${d.condition}${d.pop ? `, ${d.pop}% chance of rain or snow` : ""}`);
+  const temp = (d) => (d.high == null ? `low ${d.low ?? "–"}°` : `${d.high}° / ${d.low ?? "–"}°`);
+  const days = foldDays(snapshot?.daily || [], tz, now).slice(0, 5).map((d) => `  ${d.name}: ${temp(d)}, ${d.condition}${d.pop ? `, ${d.pop}% chance of rain or snow` : ""}`);
   const alerts = (snapshot?.alerts || []).map((a) => clean(a?.event || a?.headline, 120)).filter(Boolean);
   return [head + (extra ? ` (${extra})` : ""), days.length ? "Next days:" : "", ...days, alerts.length ? `Alerts: ${alerts.join("; ")}` : ""].filter(Boolean).join("\n");
 }
