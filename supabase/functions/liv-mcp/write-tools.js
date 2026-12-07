@@ -30,6 +30,7 @@ import { addDaysKey, weekdayLabel } from "../../../assistant-queries.js";
 import { normalizeCategories, normalizeFamilyMembers } from "../../../daily-dozen.js";
 import { mealPeople } from "../../../assistant-meals.js";
 import { closestByName } from "../../../assistant-soundalike.js";
+import * as Review from "../../../recipe-review-queue.js";
 
 // Sections whose rows differ per view; their deletes are recorded per owner.
 const TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
@@ -742,8 +743,56 @@ const addPackingItems = (db, ctx, args, { newId, now }) => editTrip(db, ctx, arg
 }, now);
 
 // ── Undo ────────────────────────────────────────────────────────────────────
+// A recipe into the person's own Recipe Box review queue (the bell in the Recipe
+// Box) — never straight into the book: it gets there when they open it and save,
+// as with every recipe that wasn't typed in by hand (Luke, 2026-12-06). Same row
+// and rules as netlify/functions/recipe-review.js (_recipe-review.js).
+async function saveRecipe(db, ctx, args, { newId, now }) {
+  const lines = (v, max) => (Array.isArray(v) ? v : String(v ?? "").split(/\n+/)).map((x) => String(x ?? "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, max);
+  const recipe = {
+    name: clean(args.name, 300),
+    ingredients: lines(args.ingredients, 200).map((x) => x.slice(0, 300)),
+    steps: lines(args.steps, 100).map((x) => x.slice(0, 4000)),
+    servings: Number(args.servings) || 0,
+    prepTime: clean(args.prep_time, 60), cookTime: clean(args.cook_time, 60),
+    sourceUrl: /^https?:\/\//i.test(String(args.source_url || "")) ? clean(args.source_url, 2000) : "",
+    photoUrl: /^https:\/\//i.test(String(args.photo_url || "")) ? clean(args.photo_url, 2000) : "",
+    tags: lines(args.tags, 20).map((x) => x.slice(0, 60)),
+  };
+  if (!recipe.name) return { text: "A recipe needs a name." };
+  if (!recipe.ingredients.length && !recipe.steps.length) return { text: `I don't have the ingredients or steps for "${recipe.name}" — read the recipe first (read_web_page for a link).` };
+  const item = Review.normalizeQueueItem({ recipe, source: "liv" }, { now: now.toISOString(), createId: () => newId("review") });
+  const row = Review.reviewRowId(ctx.userId);
+  let ok = false;
+  await db.update(row, (state) => {
+    const next = Review.addToQueue(state, item);
+    if (!next) return { changed: false };
+    ok = true;
+    state.items = next.items;
+    return { changed: true };
+  });
+  if (!ok) return { text: "Couldn't put that recipe in the review queue." };
+  const n = recipe.ingredients.length;
+  return {
+    text: `Put "${recipe.name}" (${n} ingredient${n === 1 ? "" : "s"}, ${recipe.steps.length} step${recipe.steps.length === 1 ? "" : "s"}) in the Recipe Box's review queue — it reaches the recipe book once it's opened and saved.`,
+    undo: { kind: "removeQueued", row, id: item.id },
+  };
+}
+
 export async function applyUndo(db, ctx, undo, { newId }) {
   switch (undo?.kind) {
+    case "removeQueued": {
+      // The Recipe Box review queue: no tombstone (it isn't synced state).
+      let found = false;
+      await db.update(undo.row, (state) => {
+        const next = Review.removeFromQueue(state, [undo.id]);
+        if (!next) return { changed: false };
+        found = true;
+        state.items = next.items;
+        return { changed: true };
+      });
+      return found ? "Took the recipe out of the review queue." : "It was already out of the review queue.";
+    }
     case "remove": {
       let found = false;
       await db.update(undo.row, (state) => {
@@ -925,6 +974,15 @@ export const WRITE_TOOLS = [
     description: "Rename a task, move it to another day (date, or day_id in this week) or the backlog, or mark it not done. Undo with undo_change.",
     inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string", description: "The task now (partial is fine)." }, new_title: { type: "string" }, date: dateP("Move to this day, YYYY-MM-DD."),
       day_id: { type: "string", enum: [...PREP_DAY_IDS, "backlog"], description: "Or move to this day of this week, or the backlog." }, done: { type: "boolean" }, view: taskView } } },
+  { name: "save_recipe", title: "Save a recipe for review", annotations: WRITE,
+    description: "Put a recipe into the person's Recipe Box review queue (the bell in the Recipe Box); it reaches the recipe book once they open and save it. Fill it from recipe text you have — a shared page, a photo, a pasted recipe — copying ingredients and steps as written; never make them up. With only a link, read it with read_web_page first. Undo with undo_change.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: {
+      name: { type: "string" },
+      ingredients: { type: "array", items: { type: "string" }, description: "One line each, as written, e.g. \"1 (15 oz) can chickpeas, drained\"." },
+      steps: { type: "array", items: { type: "string" }, description: "One step each, in order." },
+      servings: { type: "number" }, prep_time: { type: "string", description: "e.g. \"15 min\"" }, cook_time: { type: "string" },
+      source_url: { type: "string", description: "The page it came from." }, photo_url: { type: "string", description: "The recipe's own photo (https), if the page gave one." },
+      tags: { type: "array", items: { type: "string" } } } } },
   { name: "add_book", title: "Add a book", annotations: WRITE,
     description: "Add a book to the reading list (Listen › Books).",
     inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" }, authors: { type: "array", items: { type: "string" } }, view: { type: "string", enum: ["personal", "household"], description: "Default personal." } } } },
@@ -1045,6 +1103,7 @@ const WRITE_HANDLERS = {
   generate_packing_list: addPackingItems,
   update_task: updateTask,
   add_book: addBook,
+  save_recipe: saveRecipe,
   update_book_status: setBookStatus,
   remove_from_list: removeFromList,
   log_meal: logMeal,

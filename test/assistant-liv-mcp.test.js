@@ -965,6 +965,26 @@ describe("step 3: the app-only writes, moved to the server (2026-12-06)", () => 
     expect(db[`${G}:config`].tombstones.readingItems).toBeTruthy();
   });
 
+  it("save_recipe parks a recipe in the person's own Recipe Box review queue, undoable", async () => {
+    const row = `recipereview_${LUKE}`;
+    expect((await call("save_recipe", { name: "Chana Masala" })).text).toMatch(/don't have the ingredients/);
+    expect(db[row]).toBeUndefined();
+    const r = await call("save_recipe", {
+      name: "Chana Masala", ingredients: ["2 (15 oz) cans chickpeas", "1 onion, diced"], steps: ["Cook the onion.", "Add the chickpeas."],
+      servings: 4, cook_time: "30 min", source_url: "https://example.com/chana?utm_source=x", photo_url: "http://insecure/x.jpg",
+    });
+    expect(r.text).toMatch(/Put "Chana Masala" \(2 ingredients, 2 steps\) in the Recipe Box's review queue/);
+    expect(db[row].items).toHaveLength(1);
+    expect(db[row].items[0]).toMatchObject({ source: "liv", recipe: { name: "Chana Masala", servings: 4, cookTime: "30 min", sourceUrl: "https://example.com/chana?utm_source=x", photoUrl: "",
+      ingredients: ["2 (15 oz) cans chickpeas", "1 onion, diced"], steps: "Cook the onion.\nAdd the chickpeas." } });
+    // The same page again replaces its queued copy rather than stacking.
+    await call("save_recipe", { name: "Chana Masala", ingredients: ["chickpeas"], source_url: "https://example.com/chana" });
+    expect(db[row].items).toHaveLength(1);
+    expect((await undo()).text).toMatch(/out of the review queue/);
+    expect(db[row].items).toHaveLength(0);
+    expect(db[`${G}:config`]?.tombstones?.items).toBeUndefined();
+  });
+
   it("food log and daily dozen land in the household's health row for the person asking", async () => {
     db[`${G}:health`] = { familyMembers: [{ id: "fm-luke", name: "Luke" }, { id: "fm-mj", name: "MJ" }] };
     expect((await call("log_meal", { name: "Salad", meal_type: "lunch" })).text).toMatch(/Logged "Salad" as lunch for Luke on Tue/);

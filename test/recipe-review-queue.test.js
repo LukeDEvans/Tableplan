@@ -104,3 +104,24 @@ describe("recipe-review handler", () => {
     expect((await call({ action: "add", recipe: {} })).status).toBe(400);
   });
 });
+
+// The ES-module copy Liv's server uses (liv-mcp save_recipe) must answer the same.
+describe("recipe-review-queue.js matches the Netlify copy", () => {
+  it("gives the same results for the same inputs", async () => {
+    const E = await import("../recipe-review-queue.js");
+    expect(Object.keys(E).sort()).toEqual(Object.keys(R).sort());
+    const recipe = { name: " Soup ", steps: ["a", "b"], ingredients: ["1 cup x"], servings: "4", tags: ["t", ""], sourceUrl: "https://Ex.com/a/?utm_source=z#h", extra: 1 };
+    for (const source of ["liv", "share", "bogus"]) {
+      const opts = { now: "2026-12-06T00:00:00Z", createId: () => "id1" };
+      expect(E.normalizeQueueItem({ recipe, source }, opts)).toEqual(R.normalizeQueueItem({ recipe, source }, opts));
+    }
+    const item = R.normalizeQueueItem({ recipe, source: "liv" }, { createId: () => "id2" });
+    const state = { items: [{ id: "old", recipe: { name: "Soup", sourceUrl: "https://ex.com/a" } }, { id: "keep", recipe: { name: "Other" } }] };
+    expect(E.addToQueue(state, item)).toEqual(R.addToQueue(state, item));
+    expect(E.addToQueue(state, { id: "x", recipe: {} })).toEqual(R.addToQueue(state, { id: "x", recipe: {} }));
+    expect(E.removeFromQueue(state, ["keep"])).toEqual(R.removeFromQueue(state, ["keep"]));
+    expect(E.removeFromQueue(state, ["none"])).toEqual(R.removeFromQueue(state, ["none"]));
+    expect(E.reviewRowId("u")).toBe(R.reviewRowId("u"));
+    expect(E.canonicalSourceUrl("not a url#x/")).toBe(R.canonicalSourceUrl("not a url#x/"));
+  });
+});

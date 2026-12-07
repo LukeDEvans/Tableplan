@@ -860,6 +860,7 @@ const RECIPE_REVIEW_SOURCE_LABELS = {
   import: "Imported",
   scan: "Scanned",
   share: "Shared",
+  liv: "From Liv",
   other: "Added automatically"
 };
 let recipeReviewItems = [];

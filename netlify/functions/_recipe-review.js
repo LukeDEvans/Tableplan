@@ -9,10 +9,14 @@
 // client RLS policies can never match it — same pattern as finreceipts_). The
 // row's state is { items: [QueueItem] }. Everything here is pure so it unit-tests
 // without a network; recipe-review.js wraps it with auth + updateRawRow.
+//
+// recipe-review-queue.js (repo root) is the ES-module copy Liv's server uses
+// (liv-mcp save_recipe); test/recipe-review-queue.test.js checks they agree.
+// Change both together.
 
 const MAX_ITEMS = 50;
 const MAX_TEXT = 20000;
-const SOURCES = new Set(["gmail", "extension", "import", "scan", "share", "other"]);
+const SOURCES = new Set(["gmail", "extension", "import", "scan", "share", "liv", "other"]);
 
 function reviewRowId(userId) {
   return `recipereview_${userId}`;
