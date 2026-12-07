@@ -26,7 +26,7 @@ import {
   runAgentLoop, createCollector, agentToolSpecs, classifyTool,
   createAwayRecorder, awayStatus, awayTitle, SERVER_TOOL_NAMES, jobPrompt, nextRunAt,
   eventJobPrompt, calendarSnapshot, diffSnapshots, diffEmpty, diffText, dateIn, EVENT_CHECK_MS, parsePlanIcs,
-  parseShareKey, formatShareKey, sameDigest, shareKeyUsable, shareAccess, shareTurnPrompt, SHARE_RULES, SHARE_MAX_MESSAGES, SHARE_HOURLY_CALLS, NOT_IN_SHARE_SHEET,
+  parseShareKey, formatShareKey, sameDigest, shareKeyUsable, shareAccess, shareTurnPrompt, SHARE_RULES, SHARE_MAX_MESSAGES, SHARE_HOURLY_CALLS, NOT_IN_SHARE_SHEET, detectShared, detectMessages, parseDetectReply, shareProposal,
   EVAL_ITEMS, runEvalItem, summarize, passesSwitch, feedbackItems, newerModels, EVAL_STEP_ITEMS, EVAL_STEP_PARALLEL, MODELS,
 } from "./gateway.bundle.js";
 
@@ -509,6 +509,34 @@ async function shareReply(req: Request, origin: string | null): Promise<Response
   if (raw.length > MAX_BODY_CHARS) return reply(413, { code: "INVALID", error: "That's too much to share at once." }, origin);
   let body: Record<string, unknown>;
   try { body = JSON.parse(raw); } catch { return reply(400, { code: "INVALID", error: "Invalid JSON." }, origin); }
+  // What was shared (assistant-share-detect.js; Luke, 2026-12-06): clues first; a
+  // small model look only when they don't settle it.
+  if (body.detect && typeof body.detect === "object") {
+    const d = body.detect as Record<string, unknown>;
+    const input = { url: String(d.url || ""), title: String(d.title || ""), text: String(d.text || "").slice(0, 20000), pdfText: String(d.pdfText || "").slice(0, 20000), ld: Array.isArray(d.ld) ? d.ld.slice(0, 20) : [], images: Number(d.images) || 0 };
+    let found = detectShared(input);
+    if (!found.kind) {
+      const [bs, own] = await Promise.all([budgetState(userId), isOwner(userId)]);
+      let lvl = "ok"; let mdl: unknown;
+      if (bs) {
+        const share = personShare({ userId, shares: bs.shares, people: bs.people, total: BUDGET.cap });
+        ({ level: lvl } = personBudget({ total: bs.total, person: bs.person, share, owner: own }));
+        mdl = pinnedModels(bs.pins);
+      }
+      const since = new Date(Date.now() - 3600_000).toISOString();
+      const used = await fetch(`${env("SUPABASE_URL")}/rest/v1/assistant_usage?select=id&user_id=eq.${userId}&reason=like.share:*&created_at=gte.${since}`, { headers: { ...svcHeaders(), prefer: "count=exact", range: "0-0" } }).catch(() => null);
+      const n = Number(used?.headers.get("content-range")?.split("/")[1]);
+      if (lvl !== "stopped" && !(Number.isFinite(n) && n >= SHARE_HOURLY_CALLS)) {
+        const image = typeof d.image === "string" && d.image.length < 1_500_000 ? d.image : null;
+        const msgs = detectMessages({ ...input, image });
+        const { model } = routeModel({ messages: [{ role: "user", content: "hi" }], level: "capped", ...(mdl ? { models: mdl } : {}) } as any);
+        let text = "";
+        await callModel(model, providerFor(model).request({ model, tools: [], messages: msgs, tone: DEFAULT_TONE, maxTokens: 200 }), userId, "share:detect", (e: any) => { if (e?.type === "text") text += String(e.text || ""); }, () => {}).catch(() => {});
+        found = parseDetectReply(text);
+      }
+    }
+    return reply(200, { ...found, ...shareProposal(found) }, origin);
+  }
   const messages = Array.isArray(body.messages) ? (body.messages as any[]).slice(-SHARE_MAX_MESSAGES) : [];
   if (!messages.length || messages.at(-1)?.role !== "user") return reply(400, { code: "INVALID", error: "messages array required." }, origin);
   const [rawAccess, bstate, owner] = await Promise.all([loadAccess(userId), budgetState(userId), isOwner(userId)]);

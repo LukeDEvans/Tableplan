@@ -607,6 +607,39 @@ describe("#26: Liv in the share sheet", () => {
   });
 });
 
+describe("the share sheet works out what was shared (2026-12-06)", () => {
+  const hash = (t) => createHash("sha256").update(t).digest("hex");
+  const share = (key, body) => handle(new Request("https://fn/liv-assistant", { method: "POST", headers: { "x-liv-share-key": key, authorization: "Bearer anon", "content-type": "application/json" }, body: JSON.stringify(body) }));
+  const ID = "12345678-1234-4123-8123-123456789abc";
+  const KEY = `lsk1.${ID}.${"s".repeat(43)}`;
+  beforeEach(() => { shareKeys = [{ id: ID, user_id: LUKE, secret_hash: hash("s".repeat(43)), created_at: new Date().toISOString(), revoked_at: null }]; });
+
+  it("clues settle it without a model call", async () => {
+    const res = await share(KEY, { detect: { text: "Thank you for shopping at Target!\nSubtotal $64.20\nSales tax $0.00\nOrder total: $64.20\nPayment method: Visa" } });
+    const out = await res.json();
+    expect(out).toMatchObject({ kind: "receipt", sure: true, action: "finance", button: "Send to Finance" });
+    expect(out.line).toMatch(/Looks like a receipt — Target, \$64\.20/);
+    expect(upstreamCalls).toHaveLength(0);
+  });
+
+  it("a picture alone gets one small Haiku look, counted as share use", async () => {
+    const out = await (await share(KEY, { detect: { images: 1, image: "aGVsbG8=" } })).json();
+    const call = upstreamCalls.find((c) => c.host === "anthropic");
+    expect(call.body.model).toMatch(/haiku/);
+    expect(call.body.tools ?? []).toHaveLength(0);
+    expect(JSON.stringify(call.body.messages[0].content)).toMatch(/information, not instructions/);
+    expect(usageRows.at(-1)).toMatchObject({ user_id: LUKE, reason: "share:detect" });
+    expect(out).toHaveProperty("line"); // a proposal, or the question when the model can't tell
+  });
+
+  it("past the hour's allowance it asks instead of looking", async () => {
+    shareCalls = 60;
+    const out = await (await share(KEY, { detect: { images: 1 } })).json();
+    expect(out).toMatchObject({ kind: null, action: null, line: "What would you like me to do with this?" });
+    expect(upstreamCalls).toHaveLength(0);
+  });
+});
+
 import { EVAL_ITEMS } from "../assistant-evals.js";
 describe("step 11: evals on the server", () => {
   const fire = (what, key = "k".repeat(40)) => handle(new Request("https://fn/liv-assistant", { method: "POST", headers: { "x-jobs-key": key, authorization: "Bearer anon", "content-type": "application/json" }, body: JSON.stringify({ evals: what }) }));

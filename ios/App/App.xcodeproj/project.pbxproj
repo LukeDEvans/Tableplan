@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		7A1C0E8B2E90000100C0FFEE /* SharePage.js in Resources */ = {isa = PBXBuildFile; fileRef = 7A1C0E8A2E90000100C0FFEE /* SharePage.js */; };
 		9B1D6E232F20000100C0FFEE /* WeatherGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E222F20000100C0FFEE /* WeatherGlyph.swift */; };
 		9B1D6E012F20000100C0FFEE /* LivWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E072F20000100C0FFEE /* LivWidget.swift */; };
 		9B1D6E022F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E0A2F20000100C0FFEE /* WidgetSnapshotStore.swift */; };
@@ -85,6 +86,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		7A1C0E8A2E90000100C0FFEE /* SharePage.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = SharePage.js; sourceTree = "<group>"; };
 		9B1D6E222F20000100C0FFEE /* WeatherGlyph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherGlyph.swift; sourceTree = "<group>"; };
 		9B1D6E072F20000100C0FFEE /* LivWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivWidget.swift; sourceTree = "<group>"; };
 		9B1D6E082F20000100C0FFEE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -260,6 +262,7 @@
 				7A1C0E772E90000100C0FFEE /* ShareViewController.swift */,
 				7A1C0E782E90000100C0FFEE /* Info.plist */,
 				7A1C0E792E90000100C0FFEE /* ShareExtension.entitlements */,
+				7A1C0E8A2E90000100C0FFEE /* SharePage.js */,
 			);
 			path = ShareExtension;
 			sourceTree = "<group>";
@@ -398,6 +401,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7A1C0E8B2E90000100C0FFEE /* SharePage.js in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
