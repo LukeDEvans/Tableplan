@@ -570,6 +570,14 @@ describe("write tools (a key with the write scope)", () => {
     expect((await call("set_meal", { date: "2026-11-18", meal: "dinner", who: "Bob", text: "X" })).text).toMatch(/who is all or one of Marijane, Luke, Sophia/);
   });
 
+  it("get_recipe and search_recipes find a misheard name by sound", async () => {
+    const r = await call("get_recipe", { name: "fish tackos" });
+    expect(r.text).toMatch(/closest by sound/);
+    expect(r.text).toMatch(/RECIPE: Fish Tacos/);
+    const q = await call("search_recipes", { query: "fish tackos" });
+    expect(q.text).toMatch(/Closest by sound: Fish Tacos/);
+  });
+
   // Voice (2026-12-06): "china masalo" was heard for "Chana masala".
   it("a misheard recipe name is offered by sound, never planned on a guess", async () => {
     const r = await call("set_meal", { date: "2026-11-18", meal: "dinner", recipe: "fish tackos" });

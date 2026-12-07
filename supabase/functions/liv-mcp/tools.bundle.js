@@ -1068,8 +1068,12 @@ function soundScore(query, name) {
   }
   return best;
 }
-function closestByName2(query, items, nameOf = (x) => x?.name, { min = 0.72, max = 3 } = {}) {
+function closestByName(query, items, nameOf = (x) => x?.name, { min = 0.72, max = 3 } = {}) {
   return (Array.isArray(items) ? items : []).map((item) => ({ item, score: soundScore(query, nameOf(item)) })).filter((x) => x.score >= min).sort((a, b) => b.score - a.score).slice(0, max);
+}
+function soundalikeWinner(query, items, nameOf = (x) => x?.name) {
+  const [a, b] = closestByName(query, items, nameOf, { min: 0.8, max: 2 });
+  return a && (!b || a.score - b.score >= 0.08) ? a.item : null;
 }
 
 // supabase/functions/liv-mcp/write-tools.js
@@ -1139,7 +1143,7 @@ function findOne(list2, title, extra = () => true, label = "item") {
   const exact = pool.filter((x) => norm(x.title || x.name) === q);
   const hits = exact.length ? exact : pool.filter((x) => norm(x.title || x.name).includes(q));
   if (!hits.length) {
-    const near = closestByName2(title, pool, (x) => x.title || x.name);
+    const near = closestByName(title, pool, (x) => x.title || x.name);
     const ask = near.length ? ` Did you mean ${near.map((x) => `"${clean2(x.item.title || x.item.name, 60)}"`).join(" or ")}? (It sounds alike \u2014 call again with that name.)` : "";
     return { error: `No ${label} matching "${clean2(title)}".${ask}` };
   }
