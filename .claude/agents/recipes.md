@@ -49,7 +49,9 @@ Tableplan** — a single-page, vanilla-ESM web app. Recipes has been **extracted
   (the old signing proxy — no current client calls it; kept only for older TestFlight
   builds), `recipe-website-photo.js` + `_recipe-photo.js` (a recipe page's own photo URL),
   `recipe-review.js` + `_recipe-review.js` (the Recipe Box review bell — follows the
-  notifications-window rules), `_recipe-extract.js`. Recipe *emails* (the digest) are
+  notifications-window rules; `_recipe-review.js` is also bundled into liv-mcp, whose
+  `save_recipe` writes the same queue row with source `liv` — keep it free of Node-only
+  code), `_recipe-extract.js`. Recipe *emails* (the digest) are
   swept by Mail.
 - **`app.js` (glue only):** `showEatApp` nav, the `createRecipesModule({...})` instantiation +
   destructure, and the `bindEvents` wiring (which calls the exposed `onRecipeViewDialogClose`).

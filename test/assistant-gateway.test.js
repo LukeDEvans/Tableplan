@@ -429,7 +429,8 @@ describe("the bundle", () => {
   });
   it("needs nothing Deno lacks (no node:, no DOM)", () => {
     const text = readFileSync(new URL("../supabase/functions/liv-assistant/gateway.bundle.js", import.meta.url), "utf8");
-    expect(text).not.toMatch(/from\s+["']node:|require\(|document\.|window\.|localStorage/);
+    // \b: esbuild's CommonJS wrapper (`function __require()`) isn't a require call.
+    expect(text).not.toMatch(/from\s+["']node:|\brequire\(|document\.|window\.|localStorage/);
   });
 });
 

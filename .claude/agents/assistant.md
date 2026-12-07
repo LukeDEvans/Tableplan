@@ -77,6 +77,13 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
   the Safe), identifiers masked with `taxes/mask.js`. `wallet_cards` (Household + own).
   Both Liv-only and **never in the share sheet** (`NOT_IN_SHARE_SHEET`). Photos waits
   until photo rows carry places / labels / text (they hold only dates today).
+- **Recipes (Luke, 2026-12-06):** `save_recipe` puts a recipe into the person's own
+  Recipe Box review queue (`recipereview_<user>`, `_recipe-review.js`, source `liv`,
+  "From Liv"), never straight into the book — they open and save it, as with every
+  recipe not typed by hand. No confirm card (the queue is the approval). The model
+  fills it from text it has (a shared page, a photo, a paste); with only a link it
+  reads the page first. Works in the share sheet's "Save recipe". Undo: `removeQueued`
+  (no tombstone — the queue isn't synced state).
 - **Contacts:** `find_contact` is a Liv-only liv-mcp tool (`LIV_ONLY_TOOLS`, signed-in
   route sets `ctx.liv`) — a connector key (Duet) never sees contacts.
 

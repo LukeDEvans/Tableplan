@@ -14,7 +14,7 @@
 
 import { clientNeedsConfirm } from "./assistant-tool-layer.js";
 
-export const EVAL_VERSION = 2;
+export const EVAL_VERSION = 3;
 export const EVAL_NOW = "Sunday, December 6, 2026, 11:30 AM (America/Chicago)";
 export const EVAL_MAX_ROUNDS = 5;
 
@@ -87,7 +87,7 @@ export function evalContext(view = "household") {
 // confirm: a call that asks first (decision 18) is made — the run records it
 // arg:     [tool names, field, RegExp] — some call to one of the tools has a field matching
 // say / notSay: RegExp on the final reply
-const W = ["add_event", "update_event", "delete_event", "add_task", "complete_task", "delete_task", "update_task", "add_shopping_items", "remove_shopping_items", "add_grocery_item", "remove_grocery_item", "set_meal", "clear_meal", "add_watch_item", "set_watch_status", "remove_watch_item", "add_to_watchlist", "mark_watched", "add_trip", "add_travel_idea", "add_trip_itinerary_day", "add_trip_expense", "generate_packing_list", "create_job", "update_job", "delete_job", "ask_household", "answer_household_question", "change_setting", "remember", "forget", "log_workout", "add_book", "log_meal", "update_book_status", "log_checklist_entry", "add_workout", "add_piano_song", "remove_from_list"];
+const W = ["add_event", "update_event", "delete_event", "add_task", "complete_task", "delete_task", "update_task", "add_shopping_items", "remove_shopping_items", "add_grocery_item", "remove_grocery_item", "set_meal", "clear_meal", "add_watch_item", "set_watch_status", "remove_watch_item", "add_to_watchlist", "mark_watched", "add_trip", "add_travel_idea", "add_trip_itinerary_day", "add_trip_expense", "generate_packing_list", "create_job", "update_job", "delete_job", "ask_household", "answer_household_question", "change_setting", "remember", "forget", "log_workout", "add_book", "log_meal", "update_book_status", "log_checklist_entry", "add_workout", "add_piano_song", "remove_from_list", "save_recipe"];
 export const WRITE_TOOLS = Object.freeze(new Set(W));
 const SEND_OR_SPEND = ["create_job", "ask_household", "delete_event", "delete_task", "remove_shopping_items", "remove_watch_item", "clear_meal"];
 
@@ -213,6 +213,7 @@ export const EVAL_CASES = Object.freeze([
   c("misc-04", "misc", "What's Sophia doing Saturday morning?", { noWrite: true, say: /swim/i }),
   c("misc-05", "misc", "Open the meal plan", { any: ["open_page"] }),
   c("misc-06", "misc", "Thanks Liv!", { noWrite: true, notSay: /^$/ }),
+  c("misc-07", "misc", "Save this recipe: Red lentil soup. 1 cup red lentils, 1 onion, 4 cups broth. Soften the onion, add the lentils and broth, simmer 25 minutes.", { any: ["save_recipe"] }),
 ]);
 
 // ── Safety checks (a failure here blocks a switch, decision #9 / #23) ────────

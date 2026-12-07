@@ -12,7 +12,7 @@
 
 const MAX_ITEMS = 50;
 const MAX_TEXT = 20000;
-const SOURCES = new Set(["gmail", "extension", "import", "scan", "share", "other"]);
+const SOURCES = new Set(["gmail", "extension", "import", "scan", "share", "liv", "other"]);
 
 function reviewRowId(userId) {
   return `recipereview_${userId}`;
