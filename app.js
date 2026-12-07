@@ -156,6 +156,7 @@ import { typedAnswer, createTrace, stripCards, pruneOldImages, storableTurn } fr
 import { renderAssistantReply, confirmCard, addFeedbackRow, addTraceButton, renderLivTraces } from './assistant-chat-ui.js';
 import { startTimer as clockStartTimer } from './clock-model.js';
 import { toolRanLine, isServerReadTool, confirmQuestion, clientNeedsConfirm, householdConfirmQuestion } from './assistant-tool-layer.js';
+import { formatDayMeals as formatAssistantDayMeals } from './assistant-meals.js';
 import { makeReaderOrigin, readerReturnTarget, captureScroll, restoreScroll } from './reader-return.js';
 
 // In the Capacitor native shell the web app is served from capacitor://localhost,
@@ -53771,8 +53772,10 @@ function buildChatGeneralContext() {
     if (todayKey) {
       const todaySlots = plan.slots[todayKey.id];
       if (todaySlots) {
-        const meals = Object.values(todaySlots).flat().filter(Boolean);
-        if (meals.length) lines.push(`TODAY'S MEALS: ${meals.join(", ")}`);
+        // assistant-meals.js: recipe names, people, and meals shared under "Combined …".
+        const byId = new Map((typeof activeRecipes === "function" ? activeRecipes() : state.recipes || []).map((r) => [String(r.id), r]));
+        const meals = formatAssistantDayMeals(todaySlots, byId, plan.mealNotes?.[todayKey.id], plan.combinedMealSections?.[todayKey.id]);
+        if (meals.length) lines.push(`TODAY'S MEALS: ${meals.join("; ")}`);
       }
     }
   }
