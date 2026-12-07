@@ -4257,9 +4257,10 @@ function foldDays(periods = [], tz = "America/Chicago", now = /* @__PURE__ */ ne
         name = ps[0].name || k;
       }
     }
+    if (!day2 && k === today) name = "Tonight";
     return {
       name,
-      high: day2 ? day2.temperatureF : temps.length ? Math.max(...temps) : null,
+      high: day2 ? day2.temperatureF : null,
       low: night ? night.temperatureF : temps.length ? Math.min(...temps) : null,
       pop: Math.max(0, ...ps.map((p) => p.precipProbabilityPercent || 0)),
       condition: cond ? conditionLabel(cond.key) : clean2(src.description, 60)
@@ -4276,7 +4277,8 @@ function weatherText(snapshot, label, now = /* @__PURE__ */ new Date()) {
     c2.humidityPercent != null ? `humidity ${Math.round(c2.humidityPercent)}%` : "",
     c2.windMph != null ? `wind ${Math.round(c2.windMph)} mph${c2.windDirectionCardinal ? ` ${c2.windDirectionCardinal}` : ""}` : ""
   ].filter(Boolean).join(", ");
-  const days = foldDays(snapshot?.daily || [], tz, now).slice(0, 5).map((d) => `  ${d.name}: ${d.high ?? "\u2013"}\xB0 / ${d.low ?? "\u2013"}\xB0, ${d.condition}${d.pop ? `, ${d.pop}% chance of rain or snow` : ""}`);
+  const temp = (d) => d.high == null ? `low ${d.low ?? "\u2013"}\xB0` : `${d.high}\xB0 / ${d.low ?? "\u2013"}\xB0`;
+  const days = foldDays(snapshot?.daily || [], tz, now).slice(0, 5).map((d) => `  ${d.name}: ${temp(d)}, ${d.condition}${d.pop ? `, ${d.pop}% chance of rain or snow` : ""}`);
   const alerts = (snapshot?.alerts || []).map((a) => clean2(a?.event || a?.headline, 120)).filter(Boolean);
   return [head + (extra ? ` (${extra})` : ""), days.length ? "Next days:" : "", ...days, alerts.length ? `Alerts: ${alerts.join("; ")}` : ""].filter(Boolean).join("\n");
 }
