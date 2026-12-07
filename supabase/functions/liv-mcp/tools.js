@@ -29,6 +29,7 @@ import { WRITE_TOOLS, WRITE_TOOL_NAMES, runWriteTool } from "./write-tools.js";
 import { findContacts, formatContacts } from "../../../assistant-queries.js";
 import { guideFor } from "../../../assistant-app-guide.js";
 import { slotText, formatDayMeals } from "../../../assistant-meals.js";
+import { closestByName, soundalikeWinner } from "../../../assistant-soundalike.js";
 export { slotText, formatDayMeals };
 import { SERVER_READ_TOOLS, SERVER_READ_HANDLERS, SERVER_READ_LIV_ONLY } from "./server-reads.js";
 
