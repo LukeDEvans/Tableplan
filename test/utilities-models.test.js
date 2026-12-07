@@ -163,7 +163,8 @@ describe("utilities menu", () => {
     const html = utilityTilesHtml(visibleUtilityItems({ camera: true, shazam: true }));
     expect((html.match(/is-shazam/g) || []).length).toBe(1);
     expect(html).toContain(SHAZAM_ICON_SVG);
-    expect(SHAZAM_ICON_SVG).toContain('viewBox="49 50 100 100"');
+    expect(SHAZAM_ICON_SVG).toContain('viewBox="63.2 63.7 72 72"');
+    expect(SHAZAM_ICON_SVG).not.toContain("M50.0024691,0"); // no circle (Luke, 2026-12-07)
     expect(SHAZAM_ICON_SVG).toContain('fill="currentColor"');
     expect(SHAZAM_ICON_SVG).not.toMatch(/<script|on\w+=/i);
   });
