@@ -42838,6 +42838,7 @@ function applyFetchedArticleBody(article, res) {
   if (res.title && res.title !== article.url) article.title = res.title;
   if (res.author) article.author = res.author;
   if (res.date) article.date = res.date;
+  if (res.audioUrl) article.narrationUrl = res.audioUrl; // the paper's own narration (ECONOMIST_AUDIO_DESIGN.md)
   persist();
   stashArticleBody(article); // mirror the fetched body into the content store
 }
@@ -42871,6 +42872,8 @@ function fetchArticleBodyLive(article) {
     let serverRes = null;
     try { serverRes = await callNetlifyFunction("fetch-article", { url: article.url, publication: article.publication }); } catch { serverRes = null; }
     const best = chooseLongerResult(nativeRes, serverRes?.text ? serverRes : null);
+    // Only the phone sees the paper's narration; keep it whichever body won.
+    if (best && nativeRes?.audioUrl && !best.audioUrl) return { ...best, audioUrl: nativeRes.audioUrl };
     if (best) return best;
     // The phone's answer explains more than the server's: the papers always
     // refuse the server (an "HTTP 403" said nothing about the phone).
@@ -44317,10 +44320,21 @@ async function articleAudioItem(article, text) {
   if (!url) return null;
   return { prepared, item: { id: article.id, kind: "audio", url, title: article.title || "Article", subtitle: article.author || article.publication || "", startPosition: 0 } };
 }
+// The paper's own narration (an Economist article read by its narrator), as a
+// native audio item like Emily's. Liv's voice is the fallback when an article
+// has none (ECONOMIST_AUDIO_DESIGN.md).
+function articleNarrationItem(article, text) {
+  if (!article?.narrationUrl) return null;
+  const prepared = prepareArticleListenText(text ? { ...article, text } : article);
+  if (!prepared) return null;
+  return { prepared, narration: true, item: { id: article.id, kind: "audio", url: article.narrationUrl, title: article.title || "Article", subtitle: article.author || article.publication || "", startPosition: 0 } };
+}
 async function startListenNativeArticleAudio(article, myGenId) {
   const tts = nativeTts();
-  let made = null;
-  try { made = await articleAudioItem(article); } catch (e) { console.warn("Emily article audio failed:", e?.message); }
+  let made = articleNarrationItem(article);
+  if (!made) {
+    try { made = await articleAudioItem(article); } catch (e) { console.warn("Emily article audio failed:", e?.message); }
+  }
   if (myGenId !== listenGenId) return;
   if (!tts || !made) {
     listenLoading = false; updateListenPlayBtn();
@@ -44336,7 +44350,7 @@ async function startListenNativeArticleAudio(article, myGenId) {
   listenTimings = null; listenWordAbsTimes = null; clearWordHighlight();
   listenChunkDurations = []; listenChunkOffsets = [];
   // A stream has no length until it's done; estimate (~15 chars/s) until the player knows.
-  listenTotalDuration = Math.max(1, Math.round((made.prepared.text || "").length / (15 * articleVoiceSpeed())));
+  listenTotalDuration = Math.max(1, Math.round((made.prepared.text || "").length / (15 * (made.narration ? 1 : articleVoiceSpeed()))));
   session.audioDur = listenTotalDuration;
   showMiniPlayerForArticle(article);
   setListenMediaSession(article);
@@ -44346,7 +44360,15 @@ async function startListenNativeArticleAudio(article, myGenId) {
     await tts.play({ item: made.item, voiceId: nativeVoiceIdPref(), rate, speechSpeed: articleVoiceSpeed() });
     queueNativeUpcoming(session);
   } catch (e) {
-    if (session.genId === listenGenId) { listenSpeaking = false; teardownSystemVoice(); updateListenPlayBtn(); showVoiceToast("Couldn't play Emily: " + String(e?.message || e).slice(0, 80)); }
+    if (session.genId !== listenGenId) return;
+    listenSpeaking = false; teardownSystemVoice(); updateListenPlayBtn();
+    if (made.narration) { // the paper's file wouldn't play: forget it and read the article with Liv's voice
+      console.warn("Narration failed, using Liv's voice:", e?.message);
+      delete article.narrationUrl; persist();
+      if (nativeArticleAudioOn()) startListenNativeArticleAudio(article, myGenId); else startListenNativeTts(article);
+      return;
+    }
+    showVoiceToast("Couldn't play Emily: " + String(e?.message || e).slice(0, 80));
   }
 }
 
@@ -44441,9 +44463,9 @@ function nativeUpcomingItems(anchorId, listTab, n) {
       const item = byId.get(id);
       if (!item || !mediaItemPlayable(item)) continue; // advanceMediaAllQueue skips these too
       if (item.type === "article") {
-        if (!isSystemArticleVoice() && !nativeArticleAudioOn()) break; // other voices read in the web player (JS advance)
         const a = byArticleId.get(id);
         if (!a) break;
+        if (!a.narrationUrl && !isSystemArticleVoice() && !nativeArticleAudioOn()) break; // other voices read in the web player (JS advance)
         out.push({ type: "article", article: a });
       } else if (item.providerId === "podcast") {
         const { episode, show } = findPodcastEpisode(id);
@@ -44508,7 +44530,11 @@ async function queueNativeUpcoming(session) {
       const a = next.article;
       const text = await nativeLookaheadText(a);
       if (!live()) return;
-      if (text && nativeArticleAudioOn()) {
+      const narration = text ? articleNarrationItem(a, text) : null;
+      if (narration) { // the paper's own reading
+        prepared.set(a.id, narration.prepared);
+        items.push(narration.item);
+      } else if (text && nativeArticleAudioOn()) {
         // Emily: a stream URL per article (nothing is made until it plays).
         let made = null;
         try { made = await articleAudioItem(a, text); } catch { made = null; }
@@ -44539,6 +44565,10 @@ async function queueNativeUpcoming(session) {
 // read (onListenArticleFinished), an episode played (onPodcastEnded). A failed
 // audio load isn't "played".
 function markNativeItemDone(e) {
+  if (e && e.id && e.failed && e.kind === "audio") { // a paper's narration that wouldn't load: Liv's voice reads it next time
+    const a = isSavedArticleId(e.id) ? readerArticle(e.id) : null;
+    if (a?.narrationUrl) { delete a.narrationUrl; persist(); }
+  }
   if (!e || !e.id || e.failed) return;
   if (e.kind === "audio" && isSavedArticleId(e.id)) markArticleRead(e.id); // Emily's article audio
   else if (e.kind === "audio") setPodcastEpisodePlayed(e.id, true);
@@ -44746,6 +44776,8 @@ async function startListenTTS(article) {
 
   // On-device (Web Speech) voice: speak directly, bypassing the whole
   // synth/engine/Storage pipeline. Foreground-only (see startListenSystemVoice).
+  // The paper's own narration (iPhone app): its file on the native player, whatever voice is picked.
+  if (article.narrationUrl && nativeTts()) { await startListenNativeArticleAudio(article, myGenId); return; }
   if (isSystemArticleVoice()) { await startListenSystemVoice(article); return; }
   // Emily in the iPhone app: the native player, so locking the phone doesn't stop her.
   if (nativeArticleAudioOn()) { await startListenNativeArticleAudio(article, myGenId); return; }

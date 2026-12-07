@@ -6,6 +6,7 @@ import {
   looksLikeTeaser,
   chooseLongerResult,
   parseNativeExtractResult,
+  pickNarrationUrl,
   nativeExtractBlockReason,
   articleDomExtractor,
   ARTICLE_DOM_EXTRACTOR_SOURCE,
@@ -55,7 +56,11 @@ describe("teaser detection and result choice", () => {
 describe("parseNativeExtractResult", () => {
   it("parses the extractor JSON and finalUrl", () => {
     const r = parseNativeExtractResult({ json: JSON.stringify({ title: "T", author: "", date: "", text: "<p>x</p>" }), finalUrl: "https://e.com/a" });
-    expect(r).toEqual({ title: "T", author: "", date: "", text: "<p>x</p>", finalUrl: "https://e.com/a" });
+    expect(r).toEqual({ title: "T", author: "", date: "", text: "<p>x</p>", finalUrl: "https://e.com/a", audioUrl: "" });
+  });
+  it("passes on the paper's narration when the page had one", () => {
+    const r = parseNativeExtractResult({ json: JSON.stringify({ text: "<p>x</p>", audioCandidates: ["https://www.economist.com/media-assets/audio/049%20Leaders%20-%20Tariffs-abc.mp3"] }) });
+    expect(r.audioUrl).toBe("https://www.economist.com/media-assets/audio/049%20Leaders%20-%20Tariffs-abc.mp3");
   });
   it("returns null for null, bad JSON or empty text", () => {
     expect(parseNativeExtractResult({ json: "null" })).toBeNull();
@@ -89,6 +94,23 @@ function fakeDocument({ meta = {}, title = "", nodes = [], html = "", gateway = 
   };
 }
 
+describe("pickNarrationUrl", () => {
+  it("prefers the paper's own audio file, skipping podcast hosts and non-audio", () => {
+    expect(pickNarrationUrl([
+      "https://sphinx.acast.com/p/economist/podcast.mp3",
+      "https://www.economist.com/img/b/1280/720/90/media-assets/image/x.jpg",
+      "https://cdn.example.net/narration/a.mp3",
+      "https://www.economist.com/media-assets/audio/a.mp3"
+    ])).toBe("https://www.economist.com/media-assets/audio/a.mp3");
+  });
+  it("takes another host's audio file when the paper has none, and rejects http and junk", () => {
+    expect(pickNarrationUrl(["http://www.economist.com/a.mp3", "not a url", "https://cdn.example.net/n/a.m4a?sig=1"])).toBe("https://cdn.example.net/n/a.m4a?sig=1");
+    expect(pickNarrationUrl([])).toBe("");
+    expect(pickNarrationUrl(undefined)).toBe("");
+    expect(pickNarrationUrl(["https://megaphone.fm/x.mp3"])).toBe("");
+  });
+});
+
 describe("articleDomExtractor", () => {
   it("is a self-contained script that parses as JavaScript", () => {
     expect(() => new Function(ARTICLE_DOM_EXTRACTOR_SOURCE)).not.toThrow();
@@ -104,6 +126,23 @@ describe("articleDomExtractor", () => {
       expect(out.title).toBe("The rise of therapy in China");
       expect(out.author).toBe("Staff");
       expect(out.text).toBe(`<p>${long} 1</p>\n<h3>A subheading here</h3>\n<p>${long} 2</p>\n<p>${long} 3</p>`);
+    } finally { delete globalThis.document; }
+  });
+  it("collects audio files from <audio> elements and the page's JSON (escaped slashes too)", () => {
+    const long = "A paragraph of real article text that is comfortably long enough.";
+    const doc = fakeDocument({ nodes: [["p", long + " 1"], ["p", long + " 2"], ["p", long + " 3"]] });
+    const baseAll = doc.querySelectorAll.bind(doc);
+    doc.querySelectorAll = (sel) => {
+      if (sel.startsWith("audio[src]")) return [{ src: "https://www.economist.com/media-assets/audio/el.mp3", getAttribute: () => null }];
+      if (sel.startsWith("script#__NEXT_DATA__")) return [{ textContent: '{"audio":{"url":"https:\\/\\/www.economist.com\\/media-assets\\/audio\\/json.mp3"},"img":"https://x.com/a.jpg"}' }];
+      return baseAll(sel);
+    };
+    globalThis.document = doc;
+    try {
+      const out = JSON.parse(articleDomExtractor());
+      expect(out.audioCandidates).toEqual(["https://www.economist.com/media-assets/audio/el.mp3", "https://www.economist.com/media-assets/audio/json.mp3"]);
+      // and the same through the real script string the phone runs
+      expect(JSON.parse(new Function("return " + ARTICLE_DOM_EXTRACTOR_SOURCE)()).audioCandidates).toHaveLength(2);
     } finally { delete globalThis.document; }
   });
   it("returns \"null\" when there isn't an article", () => {

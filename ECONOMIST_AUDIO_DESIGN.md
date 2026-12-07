@@ -1,0 +1,65 @@
+# The Economist's own audio in Listen — design & as built
+
+Status: **Step 1 built on branch `claude/economist-narration` (2026-12-07). Asked for by Luke, 2026-12-07**
+("bring their audio into the app … prevent the need to open their app, save the article, then go to the
+right part of the app to listen to it"; went ahead with the plan the same day). Step 1 needs only a
+**TestFlight build** (no Netlify deploy, no migration). Step 2 waits on one decision (§4).
+
+## 1. The problem
+
+The Economist has every article in the weekly edition read by a human narrator. Liv instead reads Economist
+articles with its own voice (Apple's, or Emily at a cost), and an Economist article reaches Listen only
+when Luke bookmarks it in The Economist's app (`sync-saved-articles.js` reads `/for-you/bookmarks`). So
+Economist stories pile up unheard while other papers keep themselves current.
+
+## 2. Findings (from code, 2026-12-07)
+
+- Liv already has every Economist story: the hourly `news-feeds` job reads all its section feeds
+  (`_news-feeds.js` `econ(...)`) into `news_articles`.
+- On the iPhone, subscriber articles are read **on the phone, signed in as Luke**: `ArticleReaderPlugin`
+  loads the page in an invisible web view and runs `ARTICLE_DOM_EXTRACTOR_SOURCE` in it
+  (`article-native-reader.js`). The server fetch is anonymous and gets a teaser. Only the phone can see
+  the subscriber-only parts of the page, the narration among them.
+- Listen's native player (`LiveTtsPlugin`) already plays an article as an **audio file** (`kind: "audio"`,
+  Emily's path, `articleAudioItem`): read marks, lock screen and the queue's look-ahead all work for it.
+- **Not checked:** an Economist article page itself. economist.com is blocked for the build sandbox's web
+  tools, and Claude in Chrome wasn't connected. So the narration's exact place in the page, and whether its
+  file plays without the site's cookies, are unverified. Step 1 is written not to depend on either (§3).
+
+## 3. Step 1 — play the narration (built)
+
+| Piece | Where |
+|---|---|
+| The extractor also returns every audio-file URL on the page: `<audio>` / `<source>` first, then any `.mp3` / `.m4a` / `.aac` URL in the page's embedded JSON (`__NEXT_DATA__`, `application/json`, `ld+json`; escaped slashes handled) | `articleDomExtractor` (`audioCandidates`) |
+| Picks the narration: https, an audio file, not a podcast or ad host (a related-podcast embed isn't the article), economist.com first | `pickNarrationUrl` → `parseNativeExtractResult().audioUrl` |
+| Stored on the saved article as `narrationUrl` when its body is fetched; kept even when the server's body is longer | `applyFetchedArticleBody`, `fetchArticleBodyLive` (app.js) |
+| Play: an article with `narrationUrl` in the iPhone app plays that file on the native player, **whatever voice is picked**; others are unchanged | `articleNarrationItem`, `startListenNativeArticleAudio`, `startListen` |
+| Queue: narrated articles go into the native look-ahead as audio, so they play on with the phone locked even when the chosen voice is a web one | `nativeUpcomingItems`, `queueNativeUpcoming` |
+| Fallback: a narration that won't start, or fails to load, is forgotten (`narrationUrl` removed) and the article is read by Liv's voice — at once when started by hand, next time when it came up in the queue | `startListenNativeArticleAudio` catch, `markNativeItemDone` |
+
+- Nothing new on the server, no new state section, no egress beyond one URL per article in the `media` row.
+- Generic on purpose: an NYT or Star Tribune page with its own narration would be picked up the same way.
+- The web app and laptop are unchanged (they never fetch the subscriber page).
+
+## 4. Step 2 — fill the queue on its own (decision needed)
+
+Economist stories should join Listen without a bookmark, the way other papers keep current. Plan:
+on boot / resume (at most every few hours, never a poll), the iPhone app takes new Economist stories from
+the News feed it already loads, adds the ones that pass Luke's rule to Listen (marked `autoListen`, so
+they don't appear in News's Saved list), and prefetches each body on the phone, which also finds its
+narration. Unplayed auto-added stories drop off after the issue they belong to is a week old, so the
+backlog can't grow without end.
+
+**Open question — which stories?** Recommendation: **chosen sections** (e.g. Leaders, Briefing, United
+States, Finance & economics), set in News › gear › The Economist. Alternatives: the top N from For you
+(learns, but less predictable), or the whole weekly issue (~80 articles, too many).
+
+## 5. Checks
+
+- `test/media-article-native-reader.test.js` (+5): the picker (own host first, podcast hosts / http / junk
+  refused, none → ""), `audioUrl` through `parseNativeExtractResult`, candidates from `<audio>` and escaped
+  JSON through the real script string. Full suite (421 files, 5,183 tests), `vite build` and the browser
+  boot check pass.
+- **Not verified:** a real Economist page on the phone (that the narration URL is found, and that AVPlayer
+  plays it without the site's cookies). First TestFlight check: open an Economist article in Listen and
+  press play — Economist narrator = working; Liv's voice = no narration found or it wouldn't load.
