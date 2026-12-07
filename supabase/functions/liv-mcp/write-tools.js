@@ -28,6 +28,8 @@ import { stampGroceryAdd, stampGroceryRemove, groceryKey } from "../../../grocer
 import { resetBoughtMarks } from "../../../grocery-bought.js";
 import { addDaysKey, weekdayLabel } from "../../../assistant-queries.js";
 import { normalizeCategories, normalizeFamilyMembers } from "../../../daily-dozen.js";
+import { mealPeople } from "../../../assistant-meals.js";
+import { closestByName } from "../../../assistant-soundalike.js";
 
 // Sections whose rows differ per view; their deletes are recorded per owner.
 const TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
@@ -38,7 +40,9 @@ const PREP_DAYS = [
   ["tuesday", 4], ["wednesday", 5], ["thursday", 6], ["friday-finish", 7],
 ];
 const MEAL_MEMBERS = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner" };
-const PEOPLE = { luke: "Luke", mj: "MJ", marijane: "MJ", sophia: "Sophia" };
+// What people call each other → how the planner names them ("MJ" is Marijane).
+const PERSON_ALIASES = { mj: "marijane" };
+const DEFAULT_PEOPLE = ["Marijane", "Luke", "Sophia"];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -93,7 +97,13 @@ function findOne(list, title, extra = () => true, label = "item") {
   const pool = list.filter((x) => x && extra(x));
   const exact = pool.filter((x) => norm(x.title || x.name) === q);
   const hits = exact.length ? exact : pool.filter((x) => norm(x.title || x.name).includes(q));
-  if (!hits.length) return { error: `No ${label} matching "${clean(title)}".` };
+  if (!hits.length) {
+    // A misheard name (voice) finds what it sounds like — as a question, never acted
+    // on: Liv calls again with the real name, so any Approve card shows it too.
+    const near = closestByName(title, pool, (x) => x.title || x.name);
+    const ask = near.length ? ` Did you mean ${near.map((x) => `"${clean(x.item.title || x.item.name, 60)}"`).join(" or ")}? (It sounds alike — call again with that name.)` : "";
+    return { error: `No ${label} matching "${clean(title)}".${ask}` };
+  }
   if (hits.length > 1) return { error: `${hits.length} ${label}s match "${clean(title)}": ${hits.slice(0, 6).map((x) => `"${clean(x.title || x.name, 60)}"${x.date ? ` (${x.date})` : ""}`).join(", ")}. Be more specific${label === "event" ? " or give the date" : ""}.` };
   return { item: hits[0] };
 }
@@ -292,19 +302,27 @@ async function shopping(db, ctx, args, { now }, add) {
 }
 
 // ── Meal plan ───────────────────────────────────────────────────────────────
-function slotNames(meal, who) {
-  const m = MEAL_MEMBERS[norm(meal)];
-  if (!m) return { error: "meal is breakfast, lunch or dinner." };
-  const w = norm(who || "all");
-  if (w === "all" || w === "everyone") return { slots: ["MJ", "Luke", "Sophia"].map((p) => `${p} ${m}`) };
-  const p = PEOPLE[w];
-  return p ? { slots: [`${p} ${m}`] } : { error: "who is all, Luke, MJ or Sophia." };
+// The planner's people for a week: read from the slot keys (assistant-meals.js),
+// never a fixed list; the household's usual three when the week is still empty.
+function weekPeople(week) {
+  const seen = [];
+  for (const day of Object.values(week?.slots || {})) for (const p of mealPeople(day)) if (!seen.includes(p)) seen.push(p);
+  return seen.length ? seen : DEFAULT_PEOPLE;
 }
-
+function pickPerson(people, who) {
+  const w = PERSON_ALIASES[norm(who)] || norm(who);
+  return people.find((p) => norm(p) === w) || people.find((p) => norm(p).startsWith(w) || w.startsWith(norm(p))) || null;
+}
+// A meal several people share is one "Combined <Meal>" slot plus the week's
+// combinedMealSections[day]["Combined <Meal>"] list of whose it is (the planner's
+// setCombinedMealSection: two or more, else false). "who: all" sets the shared
+// meal for everyone; one person gets their own slot and leaves the shared one.
 async function setMeal(db, ctx, args, _env, clear = false) {
   if (!viewsFor(ctx).includes("household")) return { text: "The meal plan is a Household page, and Household isn't available." };
   if (!DATE_RE.test(args.date || "")) return { text: "date is YYYY-MM-DD." };
-  const s = slotNames(args.meal, args.who); if (s.error) return { text: s.error };
+  const meal = MEAL_MEMBERS[norm(args.meal)];
+  if (!meal) return { text: "meal is breakfast, lunch or dinner." };
+  const everyone = ["all", "everyone", ""].includes(norm(args.who || "all"));
   let value = "";
   let label = "";
   if (!clear) {
@@ -323,23 +341,49 @@ async function setMeal(db, ctx, args, _env, clear = false) {
   }
   const { week, dayId } = mealDayFor(args.date, args.meal);
   const ref = { id: `${ctx.groupId}:eat` };
-  let before = {};
+  const ckey = `Combined ${meal}`;
+  let before = {}; let beforeCombined; let whoText = ""; let err = "";
   await db.update(ref.id, (state) => {
     if (!state.plans || typeof state.plans !== "object") state.plans = {};
     const w = state.plans[week] && typeof state.plans[week] === "object"
       ? state.plans[week]
       : (state.plans[week] = { notes: "", manualGroceries: [], mealPlanView: "edit", publishedSlots: null, combinedMealSections: {}, publishedCombinedMealSections: {}, mealNotes: {}, slots: {} });
     if (!w.slots || typeof w.slots !== "object") w.slots = {};
+    if (!w.combinedMealSections || typeof w.combinedMealSections !== "object") w.combinedMealSections = {};
     const day = w.slots[dayId] && typeof w.slots[dayId] === "object" ? w.slots[dayId] : (w.slots[dayId] = {});
-    before = Object.fromEntries(s.slots.map((k) => [k, day[k] ?? ""]));
-    for (const k of s.slots) day[k] = value;
+    const combined = w.combinedMealSections[dayId] && typeof w.combinedMealSections[dayId] === "object" ? w.combinedMealSections[dayId] : (w.combinedMealSections[dayId] = {});
+    const people = weekPeople(w);
+    const keys = [ckey, ...people.map((p) => `${p} ${meal}`)];
+    before = Object.fromEntries(keys.map((k) => [k, day[k] ?? ""]));
+    beforeCombined = combined[ckey] ?? false;
+    if (everyone) {
+      // Everyone shares it: one combined slot, everyone listed; their own slots cleared
+      // so nothing stale shows if the meal is split up later.
+      day[ckey] = value;
+      for (const p of people) day[`${p} ${meal}`] = "";
+      combined[ckey] = clear ? false : people.map((p) => `${p} ${meal}`);
+      whoText = "everyone";
+      return { changed: true };
+    }
+    const person = pickPerson(people, args.who);
+    if (!person) { err = `who is all or one of ${people.join(", ")}.`; return { changed: false }; }
+    const mine = `${person} ${meal}`;
+    const shared = Array.isArray(combined[ckey]) ? combined[ckey] : [];
+    if (shared.includes(mine)) {
+      // Leaving a shared meal: whoever's left keeps it; one left gets it as their own.
+      const rest = shared.filter((k) => k !== mine);
+      if (rest.length >= 2) combined[ckey] = rest;
+      else { for (const k of rest) day[k] = day[ckey]; combined[ckey] = false; }
+    }
+    day[mine] = value;
+    whoText = person;
     return { changed: true };
   });
-  const whoText = s.slots.length > 1 ? "everyone" : s.slots[0].split(" ")[0];
+  if (err) return { text: err };
   const text = clear
     ? `Cleared ${norm(args.meal)} on ${weekdayLabel(args.date)} for ${whoText}. (A phone that still shows the old meal can put it back; clearing is safest in the app.)`
-    : `${MEAL_MEMBERS[norm(args.meal)]} on ${weekdayLabel(args.date)} for ${whoText}: ${label}.`;
-  return { text, undo: { kind: "slots", row: ref.id, week, dayId, before } };
+    : `${meal} on ${weekdayLabel(args.date)} for ${whoText}: ${label}.`;
+  return { text, undo: { kind: "slots", row: ref.id, week, dayId, before, combinedKey: ckey, beforeCombined } };
 }
 
 // ── Watch ───────────────────────────────────────────────────────────────────
@@ -769,9 +813,15 @@ export async function applyUndo(db, ctx, undo, { newId }) {
     }
     case "slots": {
       await db.update(undo.row, (state) => {
-        const day = state.plans?.[undo.week]?.slots?.[undo.dayId];
+        const w = state.plans?.[undo.week];
+        const day = w?.slots?.[undo.dayId];
         if (!day) return { changed: false };
         Object.assign(day, undo.before);
+        if (undo.combinedKey) {
+          if (!w.combinedMealSections || typeof w.combinedMealSections !== "object") w.combinedMealSections = {};
+          if (!w.combinedMealSections[undo.dayId] || typeof w.combinedMealSections[undo.dayId] !== "object") w.combinedMealSections[undo.dayId] = {};
+          w.combinedMealSections[undo.dayId][undo.combinedKey] = undo.beforeCombined ?? false;
+        }
         return { changed: true };
       });
       return "Put the meal plan back as it was.";
@@ -837,7 +887,7 @@ export const WRITE_TOOLS = [
     description: "Remove items from the hand-added shopping list (bought, or not needed).",
     inputSchema: { type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", items: { type: "string" }, maxItems: 50 } } } },
   { name: "set_meal", title: "Plan a meal", annotations: WRITE,
-    description: "Put a meal on the household meal plan: a recipe from the recipe box (by name), free text, or out / leftovers. who: all (default), Luke, MJ or Sophia.",
+    description: "Put a meal on the household meal plan: a recipe from the recipe box (by name — a misheard name finds the closest-sounding recipe), free text, or out / leftovers. who: all (default — one meal the family shares) or one person (Luke, Marijane / MJ, Sophia).",
     inputSchema: { type: "object", additionalProperties: false, required: ["date", "meal"], properties: {
       date: dateP("Day, YYYY-MM-DD."), meal: { type: "string", enum: ["breakfast", "lunch", "dinner"] }, who: { type: "string", enum: ["all", "Luke", "MJ", "Sophia"] },
       recipe: { type: "string", description: "Recipe name (exact or part)." }, text: { type: "string", description: "Something not in the recipe box, e.g. \"Frozen pizza\"." },

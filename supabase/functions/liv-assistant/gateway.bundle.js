@@ -153,13 +153,19 @@ var DEFAULT_TONE = "chatty";
 function toneText(tone) {
   return TONES[tone] || TONES[DEFAULT_TONE];
 }
-function anthropicRequest({ model, tools = [], messages = [], tone, maxTokens = 2048 }) {
+var VOICE_NOTE = `This message was spoken and turned into text by speech recognition, so names may be misheard ("china masalo" for "Chana masala"). When a name matches nothing, look for the closest-sounding recipe, person, place or item \u2014 Liv's lookups offer what a name sounds like \u2014 use it and say which one you took ("I took that as Chana masala"). If two are close or you're unsure, ask. Never make a change on a guessed name without saying the name you matched.`;
+function turnNotes({ tone, spoken = false } = {}) {
+  return spoken ? `${toneText(tone)}
+
+${VOICE_NOTE}` : toneText(tone);
+}
+function anthropicRequest({ model, tools = [], messages = [], tone, spoken = false, maxTokens = 2048 }) {
   return {
     model: model.id,
     max_tokens: maxTokens,
     system: [
       { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-      { type: "text", text: toneText(tone) }
+      { type: "text", text: turnNotes({ tone, spoken }) }
     ],
     tools: tools.map((t, i) => i === tools.length - 1 ? { ...t, cache_control: { type: "ephemeral" } } : t),
     messages,
@@ -223,13 +229,13 @@ function openaiMessages(messages = [], system = "") {
   }
   return out;
 }
-function openaiRequest({ model, tools = [], messages = [], tone, maxTokens = 2048 }) {
+function openaiRequest({ model, tools = [], messages = [], tone, spoken = false, maxTokens = 2048 }) {
   return {
     model: model.id,
     max_tokens: maxTokens,
     messages: openaiMessages(messages, `${SYSTEM_PROMPT}
 
-${toneText(tone)}`),
+${turnNotes({ tone, spoken })}`),
     ...tools.length ? { tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } })) } : {},
     stream: true,
     stream_options: { include_usage: true }
@@ -2253,6 +2259,66 @@ ${fenceData(changeText, { source: "the calendar feed", max: 6e3 })}`;
 }
 var JOB_STATUS_WORDS = Object.freeze({ done: "Done", needs_you: "Waiting for your OK", failed: "Didn't finish", skipped: "Skipped" });
 
+// assistant-meals.js
+var MEALS = ["Breakfast", "Lunch", "Dinner"];
+function decodePart(s) {
+  try {
+    return decodeURIComponent(s || "").trim();
+  } catch {
+    return String(s || "").trim();
+  }
+}
+function slotText(entry, recipesById = /* @__PURE__ */ new Map()) {
+  if (!entry) return "";
+  if (Array.isArray(entry)) return entry.map((e) => slotText(e, recipesById)).filter(Boolean).join(" + ");
+  if (typeof entry === "object") {
+    const r = entry.recipeId ? recipesById.get(String(entry.recipeId)) : null;
+    const name = r?.name || "(a recipe no longer in the box)";
+    return entry.notes ? `${name} (${String(entry.notes).trim()})` : name;
+  }
+  const s = String(entry).trim();
+  if (s.startsWith("grocery-item::")) return decodePart(s.slice(14).split("::")[0]);
+  if (s.startsWith("special-meal::")) {
+    const [type, note] = s.slice(14).split("::");
+    return [decodePart(type) === "out" ? "Out" : "Leftovers", decodePart(note)].filter(Boolean).join(" - ");
+  }
+  return recipesById.get(s)?.name || s;
+}
+function mealPeople(daySlots) {
+  const out = [];
+  for (const key of Object.keys(daySlots || {})) {
+    const m = key.match(/^(.+) (Breakfast|Lunch|Dinner)$/);
+    if (m && m[1] !== "Combined" && !out.includes(m[1])) out.push(m[1]);
+  }
+  return out;
+}
+function formatDayMeals(daySlots, recipesById = /* @__PURE__ */ new Map(), mealNotes = {}, combined = {}) {
+  const slots = daySlots || {};
+  const people = mealPeople(slots);
+  const lines = [];
+  for (const meal of MEALS) {
+    const ckey = `Combined ${meal}`;
+    const listed = combined?.[ckey];
+    const sharedBy = Array.isArray(listed) ? listed : listed === void 0 && slotText(slots[ckey], recipesById) ? people.map((p) => `${p} ${meal}`) : [];
+    const sharedText = slotText(slots[ckey], recipesById);
+    const texts = people.map((p) => {
+      const key = `${p} ${meal}`;
+      return sharedText && sharedBy.includes(key) ? sharedText : slotText(slots[key], recipesById);
+    });
+    if (sharedText && sharedBy.length && !people.some((p) => sharedBy.includes(`${p} ${meal}`))) {
+      people.push(...sharedBy.map((k) => k.replace(new RegExp(` ${meal}$`), "")));
+      texts.push(...sharedBy.map(() => sharedText));
+    }
+    const notes = [...people.map((p) => `${p} ${meal}`), ckey].map((k) => String(mealNotes?.[k] || "").trim()).filter(Boolean);
+    if (!texts.some(Boolean) && !notes.length) continue;
+    const filled = texts.filter(Boolean);
+    const same = filled.length === texts.length && texts.every((t) => t === texts[0]);
+    const body = same ? texts[0] : people.map((p, i) => texts[i] && `${p}: ${texts[i]}`).filter(Boolean).join("; ");
+    lines.push(`${meal}: ${body || "\u2014"}${notes.length ? ` (note: ${[...new Set(notes)].join("; ")})` : ""}`);
+  }
+  return lines;
+}
+
 // supabase/functions/liv-mcp/write-tools.js
 var TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
 var PREP_DAYS = [
@@ -2356,7 +2422,7 @@ var WRITE_TOOLS = [
     name: "set_meal",
     title: "Plan a meal",
     annotations: WRITE,
-    description: "Put a meal on the household meal plan: a recipe from the recipe box (by name), free text, or out / leftovers. who: all (default), Luke, MJ or Sophia.",
+    description: "Put a meal on the household meal plan: a recipe from the recipe box (by name \u2014 a misheard name finds the closest-sounding recipe), free text, or out / leftovers. who: all (default \u2014 one meal the family shares) or one person (Luke, Marijane / MJ, Sophia).",
     inputSchema: { type: "object", additionalProperties: false, required: ["date", "meal"], properties: {
       date: dateP("Day, YYYY-MM-DD."),
       meal: { type: "string", enum: ["breakfast", "lunch", "dinner"] },
@@ -2742,66 +2808,6 @@ function guideFor(topic = "", { limit = 3 } = {}) {
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
   if (!scored.length) return `Nothing in Liv's guide about "${topic}". Topics: ${GUIDE.map((g) => g.id).join(", ")}.`;
   return scored.map((x) => x.g.text).join("\n\n");
-}
-
-// assistant-meals.js
-var MEALS = ["Breakfast", "Lunch", "Dinner"];
-function decodePart(s) {
-  try {
-    return decodeURIComponent(s || "").trim();
-  } catch {
-    return String(s || "").trim();
-  }
-}
-function slotText(entry, recipesById = /* @__PURE__ */ new Map()) {
-  if (!entry) return "";
-  if (Array.isArray(entry)) return entry.map((e) => slotText(e, recipesById)).filter(Boolean).join(" + ");
-  if (typeof entry === "object") {
-    const r = entry.recipeId ? recipesById.get(String(entry.recipeId)) : null;
-    const name = r?.name || "(a recipe no longer in the box)";
-    return entry.notes ? `${name} (${String(entry.notes).trim()})` : name;
-  }
-  const s = String(entry).trim();
-  if (s.startsWith("grocery-item::")) return decodePart(s.slice(14).split("::")[0]);
-  if (s.startsWith("special-meal::")) {
-    const [type, note] = s.slice(14).split("::");
-    return [decodePart(type) === "out" ? "Out" : "Leftovers", decodePart(note)].filter(Boolean).join(" - ");
-  }
-  return recipesById.get(s)?.name || s;
-}
-function mealPeople(daySlots) {
-  const out = [];
-  for (const key of Object.keys(daySlots || {})) {
-    const m = key.match(/^(.+) (Breakfast|Lunch|Dinner)$/);
-    if (m && m[1] !== "Combined" && !out.includes(m[1])) out.push(m[1]);
-  }
-  return out;
-}
-function formatDayMeals(daySlots, recipesById = /* @__PURE__ */ new Map(), mealNotes = {}, combined = {}) {
-  const slots = daySlots || {};
-  const people = mealPeople(slots);
-  const lines = [];
-  for (const meal of MEALS) {
-    const ckey = `Combined ${meal}`;
-    const listed = combined?.[ckey];
-    const sharedBy = Array.isArray(listed) ? listed : listed === void 0 && slotText(slots[ckey], recipesById) ? people.map((p) => `${p} ${meal}`) : [];
-    const sharedText = slotText(slots[ckey], recipesById);
-    const texts = people.map((p) => {
-      const key = `${p} ${meal}`;
-      return sharedText && sharedBy.includes(key) ? sharedText : slotText(slots[key], recipesById);
-    });
-    if (sharedText && sharedBy.length && !people.some((p) => sharedBy.includes(`${p} ${meal}`))) {
-      people.push(...sharedBy.map((k) => k.replace(new RegExp(` ${meal}$`), "")));
-      texts.push(...sharedBy.map(() => sharedText));
-    }
-    const notes = [...people.map((p) => `${p} ${meal}`), ckey].map((k) => String(mealNotes?.[k] || "").trim()).filter(Boolean);
-    if (!texts.some(Boolean) && !notes.length) continue;
-    const filled = texts.filter(Boolean);
-    const same = filled.length === texts.length && texts.every((t) => t === texts[0]);
-    const body = same ? texts[0] : people.map((p, i) => texts[i] && `${p}: ${texts[i]}`).filter(Boolean).join("; ");
-    lines.push(`${meal}: ${body || "\u2014"}${notes.length ? ` (note: ${[...new Set(notes)].join("; ")})` : ""}`);
-  }
-  return lines;
 }
 
 // weather-condition.js
@@ -4965,7 +4971,10 @@ ${items.map((i) => `  - ${i}`).join("\n")}` : "The hand-added shopping list is e
       if (q) return String(r.name || "").toLowerCase().includes(q) || tags(r).some((t) => t.includes(q)) || items(r).some((i) => i.includes(q));
       return true;
     });
-    if (!hits.length) return "No recipes found matching those criteria.";
+    if (!hits.length) {
+      const near = q && !tag && !ing ? closestByName(q, all) : [];
+      return near.length ? `No recipe called "${args.query}". Closest by sound: ${near.map((x) => x.item.name).join(", ")}.` : "No recipes found matching those criteria.";
+    }
     const shown = hits.slice(0, limit);
     return [
       `Found ${hits.length} recipe${hits.length === 1 ? "" : "s"}${hits.length > shown.length ? ` (showing ${shown.length})` : ""}:`,
@@ -4976,9 +4985,17 @@ ${items.map((i) => `  - ${i}`).join("\n")}` : "The hand-added shopping list is e
     const q = String(args.name || "").toLowerCase().trim();
     if (!q) return "No recipe name provided.";
     const all = await loadRecipes(db);
-    const r = all.find((x) => String(x.name || "").toLowerCase() === q) || all.find((x) => String(x.name || "").toLowerCase().includes(q));
-    if (!r) return `No recipe found matching "${args.name}".`;
-    const lines = [`RECIPE: ${r.name}`];
+    let r = all.find((x) => String(x.name || "").toLowerCase() === q) || all.find((x) => String(x.name || "").toLowerCase().includes(q));
+    let heard = "";
+    if (!r) {
+      r = soundalikeWinner(q, all);
+      if (r) heard = `(No recipe called "${args.name}" \u2014 this is the closest by sound.)`;
+      else {
+        const near = closestByName(q, all);
+        return near.length ? `No recipe called "${args.name}". Did you mean ${near.map((x) => `"${x.item.name}"`).join(" or ")}?` : `No recipe found matching "${args.name}".`;
+      }
+    }
+    const lines = [...heard ? [heard] : [], `RECIPE: ${r.name}`];
     if (r.tags?.length) lines.push(`Tags: ${r.tags.join(", ")}`);
     lines.push(`Servings: ${Math.max(1, Number(r.servings) || 1)}`);
     const time2 = [r.prep_time && `${r.prep_time} prep`, r.cook_time && `${r.cook_time} cook`].filter(Boolean).join(" + ") || r.time;
@@ -5900,6 +5917,7 @@ export {
   SHARE_RULES,
   SYSTEM_PROMPT,
   TONES,
+  VOICE_NOTE,
   agentToolSpecs,
   anthropicEvents,
   anthropicRequest,
@@ -5950,5 +5968,6 @@ export {
   toneText,
   toolRoundsSinceUser,
   toolSpecsForRequest,
-  turnCost
+  turnCost,
+  turnNotes
 };

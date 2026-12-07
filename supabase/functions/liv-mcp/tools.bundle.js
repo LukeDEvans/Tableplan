@@ -965,6 +965,113 @@ function normalizeFamilyMembers(value) {
   return source.map((member) => ({ id: String(member?.id || "").trim(), name: String(member?.name || "").trim() })).filter((member) => member.id && member.name && !seen.has(member.id) && seen.add(member.id));
 }
 
+// assistant-meals.js
+var MEALS = ["Breakfast", "Lunch", "Dinner"];
+function decodePart(s) {
+  try {
+    return decodeURIComponent(s || "").trim();
+  } catch {
+    return String(s || "").trim();
+  }
+}
+function slotText(entry, recipesById = /* @__PURE__ */ new Map()) {
+  if (!entry) return "";
+  if (Array.isArray(entry)) return entry.map((e) => slotText(e, recipesById)).filter(Boolean).join(" + ");
+  if (typeof entry === "object") {
+    const r = entry.recipeId ? recipesById.get(String(entry.recipeId)) : null;
+    const name = r?.name || "(a recipe no longer in the box)";
+    return entry.notes ? `${name} (${String(entry.notes).trim()})` : name;
+  }
+  const s = String(entry).trim();
+  if (s.startsWith("grocery-item::")) return decodePart(s.slice(14).split("::")[0]);
+  if (s.startsWith("special-meal::")) {
+    const [type, note] = s.slice(14).split("::");
+    return [decodePart(type) === "out" ? "Out" : "Leftovers", decodePart(note)].filter(Boolean).join(" - ");
+  }
+  return recipesById.get(s)?.name || s;
+}
+function mealPeople(daySlots) {
+  const out = [];
+  for (const key of Object.keys(daySlots || {})) {
+    const m = key.match(/^(.+) (Breakfast|Lunch|Dinner)$/);
+    if (m && m[1] !== "Combined" && !out.includes(m[1])) out.push(m[1]);
+  }
+  return out;
+}
+function formatDayMeals(daySlots, recipesById = /* @__PURE__ */ new Map(), mealNotes = {}, combined = {}) {
+  const slots = daySlots || {};
+  const people = mealPeople(slots);
+  const lines = [];
+  for (const meal of MEALS) {
+    const ckey = `Combined ${meal}`;
+    const listed = combined?.[ckey];
+    const sharedBy = Array.isArray(listed) ? listed : listed === void 0 && slotText(slots[ckey], recipesById) ? people.map((p) => `${p} ${meal}`) : [];
+    const sharedText = slotText(slots[ckey], recipesById);
+    const texts = people.map((p) => {
+      const key = `${p} ${meal}`;
+      return sharedText && sharedBy.includes(key) ? sharedText : slotText(slots[key], recipesById);
+    });
+    if (sharedText && sharedBy.length && !people.some((p) => sharedBy.includes(`${p} ${meal}`))) {
+      people.push(...sharedBy.map((k) => k.replace(new RegExp(` ${meal}$`), "")));
+      texts.push(...sharedBy.map(() => sharedText));
+    }
+    const notes = [...people.map((p) => `${p} ${meal}`), ckey].map((k) => String(mealNotes?.[k] || "").trim()).filter(Boolean);
+    if (!texts.some(Boolean) && !notes.length) continue;
+    const filled = texts.filter(Boolean);
+    const same = filled.length === texts.length && texts.every((t) => t === texts[0]);
+    const body = same ? texts[0] : people.map((p, i) => texts[i] && `${p}: ${texts[i]}`).filter(Boolean).join("; ");
+    lines.push(`${meal}: ${body || "\u2014"}${notes.length ? ` (note: ${[...new Set(notes)].join("; ")})` : ""}`);
+  }
+  return lines;
+}
+
+// assistant-soundalike.js
+var fold2 = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+function wordKey(w) {
+  let s = w.replace(/^kn/, "n").replace(/^wr/, "r").replace(/^ps/, "s").replace(/ph/g, "f").replace(/gh/g, "g").replace(/ck/g, "k").replace(/qu/g, "k").replace(/sch/g, "x").replace(/ch/g, "x").replace(/sh/g, "x").replace(/th/g, "t").replace(/c(?=[eiy])/g, "s").replace(/c/g, "k").replace(/q/g, "k").replace(/z/g, "s").replace(/x(?![a-z])/g, "x").replace(/dg/g, "j").replace(/v/g, "f");
+  const first = /[aeiouy]/.test(s[0]) ? "a" : s[0] || "";
+  const rest = s.slice(1).replace(/[aeiouyhw]/g, "");
+  return (first + rest).replace(/(.)\1+/g, "$1");
+}
+function soundKey(text3) {
+  return fold2(text3).split(" ").filter(Boolean).map(wordKey).join(" ");
+}
+function distance(a, b) {
+  if (a === b) return 0;
+  const m = a.length, n = b.length;
+  if (!m || !n) return m || n;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+var ratio = (a, b) => !a && !b ? 1 : 1 - distance(a, b) / Math.max(a.length, b.length);
+function soundScore(query, name) {
+  const q = fold2(query);
+  const n = fold2(name);
+  if (!q || !n) return 0;
+  if (q === n) return 1;
+  const qw = q.split(" ");
+  const nw = n.split(" ");
+  const windows = [n];
+  if (nw.length > qw.length) for (let i = 0; i + qw.length <= nw.length; i++) windows.push(nw.slice(i, i + qw.length).join(" "));
+  let best = 0;
+  for (const w of windows) {
+    const partial = w !== n;
+    const spelled = ratio(q, w);
+    const joined = ratio(soundKey(q.replace(/ /g, "")), soundKey(w.replace(/ /g, "")));
+    const sounded = Math.max(ratio(soundKey(q), soundKey(w)), joined) * 0.95;
+    best = Math.max(best, Math.max(spelled, sounded) * (partial ? 0.92 : 1));
+  }
+  return best;
+}
+function closestByName2(query, items, nameOf = (x) => x?.name, { min = 0.72, max = 3 } = {}) {
+  return (Array.isArray(items) ? items : []).map((item) => ({ item, score: soundScore(query, nameOf(item)) })).filter((x) => x.score >= min).sort((a, b) => b.score - a.score).slice(0, max);
+}
+
 // supabase/functions/liv-mcp/write-tools.js
 var TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
 var MAX_TOMBSTONES_PER_KEY = 200;
@@ -979,7 +1086,8 @@ var PREP_DAYS = [
   ["friday-finish", 7]
 ];
 var MEAL_MEMBERS = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner" };
-var PEOPLE = { luke: "Luke", mj: "MJ", marijane: "MJ", sophia: "Sophia" };
+var PERSON_ALIASES = { mj: "marijane" };
+var DEFAULT_PEOPLE = ["Marijane", "Luke", "Sophia"];
 var DATE_RE2 = /^\d{4}-\d{2}-\d{2}$/;
 var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 var clean2 = (v, max = 300) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -1030,7 +1138,11 @@ function findOne(list2, title, extra = () => true, label = "item") {
   const pool = list2.filter((x) => x && extra(x));
   const exact = pool.filter((x) => norm(x.title || x.name) === q);
   const hits = exact.length ? exact : pool.filter((x) => norm(x.title || x.name).includes(q));
-  if (!hits.length) return { error: `No ${label} matching "${clean2(title)}".` };
+  if (!hits.length) {
+    const near = closestByName2(title, pool, (x) => x.title || x.name);
+    const ask = near.length ? ` Did you mean ${near.map((x) => `"${clean2(x.item.title || x.item.name, 60)}"`).join(" or ")}? (It sounds alike \u2014 call again with that name.)` : "";
+    return { error: `No ${label} matching "${clean2(title)}".${ask}` };
+  }
   if (hits.length > 1) return { error: `${hits.length} ${label}s match "${clean2(title)}": ${hits.slice(0, 6).map((x) => `"${clean2(x.title || x.name, 60)}"${x.date ? ` (${x.date})` : ""}`).join(", ")}. Be more specific${label === "event" ? " or give the date" : ""}.` };
   return { item: hits[0] };
 }
@@ -1259,19 +1371,21 @@ async function shopping(db, ctx, args, { now }, add) {
     undo: changedItems.length ? { kind: "shopping", add: true, items: changedItems } : null
   };
 }
-function slotNames(meal, who) {
-  const m = MEAL_MEMBERS[norm(meal)];
-  if (!m) return { error: "meal is breakfast, lunch or dinner." };
-  const w = norm(who || "all");
-  if (w === "all" || w === "everyone") return { slots: ["MJ", "Luke", "Sophia"].map((p2) => `${p2} ${m}`) };
-  const p = PEOPLE[w];
-  return p ? { slots: [`${p} ${m}`] } : { error: "who is all, Luke, MJ or Sophia." };
+function weekPeople(week) {
+  const seen = [];
+  for (const day2 of Object.values(week?.slots || {})) for (const p of mealPeople(day2)) if (!seen.includes(p)) seen.push(p);
+  return seen.length ? seen : DEFAULT_PEOPLE;
+}
+function pickPerson(people, who) {
+  const w = PERSON_ALIASES[norm(who)] || norm(who);
+  return people.find((p) => norm(p) === w) || people.find((p) => norm(p).startsWith(w) || w.startsWith(norm(p))) || null;
 }
 async function setMeal(db, ctx, args, _env, clear = false) {
   if (!viewsFor(ctx).includes("household")) return { text: "The meal plan is a Household page, and Household isn't available." };
   if (!DATE_RE2.test(args.date || "")) return { text: "date is YYYY-MM-DD." };
-  const s = slotNames(args.meal, args.who);
-  if (s.error) return { text: s.error };
+  const meal = MEAL_MEMBERS[norm(args.meal)];
+  if (!meal) return { text: "meal is breakfast, lunch or dinner." };
+  const everyone = ["all", "everyone", ""].includes(norm(args.who || "all"));
   let value = "";
   let label = "";
   if (!clear) {
@@ -1292,19 +1406,51 @@ async function setMeal(db, ctx, args, _env, clear = false) {
   }
   const { week, dayId } = mealDayFor(args.date, args.meal);
   const ref = { id: `${ctx.groupId}:eat` };
+  const ckey = `Combined ${meal}`;
   let before = {};
+  let beforeCombined;
+  let whoText = "";
+  let err = "";
   await db.update(ref.id, (state) => {
     if (!state.plans || typeof state.plans !== "object") state.plans = {};
     const w = state.plans[week] && typeof state.plans[week] === "object" ? state.plans[week] : state.plans[week] = { notes: "", manualGroceries: [], mealPlanView: "edit", publishedSlots: null, combinedMealSections: {}, publishedCombinedMealSections: {}, mealNotes: {}, slots: {} };
     if (!w.slots || typeof w.slots !== "object") w.slots = {};
+    if (!w.combinedMealSections || typeof w.combinedMealSections !== "object") w.combinedMealSections = {};
     const day2 = w.slots[dayId] && typeof w.slots[dayId] === "object" ? w.slots[dayId] : w.slots[dayId] = {};
-    before = Object.fromEntries(s.slots.map((k) => [k, day2[k] ?? ""]));
-    for (const k of s.slots) day2[k] = value;
+    const combined = w.combinedMealSections[dayId] && typeof w.combinedMealSections[dayId] === "object" ? w.combinedMealSections[dayId] : w.combinedMealSections[dayId] = {};
+    const people = weekPeople(w);
+    const keys = [ckey, ...people.map((p) => `${p} ${meal}`)];
+    before = Object.fromEntries(keys.map((k) => [k, day2[k] ?? ""]));
+    beforeCombined = combined[ckey] ?? false;
+    if (everyone) {
+      day2[ckey] = value;
+      for (const p of people) day2[`${p} ${meal}`] = "";
+      combined[ckey] = clear ? false : people.map((p) => `${p} ${meal}`);
+      whoText = "everyone";
+      return { changed: true };
+    }
+    const person = pickPerson(people, args.who);
+    if (!person) {
+      err = `who is all or one of ${people.join(", ")}.`;
+      return { changed: false };
+    }
+    const mine = `${person} ${meal}`;
+    const shared = Array.isArray(combined[ckey]) ? combined[ckey] : [];
+    if (shared.includes(mine)) {
+      const rest = shared.filter((k) => k !== mine);
+      if (rest.length >= 2) combined[ckey] = rest;
+      else {
+        for (const k of rest) day2[k] = day2[ckey];
+        combined[ckey] = false;
+      }
+    }
+    day2[mine] = value;
+    whoText = person;
     return { changed: true };
   });
-  const whoText = s.slots.length > 1 ? "everyone" : s.slots[0].split(" ")[0];
-  const text3 = clear ? `Cleared ${norm(args.meal)} on ${weekdayLabel(args.date)} for ${whoText}. (A phone that still shows the old meal can put it back; clearing is safest in the app.)` : `${MEAL_MEMBERS[norm(args.meal)]} on ${weekdayLabel(args.date)} for ${whoText}: ${label}.`;
-  return { text: text3, undo: { kind: "slots", row: ref.id, week, dayId, before } };
+  if (err) return { text: err };
+  const text3 = clear ? `Cleared ${norm(args.meal)} on ${weekdayLabel(args.date)} for ${whoText}. (A phone that still shows the old meal can put it back; clearing is safest in the app.)` : `${meal} on ${weekdayLabel(args.date)} for ${whoText}: ${label}.`;
+  return { text: text3, undo: { kind: "slots", row: ref.id, week, dayId, before, combinedKey: ckey, beforeCombined } };
 }
 async function addWatch(db, ctx, args, { newId, now }) {
   const view = args.view || "household";
@@ -1838,9 +1984,15 @@ async function applyUndo(db, ctx, undo, { newId }) {
     }
     case "slots": {
       await db.update(undo.row, (state) => {
-        const day2 = state.plans?.[undo.week]?.slots?.[undo.dayId];
+        const w = state.plans?.[undo.week];
+        const day2 = w?.slots?.[undo.dayId];
         if (!day2) return { changed: false };
         Object.assign(day2, undo.before);
+        if (undo.combinedKey) {
+          if (!w.combinedMealSections || typeof w.combinedMealSections !== "object") w.combinedMealSections = {};
+          if (!w.combinedMealSections[undo.dayId] || typeof w.combinedMealSections[undo.dayId] !== "object") w.combinedMealSections[undo.dayId] = {};
+          w.combinedMealSections[undo.dayId][undo.combinedKey] = undo.beforeCombined ?? false;
+        }
         return { changed: true };
       });
       return "Put the meal plan back as it was.";
@@ -1955,7 +2107,7 @@ var WRITE_TOOLS = [
     name: "set_meal",
     title: "Plan a meal",
     annotations: WRITE,
-    description: "Put a meal on the household meal plan: a recipe from the recipe box (by name), free text, or out / leftovers. who: all (default), Luke, MJ or Sophia.",
+    description: "Put a meal on the household meal plan: a recipe from the recipe box (by name \u2014 a misheard name finds the closest-sounding recipe), free text, or out / leftovers. who: all (default \u2014 one meal the family shares) or one person (Luke, Marijane / MJ, Sophia).",
     inputSchema: { type: "object", additionalProperties: false, required: ["date", "meal"], properties: {
       date: dateP("Day, YYYY-MM-DD."),
       meal: { type: "string", enum: ["breakfast", "lunch", "dinner"] },
@@ -2587,66 +2739,6 @@ function guideFor(topic = "", { limit = 3 } = {}) {
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
   if (!scored.length) return `Nothing in Liv's guide about "${topic}". Topics: ${GUIDE.map((g) => g.id).join(", ")}.`;
   return scored.map((x) => x.g.text).join("\n\n");
-}
-
-// assistant-meals.js
-var MEALS = ["Breakfast", "Lunch", "Dinner"];
-function decodePart(s) {
-  try {
-    return decodeURIComponent(s || "").trim();
-  } catch {
-    return String(s || "").trim();
-  }
-}
-function slotText(entry, recipesById = /* @__PURE__ */ new Map()) {
-  if (!entry) return "";
-  if (Array.isArray(entry)) return entry.map((e) => slotText(e, recipesById)).filter(Boolean).join(" + ");
-  if (typeof entry === "object") {
-    const r = entry.recipeId ? recipesById.get(String(entry.recipeId)) : null;
-    const name = r?.name || "(a recipe no longer in the box)";
-    return entry.notes ? `${name} (${String(entry.notes).trim()})` : name;
-  }
-  const s = String(entry).trim();
-  if (s.startsWith("grocery-item::")) return decodePart(s.slice(14).split("::")[0]);
-  if (s.startsWith("special-meal::")) {
-    const [type, note] = s.slice(14).split("::");
-    return [decodePart(type) === "out" ? "Out" : "Leftovers", decodePart(note)].filter(Boolean).join(" - ");
-  }
-  return recipesById.get(s)?.name || s;
-}
-function mealPeople(daySlots) {
-  const out = [];
-  for (const key of Object.keys(daySlots || {})) {
-    const m = key.match(/^(.+) (Breakfast|Lunch|Dinner)$/);
-    if (m && m[1] !== "Combined" && !out.includes(m[1])) out.push(m[1]);
-  }
-  return out;
-}
-function formatDayMeals(daySlots, recipesById = /* @__PURE__ */ new Map(), mealNotes = {}, combined = {}) {
-  const slots = daySlots || {};
-  const people = mealPeople(slots);
-  const lines = [];
-  for (const meal of MEALS) {
-    const ckey = `Combined ${meal}`;
-    const listed = combined?.[ckey];
-    const sharedBy = Array.isArray(listed) ? listed : listed === void 0 && slotText(slots[ckey], recipesById) ? people.map((p) => `${p} ${meal}`) : [];
-    const sharedText = slotText(slots[ckey], recipesById);
-    const texts = people.map((p) => {
-      const key = `${p} ${meal}`;
-      return sharedText && sharedBy.includes(key) ? sharedText : slotText(slots[key], recipesById);
-    });
-    if (sharedText && sharedBy.length && !people.some((p) => sharedBy.includes(`${p} ${meal}`))) {
-      people.push(...sharedBy.map((k) => k.replace(new RegExp(` ${meal}$`), "")));
-      texts.push(...sharedBy.map(() => sharedText));
-    }
-    const notes = [...people.map((p) => `${p} ${meal}`), ckey].map((k) => String(mealNotes?.[k] || "").trim()).filter(Boolean);
-    if (!texts.some(Boolean) && !notes.length) continue;
-    const filled = texts.filter(Boolean);
-    const same = filled.length === texts.length && texts.every((t) => t === texts[0]);
-    const body = same ? texts[0] : people.map((p, i) => texts[i] && `${p}: ${texts[i]}`).filter(Boolean).join("; ");
-    lines.push(`${meal}: ${body || "\u2014"}${notes.length ? ` (note: ${[...new Set(notes)].join("; ")})` : ""}`);
-  }
-  return lines;
 }
 
 // weather-condition.js
@@ -4810,7 +4902,10 @@ ${items.map((i) => `  - ${i}`).join("\n")}` : "The hand-added shopping list is e
       if (q) return String(r.name || "").toLowerCase().includes(q) || tags(r).some((t) => t.includes(q)) || items(r).some((i) => i.includes(q));
       return true;
     });
-    if (!hits.length) return "No recipes found matching those criteria.";
+    if (!hits.length) {
+      const near = q && !tag && !ing ? closestByName(q, all) : [];
+      return near.length ? `No recipe called "${args.query}". Closest by sound: ${near.map((x) => x.item.name).join(", ")}.` : "No recipes found matching those criteria.";
+    }
     const shown = hits.slice(0, limit);
     return [
       `Found ${hits.length} recipe${hits.length === 1 ? "" : "s"}${hits.length > shown.length ? ` (showing ${shown.length})` : ""}:`,
@@ -4821,9 +4916,17 @@ ${items.map((i) => `  - ${i}`).join("\n")}` : "The hand-added shopping list is e
     const q = String(args.name || "").toLowerCase().trim();
     if (!q) return "No recipe name provided.";
     const all = await loadRecipes(db);
-    const r = all.find((x) => String(x.name || "").toLowerCase() === q) || all.find((x) => String(x.name || "").toLowerCase().includes(q));
-    if (!r) return `No recipe found matching "${args.name}".`;
-    const lines = [`RECIPE: ${r.name}`];
+    let r = all.find((x) => String(x.name || "").toLowerCase() === q) || all.find((x) => String(x.name || "").toLowerCase().includes(q));
+    let heard = "";
+    if (!r) {
+      r = soundalikeWinner(q, all);
+      if (r) heard = `(No recipe called "${args.name}" \u2014 this is the closest by sound.)`;
+      else {
+        const near = closestByName(q, all);
+        return near.length ? `No recipe called "${args.name}". Did you mean ${near.map((x) => `"${x.item.name}"`).join(" or ")}?` : `No recipe found matching "${args.name}".`;
+      }
+    }
+    const lines = [...heard ? [heard] : [], `RECIPE: ${r.name}`];
     if (r.tags?.length) lines.push(`Tags: ${r.tags.join(", ")}`);
     lines.push(`Servings: ${Math.max(1, Number(r.servings) || 1)}`);
     const time2 = [r.prep_time && `${r.prep_time} prep`, r.cook_time && `${r.cook_time} cook`].filter(Boolean).join(" + ") || r.time;

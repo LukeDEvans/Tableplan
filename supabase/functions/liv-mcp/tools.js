@@ -485,7 +485,13 @@ const HANDLERS = {
       if (q) return String(r.name || "").toLowerCase().includes(q) || tags(r).some((t) => t.includes(q)) || items(r).some((i) => i.includes(q));
       return true;
     });
-    if (!hits.length) return "No recipes found matching those criteria.";
+    if (!hits.length) {
+      // A misheard name (voice): what it sounds like.
+      const near = q && !tag && !ing ? closestByName(q, all) : [];
+      return near.length
+        ? `No recipe called "${args.query}". Closest by sound: ${near.map((x) => x.item.name).join(", ")}.`
+        : "No recipes found matching those criteria.";
+    }
     const shown = hits.slice(0, limit);
     return [`Found ${hits.length} recipe${hits.length === 1 ? "" : "s"}${hits.length > shown.length ? ` (showing ${shown.length})` : ""}:`,
       ...shown.map((r) => `  - ${r.name}${r.tags?.length ? ` [${r.tags.join(", ")}]` : ""}${r.servings ? ` · ${r.servings} serving${Number(r.servings) === 1 ? "" : "s"}` : ""}`)].join("\n");
@@ -495,9 +501,18 @@ const HANDLERS = {
     const q = String(args.name || "").toLowerCase().trim();
     if (!q) return "No recipe name provided.";
     const all = await loadRecipes(db);
-    const r = all.find((x) => String(x.name || "").toLowerCase() === q) || all.find((x) => String(x.name || "").toLowerCase().includes(q));
-    if (!r) return `No recipe found matching "${args.name}".`;
-    const lines = [`RECIPE: ${r.name}`];
+    let r = all.find((x) => String(x.name || "").toLowerCase() === q) || all.find((x) => String(x.name || "").toLowerCase().includes(q));
+    let heard = "";
+    if (!r) {
+      // A misheard name (voice): one clear sound-alike is read; several are offered.
+      r = soundalikeWinner(q, all);
+      if (r) heard = `(No recipe called "${args.name}" — this is the closest by sound.)`;
+      else {
+        const near = closestByName(q, all);
+        return near.length ? `No recipe called "${args.name}". Did you mean ${near.map((x) => `"${x.item.name}"`).join(" or ")}?` : `No recipe found matching "${args.name}".`;
+      }
+    }
+    const lines = [...(heard ? [heard] : []), `RECIPE: ${r.name}`];
     if (r.tags?.length) lines.push(`Tags: ${r.tags.join(", ")}`);
     lines.push(`Servings: ${Math.max(1, Number(r.servings) || 1)}`);
     const time = [r.prep_time && `${r.prep_time} prep`, r.cook_time && `${r.cook_time} cook`].filter(Boolean).join(" + ") || r.time;

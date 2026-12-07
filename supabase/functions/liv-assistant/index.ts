@@ -256,7 +256,7 @@ async function leaveAwayReply(auth: string, userId: string, events: any[], { tit
 // (EdgeRuntime.waitUntil). An iPhone app that's been put away can still look
 // connected, so the app confirms each turn it read whole ("ack"); with no
 // confirmation a few seconds after the end, the reply waits in the inbox.
-function agentReply({ req, origin, userId, messages, tone, override, owner, level, local, models, notice, access, turn }: any): Response {
+function agentReply({ req, origin, userId, messages, tone, spoken, override, owner, level, local, models, notice, access, turn }: any): Response {
   const auth = req.headers.get("authorization") || "";
   const tools = agentToolSpecs(access);
   const enc = new TextEncoder();
@@ -289,7 +289,7 @@ function agentReply({ req, origin, userId, messages, tone, override, owner, leve
               first = false;
             }
             const col = createCollector(send);
-            await callModel(model, providerFor(model).request({ model, tools, messages: convo, tone }), userId, reason, (e) => col.push(e), send);
+            await callModel(model, providerFor(model).request({ model, tools, messages: convo, tone, spoken }), userId, reason, (e) => col.push(e), send);
             return col.result();
           },
         });
@@ -747,6 +747,7 @@ export async function handle(req: Request): Promise<Response> {
   const messages = Array.isArray(body.messages) ? (body.messages as unknown[]).slice(-MAX_MESSAGES) : [];
   if (!messages.length) return reply(400, { code: "INVALID", error: "messages array required." }, origin);
   const tone = typeof body.tone === "string" && body.tone in TONES ? body.tone : DEFAULT_TONE;
+  const spoken = body.spoken === true; // Talk to Liv: names may be misheard (VOICE_NOTE)
   const override = typeof body.model === "string" ? body.model : "";
 
   const [access, bstate, owner] = await Promise.all([loadAccess(userId), budgetState(userId), isOwner(userId)]);
@@ -771,11 +772,11 @@ export async function handle(req: Request): Promise<Response> {
   const { model, reason } = routeModel({ messages: messages as any[], override, overrideAllowed: owner, level, local, ...(models ? { models } : {}) } as any);
   if (body.agent === true) {
     const turn = typeof body.turn === "string" && TURN_RE.test(body.turn) ? body.turn : "";
-    return agentReply({ req, origin, userId, messages: messages as any[], tone, override, owner, level, local, models, notice, access, turn });
+    return agentReply({ req, origin, userId, messages: messages as any[], tone, spoken, override, owner, level, local, models, notice, access, turn });
   }
   const adapter = providerFor(model);
   const tools = toolSpecsForRequest(assistantAccess(access));
-  const payload = adapter.request({ model, tools, messages, tone });
+  const payload = adapter.request({ model, tools, messages, tone, spoken });
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), MODEL_TIMEOUT_MS);
