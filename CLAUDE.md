@@ -2,7 +2,7 @@
 
 ## What this app is
 
-**Liv** (renamed from "Live", Luke 2026-12-06; a.k.a. **"Tableplan"** / "Eat" — code names like `live-toggle`, `LivePlugin` and the bundle id `com.mrlukedevans.live` keep "live") is a single-page, **vanilla-ESM web app —
+**Liv** (Luke, settled 2026-12-07; earlier names "Eat", "Tableplan" and "Live" are being retired — see **Naming** below) is a single-page, **vanilla-ESM web app —
 no framework**. Its entire UI and most logic live in one very large file,
 **`app.js`** (~55k lines), backed by domain-specific helper **modules** at the repo
 root (`finance-*.js`, `travel-*.js`, `music-*.js`, `media-*.js`, the `calendar/`
@@ -62,6 +62,13 @@ bottom of this file.
 ## Architecture
 
 **Before making substantial architectural or cross-domain changes, read [ARCHITECTURE.md](ARCHITECTURE.md) and follow its conventions.** It is the governing architectural reference: system layers, module/data ownership, and the rules for state/sync, integrations, background jobs, AI tools, and adding new modules. When a project convention exists there, use it rather than inventing a new pattern.
+
+## Naming: the app is Liv — retire old names as you meet them (Luke, 2026-12-07)
+
+The app has been called **"Eat"**, **"Tableplan"** and **"Live"** (maybe others). Luke is settled on **Liv**. Whenever a session touches code, docs or an outside resource that still uses an old name **for the app**, migrate it to Liv in that same change. Don't run one big sweep across the repo — `app.js` is shared, and a mass rename would conflict with every open PR. Be careful with "live" and "eat", which are also ordinary words ("live status", "eat out"): rename only where the word means the app.
+
+- **Rename freely** (same PR, no need to ask): what people see (UI text, page titles, notifications, emails, the PWA manifest name, the iOS display name), comments, docs, agent files under `.claude/agents/`, test names, and internal names that exist only in code (functions, variables, CSS classes like `live-toggle`, file names), as long as you change every reference and the tests and boot check pass.
+- **Don't rename without a plan and Luke's OK**, because these are stored or used outside the code and a rename can lose data or break installs: Supabase tables and columns (`tableplan_states`, `eat_recipes` / `eat_folders`, `live_*`), state section keys (`eat`, …), localStorage / IndexedDB / UserDefaults / keychain keys (e.g. `live-photos`), URL routes (`#eat` etc. — if renamed, keep the old one working as an alias), the iOS bundle id `com.mrlukedevans.live`, the App Group `group.com.mrlukedevans.live`, the keychain group, Capacitor plugin names that JS and Swift must agree on (`LivePlugin`, `LiveHealthPlugin`, …), the GitHub repo name, Netlify site / function URLs, and secret / env var names. When you meet one, add it to the **Old-name holdouts** list in `ISSUES.md` (name, where, what renaming it would take) and keep going.
 
 ## Working style
 
