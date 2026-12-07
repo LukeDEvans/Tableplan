@@ -442,7 +442,27 @@ describe("pure helpers", () => {
   });
   it("formatDayMeals collapses a meal everyone shares", () => {
     const byId = new Map();
-    expect(formatDayMeals({ "MJ Dinner": "Pizza", "Luke Dinner": "Pizza", "Sophia Dinner": "Pizza" }, byId)).toEqual(["Dinner: Pizza"]);
+    expect(formatDayMeals({ "Marijane Dinner": "Pizza", "Luke Dinner": "Pizza", "Sophia Dinner": "Pizza" }, byId)).toEqual(["Dinner: Pizza"]);
+  });
+  // The real planner's shape (2026-12-06): a dinner the family shares lives under
+  // "Combined Dinner"; Liv once said nothing was planned that night.
+  it("formatDayMeals reads combined meals and the planner's own people", () => {
+    const byId = new Map([["chana", { name: "Chana masala" }], ["tofu", { name: "Tofu Scramble" }], ["pbj", { name: "PB&J" }]]);
+    const day = {
+      "Luke Breakfast": [{ recipeId: "tofu" }], "Sophia Breakfast": "", "Marijane Breakfast": "", "Combined Breakfast": [{ recipeId: "tofu" }],
+      "Luke Lunch": [{ recipeId: "pbj" }], "Marijane Lunch": "grocery-item::MJ%20Lunch%20Ideas::1", "Sophia Lunch": "", "Combined Lunch": "",
+      "Luke Dinner": "", "Sophia Dinner": "", "Marijane Dinner": "", "Combined Dinner": [{ recipeId: "chana" }],
+    };
+    const combined = { "Combined Dinner": ["Sophia Dinner", "Luke Dinner", "Marijane Dinner"], "Combined Breakfast": ["Sophia Breakfast", "Marijane Breakfast"], "Combined Lunch": false };
+    expect(formatDayMeals(day, byId, {}, combined)).toEqual([
+      "Breakfast: Tofu Scramble",
+      "Lunch: Luke: PB&J; Marijane: MJ Lunch Ideas",
+      "Dinner: Chana masala",
+    ]);
+    // No combined list for the day (older weeks): a filled combined slot is everyone's.
+    expect(formatDayMeals(day, byId, {}, {})).toContain("Dinner: Chana masala");
+    // Explicitly not combined: a stale combined slot is ignored.
+    expect(formatDayMeals(day, byId, {}, { "Combined Dinner": false })).not.toContain("Dinner: Chana masala");
   });
 });
 

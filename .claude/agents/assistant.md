@@ -16,7 +16,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`, `assistant-attachments.js`, `assistant-away.js`, `assistant-jobs.js`, `assistant-jobs-ui.js`, `assistant-share.js`, `liv-share-key.js`, `assistant-fence.js`, `assistant-evals.js`
+- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`, `assistant-attachments.js`, `assistant-away.js`, `assistant-jobs.js`, `assistant-jobs-ui.js`, `assistant-share.js`, `liv-share-key.js`, `assistant-fence.js`, `assistant-evals.js`, `assistant-meals.js`
 - state: `livPrefs`
 
 ## Decisions (Luke — follow, don't reopen)

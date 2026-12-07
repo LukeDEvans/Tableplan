@@ -28,6 +28,8 @@ import { SOURCES, SOURCE_TYPES, toSearchDocsForViews, buildIndex, search as sear
 import { WRITE_TOOLS, WRITE_TOOL_NAMES, runWriteTool } from "./write-tools.js";
 import { findContacts, formatContacts } from "../../../assistant-queries.js";
 import { guideFor } from "../../../assistant-app-guide.js";
+import { slotText, formatDayMeals } from "../../../assistant-meals.js";
+export { slotText, formatDayMeals };
 import { SERVER_READ_TOOLS, SERVER_READ_HANDLERS, SERVER_READ_LIV_ONLY } from "./server-reads.js";
 
 // Tools only Liv in the app gets (signed in as the person, ctx.liv) — never a
@@ -81,11 +83,6 @@ const PREP_DAYS = [
   { id: "friday-finish", name: "Friday", offset: 7 },
 ];
 const DO_DAYS = PREP_DAYS.filter((d) => d.id !== "friday-finish");
-const MEAL_COLUMNS = [
-  { label: "Breakfast", members: ["MJ Breakfast", "Luke Breakfast", "Sophia Breakfast"] },
-  { label: "Lunch", members: ["MJ Lunch", "Luke Lunch", "Sophia Lunch"] },
-  { label: "Dinner", members: ["MJ Dinner", "Luke Dinner", "Sophia Dinner"] },
-];
 
 // ── Who the key acts for ─────────────────────────────────────────────────────
 // ctx = { userId, groupId, role, spaceId } — looked up once per request.
@@ -145,25 +142,6 @@ async function loadRecipes(db, ids = null) {
   return Array.isArray(rows) ? rows : [];
 }
 
-function decodePart(s) { try { return decodeURIComponent(s || "").trim(); } catch { return String(s || "").trim(); } }
-
-export function slotText(entry, recipesById) {
-  if (!entry) return "";
-  if (Array.isArray(entry)) return entry.map((e) => slotText(e, recipesById)).filter(Boolean).join(" + ");
-  if (typeof entry === "object") {
-    const r = entry.recipeId ? recipesById.get(String(entry.recipeId)) : null;
-    const name = r?.name || "(a recipe no longer in the box)";
-    return entry.notes ? `${name} (${String(entry.notes).trim()})` : name;
-  }
-  const s = String(entry).trim();
-  if (s.startsWith("grocery-item::")) return decodePart(s.slice(14).split("::")[0]);
-  if (s.startsWith("special-meal::")) {
-    const [type, note] = s.slice(14).split("::");
-    return [decodePart(type) === "out" ? "Out" : "Leftovers", decodePart(note)].filter(Boolean).join(" - ");
-  }
-  return recipesById.get(s)?.name || s;
-}
-
 function recipeIdsIn(slots) {
   const ids = new Set();
   const walk = (v) => {
@@ -176,21 +154,6 @@ function recipeIdsIn(slots) {
 }
 
 // One line per meal: "Dinner: Tacos" when everyone has the same, else per person.
-export function formatDayMeals(daySlots, recipesById, mealNotes = {}) {
-  const lines = [];
-  for (const col of MEAL_COLUMNS) {
-    const texts = col.members.map((m) => slotText(daySlots?.[m], recipesById));
-    const notes = col.members.map((m) => String(mealNotes?.[m] || "").trim()).filter(Boolean);
-    if (!texts.some(Boolean) && !notes.length) continue;
-    const same = texts.every((t) => t === texts[0]);
-    const body = same
-      ? texts[0]
-      : col.members.map((m, i) => texts[i] && `${m.split(" ")[0]}: ${texts[i]}`).filter(Boolean).join("; ");
-    lines.push(`${col.label}: ${body || "—"}${notes.length ? ` (note: ${[...new Set(notes)].join("; ")})` : ""}`);
-  }
-  return lines;
-}
-
 async function mealWeek(db, ctx, dateKey) {
   if (!viewsFor(ctx).includes("household")) return null;
   const week = prepWeekKey(dateKey);
@@ -198,7 +161,7 @@ async function mealWeek(db, ctx, dateKey) {
   const record = row?.[`plans.${week}`] || row?.[`publishedWeeks.${week}`] || null;
   const slots = record?.slots || {};
   const recipes = await loadRecipes(db, recipeIdsIn(slots));
-  return { week, slots, mealNotes: record?.mealNotes || {}, notes: String(record?.notes || "").trim(), recipesById: new Map(recipes.map((r) => [String(r.id), r])) };
+  return { week, slots, combined: record?.combinedMealSections || {}, mealNotes: record?.mealNotes || {}, notes: String(record?.notes || "").trim(), recipesById: new Map(recipes.map((r) => [String(r.id), r])) };
 }
 
 function dayIdsFor(weekKey, dateKey) {
@@ -446,7 +409,7 @@ const HANDLERS = {
     parts.push(formatCalendarRange(await calendarEvents(db, ctx, viewsFor(ctx), day, day), day, day));
     const mw = await mealWeek(db, ctx, day);
     if (mw) {
-      const lines = dayIdsFor(mw.week, day).flatMap((id) => formatDayMeals(mw.slots[id], mw.recipesById, mw.mealNotes?.[id]));
+      const lines = dayIdsFor(mw.week, day).flatMap((id) => formatDayMeals(mw.slots[id], mw.recipesById, mw.mealNotes?.[id], mw.combined?.[id]));
       parts.push(lines.length ? `MEALS:\n  ${[...new Set(lines)].join("\n  ")}` : "MEALS: nothing planned.");
     }
     const taskView = viewsFor(ctx).includes("personal") ? "personal" : "household";
@@ -481,7 +444,7 @@ const HANDLERS = {
     if (mw.notes) lines.push(`Notes: ${mw.notes}`);
     let any = false;
     for (const d of PREP_DAYS) {
-      const meals = formatDayMeals(mw.slots[d.id], mw.recipesById, mw.mealNotes?.[d.id]);
+      const meals = formatDayMeals(mw.slots[d.id], mw.recipesById, mw.mealNotes?.[d.id], mw.combined?.[d.id]);
       if (!meals.length) continue;
       any = true;
       const date = addDaysKey(mw.week, d.offset);
