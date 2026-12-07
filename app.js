@@ -5,6 +5,7 @@ import { historySortOptions, resolveHistorySort, nextHistorySort, sortHistoryLog
 import { fileHealthWorkout, healthLogFields, healthInbox, ringFractions, ringWeek, healthLogSummary, activityLabel, HEALTH_ACTIVITIES } from './health-workouts.js';
 import { safeUrl, isSafeHref, isSafeSrc, parseInertHtml, scrubActiveAttributes, sanitizeUntrustedHtml } from './html-sanitize.js';
 import { buildMailBodyFrame as buildMailFrame, sanitizeMailFrameHtml } from './mail-frame.js';
+import { classifyMailLink, articleLinksFromAnchors, linkHostLabel } from './mail-articles.js';
 import { createMealplanModule, autoRule, defaultMealPlanConfig, groceryMealSlotId, mealEntryList, minimumMealEntryCount, normalizeMealPlanConfig, defaultMealEntries, weekdayDefaultDayIds, daySpecificDefaultMealEntries } from './mealplan-ui.js';
 import { createRecipesModule, combinedRecipeTime, defaultRecipeTags, migrateRecipeFoldersToTags, normalizeActiveCooking, normalizeCookLog, normalizeInstructionSteps, normalizeNutritionCandidate, normalizeNutritionFacts, normalizeRecipe, normalizeRecipeTagSelection, normalizeRecipeTags, normalizeTrashedRecipe, seedFolders } from './recipes-ui.js';
 import { createGroceriesModule, baseGroceryItemKey, defaultGroceryBaseItems, defaultGroceryDailyDozenTags, ensureGroceryCatalog, mergeGroceryStoreItemSections, normalizeGroceryAliases, normalizeGroceryBaseItems, normalizeGroceryChecklist, normalizeGroceryDailyDozenTags, normalizeGroceryItemLocations, normalizeGroceryPriceObservations, normalizeGroceryPricingSettings, normalizeGrocerySplitPreferences, normalizeGroceryStoreItemSections, normalizeGroceryStoreSections, normalizeGroceryStores, normalizePriceHistory, normalizeReceipts } from './groceries-ui.js';
@@ -13757,6 +13758,7 @@ function mountMailMessageBody(holder, msg) {
       onReady: (iframe, doc) => {
         linkifyMailDocument(doc);
         wireMailFrameAddressLinks(iframe);
+        wireMailArticleLinks(holder, doc, msg);
         // The email body fills most of the reader; the iframe swallows touches
         // over it, so drive the swipe-between-emails pager from here too. Touch
         // coords are frame-relative and the frame moves with the drag, so add
@@ -13779,6 +13781,7 @@ function mountMailMessageBody(holder, msg) {
     pre.innerHTML = linkifyMailPlainText(msg.body || "");
     wireMailAddressLinks(pre);
     holder.appendChild(pre);
+    wireMailArticleLinks(holder, pre, msg);
   }
 }
 
@@ -13799,6 +13802,141 @@ function loadMailEmbeddedImage(messageId, att) {
 }
 
 // The frame itself (sanitizing, image handling, fit/size) lives in mail-frame.js.
+
+// ── Articles linked in an email (MAIL_ARTICLE_LINKS_DESIGN.md) ──
+// Luke, 2026-12-07: see an article linked in any email quickly and send it to
+// Listen. A tap on an article link opens it in Liv's reader (signed in to the
+// papers on the phone) instead of Safari, with Add to Listen; an "Articles" button
+// above the email lists every article it links to, each with +. Which links count
+// is mail-articles.js. Nothing is saved until Add to Listen / +; adding saves the
+// article like News › Save, so it's in News › Saved and Listen's queue.
+function mailAnchorsOf(root) {
+  return [...root.querySelectorAll("a[href]")].map((a) => ({
+    el: a, href: a.getAttribute("href") || "", text: a.textContent || "",
+    alt: [...a.querySelectorAll("img[alt]")].map((i) => i.getAttribute("alt")).join(" ")
+  }));
+}
+function wireMailArticleLinks(holder, root, msg) {
+  if (!root) return;
+  const from = msg?.from || "";
+  const anchors = mailAnchorsOf(root);
+  anchors.forEach((a) => {
+    const c = classifyMailLink(a.href, a.text || a.alt, { from });
+    if (!c.kind || !c.open) return; // other links open in the browser as before
+    a.el.addEventListener("click", (e) => {
+      e.preventDefault();
+      const title = (a.text || a.alt || "").replace(/\s+/g, " ").trim();
+      openMailArticle({ url: c.url, title: title.split(" ").length >= 4 ? title : "", paper: c.paper });
+    });
+  });
+  const links = articleLinksFromAnchors(anchors, { from });
+  holder.querySelector(":scope > .mail-articles-btn")?.remove();
+  if (!links.length) return;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "mail-articles-btn";
+  btn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h13a2 2 0 0 1 2 2v12a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2z"/><path d="M8 8h7M8 12h7M8 16h4"/></svg><span>${links.length === 1 ? "1 article" : `${links.length} articles`}</span>`;
+  btn.addEventListener("click", () => openMailArticlesSheet(links));
+  holder.insertBefore(btn, holder.firstChild);
+}
+
+// A stable id per address, so opening the same link twice reuses one copy.
+function mailArticleId(url) {
+  let h = 0;
+  for (let i = 0; i < url.length; i++) h = (Math.imul(31, h) + url.charCodeAt(i)) | 0;
+  return `mail-${(h >>> 0).toString(36)}`;
+}
+// The saved article for this link, else this session's copy (made if needed).
+function mailArticleRecord(link) {
+  const saved = findSavedArticleByUrl(link.url) || (state.savedArticles || []).find((a) => a.id === mailArticleId(link.url));
+  if (saved) return saved;
+  const id = mailArticleId(link.url);
+  if (!newsSessionArticles.has(id)) {
+    const pub = detectArticlePublication(link.url);
+    addNewsSessionArticle({
+      id, url: link.url, canonicalUrl: canonicalizeImportUrl(link.url), title: link.title || linkHostLabel(link.url) || link.url,
+      publication: pub !== "other" ? pub : (link.paper || pub), savedAt: null, author: null, date: null, text: null,
+      fromEmailLink: true
+    });
+  }
+  return newsSessionArticles.get(id);
+}
+function openMailArticle(link) {
+  const article = mailArticleRecord(link);
+  if (article) openArticle(article.id);
+}
+function isMailArticleSaved(link) {
+  return !!(findSavedArticleByUrl(link.url) || (state.savedArticles || []).some((a) => a.id === mailArticleId(link.url)));
+}
+// Add to Listen: save this session copy (with any body already fetched), then
+// fetch the body in the background — on the phone that also finds a paper's own
+// narration — so it's ready to play, even from the locked-screen queue.
+function addSessionArticleToListen(id) {
+  const copy = newsSessionArticles.get(id);
+  if (!copy) return false;
+  if (!Array.isArray(state.savedArticles)) state.savedArticles = [];
+  const savedAt = new Date().toISOString();
+  const { sessionOnly, ...rest } = copy;
+  const article = {
+    ...rest, savedAt,
+    provenance: makeProvenance({ origin: PROV_ORIGIN.IMPORTED, source: "email", sourceUrl: copy.url, importedAt: savedAt })
+  };
+  state.savedArticles.unshift(article);
+  newsSessionArticles.delete(id);
+  persist();
+  if (article.text) stashArticleBody(article);
+  else ensureArticleText(id).catch(() => {});
+  return true;
+}
+function addMailArticleToListen(link) {
+  if (isMailArticleSaved(link)) return false;
+  const article = mailArticleRecord(link);
+  return !!article && addSessionArticleToListen(article.id);
+}
+function updateReaderAddToListenBtn() {
+  const btn = document.getElementById("articleAddToListenBtn");
+  if (!btn) return;
+  const a = openArticleId ? newsSessionArticles.get(openArticleId) : null;
+  btn.hidden = !(a && a.fromEmailLink);
+}
+function onReaderAddToListen() {
+  if (!openArticleId || !addSessionArticleToListen(openArticleId)) return;
+  updateReaderAddToListenBtn();
+  showMailToast("Added to Listen");
+}
+
+function openMailArticlesSheet(links) {
+  let dialog = document.getElementById("mailArticlesDialog");
+  if (!dialog) {
+    dialog = document.createElement("dialog");
+    dialog.id = "mailArticlesDialog";
+    dialog.className = "recipe-dialog mail-articles-dialog settings-window";
+    document.body.appendChild(dialog);
+    dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+  }
+  const render = () => {
+    dialog.innerHTML = `<div class="recipe-form">
+      <div class="dialog-head"><h2>Articles in this email</h2>
+        <button class="icon-btn" type="button" data-mail-articles-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+      <ul class="mail-articles-list">${links.map((l, i) => {
+        const done = isMailArticleSaved(l);
+        const label = l.paper ? (publicationLabelFor(l.paper) || linkHostLabel(l.url)) : linkHostLabel(l.url);
+        return `<li class="mail-articles-row">
+          <button type="button" class="mail-articles-open" data-mail-article-open="${i}"><span class="mail-articles-title">${escapeHtml(l.title || linkHostLabel(l.url))}</span><span class="mail-articles-src">${escapeHtml(label)}</span></button>
+          <button type="button" class="mail-articles-add${done ? " is-done" : ""}" data-mail-article-add="${i}" ${done ? "disabled" : ""} aria-label="${done ? "In Listen" : "Add to Listen"}">${done ? "✓" : "+"}</button>
+        </li>`;
+      }).join("")}</ul></div>`;
+  };
+  dialog.onclick = (e) => {
+    if (e.target === dialog || e.target.closest("[data-mail-articles-close]")) { dialog.close(); return; }
+    const open = e.target.closest("[data-mail-article-open]");
+    if (open) { dialog.close(); openMailArticle(links[Number(open.dataset.mailArticleOpen)]); return; }
+    const add = e.target.closest("[data-mail-article-add]");
+    if (add && addMailArticleToListen(links[Number(add.dataset.mailArticleAdd)])) { render(); showMailToast("Added to Listen"); }
+  };
+  render();
+  dialog.showModal();
+}
 
 async function generateAiDraft(thread) {
   const btn = document.getElementById("mailAiGenerateBtn");
@@ -33730,6 +33868,7 @@ function wireSavedArticles() {
   document.getElementById("articleAddBtn")?.addEventListener("click", openArticleSaveDialog);
   document.getElementById("articleSyncBtn")?.addEventListener("click", () => syncSavedArticles("read"));
   document.getElementById("listenPlayPauseBtn")?.addEventListener("click", toggleReaderListen);
+  document.getElementById("articleAddToListenBtn")?.addEventListener("click", onReaderAddToListen);
   document.getElementById("listenStopBtn")?.addEventListener("click", stopListen);
   document.getElementById("closeArticleSaveBtn")?.addEventListener("click", closeArticleSaveDialog);
   document.getElementById("cancelArticleSaveBtn")?.addEventListener("click", closeArticleSaveDialog);
@@ -42593,6 +42732,7 @@ function showArticleInReader(id, fromListId) {
   if (readerBody) readerBody.scrollTop = 0;
   readerPanel.scrollTop = 0;
   updateListenPlayBtn(); // Play / Pause is about THIS article now
+  updateReaderAddToListenBtn(); // an article opened from an email, not yet saved
 }
 
 function closeArticleReader() {
@@ -42839,6 +42979,12 @@ function applyFetchedArticleBody(article, res) {
   if (res.author) article.author = res.author;
   if (res.date) article.date = res.date;
   if (res.audioUrl) article.narrationUrl = res.audioUrl; // the paper's own narration (ECONOMIST_AUDIO_DESIGN.md)
+  // A link from an email is often a click-tracker; keep the article's real address once the phone has followed it.
+  if (article.fromEmailLink && /^https?:\/\//i.test(res.finalUrl || "") && res.finalUrl !== article.url && !/\/(?:login|signin|sign-in|auth)\b/i.test(res.finalUrl)) {
+    article.url = res.finalUrl;
+    article.canonicalUrl = canonicalizeImportUrl(res.finalUrl);
+    if (!article.publication || article.publication === "other") article.publication = detectArticlePublication(res.finalUrl);
+  }
   persist();
   stashArticleBody(article); // mirror the fetched body into the content store
 }

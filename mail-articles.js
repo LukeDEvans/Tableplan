@@ -1,0 +1,125 @@
+// mail-articles.js — articles linked in an email (MAIL_ARTICLE_LINKS_DESIGN.md).
+//
+// Luke, 2026-12-07: "a fast and clean way to see an article that is embedded
+// inside of an email and send it to the listen page", for every email. Two ways in:
+//   • tapping an article link opens it in Liv's reader (with Add to Listen), not Safari;
+//   • an "Articles" button on the email lists every article it links to, each with +.
+// Pure: no DOM beyond the anchors handed in, no network. A newsletter's links are
+// often click-trackers whose real address only shows once followed; the reader
+// follows them when it fetches the page (on the phone, signed in), so here a
+// tracker counts as an article only when its text reads like a headline and the
+// email comes from a news sender.
+
+// Known papers: sender, article address, click-tracker host. Mirrors
+// netlify/functions/_news-links.js NEWS_LINK_SOURCES (the email → News intake).
+const PAPERS = [
+  { paper: "athletic", senderRe: /theathletic\.com|\bthe athletic\b/i,
+    articleRe: /^https?:\/\/(?:www\.)?(?:nytimes\.com\/athletic|theathletic\.com)\/\d{4,}\/\d{4}\/\d{2}\/\d{2}\/[a-z0-9-]+/i,
+    trackerRe: /^https?:\/\/(?:nl|email|click|e|links?)\.(?:nytimes|theathletic)\.com\//i },
+  { paper: "nyt", senderRe: /nytimes\.com/i,
+    articleRe: /^https?:\/\/(?:www\.)?nytimes\.com\/(?:interactive\/|live\/)?\d{4}\/\d{2}\/\d{2}\/[a-z0-9-]+\/[^?#\s"']+/i,
+    trackerRe: /^https?:\/\/(?:nl|email|click|e|links?)\.nytimes\.com\//i },
+  { paper: "economist", senderRe: /economist\.com/i,
+    articleRe: /^https?:\/\/(?:www\.)?economist\.com\/[a-z0-9-]+\/\d{4}\/\d{2}\/\d{2}\/[a-z0-9-]+/i,
+    trackerRe: /^https?:\/\/(?!www\.)[^/]*economist\.com\//i },
+  { paper: "startribune", senderRe: /startribune\.com/i,
+    articleRe: /^https?:\/\/(?:www\.)?startribune\.com\/[a-z0-9-]+\/\d{6,}(?=[/?#"'\s]|$)/i,
+    trackerRe: /^https?:\/\/(?!www\.)[^/]*startribune\.com\//i }
+];
+// Email services' click-trackers (any sender).
+const ESP_TRACKER_RE = /^https?:\/\/(?:(?:click|clicks|link|links|email|e|t|go|trk|track|tracking|r)\.[^/]+\/|[^/]*(?:exacttarget|sailthru|cmail\d*|list-manage|sendgrid|braze|bnc\.lt|mailchimp|mcsv\.net|beehiiv|convertkit|ck\.page|mailgun|hubspotlinks|sparkpost|ctrk)[^/]*\/|(?:[^/]*\.)?substack\.com\/redirect\/)/i;
+// Newsletters that aren't one of the papers but are still news to read.
+const NEWS_SENDER_RE = /substack\.com|beehiiv\.com|ghost\.io|newsletter|\bnews\b|axios\.com|politico\.com|theatlantic\.com|washingtonpost\.com|wsj\.com|bloomberg\.(?:com|net)|ft\.com|npr\.org|bbc\.co|reuters\.com|apnews\.com|semafor\.com|vox\.com|minnpost\.com|sahanjournal\.com/i;
+
+// Links that are never articles, by address or by their words.
+const JUNK_URL_RE = /unsubscribe|opt-?out|optout|\/preferences|email-?prefs|manage[-_]?(?:subscription|account|email)|\/account\b|\/login|\/log-?in|\/sign-?in|\/signin|\/subscribe\b|\/subscriptions?\b|\/privacy|\/terms|\/help\b|\/contact|apps\.apple\.com|itunes\.apple\.com|play\.google\.com|facebook\.com|twitter\.com|\/\/x\.com|instagram\.com|linkedin\.com|youtube\.com|youtu\.be|tiktok\.com|threads\.net|maps\.(?:google|apple)\.|\/(?:products?|shop|store|cart|checkout|deals?|offers?|coupons?|events?\/tickets)\/|\.(?:png|jpe?g|gif|webp|svg|pdf|ics)(?:[?#]|$)/i;
+const JUNK_TEXT_RE = /^(?:unsubscribe|manage|update|view|open|read (?:it )?(?:online|in (?:your )?browser)|privacy|terms|contact|help|sign ?in|log ?in|subscribe|download|get the app|forward|share|follow|like us|advertis|sponsor|give a gift|gift|shop|buy|donate|learn more|click here|here|more|see (?:all|more)|view (?:all|more)|watch|listen|play|explore|try|start|join|register|rsvp|reply|feedback)\b/i;
+const CONTINUE_TEXT_RE = /^(?:read (?:more|the (?:full )?(?:story|article|piece))|continue reading|full story|keep reading)\b/i;
+
+export function paperForSender(from) {
+  const s = String(from || "");
+  return PAPERS.find((p) => p.senderRe.test(s))?.paper || "";
+}
+export function isNewsSender(from) {
+  const s = String(from || "");
+  return !!paperForSender(s) || NEWS_SENDER_RE.test(s);
+}
+
+function cleanText(text) {
+  return String(text || "").replace(/\s+/g, " ").trim();
+}
+// Reads like a headline: a few words, not a button label.
+function headlineLike(text) {
+  const t = cleanText(text);
+  if (t.length < 20 || t.length > 220) return false;
+  if (t.split(" ").length < 4) return false;
+  return !JUNK_TEXT_RE.test(t) && !/^https?:\/\//i.test(t);
+}
+// The address's last path piece is a readable slug ("how-china-won-the-race").
+function hasArticleSlug(u) {
+  const parts = u.pathname.split("/").filter(Boolean);
+  const last = decodeURIComponent(parts[parts.length - 1] || "").replace(/\.(?:html?|php|aspx?)$/i, "");
+  if (/^\d{4}\/\d{2}\/\d{2}$/.test(parts.slice(-3).join("/"))) return false;
+  if (last.split("-").filter((w) => /[a-z]/i.test(w)).length >= 3) return true;
+  return /\/\d{4}\/\d{2}\/\d{2}\//.test(u.pathname) && parts.length >= 4;
+}
+
+// One link: is it an article, and how sure?
+// → { kind: "article" | "maybe" | "", paper, url, open }.
+//   article — the address itself is an article (a paper's pattern, or a dated / slugged page
+//             with a headline);
+//   maybe   — a click-tracker with headline words in a news sender's email: probably an
+//             article, known for sure only once the reader follows it.
+// `open`: a tap should open it in Liv's reader rather than the browser — a paper's
+// article, anything from a news sender, or a dated news-style address. A slugged page
+// in a shop's email is listed under Articles but a tap still goes to the browser.
+// `from` is the email's From header.
+export function classifyMailLink(href, text, { from = "" } = {}) {
+  const none = { kind: "", paper: "", url: "", open: false };
+  let u;
+  try { u = new URL(String(href || "").trim()); } catch { return none; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return none;
+  const url = u.href;
+  if (JUNK_URL_RE.test(url)) return none;
+  const words = cleanText(text);
+  const continueLink = CONTINUE_TEXT_RE.test(words);
+  if (words && !continueLink && JUNK_TEXT_RE.test(words) && !headlineLike(words)) return none;
+  const known = PAPERS.find((p) => p.articleRe.test(url));
+  if (known) return { kind: "article", paper: known.paper, url, open: true };
+  const senderPaper = paperForSender(from);
+  const tracker = PAPERS.find((p) => p.trackerRe.test(url)) || (ESP_TRACKER_RE.test(url) ? { paper: senderPaper } : null);
+  if (tracker) {
+    if ((headlineLike(words) || continueLink) && isNewsSender(from)) return { kind: "maybe", paper: tracker.paper || senderPaper, url, open: true };
+    return none;
+  }
+  if (hasArticleSlug(u) && (headlineLike(words) || continueLink || isNewsSender(from))) {
+    const dated = /\/(?:19|20)\d{2}\/\d{1,2}\/(?:\d{1,2}\/)?/.test(u.pathname);
+    return { kind: "article", paper: "", url, open: isNewsSender(from) || dated };
+  }
+  return none;
+}
+
+// Every article an email links to, in order, one per address:
+// anchors = [{ href, text, alt }] (alt = an image link's alt text).
+// → [{ url, title, paper, sure }]. A "Read more" link takes the headline of a
+// neighbouring link to the same address when there is one.
+export function articleLinksFromAnchors(anchors, { from = "", limit = 40 } = {}) {
+  const byUrl = new Map();
+  for (const a of Array.isArray(anchors) ? anchors : []) {
+    const text = cleanText(a?.text) || cleanText(a?.alt);
+    const c = classifyMailLink(a?.href, text, { from });
+    if (!c.kind) continue;
+    const title = headlineLike(text) ? text : "";
+    const prev = byUrl.get(c.url);
+    if (prev) { if (!prev.title && title) prev.title = title; continue; }
+    if (byUrl.size >= limit) break;
+    byUrl.set(c.url, { url: c.url, title, paper: c.paper, sure: c.kind === "article" });
+  }
+  // A link with no headline anywhere is only listed when its address says it's an article.
+  return [...byUrl.values()].filter((l) => l.title || l.sure);
+}
+
+// A short label from an address, for a link with no headline ("economist.com").
+export function linkHostLabel(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; }
+}

@@ -157,8 +157,9 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   signed-in fetch of an article finds the paper's narration (The Economist reads every
   article), it's saved as `narrationUrl` and Listen plays that file on the native player,
   whatever voice is picked; a file that won't load is dropped and Liv's voice reads it.
-  Picker in `article-native-reader.js` (`pickNarrationUrl`). Auto-filling the queue with
-  Economist stories (no bookmark needed) is step 2, waiting on Luke's rule. See
+  Picker in `article-native-reader.js` (`pickNarrationUrl`). No articles go to Listen
+  automatically (Luke, 2026-12-07); an article linked in an email goes to Listen in a
+  tap instead (MAIL_ARTICLE_LINKS_DESIGN.md). See
   ECONOMIST_AUDIO_DESIGN.md.
 - **Music shows live under the Listen bell, not in the queue (2026-10-28).** NYT's
   The Amplifier is parsed by the inbox sweep (`netlify/functions/_music-show.js`, no

@@ -41,7 +41,11 @@ Economist stories pile up unheard while other papers keep themselves current.
 - Generic on purpose: an NYT or Star Tribune page with its own narration would be picked up the same way.
 - The web app and laptop are unchanged (they never fetch the subscriber page).
 
-## 4. Step 2 — fill the queue on its own (decision needed)
+## 4. Step 2 — fill the queue on its own (declined for now)
+
+**Luke, 2026-12-07: not for now** — no articles go to Listen automatically. Instead, an article linked in
+any email opens in Liv and goes to Listen in a tap (MAIL_ARTICLE_LINKS_DESIGN.md). The plan below is kept
+in case it comes back.
 
 Economist stories should join Listen without a bookmark, the way other papers keep current. Plan:
 on boot / resume (at most every few hours, never a poll), the iPhone app takes new Economist stories from

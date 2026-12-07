@@ -1,0 +1,130 @@
+// npm run qa:mail-articles  (dev server running: npm run dev:local)
+// Articles linked in an email (MAIL_ARTICLE_LINKS_DESIGN.md), end to end at phone
+// width against a faked article fetch (no network, no Supabase): the real
+// mountMailMessageBody renders an Economist-style newsletter, then
+//   • the "N articles" button counts the articles (not unsubscribe / app links);
+//   • a tap on an article link opens Liv's reader (not a new window), with + Add to Listen;
+//   • Add to Listen saves it (News › Saved / Listen's queue) and the button goes;
+//   • a tap on a non-article link is left to the browser;
+//   • the Articles sheet lists them, + adds one, ✓ shows what's in Listen; it fits 360px.
+import { chromium } from "playwright";
+import { existsSync } from "node:fs";
+const URL = process.argv[2] || "http://localhost:4174/";
+async function launch() {
+  const args = { headless: true, args: ["--no-proxy-server", "--proxy-bypass-list=*"] };
+  try { return await chromium.launch({ ...args, channel: "chrome" }); } catch { /* not here */ }
+  try { return await chromium.launch(args); } catch { /* not here */ }
+  const sandbox = `${process.env.PLAYWRIGHT_BROWSERS_PATH || "/opt/pw-browsers"}/chromium`;
+  if (existsSync(sandbox)) return chromium.launch({ ...args, executablePath: sandbox });
+  throw new Error("No Chromium found");
+}
+const results = [];
+const check = (name, cond, extra = "") => results.push(`${cond ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`);
+
+const A1 = "https://www.economist.com/leaders/2026/12/04/the-tariff-trap";
+const EMAIL = `<html><body>
+  <p><a href="https://click.e.economist.com/?qs=view">View in browser</a></p>
+  <h2><a href="${A1}">America is walking into a tariff trap</a></h2>
+  <p>Some summary text. <a href="${A1}">Read more</a></p>
+  <h2><a href="https://click.e.economist.com/?qs=2">Why the dollar still rules the world economy</a></h2>
+  <p><a href="https://apps.apple.com/app/the-economist/id1">Get the app</a> · <a href="https://www.economist.com/unsubscribe?u=1">Unsubscribe</a></p>
+</body></html>`;
+
+const browser = await launch();
+const ctx = await browser.newContext({ viewport: { width: 360, height: 760 }, hasTouch: true, isMobile: true });
+const page = await ctx.newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+await page.addInitScript(() => { window.open = (u) => { (window.__opened ||= []).push(String(u)); return null; }; });
+await page.route(/\/app\.js(\?.*)?$/, async (route) => {
+  const res = await route.fetch();
+  const body = await res.text();
+  await route.fulfill({ response: res, body: body + `
+;window.__ma = { mountMailMessageBody, saved: () => (state.savedArticles || []).map((a) => ({ id: a.id, url: a.url, title: a.title })), openId: () => openArticleId };
+` });
+});
+await page.route("**/.netlify/functions/fetch-article", (route) => route.fulfill({ status: 200, contentType: "application/json",
+  body: JSON.stringify({ title: "America is walking into a tariff trap", text: "<p>" + "Real article text that is long enough to read. ".repeat(40) + "</p>" }) }));
+
+await page.goto(URL, { waitUntil: "domcontentloaded" });
+await page.waitForFunction(() => document.body.classList.contains("app-authed") || (document.querySelector("#lockDevSignInBtn")?.offsetParent != null), null, { timeout: 60000 });
+if (await page.isVisible("#lockDevSignInBtn")) await page.tap("#lockDevSignInBtn");
+await page.waitForFunction(() => document.body.classList.contains("app-authed"));
+await page.waitForTimeout(500);
+check("hook installed", await page.evaluate(() => !!window.__ma));
+const before = await page.evaluate(() => window.__ma.saved().length);
+
+await page.evaluate((html) => {
+  const host = document.createElement("div");
+  host.id = "qaMailMsg";
+  host.style.cssText = "position:fixed;inset:0;z-index:5;background:#fff;overflow:auto";
+  document.body.appendChild(host);
+  window.__ma.mountMailMessageBody(host, { id: "m1", from: "The Economist <newsletters@e.economist.com>", body: html, attachments: [] });
+}, EMAIL);
+await page.waitForSelector("#qaMailMsg .mail-articles-btn", { timeout: 5000 }).catch(() => {});
+const label = await page.evaluate(() => document.querySelector("#qaMailMsg .mail-articles-btn")?.textContent || "");
+check("the email shows an articles button counting 2 articles", label.trim() === "2 articles", label);
+
+// Tap a non-article link: left alone (the browser / a new window takes it).
+const frame = () => page.evaluate(() => document.querySelector("#qaMailMsg iframe")?.contentDocument);
+await page.evaluate(() => {
+  const doc = document.querySelector("#qaMailMsg iframe").contentDocument;
+  const a = [...doc.querySelectorAll("a")].find((x) => x.textContent === "Get the app");
+  const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+  a.dispatchEvent(ev);
+  window.__appLinkPrevented = ev.defaultPrevented;
+});
+check("a non-article link isn't taken over", await page.evaluate(() => window.__appLinkPrevented === false));
+
+// Tap the headline link: Liv's reader opens it, unsaved, with + Add to Listen.
+await page.evaluate((href) => {
+  const doc = document.querySelector("#qaMailMsg iframe").contentDocument;
+  const a = [...doc.querySelectorAll("a")].find((x) => x.getAttribute("href") === href);
+  const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+  a.dispatchEvent(ev);
+  window.__articlePrevented = ev.defaultPrevented;
+}, A1);
+await page.evaluate(() => document.getElementById("qaMailMsg").style.display = "none");
+await page.waitForTimeout(800);
+const reader = await page.evaluate(() => ({
+  prevented: window.__articlePrevented, opened: (window.__opened || []).length,
+  panel: !document.getElementById("articleReaderPanel")?.hidden,
+  title: document.getElementById("articleReaderTitle")?.textContent || "",
+  add: !document.getElementById("articleAddToListenBtn")?.hidden,
+  text: (document.getElementById("articleReaderText")?.textContent || "").length,
+  barFits: [...document.querySelectorAll("#articleReaderPanel .article-reader-topbar button")].every((b) => b.getBoundingClientRect().right <= window.innerWidth)
+}));
+check("the reader's toolbar fits a 360px phone with the button showing", reader.barFits);
+check("a tap on an article link opens Liv's reader, not a window", reader.prevented && reader.opened === 0 && reader.panel, JSON.stringify(reader));
+check("the reader shows the article and + Add to Listen", /tariff trap/i.test(reader.title) && reader.add && reader.text > 200, JSON.stringify(reader));
+check("opening doesn't save it", (await page.evaluate(() => window.__ma.saved().length)) === before);
+if (process.env.QA_SHOT_DIR) await page.screenshot({ path: `${process.env.QA_SHOT_DIR}/mail-article-reader.png` });
+
+await page.evaluate(() => document.getElementById("articleAddToListenBtn").click());
+await page.waitForTimeout(300);
+const afterAdd = await page.evaluate((u) => ({ saved: window.__ma.saved().some((a) => a.url === u), btn: !document.getElementById("articleAddToListenBtn").hidden }), A1);
+check("Add to Listen saves it and the button goes", afterAdd.saved && !afterAdd.btn, JSON.stringify(afterAdd));
+
+// The Articles sheet.
+await page.evaluate(() => { document.getElementById("qaMailMsg").style.display = ""; document.querySelector("#qaMailMsg .mail-articles-btn").click(); });
+await page.waitForTimeout(300);
+const sheet = await page.evaluate(() => {
+  const d = document.getElementById("mailArticlesDialog");
+  const r = d?.getBoundingClientRect();
+  return { open: !!d?.open, rows: [...(d?.querySelectorAll(".mail-articles-row") || [])].map((r) => r.querySelector(".mail-articles-title").textContent + "|" + r.querySelector(".mail-articles-add").textContent.trim()),
+    fits: !!r && r.width <= window.innerWidth && r.left >= 0 };
+});
+check("the sheet lists both, the saved one ticked", sheet.open && sheet.rows.length === 2 && sheet.rows[0].endsWith("|✓") && sheet.rows[1].endsWith("|+"), JSON.stringify(sheet.rows));
+check("the sheet fits a 360px phone", sheet.fits);
+if (process.env.QA_SHOT_DIR) await page.screenshot({ path: `${process.env.QA_SHOT_DIR}/mail-articles-sheet.png` });
+await page.evaluate(() => document.querySelector('#mailArticlesDialog [data-mail-article-add="1"]').click());
+await page.waitForTimeout(300);
+const after2 = await page.evaluate(() => ({ n: window.__ma.saved().filter((a) => /economist/.test(a.url)).length, tick: document.querySelector('#mailArticlesDialog [data-mail-article-add="1"]')?.textContent.trim() }));
+check("+ adds the second to Listen and ticks it", after2.n === 2 && after2.tick === "✓", JSON.stringify(after2));
+check("no page errors", errors.length === 0, errors.join(" | "));
+
+await browser.close();
+console.log(results.join("\n"));
+const failed = results.filter((r) => r.startsWith("FAIL")).length;
+console.log(failed ? `\n✘ ${failed} failed` : `\n✔ all ${results.length} passed`);
+process.exit(failed ? 1 : 0);
