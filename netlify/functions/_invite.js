@@ -3,7 +3,7 @@
 // into any household, or starting a new one). An invite carries the role the
 // person gets when they accept ("member", or "admin" for a new household).
 const SUPABASE_URL = "https://noyocjcltrenwdovqrql.supabase.co";
-const DEFAULT_FROM_EMAIL = "Live App <onboarding@resend.dev>";
+const DEFAULT_FROM_EMAIL = "Liv <onboarding@resend.dev>";
 const INVITE_DAYS = 7;
 
 function svc(serviceKey, extra = {}) {
@@ -61,8 +61,8 @@ async function createInvite({ serviceKey, resendKey, groupId, email, role = "mem
   if (resendKey) {
     try {
       await sendEmail({
-        resendKey, from: DEFAULT_FROM_EMAIL, to: email, subject: "You've been invited to Live",
-        html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;color:#1C1917;"><h2 style="color:#92400E;margin-bottom:16px;">You're invited</h2><p style="margin-bottom:24px;">You've been invited to join a family group on <strong>Live</strong>, a personal life-management app.</p><a href="${inviteUrl}" style="display:inline-block;background:#92400E;color:#fff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;">Accept Invite</a><p style="margin-top:24px;font-size:0.85em;color:#78716c;">If you didn't expect this, you can safely ignore this email.</p></div>`,
+        resendKey, from: DEFAULT_FROM_EMAIL, to: email, subject: "You've been invited to Liv",
+        html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;color:#1C1917;"><h2 style="color:#92400E;margin-bottom:16px;">You're invited</h2><p style="margin-bottom:24px;">You've been invited to join a family group on <strong>Liv</strong>, a personal life-management app.</p><a href="${inviteUrl}" style="display:inline-block;background:#92400E;color:#fff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;">Accept Invite</a><p style="margin-top:24px;font-size:0.85em;color:#78716c;">If you didn't expect this, you can safely ignore this email.</p></div>`,
       });
       emailSent = true;
     } catch (e) {

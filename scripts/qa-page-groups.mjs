@@ -80,11 +80,11 @@ try {
   const shot = async (name) => { if (!SHOT) return; await page.waitForTimeout(350); await page.screenshot({ path: `${SHOT}-${name}.png` }); };
 
   // Every view lists its pages flat (Luke, 2026-10-20): no group headings.
-  // Personal: Overview, then Calendar, News, Finance, Document, Watch, Listen, Photos, Message,
+  // Personal: Calendar, News, Finance, Document, Watch, Listen, Photos, Message,
   // Exercise, Leisure — no Tasks, Weather, Scores, Meal Plan, Shop or Explore
   // (Explore is Household's since 2026-10-22).
-  const PERSONAL = ["Overview", "Calendar", "News", "Finance", "Document", "Watch", "Listen", "Photos", "Message", "Exercise", "Leisure"];
-  const listed = (root) => visibleIn(`${root} .page-overview-btn, ${root} .page-group-pages > button`);
+  const PERSONAL = ["Calendar", "News", "Finance", "Document", "Watch", "Listen", "Photos", "Message", "Exercise", "Leisure"];
+  const listed = (root) => visibleIn(`${root} .page-group-pages > button`);
   console.log("Landing page");
   check((await visibleIn("#homePageGroups .page-group-head")).length === 0, "no group headings");
   check(JSON.stringify(await listed("#homePageGroups")) === JSON.stringify(PERSONAL), "Personal lists its pages flat", (await listed("#homePageGroups")).join(", "));

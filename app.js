@@ -2840,25 +2840,6 @@ function bindEvents() {
       row.open(event);
     });
   }
-  document.getElementById("homeOverviewBtn")?.addEventListener("click", openOverview);
-  document.getElementById("titleOverviewBtn")?.addEventListener("click", (event) => {
-    event.stopPropagation();
-    commitMenuView();
-    openOverview();
-  });
-  document.getElementById("closeOverviewBtn")?.addEventListener("click", closeOverview);
-  document.getElementById("overviewDialog")?.addEventListener("click", closeDialogOnBackdropClick);
-  document.getElementById("homeBriefingRefresh")?.addEventListener("click", () => {
-    const todayKey = dateKeyFromDate(new Date());
-    try { localStorage.removeItem(`briefing_ai_${todayKey}`); } catch { /* ok */ }
-    const aiEl = document.getElementById("homeBriefingAi");
-    const cacheKey = `briefing_ai_${todayKey}`;
-    if (aiEl) {
-      aiEl.innerHTML = `<span class="home-briefing-ai-loading">Regenerating…</span>`;
-      fetchAndStreamBriefing(aiEl, cacheKey);
-    }
-    renderHomeBriefingPanels();
-  });
   // Contacts lives inside Mail: a sidebar entry under the folders (and a button on
   // the not-connected screen). Choosing a mail folder leaves contacts mode.
   document.getElementById("mailContactsBtn")?.addEventListener("click", showContactsApp);
@@ -4903,7 +4884,7 @@ function renderDiagnosticsPanel(snap) {
   panel.setAttribute("style", "position:fixed;right:8px;bottom:8px;z-index:99999;max-width:min(92vw,420px);max-height:70vh;overflow:auto;background:var(--window-bg,#fff);border:1px solid #888;border-radius:8px;padding:10px 12px;font:12px/1.5 ui-monospace,monospace;box-shadow:0 6px 24px rgba(0,0,0,.25)");
   const rows = formatDiagnostics(snap).map((l) => `<div><b>${escapeHtml(l.group)}</b> · ${escapeHtml(l.label)}: ${escapeHtml(l.value)}</div>`).join("");
   const errs = snap.errors.slice(-5).map((e) => `<div style="color:#c00">${escapeHtml(e.at.slice(11, 19))} ${escapeHtml(e.message)}</div>`).join("");
-  panel.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px"><b>Live diagnostics</b><button id="liveDiagClose" style="cursor:pointer;border:0;background:none;font:inherit">✕</button></div>${rows}${errs ? `<div style="margin-top:6px"><b>errors</b></div>${errs}` : ""}`;
+  panel.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px"><b>Liv diagnostics</b><button id="liveDiagClose" style="cursor:pointer;border:0;background:none;font:inherit">✕</button></div>${rows}${errs ? `<div style="margin-top:6px"><b>errors</b></div>${errs}` : ""}`;
   document.body.appendChild(panel);
   panel.querySelector("#liveDiagClose").addEventListener("click", () => panel.remove());
 }
@@ -5494,7 +5475,7 @@ function openGroupSetupDialog() {
   const dialog = document.getElementById("groupSetupDialog");
   if (!dialog || dialog.open) return;
   const hasInvite = Boolean(pendingInviteToken);
-  dialog.querySelector("[data-setup-title]").textContent = hasInvite ? "You've been invited" : "Welcome to Live";
+  dialog.querySelector("[data-setup-title]").textContent = hasInvite ? "You've been invited" : "Welcome to Liv";
   dialog.querySelector("[data-setup-desc]").textContent = hasInvite ? "Enter your name to join your family group." : "Enter your name to set up your group.";
   dialog.querySelector("[data-setup-submit]").textContent = hasInvite ? "Join" : "Get Started";
   dialog.querySelector("[data-setup-error]").textContent = "";
@@ -5901,9 +5882,9 @@ function persist() {
 // config section on every chat message or read-aloud.
 function trackUsage(_key) {}
 
-// App Name was removed from Settings (Luke, 2026-10-14); the app is "Live".
+// App Name was removed from Settings (Luke, 2026-10-14); the app is "Liv" (renamed from "Live", Luke 2026-12-06).
 function getAppName() {
-  return "Live";
+  return "Liv";
 }
 
 function getCurrentProfileMember() {
@@ -9887,7 +9868,7 @@ function documentsDeps() {
     nativeDocumentsLock,
     nativeDocumentScanner,
     nativeAttachmentPreview,
-    userName: authSession?.user?.email || "Live",
+    userName: authSession?.user?.email || "Liv",
     signOutOtherSessions,
     receipts: () => (Array.isArray(state.receipts) ? state.receipts : []),
     household: () => (userGroup?.id ? { scope: userGroup.id, members: groupMembers.map((m) => ({ user_id: m.user_id, display_name: m.display_name })) } : null),
@@ -11208,7 +11189,7 @@ async function connectGmail() {
   // An older app build without the plugin: connect from a browser instead
   // (tokens are per account, so it syncs straight through to the app).
   if (isNativeApp()) {
-    alert("To connect Gmail, open Live in a web browser (e.g. Safari) and connect it there — it then syncs to this app automatically. In-app Gmail sign-in is coming in an update.");
+    alert("To connect Gmail, open Liv in a web browser (e.g. Safari) and connect it there — it then syncs to this app automatically. In-app Gmail sign-in is coming in an update.");
     if (btn) { btn.disabled = false; btn.textContent = "Connect Gmail"; }
     return;
   }
@@ -12838,7 +12819,7 @@ async function showTravelIngestDialog(thread, source) {
   }
 
   body.innerHTML =
-    `<p class="ingest-intro">Live found ${entities.length} item${entities.length === 1 ? "" : "s"}. Review before anything is added — nothing changes your trips until you confirm.</p>` +
+    `<p class="ingest-intro">Liv found ${entities.length} item${entities.length === 1 ? "" : "s"}. Review before anything is added — nothing changes your trips until you confirm.</p>` +
     `<div class="ingest-cards" id="ingestCards"></div>`;
   const cards = body.querySelector("#ingestCards");
   entities.forEach(entity => cards.appendChild(buildIngestEntityCard(entity, source, d)));
@@ -18991,7 +18972,6 @@ function alignScopesToView() {
     planRangeCache.clear();
     if (sectionScope("finance") !== financeBefore) onFinanceScopeChanged(); // bank feed, store and history follow
     if (activeAppArea === "plan") renderPlanPage();
-    if (document.getElementById("overviewDialog")?.open) renderHomeBriefingPanels(); // the glance reads the view's rows
   };
   alignScopesToView.chain = (alignScopesToView.chain || Promise.resolve()).then(run, run);
   return alignScopesToView.chain;
@@ -19385,8 +19365,6 @@ function pageNavShown(row, view = currentViewKey()) {
 // removed (a group can hold a single page — Message — and shouldn't vanish).
 function updatePageTitleMenu() {
   const view = menuViewKey();
-  const overview = document.getElementById("titleOverviewBtn");
-  if (overview) overview.hidden = view !== "personal";
   for (const row of pageNavButtons()) {
     const btn = elements[row.title];
     if (!btn) continue;
@@ -19399,8 +19377,6 @@ function updatePageTitleMenu() {
 }
 
 function updatePageVisibility() {
-  const overview = document.getElementById("homeOverviewBtn");
-  if (overview) overview.hidden = currentViewKey() !== "personal";
   for (const row of pageNavButtons()) {
     if (elements[row.home]) elements[row.home].hidden = !pageNavShown(row);
   }
@@ -23310,7 +23286,7 @@ async function exportMyData() {
     const zip = buildExportZip(files, fflate, `live-export-${exportedAt.slice(0, 10)}`);
     const fileName = `live-export-${exportedAt.slice(0, 10)}.zip`;
     // Share sheet (Save to Files) in the iOS app, an ordinary download elsewhere.
-    const saved = await saveFile(new Blob([zip], { type: "application/zip" }), fileName, { title: "Live data export" });
+    const saved = await saveFile(new Blob([zip], { type: "application/zip" }), fileName, { title: "Liv data export" });
     if (saved === "cancelled") return;
     const csvCount = manifest.files.filter((f) => f.file?.endsWith(".csv") && !f.error).length;
     showMailToast(`Exported ${csvCount} spreadsheets + full backup${notes.length ? " (see README for notes)" : ""}.`);
@@ -38774,7 +38750,7 @@ function startPodcastPlayback(episode, show, { autoplay = true, advance = false,
     navigator.mediaSession.metadata = new MediaMetadata({
       title: episode.title,
       artist: show?.title || "Podcast",
-      album: "Live",
+      album: "Liv",
       artwork: podcastArt ? [{ src: podcastArt }] : undefined
     });
     navigator.mediaSession.setActionHandler("play", () => podcastAudio?.play().catch(() => {}));
@@ -44064,8 +44040,8 @@ function setListenMediaSession(article) {
   if (listenSpeechSynth && listenSpeechSynth.native) { clearWebMediaSession(); return; }
   navigator.mediaSession.metadata = new MediaMetadata({
     title: article.title || "Article",
-    artist: article.author || article.publication || "Live",
-    album: "Live"
+    artist: article.author || article.publication || "Liv",
+    album: "Liv"
   });
   setMediaSessionPlaybackState("playing");
   // AirPod / lock-screen / headset controls reach the article audio.
@@ -50109,7 +50085,7 @@ function renderTripIdeas(trip, panel) {
             </li>`).join("")}</ul>`
         : `<p class="itin-ideas-empty">No saved ideas yet.</p>`) +
       (savedHtml ? `<div class="itin-refs-saved"><div class="itin-section-label">Saved to this trip</div>${savedHtml}</div>` : "") +
-      (enrichHtml ? `<div class="itin-enrich"><div class="itin-section-label">Bring it along</div><p class="itin-enrich-intro">From the rest of Live, chosen for this trip. Saving links them here — nothing is copied.</p>${enrichHtml}</div>` : "") +
+      (enrichHtml ? `<div class="itin-enrich"><div class="itin-section-label">Bring it along</div><p class="itin-enrich-intro">From the rest of Liv, chosen for this trip. Saving links them here — nothing is copied.</p>${enrichHtml}</div>` : "") +
     `</div>`;
 
   const add = (title) => {
@@ -53169,192 +53145,6 @@ function buildChatTravelContext() {
   }
 
   return lines.join("\n") || "No travel data yet.";
-}
-
-// ── Home-screen briefing panel ────────────────────────────────────────────────
-
-// The Overview (Luke, 2026-10-20): a window over the current page, opened from
-// "Overview" at the top of the landing links and the page menu, in the Personal
-// view only. It used to sit under the landing links; there it widened the page.
-function openOverview() {
-  const dialog = document.getElementById("overviewDialog");
-  if (!dialog || currentViewKey() !== "personal") return;
-  closePageTitleMenu();
-  if (!dialog.open) dialog.showModal();
-  renderHomeBriefing();
-}
-
-function closeOverview() {
-  const dialog = document.getElementById("overviewDialog");
-  if (dialog?.open) dialog.close();
-}
-
-async function renderHomeBriefing() {
-  const panel = document.getElementById("homeBriefing");
-  if (!panel) return;
-
-  const dateEl = document.getElementById("homeBriefingDate");
-  if (dateEl) {
-    dateEl.textContent = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-  }
-
-  renderHomeBriefingPanels();
-
-  const todayKey = dateKeyFromDate(new Date());
-  const cacheKey = `briefing_ai_${todayKey}`;
-  const cached = readBriefingCache(cacheKey);
-  const aiEl = document.getElementById("homeBriefingAi");
-  if (!aiEl) return;
-
-  if (cached) {
-    aiEl.textContent = cached;
-  } else {
-    aiEl.innerHTML = `<span class="home-briefing-ai-loading">Generating…</span>`;
-    await fetchAndStreamBriefing(aiEl, cacheKey);
-  }
-}
-
-function readBriefingCache(key) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const { text, ts } = JSON.parse(raw);
-    if (Date.now() - ts > 6 * 60 * 60 * 1000) return null;
-    return text;
-  } catch { return null; }
-}
-
-function renderHomeBriefingPanels() {
-  const el = document.getElementById("homeBriefingPanels");
-  if (!el) return;
-
-  const todayKey = dateKeyFromDate(new Date());
-  const tomorrowKey = dateKeyFromDate(addDays(new Date(), 1));
-
-  // Calendar: today + tomorrow
-  const events = (state.planEvents || [])
-    .filter(e => e.date === todayKey || e.date === tomorrowKey)
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.startTime || "").localeCompare(b.startTime || ""));
-
-  // Tasks: today's tasks from the do planner
-  const wk = weekKey();
-  const todayDayId = doPrepDays.find(d => {
-    const ws = startOfPrepWindow(new Date());
-    const dd = addDays(ws, d.offset);
-    dd.setHours(0, 0, 0, 0);
-    const t = new Date(); t.setHours(0, 0, 0, 0);
-    return dd.getTime() === t.getTime();
-  })?.id;
-  const todayTasks = todayDayId ? rawDoTasksForDay(todayDayId, wk).filter(t => !t.done) : [];
-  const overdueTasks = doPrepDays
-    .flatMap(d => rawDoTasksForDay(d.id, wk).filter(t => !t.done && t.dueDate && t.dueDate < todayKey))
-    .slice(0, 3);
-
-  // Dinner tonight — slot keys are named "MJ Dinner", "Luke Dinner", etc.
-  const plan = state.plans?.[wk];
-  const todaySlots = plan?.slots?.[todayDayId] || {};
-  const dinner = Object.entries(todaySlots)
-    .filter(([key]) => key.toLowerCase().includes("dinner"))
-    .flatMap(([, v]) => Array.isArray(v) ? v : [v])
-    .filter(Boolean)
-    .map(entry => mealInputValue(entry))
-    .filter(Boolean)
-    .filter((name, i, arr) => arr.indexOf(name) === i); // dedupe combined/individual
-
-  function evHtml(e) {
-    const isTomorrow = e.date === tomorrowKey;
-    const time = !e.allDay && e.startTime ? `${e.startTime} ` : "";
-    return `<div class="home-briefing-item${isTomorrow ? " hb-tomorrow" : ""}">${escapeHtml(time + (isTomorrow ? "Tomorrow: " : "") + e.title)}</div>`;
-  }
-
-  function taskHtml(t, overdue) {
-    return `<div class="home-briefing-item${overdue ? " hb-overdue" : ""}">${escapeHtml(t.title)}</div>`;
-  }
-
-  const allTasks = [...overdueTasks.map(t => taskHtml(t, true)), ...todayTasks.slice(0, 3 - overdueTasks.length).map(t => taskHtml(t, false))];
-
-  el.innerHTML = `
-    <button type="button" class="home-briefing-panel home-briefing-panel--btn" id="hbCalPanel">
-      <div class="home-briefing-panel-label">Calendar</div>
-      ${events.length ? events.slice(0, 3).map(evHtml).join("") : '<div class="home-briefing-empty">Clear</div>'}
-    </button>
-    <button type="button" class="home-briefing-panel home-briefing-panel--btn" id="hbDoPanel">
-      <div class="home-briefing-panel-label">Tasks</div>
-      ${allTasks.length ? allTasks.join("") : '<div class="home-briefing-empty">All clear</div>'}
-    </button>
-    ${dinner.length ? `
-    <button type="button" class="home-briefing-panel home-briefing-panel--btn" id="hbEatPanel">
-      <div class="home-briefing-panel-label">Tonight</div>
-      ${dinner.slice(0, 2).map(m => `<div class="home-briefing-item">${escapeHtml(m)}</div>`).join("")}
-    </button>` : ""}
-  `;
-
-  document.getElementById("hbCalPanel")?.addEventListener("click", () => { closeOverview(); showPlanApp(); });
-  document.getElementById("hbDoPanel")?.addEventListener("click", () => { closeOverview(); showDoApp(); });
-  document.getElementById("hbEatPanel")?.addEventListener("click", () => { closeOverview(); showEatApp(); });
-}
-
-async function fetchAndStreamBriefing(targetEl, cacheKey) {
-  const session = supabaseClient ? await supabaseClient.auth.getSession() : null;
-  const token = session?.data?.session?.access_token;
-  if (!token) { targetEl.textContent = ""; return; }
-
-  // Pull recent inbox for mail context
-  let mailContext = "";
-  try {
-    const mailData = await callGmailApi({ action: "list", labelIds: ["INBOX"], maxResults: 6 });
-    const threads = (mailData?.messages || []).slice(0, 6);
-    if (threads.length) {
-      mailContext = "\n\nRECENT INBOX:\n" + threads.map(m =>
-        `  - From ${m.from || "unknown"}: "${m.subject || "(no subject)"}"`
-        + (m.snippet ? ` — ${cleanMailSnippet(m.snippet).slice(0, 80)}` : "")
-      ).join("\n");
-    }
-  } catch { /* mail unavailable, continue without it */ }
-
-  const ctx = buildBriefingContext() + mailContext;
-  const prompt = "Give me a 2–3 sentence morning briefing for my home screen. Lead with the single most time-sensitive thing today across my calendar, tasks, and mail. Be warm but direct — prose only, no bullet points.";
-  const messages = [{ role: "user", content: `CURRENT CONTEXT:\n${ctx}\n\n---\n\n${prompt}` }];
-
-  let res;
-  try {
-    res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ messages })
-    });
-  } catch { targetEl.textContent = ""; return; }
-
-  if (!res.ok) { targetEl.textContent = ""; return; }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  let text = "";
-  targetEl.textContent = "";
-
-  try {
-    outer: while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const lines = buf.split("\n");
-      buf = lines.pop() ?? "";
-      for (const line of lines) {
-        if (!line.startsWith("data: ")) continue;
-        const raw = line.slice(6).trim();
-        if (!raw) continue;
-        let ev;
-        try { ev = JSON.parse(raw); } catch { continue; }
-        if (ev.type === "text") { text += ev.text; targetEl.textContent = text; }
-        if (ev.type === "done") break outer;
-      }
-    }
-  } catch { /* partial text is fine */ }
-
-  if (text) {
-    try { localStorage.setItem(cacheKey, JSON.stringify({ text, ts: Date.now() })); } catch { /* storage full */ }
-  }
 }
 
 async function sendDailyBriefing() {

@@ -384,7 +384,7 @@ export function rruleFor(r) {
   return parts.join(";");
 }
 
-export function planEventsToIcs(events, { calendarName = "Live", stamp = new Date().toISOString() } = {}) {
+export function planEventsToIcs(events, { calendarName = "Liv", stamp = new Date().toISOString() } = {}) {
   const dtstamp = stamp.replace(/[-:]/g, "").replace(/\.\d+/, "");
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Live//Data export//EN", "CALSCALE:GREGORIAN", `X-WR-CALNAME:${icsEscape(calendarName)}`];
   for (const e of arr(events)) {
@@ -510,7 +510,7 @@ export function buildExportFiles(input) {
 
 function readmeText(m) {
   return [
-    "Live — data export",
+    "Liv — data export",
     `Exported ${m.exportedAt}`,
     "",
     "live-export.json   Everything, lossless. Settings › Restore accepts this file.",

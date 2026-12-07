@@ -22,7 +22,7 @@ async function currentTab() {
 async function refreshStatus() {
   const response = await send({ type: "sessionStatus" });
   const signedIn = Boolean(response?.signedIn);
-  accountStatus.textContent = signedIn ? `Connected: ${response.email || "Live"}` : "Not connected";
+  accountStatus.textContent = signedIn ? `Connected: ${response.email || "Liv"}` : "Not connected";
   connectButton.hidden = signedIn;
   actionGroup.hidden = !signedIn;
   signOutButton.hidden = !signedIn;
@@ -46,7 +46,7 @@ async function updateActionLabels() {
 connectButton.addEventListener("click", async () => {
   status.textContent = "Opening Google sign-in...";
   const response = await send({ type: "signIn" });
-  status.textContent = response?.ok ? "Connected to Live." : response?.error || "Could not connect.";
+  status.textContent = response?.ok ? "Connected to Liv." : response?.error || "Could not connect.";
   await refreshStatus();
 });
 

@@ -17,7 +17,7 @@
 
 export const FACE_ID_GRACE_MS = 5 * 60 * 1000;
 export const FACE_ID_PREF_KEY = "live_faceid_lock"; // "on" | "off"; unset = on (device setting, not synced)
-export const TOTP_FRIENDLY_NAME = "Live";
+export const TOTP_FRIENDLY_NAME = "Liv";
 
 // The JWT's claims, without verifying it (Supabase already did). null if unreadable.
 export function sessionClaims(session) {
@@ -343,7 +343,7 @@ export function createSecondStepModule(deps) {
     const msg = el("faceIdLockMessage");
     if (msg) msg.textContent = "";
     try {
-      await nativeDocumentsLock().unlock({ reason: "Open Live" });
+      await nativeDocumentsLock().unlock({ reason: "Open Liv" });
       lastUnlockedAt = Date.now();
       hiddenAt = 0;
       showFaceIdCover(false);
