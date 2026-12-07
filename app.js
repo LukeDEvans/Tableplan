@@ -157,6 +157,7 @@ import { renderAssistantReply, confirmCard, addFeedbackRow, addTraceButton, rend
 import { startTimer as clockStartTimer } from './clock-model.js';
 import { toolRanLine, isServerReadTool, confirmQuestion, clientNeedsConfirm, householdConfirmQuestion } from './assistant-tool-layer.js';
 import { formatDayMeals as formatAssistantDayMeals } from './assistant-meals.js';
+import { closestByName, soundalikeWinner } from './assistant-soundalike.js';
 import { makeReaderOrigin, readerReturnTarget, captureScroll, restoreScroll } from './reader-return.js';
 
 // In the Capacitor native shell the web app is served from capacitor://localhost,
@@ -46077,7 +46078,21 @@ function applyVoiceActions(actions, transcript) {
       const day = prepDays.find((d) => d.id === action.dayId);
       if (!config || !day) { messages.push(`Couldn't find day "${action.dayId}" or meal "${action.mealType}".`); continue; }
 
-      const recipe = action.recipeId ? activeRecipes().find((r) => r.id === action.recipeId) : null;
+      // A name finds its recipe (exact, then part, then — for a misheard spoken name —
+      // one clear sound-alike); several close ones are asked about, not written.
+      let recipe = action.recipeId ? activeRecipes().find((r) => r.id === action.recipeId) : null;
+      const wanted = String(action.recipeName || "").trim();
+      if (!recipe && wanted) {
+        const all = activeRecipes();
+        const low = wanted.toLowerCase();
+        recipe = all.find((r) => (r.name || "").toLowerCase() === low)
+          || (all.filter((r) => (r.name || "").toLowerCase().includes(low)).length === 1 ? all.find((r) => (r.name || "").toLowerCase().includes(low)) : null)
+          || soundalikeWinner(wanted, all);
+        if (!recipe) {
+          const near = closestByName(wanted, all);
+          if (near.length) { messages.push(`No recipe called "${wanted}" — did you mean ${near.map((x) => `"${x.item.name}"`).join(" or ")}? Nothing added yet`); continue; }
+        }
+      }
 
       // The meal layout comes from the household's members, so a day can have no
       // slot for this meal — say so instead of claiming it was added.
@@ -46631,7 +46646,10 @@ function bindChatAttachments() {
   });
 }
 
-async function sendChatMessage(text) {
+// A spoken turn (Talk to Liv) tells the gateway names may be misheard; it holds for
+// the whole turn, through any device-tool rounds, until the next message.
+let livTurnSpoken = false;
+async function sendChatMessage(text, { spoken = false } = {}) {
   text = text.trim();
   // A card waiting for an answer takes a typed or spoken "yes" / "no" (#32).
   if (text && pendingChatConfirm && typedAnswer(text)) {
@@ -46644,6 +46662,7 @@ async function sendChatMessage(text) {
   }
   if (chatIsLoading) return;
   if (!text && !chatAttachments.length) return;
+  livTurnSpoken = Boolean(spoken);
   if (chatAttachments.some((a) => a.status === "reading")) { showToast("Still reading the attachment…"); return; }
   trackUsage("claude_chat");
   const input = document.getElementById("aiChatInput");
@@ -46716,7 +46735,7 @@ async function fetchAssistantTurn(messages, signal, turn = "") {
   const token = authSession?.access_token || "";
   // Agent mode (AI_ASSISTANT_DESIGN.md step 2): the gateway runs Liv's tools on the
   // server through liv-mcp. On for the app owner first while it beds in.
-  const body = JSON.stringify({ messages: pruneOldImages(pruneContextBlocks(messages)), ...livSettings.requestPrefs(), ...(isAppOwner() ? { agent: true, ...(turn ? { turn } : {}) } : {}) });
+  const body = JSON.stringify({ messages: pruneOldImages(pruneContextBlocks(messages)), ...livSettings.requestPrefs(), ...(livTurnSpoken ? { spoken: true } : {}), ...(isAppOwner() ? { agent: true, ...(turn ? { turn } : {}) } : {}) });
   try {
     const res = await fetch(`${supabaseBaseUrl()}/functions/v1/liv-assistant`, {
       method: "POST",
@@ -47962,7 +47981,11 @@ async function executeChatTool(name, input) {
           }
           return true;
         }).slice(0, limit);
-        if (!matches.length) return "No recipes found matching those criteria.";
+        if (!matches.length) {
+          // A misheard name (voice): what it sounds like (assistant-soundalike.js).
+          const near = query && !tagFilter && !ingredientFilter ? closestByName(query, all) : [];
+          return near.length ? `No recipe called "${input.query}". Closest by sound: ${near.map((x) => x.item.name).join(", ")}.` : "No recipes found matching those criteria.";
+        }
         if (namesOnly) {
           // One cheap call to browse everything (meal planning): names, tags, servings.
           return [`${matches.length} recipe${matches.length !== 1 ? "s" : ""} (names only — use get_recipe for details):`,
@@ -47985,10 +48008,18 @@ async function executeChatTool(name, input) {
         const nameQuery = String(input.name || "").toLowerCase().trim();
         if (!nameQuery) return "No recipe name provided.";
         const all = activeRecipes();
-        const recipe = all.find((r) => (r.name || "").toLowerCase() === nameQuery)
+        let recipe = all.find((r) => (r.name || "").toLowerCase() === nameQuery)
           || all.find((r) => (r.name || "").toLowerCase().includes(nameQuery));
-        if (!recipe) return `No recipe found matching "${input.name}".`;
-        const lines = [`RECIPE: ${recipe.name}`];
+        let heard = "";
+        if (!recipe) {
+          recipe = soundalikeWinner(nameQuery, all);
+          if (recipe) heard = `(No recipe called "${input.name}" — this is the closest by sound.)`;
+          else {
+            const near = closestByName(nameQuery, all);
+            return near.length ? `No recipe called "${input.name}". Did you mean ${near.map((x) => `"${x.item.name}"`).join(" or ")}?` : `No recipe found matching "${input.name}".`;
+          }
+        }
+        const lines = [...(heard ? [heard] : []), `RECIPE: ${recipe.name}`];
         if (recipe.tags?.length) lines.push(`Tags: ${recipe.tags.join(", ")}`);
         const servings = Math.max(1, Number(recipe.servings) || 1);
         lines.push(`Servings: ${servings}`);
@@ -53830,7 +53861,7 @@ async function startLivTalk({ hold = false } = {}) {
     if (r?.error && !text && !talk?.cancelled) showVoiceToast(r.error === "permission" ? "Allow the microphone for Liv in Settings." : "Didn't catch that.");
     if (!talk || talk.cancelled || !text) return;
     livSpeakNextReply = true;
-    sendChatMessage(text);
+    sendChatMessage(text, { spoken: true });
   } catch (e) {
     endLivTalk();
     showVoiceToast(e?.message || "Couldn't listen just now.");

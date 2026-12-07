@@ -213,8 +213,8 @@ beforeEach(() => {
       notes: "Busy week",
       slots: {
         tuesday: {
-          "MJ Breakfast": "r-oats", "Luke Breakfast": "r-oats", "Sophia Breakfast": "r-oats",
-          "MJ Dinner": { recipeId: "r-tacos", plannedServings: 4 }, "Luke Dinner": { recipeId: "r-tacos" }, "Sophia Dinner": "grocery-item::Mac%20and%20cheese::1",
+          "Marijane Breakfast": "r-oats", "Luke Breakfast": "r-oats", "Sophia Breakfast": "r-oats",
+          "Marijane Dinner": { recipeId: "r-tacos", plannedServings: 4 }, "Luke Dinner": { recipeId: "r-tacos" }, "Sophia Dinner": "grocery-item::Mac%20and%20cheese::1",
           "Luke Lunch": "special-meal::out::Chipotle",
         },
       },
@@ -316,7 +316,7 @@ describe("tools (Luke: all three views)", () => {
     expect(text).not.toContain("Deleted thing"); // tombstoned
     expect(text).not.toContain("MJ private");
     expect(text).toContain("Breakfast: Overnight Oats");
-    expect(text).toMatch(/Dinner: MJ: Fish Tacos; Luke: Fish Tacos; Sophia: Mac and cheese/);
+    expect(text).toMatch(/Dinner: Marijane: Fish Tacos; Luke: Fish Tacos; Sophia: Mac and cheese/);
     expect(text).toContain("Lunch: Luke: Out - Chipotle");
     expect(text).toContain("Call plumber");
     expect(text).not.toContain("Done thing");
@@ -548,16 +548,33 @@ describe("write tools (a key with the write scope)", () => {
   });
 
   it("plans a meal from the recipe box, as text, or out; clears one; undo restores", async () => {
+    // Everyone: one shared ("Combined") meal, as the planner keeps it.
     expect((await call("set_meal", { date: "2026-11-18", meal: "dinner", recipe: "fish tacos" })).text).toMatch(/Dinner on Wed, Nov 18 for everyone: Fish Tacos/);
-    expect(db[`${G}:eat`].plans["2026-11-13"].slots.wednesday).toMatchObject({ "MJ Dinner": "r-tacos", "Luke Dinner": "r-tacos", "Sophia Dinner": "r-tacos" });
+    const wk = () => db[`${G}:eat`].plans["2026-11-13"];
+    expect(wk().slots.wednesday["Combined Dinner"]).toBe("r-tacos");
+    expect(wk().combinedMealSections.wednesday["Combined Dinner"]).toEqual(["Marijane Dinner", "Luke Dinner", "Sophia Dinner"]);
+    // One person leaves the shared dinner; the other two keep sharing it.
+    await call("set_meal", { date: "2026-11-18", meal: "dinner", who: "MJ", text: "Salad" });
+    expect(wk().slots.wednesday["Marijane Dinner"]).toBe("grocery-item::Salad::1");
+    expect(wk().combinedMealSections.wednesday["Combined Dinner"]).toEqual(["Luke Dinner", "Sophia Dinner"]);
+    await call("undo_change", {});
+    expect(wk().combinedMealSections.wednesday["Combined Dinner"]).toEqual(["Marijane Dinner", "Luke Dinner", "Sophia Dinner"]);
     await call("set_meal", { date: "2026-11-18", meal: "lunch", who: "Luke", special: "out", note: "Pho" });
-    expect(db[`${G}:eat`].plans["2026-11-13"].slots.wednesday["Luke Lunch"]).toBe("special-meal::out::Pho");
+    expect(wk().slots.wednesday["Luke Lunch"]).toBe("special-meal::out::Pho");
     await call("set_meal", { date: "2026-11-21", meal: "breakfast", who: "Sophia", text: "Pancakes" });
     expect(db[`${G}:eat`].plans["2026-11-20"].slots.saturday["Sophia Breakfast"]).toBe("grocery-item::Pancakes::1");
     await call("clear_meal", { date: "2026-11-17", meal: "breakfast" });
-    expect(db[`${G}:eat`].plans["2026-11-13"].slots.tuesday["MJ Breakfast"]).toBe("");
+    expect(wk().slots.tuesday["Marijane Breakfast"]).toBe("");
     await call("undo_change", {});
-    expect(db[`${G}:eat`].plans["2026-11-13"].slots.tuesday["MJ Breakfast"]).toBe("r-oats");
+    expect(wk().slots.tuesday["Marijane Breakfast"]).toBe("r-oats");
+    expect((await call("set_meal", { date: "2026-11-18", meal: "dinner", who: "Bob", text: "X" })).text).toMatch(/who is all or one of Marijane, Luke, Sophia/);
+  });
+
+  // Voice (2026-12-06): "china masalo" was heard for "Chana masala".
+  it("a misheard recipe name is offered by sound, never planned on a guess", async () => {
+    const r = await call("set_meal", { date: "2026-11-18", meal: "dinner", recipe: "fish tackos" });
+    expect(r.text).toMatch(/No recipe matching "fish tackos"\. Did you mean "Fish Tacos"\?/);
+    expect(db[`${G}:eat`].plans["2026-11-13"].slots.wednesday?.["Combined Dinner"]).toBeUndefined();
   });
 
   it("adds, marks and removes Watch items", async () => {
@@ -676,9 +693,9 @@ describe("write tools: review fixes (2026-11-17)", () => {
     await call("set_meal", { date: "2026-11-20", meal: "lunch", text: "Soup" });
     await call("set_meal", { date: "2026-11-20", meal: "dinner", text: "Pizza" });
     const eat = db[`${G}:eat`];
-    expect(eat.plans["2026-11-13"].slots["friday-finish"]["MJ Lunch"]).toBe("grocery-item::Soup::1");
-    expect(eat.plans["2026-11-20"].slots["friday-start"]["MJ Dinner"]).toBe("grocery-item::Pizza::1");
-    expect(eat.plans["2026-11-20"]?.slots?.["friday-start"]?.["MJ Lunch"]).toBeUndefined();
+    expect(eat.plans["2026-11-13"].slots["friday-finish"]["Combined Lunch"]).toBe("grocery-item::Soup::1");
+    expect(eat.plans["2026-11-20"].slots["friday-start"]["Combined Dinner"]).toBe("grocery-item::Pizza::1");
+    expect(eat.plans["2026-11-20"]?.slots?.["friday-start"]?.["Combined Lunch"]).toBeUndefined();
   });
 
   it("undo with no id skips undos and undone changes; a second undo of the same change does nothing", async () => {

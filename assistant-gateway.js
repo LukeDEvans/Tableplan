@@ -212,17 +212,25 @@ export function toneText(tone) {
   return TONES[tone] || TONES[DEFAULT_TONE];
 }
 
+// A spoken turn (Talk to Liv): speech recognition mishears names it doesn't know
+// ("china masalo" for "Chana masala", 2026-12-06). It rides in the block after the
+// cached prompt, like tone, so it never breaks the cache.
+export const VOICE_NOTE = "This message was spoken and turned into text by speech recognition, so names may be misheard (\"china masalo\" for \"Chana masala\"). When a name matches nothing, look for the closest-sounding recipe, person, place or item — Liv's lookups offer what a name sounds like — use it and say which one you took (\"I took that as Chana masala\"). If two are close or you're unsure, ask. Never make a change on a guessed name without saying the name you matched.";
+export function turnNotes({ tone, spoken = false } = {}) {
+  return spoken ? `${toneText(tone)}\n\n${VOICE_NOTE}` : toneText(tone);
+}
+
 // ── Anthropic adapter ──────────────────────────────────────────────────────────
 // Cache order is tools → system → messages, so the breakpoints go on the last
 // tool and on the fixed prompt; the tone block sits after them, so a person's
 // tone never breaks the cache everyone shares.
-export function anthropicRequest({ model, tools = [], messages = [], tone, maxTokens = 2048 }) {
+export function anthropicRequest({ model, tools = [], messages = [], tone, spoken = false, maxTokens = 2048 }) {
   return {
     model: model.id,
     max_tokens: maxTokens,
     system: [
       { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-      { type: "text", text: toneText(tone) },
+      { type: "text", text: turnNotes({ tone, spoken }) },
     ],
     tools: tools.map((t, i) => (i === tools.length - 1 ? { ...t, cache_control: { type: "ephemeral" } } : t)),
     messages,
@@ -289,11 +297,11 @@ export function openaiMessages(messages = [], system = "") {
   return out;
 }
 
-export function openaiRequest({ model, tools = [], messages = [], tone, maxTokens = 2048 }) {
+export function openaiRequest({ model, tools = [], messages = [], tone, spoken = false, maxTokens = 2048 }) {
   return {
     model: model.id,
     max_tokens: maxTokens,
-    messages: openaiMessages(messages, `${SYSTEM_PROMPT}\n\n${toneText(tone)}`),
+    messages: openaiMessages(messages, `${SYSTEM_PROMPT}\n\n${turnNotes({ tone, spoken })}`),
     ...(tools.length ? { tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } })) } : {}),
     stream: true,
     stream_options: { include_usage: true },
