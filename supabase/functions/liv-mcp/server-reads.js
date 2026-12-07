@@ -130,6 +130,18 @@ export function weatherText(snapshot, label, now = new Date()) {
   return [head + (extra ? ` (${extra})` : ""), days.length ? "Next days:" : "", ...days, alerts.length ? `Alerts: ${alerts.join("; ")}` : ""].filter(Boolean).join("\n");
 }
 
+export function homeQueries(home) {
+  const parts = String(home || "").split(",").map((p) => p.replace(/\b\d{5}(?:-\d{4})?\b/g, "").trim()).filter(Boolean);
+  const out = [];
+  for (let i = 0; i < parts.length; i++) {
+    const q = parts.slice(i).join(", ");
+    if (q.length >= 3 && !/^\d/.test(q) && !out.includes(q)) out.push(q);
+  }
+  const town = out[0]?.split(",")[0].trim();
+  if (town && town.length >= 3 && !out.includes(town)) out.push(town);
+  return out.slice(0, 3);
+}
+
 async function getWeather(db, ctx, args, now) {
   const lookUp = async (q) => {
     const r = (await db.weather({ action: "search", q }).catch(() => null))?.results?.[0];
@@ -145,7 +157,11 @@ async function getWeather(db, ctx, args, now) {
     const saved = Array.isArray(cfg.weatherLocations) ? cfg.weatherLocations : [];
     loc = saved.find((l) => l?.id === cfg.weatherActiveLocationId) || saved[0] || null;
     // No saved place: the Home town from the Profile (a name, looked up).
-    if (!loc?.latitude && typeof cfg.travelHome === "string" && cfg.travelHome.trim().length >= 3) loc = await lookUp(cfg.travelHome.trim());
+    // The Home town is often a full street address, which the town search doesn't
+    // know: try it whole, then without the street (city, state), zip codes dropped.
+    if (!loc?.latitude && typeof cfg.travelHome === "string" && cfg.travelHome.trim().length >= 3) {
+      for (const q of homeQueries(cfg.travelHome)) { loc = await lookUp(q); if (loc) break; }
+    }
   }
   if (!loc?.latitude || !loc?.longitude) return "No weather place is set yet — add one on the Weather page, or name a town.";
   const snap = await db.weather({ action: "snapshot", lat: loc.latitude, lon: loc.longitude, ...(loc.label ? { label: loc.label } : {}), ...(loc.timezone ? { timezone: loc.timezone } : {}) }).catch(() => null);

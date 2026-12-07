@@ -10,4 +10,4 @@ Each entry: what shipped · PR · post-deploy steps.
 
 ---
 
-(nothing — everything on `main` is live as of the 2026-12-06 deploy)
+- **Liv's weather: a street address as the Home town works** · PR (claude/liv-weather-home-address) · `liv-mcp` redeploys on merge — no Netlify deploy. With the Weather page on "current location" and the Home town saved as a full address, `get_weather` found no place; it now tries the address without the street (city, state; then the city). Claude after merge: call `get_weather` through the Liv connector and check it answers for Minneapolis.
