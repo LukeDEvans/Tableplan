@@ -30,7 +30,7 @@ import { addDaysKey, weekdayLabel } from "../../../assistant-queries.js";
 import { normalizeCategories, normalizeFamilyMembers } from "../../../daily-dozen.js";
 import { mealPeople } from "../../../assistant-meals.js";
 import { closestByName } from "../../../assistant-soundalike.js";
-import Review from "../../../netlify/functions/_recipe-review.js";
+import * as Review from "../../../recipe-review-queue.js";
 
 // Sections whose rows differ per view; their deletes are recorded per owner.
 const TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);

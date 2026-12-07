@@ -78,7 +78,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
   Both Liv-only and **never in the share sheet** (`NOT_IN_SHARE_SHEET`). Photos waits
   until photo rows carry places / labels / text (they hold only dates today).
 - **Recipes (Luke, 2026-12-06):** `save_recipe` puts a recipe into the person's own
-  Recipe Box review queue (`recipereview_<user>`, `_recipe-review.js`, source `liv`,
+  Recipe Box review queue (`recipereview_<user>`, `recipe-review-queue.js`, source `liv`,
   "From Liv"), never straight into the book — they open and save it, as with every
   recipe not typed by hand. No confirm card (the queue is the approval). The model
   fills it from text it has (a shared page, a photo, a paste); with only a link it

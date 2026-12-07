@@ -253,9 +253,7 @@ describe("the bundle", () => {
   });
   it("needs nothing Deno lacks (no node:, no DOM)", () => {
     const text = readFileSync(new URL("../supabase/functions/liv-mcp/tools.bundle.js", import.meta.url), "utf8");
-    // \b: esbuild's own CommonJS wrapper (`function __require()`, for the shared
-    // _recipe-review.js) isn't a require call; a real `require(` still fails.
-    expect(text).not.toMatch(/from\s+["']node:|\brequire\(|document\.|window\.|localStorage/);
+    expect(text).not.toMatch(/from\s+["']node:|require\(|document\.|window\.|localStorage/);
   });
 });
 
