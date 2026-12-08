@@ -87,7 +87,7 @@ import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.
 import { reminderInstances, legacyReminderFolds, reminderSelectValue, reminderValueFromSelect, googleReminderKey, reminderDescription, normalizeReminderValue } from './calendar/reminders.js';
 import { createReminderPrefsStore } from './calendar/reminder-prefs.js';
 import { createNativeReminderScheduler } from './calendar/reminders-native.js';
-import { SUBSCRIBER_PAPERS, subscriberPaperFor, looksLikeTeaser, bodyTextLength, chooseLongerResult, parseNativeExtractResult, nativeExtractBlockReason, ARTICLE_DOM_EXTRACTOR_SOURCE, TEASER_MAX_CHARS } from './article-native-reader.js';
+import { SUBSCRIBER_PAPERS, subscriberPaperFor, looksLikeTeaser, bodyTextLength, chooseLongerResult, parseNativeExtractResult, parseNativeAudio, narrationLengthFits, nativeExtractBlockReason, ARTICLE_DOM_EXTRACTOR_SOURCE, TEASER_MAX_CHARS } from './article-native-reader.js';
 import { checkDeviceSignIns, deviceSignInsNeedCheck } from './news-device-signin.js';
 import { saveFile } from './save-file.js';
 import { ATTACHMENT_ENDPOINT, ATTACHMENT_LEGACY_MAX_BYTES, chooseAttachmentRoute, gmailThreadUrl, base64UrlToBytes, fetchAttachmentBytes } from './mail-attachment-view.js';
@@ -43204,6 +43204,16 @@ function fetchArticleBodyLive(article) {
   const p = (async () => {
     const paper = subscriberPaperFor(article);
     const reader = paper ? nativeArticleReader() : null;
+    // Any other site, in the iPhone app: load its page on the phone too, alongside
+    // the server's fetch, to find the publisher's own narration (and its text, when
+    // that's longer). ECONOMIST_AUDIO_DESIGN.md §7. Bounded: 15 s, never blocks the text.
+    const otherReader = !paper && /^https?:\/\//i.test(article.url || "") ? nativeArticleReader() : null;
+    const otherPage = otherReader
+      ? Promise.race([
+          otherReader.extract({ url: article.url, script: ARTICLE_DOM_EXTRACTOR_SOURCE, minChars: 0, timeoutMs: 15000 }).catch(() => null),
+          new Promise((r) => setTimeout(() => r(null), 16000))
+        ])
+      : null;
     let nativeRes = null;
     let nativeError = "";
     let blocked = "";
@@ -43220,7 +43230,13 @@ function fetchArticleBodyLive(article) {
     }
     let serverRes = null;
     try { serverRes = await callNetlifyFunction("fetch-article", { url: article.url, publication: article.publication }); } catch { serverRes = null; }
-    const best = chooseLongerResult(nativeRes, serverRes?.text ? serverRes : null);
+    if (otherPage) {
+      const raw = await otherPage;
+      const audioUrl = parseNativeAudio(raw);
+      const page = parseNativeExtractResult(raw);
+      nativeRes = page ? { ...page, audioUrl } : (audioUrl ? { audioUrl } : null);
+    }
+    const best = chooseLongerResult(nativeRes?.text ? nativeRes : null, serverRes?.text ? serverRes : null);
     // Only the phone sees the paper's narration; keep it whichever body won.
     if (best && nativeRes?.audioUrl && !best.audioUrl) return { ...best, audioUrl: nativeRes.audioUrl };
     if (best) return best;
@@ -44593,7 +44609,7 @@ async function wireNativeSession(tts, session) {
         session.audioPos = e.position || 0;
         if (e.duration > 0 && Number.isFinite(e.duration)) { session.audioDur = e.duration; listenTotalDuration = e.duration; }
         updateMiniPlayerProgress();
-        if (session.kind === "articleAudio") return; // an article: no podcast progress to save
+        if (session.kind === "articleAudio") { checkNarrationLength(session, e); return; } // an article: no podcast progress to save
         if (session.episode && openPodcastEpisodeId === session.currentId) updatePodcastProgressUI(session.episode);
         saveNativePodcastProgress(e.id, session.audioPos, session.audioDur, false);
       }),
@@ -44659,6 +44675,24 @@ async function articleAudioItem(article, text) {
   if (!url) return null;
   return { prepared, item: { id: article.id, kind: "audio", url, title: article.title || "Article", subtitle: article.author || article.publication || "", startPosition: 0 } };
 }
+// A publisher's narration whose length doesn't fit the article (an ad, a promo
+// clip, a whole podcast) isn't its reading: forget it and let Liv's voice read the
+// article from the top. Checked once per article, as soon as the player knows the
+// file's length. ECONOMIST_AUDIO_DESIGN.md §7.
+function checkNarrationLength(session, e) {
+  if (!e?.id || !(e.duration > 0)) return;
+  session.narrationChecked ||= new Set();
+  if (session.narrationChecked.has(e.id)) return;
+  session.narrationChecked.add(e.id);
+  const article = isSavedArticleId(e.id) ? readerArticle(e.id) : (newsSessionArticles.get(e.id) || null);
+  if (!article?.narrationUrl || narrationLengthFits(e.duration, article.text || "")) return;
+  console.warn("Narration length doesn't fit the article; using Liv's voice", e.duration);
+  delete article.narrationUrl;
+  persist();
+  showVoiceToast("That audio didn't match the article, so Liv is reading it.");
+  startListenTTS(article);
+}
+
 // The paper's own narration (an Economist article read by its narrator), as a
 // native audio item like Emily's. Liv's voice is the fallback when an article
 // has none (ECONOMIST_AUDIO_DESIGN.md).
