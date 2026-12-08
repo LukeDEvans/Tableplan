@@ -1,4 +1,5 @@
 import UIKit
+import WebKit
 import Capacitor
 
 // Hands a title or a game off to the service's own app, exposed as the "LinkOut"
@@ -10,6 +11,12 @@ import Capacitor
 //         https://…  → opened ONLY as a universal link, i.e. only when an
 //                      installed app claims it (never Safari at this step).
 //         scheme://… → one of `allowedSchemes`; opens the app if it's installed.
+//   • "mailArticle" event { k } — a tap on an article link inside an email
+//       (MAIL_ARTICLE_LINKS_DESIGN.md). The email frame runs no scripts, and
+//       WebKit doesn't run the app's click handlers inside it, so app.js points
+//       each article link at https://mail-article.liv.invalid/open?k=<token>;
+//       shouldOverrideLoad catches that before iOS would hand it to Safari and
+//       passes the token back (only the page knows which article it stands for).
 //       If none opened, webUrl (https only) opens normally — in Safari, or in an
 //       app that claims it. `index` is the appUrl that opened (-1 for web).
 // Never plays anything here and never loads the service inside this app: the
@@ -68,5 +75,18 @@ public class LinkOutPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             tryApp(0)
         }
+    }
+
+    // Article links in an email: see the header. Anything else is left to Capacitor.
+    static let mailArticleHost = "mail-article.liv.invalid"
+    public override func shouldOverrideLoad(_ navigationAction: WKNavigationAction) -> NSNumber? {
+        guard let url = navigationAction.request.url, url.scheme?.lowercased() == "https",
+              url.host?.lowercased() == LinkOutPlugin.mailArticleHost else { return nil }
+        let k = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "k" })?.value ?? ""
+        if !k.isEmpty, k.count <= 64 {
+            DispatchQueue.main.async { self.notifyListeners("mailArticle", data: ["k": k]) }
+        }
+        return true // never load it anywhere
     }
 }

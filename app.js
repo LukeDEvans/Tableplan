@@ -13816,18 +13816,43 @@ function mailAnchorsOf(root) {
     alt: [...a.querySelectorAll("img[alt]")].map((i) => i.getAttribute("alt")).join(" ")
   }));
 }
+// iPhone / Mac app: WebKit doesn't run the app's click handlers inside the email
+// frame (its sandbox has scripting off), so an article link is pointed at an
+// address the native LinkOut plugin catches (LinkOutPlugin.swift
+// shouldOverrideLoad) and hands back as a token. Only links this page wired have
+// a token, so an email can't make Liv open anything it didn't show as an article.
+const MAIL_ARTICLE_TAP_HOST = "mail-article.liv.invalid";
+const mailArticleTapTokens = new Map(); // token → { url, title, paper }
+let mailArticleTapListening = false;
+function mailArticleTapUrl(link) {
+  const k = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`).replace(/-/g, "");
+  mailArticleTapTokens.set(k, link);
+  if (mailArticleTapTokens.size > 500) mailArticleTapTokens.delete(mailArticleTapTokens.keys().next().value);
+  if (!mailArticleTapListening) {
+    mailArticleTapListening = true;
+    nativeLinkOut()?.addListener?.("mailArticle", (e) => {
+      const l = mailArticleTapTokens.get(String(e?.k || ""));
+      if (l) openMailArticle(l);
+    });
+  }
+  return `https://${MAIL_ARTICLE_TAP_HOST}/open?k=${k}`;
+}
 function wireMailArticleLinks(holder, root, msg) {
   if (!root) return;
   const from = msg?.from || "";
   const anchors = mailAnchorsOf(root);
+  const native = !!nativeLinkOut();
   anchors.forEach((a) => {
     const c = classifyMailLink(a.href, a.text || a.alt, { from });
     if (!c.kind || !c.open) return; // other links open in the browser as before
-    a.el.addEventListener("click", (e) => {
-      e.preventDefault();
-      const title = (a.text || a.alt || "").replace(/\s+/g, " ").trim();
-      openMailArticle({ url: c.url, title: title.split(" ").length >= 4 ? title : "", paper: c.paper });
-    });
+    const title = (a.text || a.alt || "").replace(/\s+/g, " ").trim();
+    const link = { url: c.url, title: title.split(" ").length >= 4 ? title : "", paper: c.paper };
+    if (native) { // see above: the tap comes back through the plugin
+      a.el.setAttribute("href", mailArticleTapUrl(link));
+      a.el.setAttribute("target", "_blank");
+      return;
+    }
+    a.el.addEventListener("click", (e) => { e.preventDefault(); openMailArticle(link); });
   });
   const links = articleLinksFromAnchors(anchors, { from });
   holder.querySelector(":scope > .mail-articles-btn")?.remove();

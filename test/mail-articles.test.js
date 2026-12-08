@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { classifyMailLink, articleLinksFromAnchors, paperForSender, isNewsSender, linkHostLabel } from "../mail-articles.js";
+import { classifyMailLink, articleLinksFromAnchors, paperForSender, isNewsSender, linkHostLabel, unwrapTrackedUrl } from "../mail-articles.js";
 
 const ECON = "The Economist <newsletters@e.economist.com>";
 const NYT = "The New York Times <nytdirect@nytimes.com>";
@@ -71,5 +71,38 @@ describe("senders and labels", () => {
     expect(isNewsSender(SHOP)).toBe(false);
     expect(linkHostLabel("https://www.economist.com/a")).toBe("economist.com");
     expect(linkHostLabel("nope")).toBe("");
+  });
+});
+
+// Real Star Tribune newsletter links (Best of the Week, 2026-12-07): Sailthru carries the
+// article's address base64-encoded in the click link.
+const b64 = (u) => Buffer.from(u).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const STRIB = "Star Tribune <email@email.startribune.com>";
+const strib = (u) => `https://link.email.startribune.com/click/48766196.14546/${b64(u)}/682722d19a69bd78a466d577Cd6d0ca82`;
+describe("tracked links that carry the real address", () => {
+  it("unwraps a Sailthru click link to the article, without utm tags", () => {
+    expect(unwrapTrackedUrl(strib("https://www.startribune.com/mn-paid-family-medical-leave/601927462?utm_source=newsletter&utm_medium=email&x=1")))
+      .toBe("https://www.startribune.com/mn-paid-family-medical-leave/601927462?x=1");
+    expect(unwrapTrackedUrl("https://link.email.startribune.com/view/682722d19a69bd78a466d577t188k.b82/5dd7ee01")).toBe("https://link.email.startribune.com/view/682722d19a69bd78a466d577t188k.b82/5dd7ee01");
+    expect(unwrapTrackedUrl("nope")).toBe("nope");
+  });
+  it("a Star Tribune newsletter: headlines open in Liv; logo, ads, view-online, unsubscribe don't", () => {
+    const a1 = "https://www.startribune.com/how-thousands-of-people-were-picked-up-during-operation-metro-surge/601927001";
+    const a2 = "https://www.startribune.com/here-are-the-winning-recipes-from-our-2026-holiday-cookie-contest/601926000";
+    const anchors = [
+      { href: "https://link.email.startribune.com/view/682722d19a69bd78a466d577t188k.b82/5dd7ee01", text: "web page" },
+      { href: strib("https://www.startribune.com?utm_source=newsletter"), text: "", alt: "star tribune logo" },
+      { href: strib(a1), text: "How thousands of people were picked up during Operation Metro Surge, then quickly disappeared" },
+      { href: strib(a1), text: "Read more" },
+      { href: strib("https://sli.startribune.com/click?s=116412&sz=116x15"), text: "" },
+      { href: strib(a2), text: "Here are the winning recipes from our 2026 Holiday Cookie Contest" },
+      { href: "https://link.email.startribune.com/oc/682722d19a69bd78a466d577t188k.b82/098b168e&newsletter=Best Of The Week", text: "Unsubscribe" },
+      { href: "https://link.email.startribune.com/manage/7v1/preferences?email=x", text: "Manage" }
+    ];
+    expect(classifyMailLink(strib(a1), anchors[2].text, { from: STRIB })).toMatchObject({ kind: "article", url: a1, open: true });
+    expect(articleLinksFromAnchors(anchors, { from: STRIB }).map((l) => [l.url, l.title])).toEqual([
+      [a1, anchors[2].text],
+      [a2, anchors[5].text]
+    ]);
   });
 });

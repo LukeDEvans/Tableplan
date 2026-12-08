@@ -45,6 +45,24 @@ the next batched Netlify deploy. No server change, no migration, no new state.
 | + Listen in the reader; saving | `#articleAddToListenBtn`, `updateReaderAddToListenBtn`, `addSessionArticleToListen` |
 | The sheet | `openMailArticlesSheet` (`#mailArticlesDialog`) |
 
+## 5. Fix after the first try on the iPhone (2026-12-07)
+
+Luke: Star Tribune links "open the article in a web page, not the Liv app". Two causes:
+
+1. **WebKit runs no event listener inside the email frame** (its sandbox has scripting off), so the
+   click handler never fired on the phone; Chrome runs it, which is why the headless check passed. On the
+   iPhone / Mac app each article link now points at `https://mail-article.liv.invalid/open?k=<token>`
+   (`mailArticleTapUrl`), the LinkOut plugin's `shouldOverrideLoad` catches it before Capacitor would open
+   Safari, and sends back `mailArticle { k }`; the page opens the article the token stands for. Tokens are
+   random and kept only in this page, so an email can't trigger anything. Browsers keep the click handler.
+2. **Star Tribune links are Sailthru click-trackers** (`link.email.startribune.com/click/<id>/<base64>/…`).
+   `unwrapTrackedUrl` decodes the real address from the base64 piece (and drops `utm_` tags), so the reader
+   and the saved article get the real page and each article is listed once. On the 2026-12-07 Best of the
+   Week email: 10 articles found; logo, ads, view-online, sign-up, manage, unsubscribe left out.
+
+**Not verified:** that WebKit asks the plugin before opening the popup from the sandboxed frame (it should —
+every navigation goes through `decidePolicyFor`, which asks plugins first). Check on the next build.
+
 ## 4. Checks
 
 - `test/mail-articles.test.js` (8): paper patterns, trackers with/without headlines and news senders, junk

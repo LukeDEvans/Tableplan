@@ -36,6 +36,32 @@ const JUNK_URL_RE = /unsubscribe|opt-?out|optout|\/preferences|email-?prefs|mana
 const JUNK_TEXT_RE = /^(?:unsubscribe|manage|update|view|open|read (?:it )?(?:online|in (?:your )?browser)|privacy|terms|contact|help|sign ?in|log ?in|subscribe|download|get the app|forward|share|follow|like us|advertis|sponsor|give a gift|gift|shop|buy|donate|learn more|click here|here|more|see (?:all|more)|view (?:all|more)|watch|listen|play|explore|try|start|join|register|rsvp|reply|feedback)\b/i;
 const CONTINUE_TEXT_RE = /^(?:read (?:more|the (?:full )?(?:story|article|piece))|continue reading|full story|keep reading)\b/i;
 
+// Many email services carry the real address inside the tracking link, base64-
+// encoded as one path piece (Sailthru: link.email.startribune.com/click/<id>/<base64>/…).
+// Returns that address, or the link unchanged.
+function decodeBase64Url(seg) {
+  try {
+    const b64 = seg.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "===".slice((b64.length + 3) % 4);
+    return typeof atob === "function" ? atob(padded) : Buffer.from(padded, "base64").toString("binary");
+  } catch { return ""; }
+}
+export function unwrapTrackedUrl(href) {
+  let u;
+  try { u = new URL(String(href || "").trim()); } catch { return String(href || ""); }
+  for (const seg of u.pathname.split("/")) {
+    if (seg.length < 24 || !/^[A-Za-z0-9_=+-]+$/.test(seg) || !/^aHR0c/.test(seg)) continue; // "aHR0c" = "http" in base64
+    const decoded = decodeBase64Url(seg);
+    if (!/^https?:\/\/[^\s"'<>]+$/.test(decoded)) continue;
+    try {
+      const real = new URL(decoded);
+      for (const k of [...real.searchParams.keys()]) if (/^utm_/i.test(k)) real.searchParams.delete(k);
+      return real.href;
+    } catch { /* not an address */ }
+  }
+  return u.href;
+}
+
 export function paperForSender(from) {
   const s = String(from || "");
   return PAPERS.find((p) => p.senderRe.test(s))?.paper || "";
@@ -53,7 +79,9 @@ function headlineLike(text) {
   const t = cleanText(text);
   if (t.length < 20 || t.length > 220) return false;
   if (t.split(" ").length < 4) return false;
-  return !JUNK_TEXT_RE.test(t) && !/^https?:\/\//i.test(t);
+  // Button words only rule out short labels: "Here are the winning recipes…" is a headline.
+  if (JUNK_TEXT_RE.test(t) && t.split(" ").length <= 6) return false;
+  return !/^https?:\/\//i.test(t);
 }
 // The address's last path piece is a readable slug ("how-china-won-the-race").
 function hasArticleSlug(u) {
@@ -77,7 +105,7 @@ function hasArticleSlug(u) {
 export function classifyMailLink(href, text, { from = "" } = {}) {
   const none = { kind: "", paper: "", url: "", open: false };
   let u;
-  try { u = new URL(String(href || "").trim()); } catch { return none; }
+  try { u = new URL(unwrapTrackedUrl(href)); } catch { return none; }
   if (u.protocol !== "https:" && u.protocol !== "http:") return none;
   const url = u.href;
   if (JUNK_URL_RE.test(url)) return none;
