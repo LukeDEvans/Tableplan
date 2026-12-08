@@ -284,7 +284,7 @@ export function createTaxesModule(deps) {
     const { one, ready, fmt, d, snap } = filingCtx(est);
     if (!snap) return "";
     const diff = ready ? amendedDifference(snap, one) : null;
-    return `<p class="tax-note tax-filed-note"><b>Filed ${esc(fmt(snap.date))}.</b>${diff?.changed ? ` Numbers changed since: ${[diff.federal ? `federal ${diff.federal > 0 ? `${money(diff.federal)} more back` : `${money(diff.federal)} more owed`}` : "", diff.minnesota ? `Minnesota ${diff.minnesota > 0 ? `${money(diff.minnesota)} more back` : `${money(diff.minnesota)} more owed`}` : ""].filter(Boolean).map(esc).join(", ") || "on your separate returns (the changes cancel out between you)"} — that's an amended return (1040-X by ${esc(fmt(d.amendFederal))}${diff.minnesota ? `, M1X by ${esc(fmt(d.amendMN))}` : ""}).` : " Nothing has changed since."}</p>`;
+    return `<p class="tax-note tax-filed-note"><b>Filed ${esc(fmt(snap.date))}.</b>${diff?.changed ? ` Numbers changed since: ${[diff.federal ? `federal ${diff.federal > 0 ? `${money(diff.federal)} more back` : `${money(diff.federal)} more owed`}` : "", diff.minnesota ? `Minnesota ${diff.minnesota > 0 ? `${money(diff.minnesota)} more back` : `${money(diff.minnesota)} more owed`}` : ""].filter(Boolean).map(esc).join(", ") || "on your separate returns (the changes cancel out between you)"} — that's an amended return (1040-X by ${esc(fmt(d.amendFederal))}${diff.minnesota ? `, M1X by ${esc(fmt(d.amendMN))}` : ""}).` : ready ? " Nothing has changed since." : " The return isn't complete right now, so Liv can't compare it with what was filed."}</p>`;
   }
   // The amended returns, column by column (taxes/amend.js).
   function amendBodyHtml(est) {
@@ -294,6 +294,7 @@ export function createTaxesModule(deps) {
     const pairs = snap?.separate && now?.separate
       ? [[" — you", amendedReturns(snap.separate.taxpayer, now.separate.taxpayer)], [" — your spouse", amendedReturns(snap.separate.spouse, now.separate.spouse)]]
       : [["", now ? amendedReturns(snap, now) : null]];
+    if (snap && !ready) return `<div class="tax-amend-body"><p class="tax-note">Fill in what the estimate is waiting on to see the amended return.</p></div>`;
     const live = pairs.filter(([, a]) => a && (a.federal.needed || a.minnesota.needed));
     if (!live.length) return `<div class="tax-amend-body"><p class="tax-note">Nothing to amend — the return matches what was filed.</p></div>`;
     const cell = (x) => (x == null ? "—" : money(x));

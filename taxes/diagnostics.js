@@ -47,7 +47,9 @@ export function diagnose({ facts = {}, inputs = {}, one = null, status = "mfj", 
   // A farm card started by reading a 1099-PATR, with nothing else on it: patronage from
   // personal (not farm or business) purchases isn't income.
   (facts.farms || []).forEach((fm, i) => {
-    if (fm.fromForms && !["raised", "resaleSales", "expenses", "customHire", "other"].some((k) => n(fm[k]) > 0)) push("check", `farm-from-coop-${i}`, "A farm was started from a co-op's 1099-PATR and has nothing else on it — patronage from personal purchases isn't income; remove the farm if the co-op isn't for a farm or business.", "Farm");
+    const owner = fm.owner || "taxpayer";
+    const patr = Object.values(facts.farmForms || {}).some((x) => x.form === "1099-PATR" && (x.owner || "taxpayer") === owner);
+    if (fm.fromForms && patr && !["raised", "resaleSales", "expenses", "customHire", "other", "agPayments"].some((k) => n(fm[k]) > 0) && !Object.values(facts.farmForms || {}).some((x) => x.form !== "1099-PATR" && (x.owner || "taxpayer") === owner)) push("check", `farm-from-coop-${i}`, "A farm was started from a co-op's 1099-PATR and has nothing else on it — patronage from personal purchases isn't income; remove the farm if the co-op isn't for a farm or business.", "Farm");
   });
 
   // Liv against FreeTaxUSA (decision 12: they must match before filing).
@@ -67,7 +69,7 @@ export function diagnose({ facts = {}, inputs = {}, one = null, status = "mfj", 
     if (n(h.distributions) > 0 && !h.coverage) push("check", `hsa-cover-${i}`, "HSA money was taken out — say whether the plan covered just you or the family (Form 8889).", "HSA");
   }
   for (const [i, c] of (inputs.iraContributions || []).entries()) {
-    const limit = 7500 + (c.age50 ? 1100 : 0);
+    const limit = (year === 2025 ? 7000 : 7500) + (c.age50 ? (year === 2025 ? 1000 : 1100) : 0);   // Notice 2024-80 / 2025-67
     if (n(c.traditional) + n(c.roth) > limit) push("fix", `ira-over-${i}`, `IRA contributions of ${money(n(c.traditional) + n(c.roth))} are over the ${money(limit)} limit — take the extra out by the filing date to avoid a 6% tax each year.`, "Retirement");
   }
 

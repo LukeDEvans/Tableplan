@@ -211,6 +211,8 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       ...(has(a.section179) ? { section179: num(a.section179) } : {}),
       ...(a.sold?.date && a.sold.on !== false ? { sold: { date: String(a.sold.date), price: num(a.sold.price) || 0, costs: num(a.sold.costs) || 0 } } : {}),
       owner: activityOwner(f, a.activity ?? "business:0"),
+      // The mid-quarter decision carried from the year it was placed (carryovers.js).
+      ...(typeof a.midQuarter === "boolean" ? { midQuarter: a.midQuarter } : {}),
     })),
     marketplace: f.marketplace && (num(f.marketplace.premiums) || 0) > 0 ? { premiums: num(f.marketplace.premiums) || 0, slcsp: num(f.marketplace.slcsp) || 0, advance: num(f.marketplace.advance) || 0 } : null,
     // IRA contributions for the year: typed per person, else the 5498s read.

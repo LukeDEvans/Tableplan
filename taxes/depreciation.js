@@ -305,7 +305,7 @@ export function salesSummary(sales = [], { year = null, lookback = [] } = {}) {
   // The ordinary part from rental property (recapture, a §1231 loss, its share of the
   // look-back amount) — investment income for the NIIT.
   const rentalPos = sales.filter((s) => s.rental).reduce((t, s) => t + Math.max(0, s.section1231), 0);
-  const rentalOrdinary = sales.filter((s) => s.rental).reduce((t, s) => t + s.ordinary + (net1231 < 0 ? Math.min(0, s.section1231) : 0), 0) + (net1231 >= 0 && pos > 0 ? recaptured * rentalPos / pos : 0);
+  const rentalOrdinary = sales.filter((s) => s.rental).reduce((t, s) => t + s.ordinary + (net1231 < 0 ? s.section1231 : 0), 0) + (net1231 >= 0 && pos > 0 ? recaptured * rentalPos / pos : 0);
   return {
     ordinary: r2(ordinary + (net1231 < 0 ? net1231 : 0) + recaptured),   // Form 4797 line 18 → Schedule 1 line 4
     longTerm: r2(longTerm),                                               // → Schedule D line 11
