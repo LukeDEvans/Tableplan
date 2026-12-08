@@ -167,7 +167,9 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   article), it's saved as `narrationUrl` and Listen plays that file on the native player,
   whatever voice is picked; a file that won't load is dropped and Liv's voice reads it.
   NYT too (2026-12-08): its narrated-articles MP3, a person's reading over NYT's
-  automated voice — either beats Liv's voice (Luke).
+  automated voice — either beats Liv's voice (Luke). Any other site too (2026-12-08):
+  the phone also loads its page to find narration; a file whose length doesn't fit
+  the article is dropped and Liv's voice reads it (ECONOMIST_AUDIO_DESIGN.md §7).
   Picker in `article-native-reader.js` (`pickNarrationUrl`). No articles go to Listen
   automatically (Luke, 2026-12-07); an article linked in an email goes to Listen in a
   tap instead (MAIL_ARTICLE_LINKS_DESIGN.md). See

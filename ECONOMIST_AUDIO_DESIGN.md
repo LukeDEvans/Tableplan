@@ -77,6 +77,38 @@ Not checked: a human-read NYT article's exact path (assumed to be under `narrate
 another site was refused by the browser's cross-origin rule, which says nothing about the phone's
 player; the first TestFlight check is to play an NYT article.
 
+## 7. Any publisher: a catch-all, Liv's voice as the fallback (Luke, 2026-12-08)
+
+"A general catch all for articles from irregular publications that may have audio available … keep Liv
+as a fall back narrator." Three parts:
+
+1. **The phone looks at every site.** Before this, only NYT / Economist / Star Tribune pages were loaded
+   on the phone (signed in); everything else went only through the anonymous server fetch, which never
+   looks for audio. Now, in the iPhone app, any other article's page is also loaded in the phone's hidden
+   reader, alongside the server fetch (`fetchArticleBodyLive`, at most ~15 s, never delays the text past
+   that). Its narration is kept; its text is used if longer than the server's. No Netlify change.
+2. **Wider search on each page** (`articleDomExtractor`): `<audio>`/`<source>` → `og:audio` /
+   `twitter:player:stream` / enclosure links → JSON blocks (JSON-LD AudioObject, `__NEXT_DATA__`) → inline
+   scripts where the 160 characters before the file name it (narration / listen / audio / speech / tts /
+   voice / read-aloud) → audio files the page's own player already loaded (`performance` entries). The page
+   returns its audio even when its text couldn't be read there (`{ text: "", audioCandidates }`,
+   `parseNativeAudio`). Picker order: NYT's narration → The Economist's → a narration service's file
+   (BeyondWords, Trinity Audio, Instaread, ElevenLabs, Ad Auris, SpeechKit, Curio, Noa, Audm, Wondercraft)
+   → a file whose address says narration / tts / listen → any other audio file. Podcast hosts and audio-ad
+   services are never picked.
+3. **A length check catches the wrong file** (`narrationLengthFits`, `checkNarrationLength`): as soon as
+   the player knows a narration file's length, it's compared with the article (~160 words a minute). Under
+   35% or over 3× the expected time (or under 20 s) means it's an ad, a promo or a whole podcast: Liv
+   forgets it, says "That audio didn't match the article, so Liv is reading it", and reads the article from
+   the top. Articles shorter than ~100 words, or with no length yet, aren't judged.
+
+Fallbacks, all ending in Liv's voice: no audio found; a file that won't load (§3); a file of the wrong length.
+
+**Not verified:** against real sites with narration players (Claude in Chrome wasn't connected); a player
+that only fetches its file after a tap (BeyondWords and similar often do) won't be found — the page shows
+only its settings, and many give the file only through the vendor's API. Watch which sites Luke listens to
+and add a vendor lookup where it's worth it.
+
 ## 5. Checks
 
 - `test/media-article-native-reader.test.js` (+5): the picker (own host first, podcast hosts / http / junk
