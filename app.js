@@ -70,6 +70,7 @@ import * as ExploreScope from './explore-scope.js';
 import { eventInstancesInRange, sortEventsForDisplay, overlappingIntervalIds } from './calendar/projection.js';
 import { sourceFromPlanCalendar, isGoogleCalendarUrl } from './calendar/sources.js';
 import { normalizeExternalEvent } from './calendar/normalize.js';
+import { NO_CALENDAR_KEY, eventDisplayColor, noCalendarSummary, moveEventsWithoutCalendar, showOnlyPatch, showAllPatch, anyRowOff } from './calendar/sidebar.js';
 import { buildSharedSnapshot, mealPlanDisplayEvents, mealPlanEventsFromScope, mergeMealPlanSharedEvents, normalizeMealPlanCalendarFlags, normalizeMealPlanSharedEvents } from './calendar/meal-plan-share.js';
 import { hiddenIdSet as exclusionHiddenIdSet, toggleExclusion, titleOverrideMap, upsertTitleOverride } from './calendar/reconcile.js';
 import { taskIsScheduled, dedupeRecurringTaskInstances, setTaskDoneInDoData } from './calendar/tasks-project.js';
@@ -4548,8 +4549,11 @@ function setupDiagnostics() {
     // Combined calendars QA (scripts/qa-calendar-combine.mjs).
     openAddPlanCalendarForQa: () => { if (!localDevMode) return null; openAddPlanCalDialog(); return true; },
     openEditPlanCalendarForQa: (id) => { if (!localDevMode) return null; openEditCalDialog(id); return true; },
-    planCalendarsForQa: () => (localDevMode ? (state.planCalendars || []).map((c) => ({ id: c.id, name: c.name, url: c.url, moreLinks: c.moreLinks || [] })) : null),
-    planEventsDetailForQa: (a, b) => (localDevMode ? getPlanEventsForRange(a, b).map((e) => ({ date: e.date, title: e.title, startTime: e.startTime, endTime: e.endTime, notes: e.notes || "", calendarName: e.calendarName || "" })) : null),
+    openPlanEventDialogForQa: (date) => { if (!localDevMode) return null; openPlanEventDialog(date || dateKeyFromDate(new Date())); return true; },
+    planCalendarsForQa: () => (localDevMode ? (state.planCalendars || []).map((c) => ({ id: c.id, name: c.name, url: c.url, moreLinks: c.moreLinks || [], color: c.color, enabled: c.enabled, ownEvents: Boolean(c.ownEvents) })) : null),
+    planHiddenSourcesForQa: () => (localDevMode ? { ...(state.planHiddenSources || {}) } : null),
+    planEventsRawForQa: () => (localDevMode ? (state.planEvents || []).map((e) => ({ id: e.id, calendarId: e.calendarId, color: e.color })) : null),
+    planEventsDetailForQa: (a, b) => (localDevMode ? getPlanEventsForRange(a, b).map((e) => ({ date: e.date, title: e.title, startTime: e.startTime, endTime: e.endTime, notes: e.notes || "", calendarName: e.calendarName || "", color: e.color || "", calendarId: e.calendarId || "", source: e.source || "" })) : null),
     planSeedForQa: (events) => { if (!localDevMode) return null; state.planEvents = events; planRangeCache.clear(); persist(); return true; },
     planEventsInRangeForQa: (a, b) => (localDevMode ? getPlanEventsForRange(a, b).map((e) => ({ id: e.id, title: e.title, source: e.source, layerView: e.layerView || null })) : null),
     setLayerForQa: (view, on) => { if (!localDevMode) return null; setPlanLayer(view, on); return true; },
@@ -30236,6 +30240,9 @@ function normalizePlanCalendars(calendars) {
       color: String(c?.color || PLAN_COLORS[0]),
       enabled: c?.enabled !== false,
       lastFetched: c?.lastFetched || null,
+      // Your own calendar that also pulls in outside links: it stays in the new-event
+      // calendar list (Luke, 2026-12-08).
+      ...(c?.ownEvents ? { ownEvents: true } : {}),
       // Phase 0 (Decision #1): source/readOnly are EMITTED here but not yet read
       // anywhere — additive labelling only. A url ⇒ an ICS subscription; url-less ⇒
       // a local organizational bucket a planEvent's calendarId points at
@@ -31072,7 +31079,11 @@ function getPlanEventsForRange(startKey, endKey) {
   const hit = planRangeCache.get(cacheKey);
   if (hit) { planRangeCache.delete(cacheKey); planRangeCache.set(cacheKey, hit); return hit; } // touch = most-recent
   const events = [];
-  const eventColor = (e) => e.color || ((state.calendarSources || []).find((c) => c.id === e.calendarId)?.color) || PLAN_COLORS[0];
+  // Colour follows the event's calendar (Luke, 2026-12-08): the colour saved on
+  // the event is only a fallback, so a recoloured calendar recolours its events.
+  const calById = new Map((state.calendarSources || []).map((c) => [c.id, c]));
+  const eventColor = (e) => eventDisplayColor(e, calById.get(e.calendarId), PLAN_COLORS[0]);
+  const hideNoCalendar = Boolean(state.planHiddenSources?.[NO_CALENDAR_KEY]);
   // Calendars toggled off in the sidebar hide their events (personal + iCal). Phase 2:
   // one disabled-set over the whole source list (linked ids are never on personal
   // events and gcal events are pre-filtered in syncedCalendarEventsForDate, so this
@@ -31082,6 +31093,7 @@ function getPlanEventsForRange(startKey, endKey) {
   const externalTitleOverrides = planExternalTitleOverrides(); // §15 local renames
   (state.planEvents || []).forEach((e) => {
     if (e.calendarId && disabledCalIds.has(e.calendarId)) return; // calendar hidden
+    if (hideNoCalendar && !calById.has(e.calendarId)) return; // the "No calendar" row is off
     const color = eventColor(e);
     // Expansion (recurrence / multi-day span / single) is the pure projection
     // helper; the source + resolved color are layered on here.
@@ -31098,7 +31110,7 @@ function getPlanEventsForRange(startKey, endKey) {
       const data = shadowData("plan", layer);
       (data?.planEvents || []).forEach((e) => {
         if (seen.has(e.id)) return;
-        const color = e.color || ((data.calendarSources || []).find((c) => c.id === e.calendarId)?.color) || PLAN_COLORS[0];
+        const color = eventDisplayColor(e, (data.calendarSources || []).find((c) => c.id === e.calendarId), PLAN_COLORS[0]);
         eventInstancesInRange(e, startKey, endKey).forEach((inst) => {
           events.push({ ...e, ...inst, source: "layer", layerView: layer, color, calendarName: viewLabel(layer) });
         });
@@ -32323,7 +32335,9 @@ function renderPlanEventCalPicker(selectedCalId) {
   const picker = elements.planEventCalPicker; // a <select>
   const row = elements.planEventCalRow;
   if (!picker || !row) return;
-  const nativeCals = (state.calendarSources || []).filter((c) => c.source === "local"); // assignable buckets (url-less)
+  // Assignable: url-less calendars, plus your own calendars you've since added
+  // outside links to (ownEvents, Luke 2026-12-08).
+  const nativeCals = (state.calendarSources || []).filter((c) => c.source === "local" || c.ownEvents);
   if (!nativeCals.length) { row.hidden = true; return; }
   row.hidden = false;
   picker.innerHTML = [{ id: "", name: "No calendar" }, ...nativeCals].map((c) =>
@@ -32838,8 +32852,8 @@ function renderPlanCalLinks() {
       </button>
     </div>`;
   }).join("");
-  box.innerHTML = `${infoHeading({ tag: "h4", cls: "plan-cal-links-title", title: editingLinks ? "Links" : "More links", id: "plan-cal-links",
-      text: "Add every link for the same schedule — each new AMiON calendar, say. The calendar shows them as one: an event in two links shows once, and when links disagree both copies show, marked ⚠. A link that stops working, or has nothing coming up, is marked Ended so you can remove it." })}
+  box.innerHTML = `${infoHeading({ tag: "h4", cls: "plan-cal-links-title", title: editingLinks ? "Outside calendars" : "More links", id: "plan-cal-links",
+      text: "Paste the link of any outside calendar (AMiON, a school or team calendar, an .ics or webcal link) and its events show in this calendar, in its colour. Add every link for the same schedule — each new AMiON calendar, say. The calendar shows them as one: an event in two links shows once, and when links disagree both copies show, marked ⚠. A link that stops working, or has nothing coming up, is marked Ended so you can remove it." })}
     ${rows}
     <div class="plan-cal-link-add">
       <input type="url" id="planCalLinkInput" class="plan-title-input" placeholder="Add a link" autocomplete="off" />
@@ -32935,9 +32949,10 @@ function openEditCalDialog(id) {
   planCalDialogEditId = id;
   elements.planNewCalName.value = cal.name || "";
   elements.planNewCalUrl.value = cal.url || "";
-  // A subscribed (non-Google) calendar lists all its links instead of one box.
-  planCalDialogListMode = store === "planCalendars" && Boolean(cal.url);
-  planCalDialogLinks = planCalDialogListMode
+  // Every non-Google calendar lists its outside links (none yet for your own
+  // calendar), so any calendar can pull other calendars into it (Luke, 2026-12-08).
+  planCalDialogListMode = store === "planCalendars";
+  planCalDialogLinks = planCalDialogListMode && cal.url
     ? [{ id: "main", url: cal.url, label: "" }, ...(cal.moreLinks || []).map((l) => ({ ...l }))]
     : [];
   renderCalendarColorPicker(elements.planNewCalColorPicker, cal.color, "planNewCalColor", usedCalendarColors(id));
@@ -33177,6 +33192,20 @@ function initPlanCalListDelegation() {
     const editBtn = e.target.closest("[data-cal-edit]");
     if (editBtn) { openPlanCalEditMode(editBtn.dataset.calEdit); return; }
 
+    // Tap a calendar's name: its settings — name, colour, outside calendars, Meal
+    // Plan, Delete (Luke, 2026-12-08). "No calendar" opens its menu instead.
+    const nameEl = e.target.closest(".plan-cal-name");
+    if (nameEl) {
+      const row = nameEl.closest(".plan-cal-row");
+      if (row?.dataset.calId) { openPlanCalEditMode(row.dataset.calId); return; }
+      if (row?.dataset.overlayRow === NO_CALENDAR_KEY) {
+        e.stopPropagation(); // or the document's outside-click closes it at once
+        const r = nameEl.getBoundingClientRect();
+        openPlanCalRowMenu(r.left, r.bottom + 4, row);
+        return;
+      }
+    }
+
     const delBtn = e.target.closest("[data-cal-delete]");
     if (delBtn) { deletePlanCalendar(delBtn.dataset.calDelete); return; }
 
@@ -33200,13 +33229,38 @@ function initPlanCalListDelegation() {
     if (e.target.closest("[data-cancel-cal-edit]")) { renderPlanCalList(); return; }
   });
 
-  // Desktop: right-click a calendar row for Edit / Delete.
+  // A row's menu: right-click on a laptop, long-press on a phone (Luke, 2026-12-08).
+  let lpTimer = null, lpStart = null, lpFiredAt = 0;
   list.addEventListener("contextmenu", (e) => {
     const row = e.target.closest(".plan-cal-row");
-    if (!row?.dataset.calId) return;
+    if (!planCalRowTarget(row)) return;
     e.preventDefault();
-    openPlanCalContextMenu(e, row.dataset.calId);
+    if (Date.now() - lpFiredAt < 800) return; // the long-press already opened it
+    openPlanCalRowMenu(e.clientX, e.clientY, row);
   });
+  const lpCancel = () => { clearTimeout(lpTimer); lpTimer = null; };
+  list.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse") return; // a mouse right-clicks instead
+    const row = e.target.closest(".plan-cal-row");
+    if (!planCalRowTarget(row) || e.target.closest(".plan-cal-actions")) return;
+    lpCancel();
+    lpStart = { x: e.clientX, y: e.clientY };
+    lpTimer = setTimeout(() => {
+      lpTimer = null;
+      lpFiredAt = Date.now();
+      row.classList.remove("is-swiped");
+      try { navigator.vibrate?.(10); } catch {}
+      openPlanCalRowMenu(lpStart.x, lpStart.y + 8, row);
+    }, 500);
+  });
+  list.addEventListener("pointermove", (e) => {
+    if (lpTimer && lpStart && Math.hypot(e.clientX - lpStart.x, e.clientY - lpStart.y) > 8) lpCancel();
+  });
+  ["pointerup", "pointercancel", "pointerleave"].forEach((t) => list.addEventListener(t, lpCancel));
+  // The tap that ends a long-press mustn't also toggle the dot or open the dialog.
+  list.addEventListener("click", (e) => {
+    if (Date.now() - lpFiredAt < 800) { e.stopPropagation(); e.preventDefault(); lpFiredAt = 0; }
+  }, true);
 
   // Mobile: swipe a row left to reveal Edit / Delete (right-swipe hides them).
   let swRow = null, swX = 0, swDx = 0;
@@ -33240,27 +33294,94 @@ function deletePlanCalendar(id) {
   if (activeAppArea === "plan") renderPlanPage();
 }
 
-// Desktop right-click menu for a calendar row (reuses the .folder-context-menu
-// styling + its outside-click/Escape auto-close via closeFloatingMenus).
-function openPlanCalContextMenu(event, id) {
+// A calendar row's menu (Luke, 2026-12-08): long-press on a phone, right-click
+// on a laptop. Every row — your calendars, Google ones, the app rows (Meal Plan,
+// Birthdays…), the Household / Business layers and "No calendar" — offers
+// "Show only this"; calendars add Edit and Delete; "No calendar" offers moving
+// its events into a calendar. Reuses .folder-context-menu (outside tap / Escape
+// close it through closeFloatingMenus).
+function planCalRowTarget(row) {
+  if (!row) return null;
+  if (row.dataset.calId) return { kind: "calendar", id: row.dataset.calId };
+  if (row.dataset.overlayRow) return { kind: "overlay", id: row.dataset.overlayRow };
+  if (row.dataset.layerRow) return { kind: "layer", id: row.dataset.layerRow };
+  return null;
+}
+
+function openPlanCalRowMenu(x, y, row) {
+  const target = planCalRowTarget(row);
+  if (!target) return;
   closeFolderMenu();
-  // Phase 2: read the unified list but keep the old scope — the desktop context menu
-  // was only wired for planCalendars (ics/local) rows, never linked ones; preserve
-  // that exactly (unifying the menu to linked rows is a UX call, not this refactor's).
-  if (!(state.calendarSources || []).some((c) => c.id === id && c.source !== "linked")) return;
+  const items = [`<button type="button" role="menuitem" class="safe-item" data-ctx-only>Show only this calendar</button>`];
+  if (anyRowOff(state) || Object.values(state.viewLayers || {}).some(Boolean)) items.push(`<button type="button" role="menuitem" class="safe-item" data-ctx-all>Show all calendars</button>`);
+  if (target.kind === "calendar") {
+    items.push(`<button type="button" role="menuitem" class="safe-item" data-ctx-edit>Edit</button>`);
+    items.push(`<button type="button" role="menuitem" class="danger" data-ctx-delete>Delete</button>`);
+  }
+  if (target.kind === "overlay" && target.id === NO_CALENDAR_KEY) {
+    (state.calendarSources || []).filter((c) => c.source === "local" || c.ownEvents).forEach((c) => {
+      items.push(`<button type="button" role="menuitem" class="safe-item" data-ctx-move="${escapeHtml(c.id)}">Move to ${escapeHtml(c.name)}</button>`);
+    });
+  }
   const menu = document.createElement("div");
-  menu.className = "folder-context-menu";
+  menu.className = "folder-context-menu plan-cal-row-menu";
   menu.setAttribute("role", "menu");
-  menu.innerHTML = `
-    <button type="button" role="menuitem" class="safe-item" data-ctx-edit>Edit</button>
-    <button type="button" role="menuitem" class="danger" data-ctx-delete>Delete</button>`;
+  menu.innerHTML = items.join("");
   document.body.append(menu);
-  const x = Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 10);
-  const y = Math.min(event.clientY, usableViewportBottom() - menu.offsetHeight - 10);
-  menu.style.left = `${Math.max(10, x)}px`;
-  menu.style.top = `${Math.max(10, y)}px`;
-  menu.querySelector("[data-ctx-edit]").addEventListener("click", (ev) => { ev.stopPropagation(); closeFolderMenu(); openPlanCalEditMode(id); });
-  menu.querySelector("[data-ctx-delete]").addEventListener("click", (ev) => { ev.stopPropagation(); closeFolderMenu(); deletePlanCalendar(id); });
+  const left = Math.min(x, window.innerWidth - menu.offsetWidth - 10);
+  const top = Math.min(y, usableViewportBottom() - menu.offsetHeight - 10);
+  menu.style.left = `${Math.max(10, left)}px`;
+  menu.style.top = `${Math.max(10, top)}px`;
+  menu.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button");
+    if (!btn) return;
+    ev.stopPropagation();
+    closeFolderMenu();
+    if (btn.hasAttribute("data-ctx-only")) planShowOnly(target);
+    else if (btn.hasAttribute("data-ctx-all")) planShowAll();
+    else if (btn.hasAttribute("data-ctx-edit")) openPlanCalEditMode(target.id);
+    else if (btn.hasAttribute("data-ctx-delete")) deletePlanCalendar(target.id);
+    else if (btn.dataset.ctxMove) planMoveNoCalendarEvents(btn.dataset.ctxMove);
+  });
+}
+
+// Turn one row on and every other row off (calendars, app rows, layers).
+function planShowOnly(target) {
+  const layers = Object.keys(state.viewLayers || {}).filter((k) => state.viewLayers[k]);
+  const p = showOnlyPatch({ calendars: state.calendars || [], planCalendars: state.planCalendars || [], layers }, target);
+  state.calendars = p.calendars;
+  state.planCalendars = p.planCalendars;
+  state.planHiddenSources = { ...(state.planHiddenSources || {}), ...p.planHiddenSources };
+  const nextLayers = { ...(state.viewLayers || {}) };
+  p.layersOff.forEach((k) => { nextLayers[k] = false; });
+  p.layersOn.forEach((k) => { nextLayers[k] = true; });
+  state.viewLayers = nextLayers;
+  persist();
+  renderPlanCalList();
+  refreshAllCalendarSources({ kinds: ["linked"] }).then(() => { if (activeAppArea === "plan") renderPlanPage(); });
+  if (activeAppArea === "plan") renderPlanPage();
+}
+
+function planShowAll() {
+  const p = showAllPatch({ calendars: state.calendars || [], planCalendars: state.planCalendars || [] });
+  state.calendars = p.calendars;
+  state.planCalendars = p.planCalendars;
+  state.planHiddenSources = { ...(state.planHiddenSources || {}), ...p.planHiddenSources };
+  persist();
+  renderPlanCalList();
+  refreshAllCalendarSources({ kinds: ["linked"] }).then(() => { if (activeAppArea === "plan") renderPlanPage(); });
+  if (activeAppArea === "plan") renderPlanPage();
+}
+
+function planMoveNoCalendarEvents(calId) {
+  const cal = (state.calendarSources || []).find((c) => c.id === calId);
+  const sum = planNoCalendarSummary();
+  if (!cal || !sum) return;
+  if (!confirm(`Move ${sum.count} event${sum.count === 1 ? "" : "s"} with no calendar into "${cal.name}"? They'll take its colour.`)) return;
+  state.planEvents = normalizePlanEvents(moveEventsWithoutCalendar(state.planEvents, state.calendarSources, cal));
+  persist();
+  renderPlanCalList();
+  if (activeAppArea === "plan") renderPlanPage();
 }
 
 // Sidebar event search: match title/notes/location across planEvents; a result
@@ -33376,7 +33497,7 @@ function renderPlanSearch(q) {
 function planOverlayRowHtml(source, name, color) {
   const hidden = state.planHiddenSources || {};
   return `
-    <div class="plan-cal-row">
+    <div class="plan-cal-row" data-overlay-row="${escapeHtml(source)}" data-row-name="${escapeHtml(name)}">
       <div class="plan-cal-front">
         <button type="button" class="plan-cal-dot ${hidden[source] ? "is-off" : "is-on"}" style="--dot-color:${color}" data-overlay-toggle="${escapeHtml(source)}" role="switch" aria-checked="${hidden[source] ? "false" : "true"}" aria-label="Toggle ${escapeHtml(name)}"></button>
         <span class="plan-cal-name">${escapeHtml(name)}</span>
@@ -33408,10 +33529,31 @@ function renderPlanCalList() {
     </div>
     <div class="plan-cal-divider"></div>` : ""}
     ${sorted.map((c) => planCalRowHtml(c)).join("")}
-    ${!sorted.length ? `<p class="plan-cal-empty">No calendars yet.</p>` : ""}
+    ${planNoCalendarRowHtml()}
+    ${!sorted.length && !planNoCalendarSummary() ? `<p class="plan-cal-empty">No calendars yet.</p>` : ""}
     ${planLayerRowsHtml()}
     ${planHiddenEventsSectionHtml()}
   `;
+}
+
+// Events with no calendar, or whose calendar was deleted (Luke, 2026-12-08: pink
+// events showed with no pink row). They get a row of their own, in the colour
+// most of them carry; long-press or tap its name to move them into a calendar.
+function planNoCalendarSummary() {
+  return noCalendarSummary(state.planEvents, state.calendarSources, PLAN_COLORS[0]);
+}
+function planNoCalendarRowHtml() {
+  const sum = planNoCalendarSummary();
+  if (!sum) return "";
+  const off = Boolean(state.planHiddenSources?.[NO_CALENDAR_KEY]);
+  return `
+    <div class="plan-cal-row plan-cal-nocal-row" data-overlay-row="${NO_CALENDAR_KEY}" data-row-name="No calendar">
+      <div class="plan-cal-front">
+        <button type="button" class="plan-cal-dot ${off ? "is-off" : "is-on"}" style="--dot-color:${escapeHtml(sum.color)}" data-overlay-toggle="${NO_CALENDAR_KEY}" role="switch" aria-checked="${off ? "false" : "true"}" aria-label="Toggle events with no calendar"></button>
+        <span class="plan-cal-name" data-nocal-name>No calendar</span>
+        <span class="plan-cal-count">${sum.count}</span>
+      </div>
+    </div>`;
 }
 
 // Personal calendar only (VIEWS_DESIGN.md §2.3): switch the Household and Business
@@ -33426,7 +33568,7 @@ function planLayerRowsHtml() {
     <div class="plan-cal-list-title">Show in my Personal calendar</div>
     <div class="plan-cal-overlays plan-cal-layers">
       ${rows.map(([key, label, color]) => `
-        <div class="plan-cal-row plan-cal-overlay-row">
+        <div class="plan-cal-row plan-cal-overlay-row" data-layer-row="${key}" data-row-name="${label}">
           <div class="plan-cal-front">
             <button type="button" class="plan-cal-dot ${on[key] ? "is-on" : "is-off"}" style="--dot-color:${color}" data-layer-toggle="${key}" role="switch" aria-checked="${on[key] ? "true" : "false"}" aria-label="Show the ${label} calendar here"></button>
             <span class="plan-cal-name">${label}</span>
@@ -33520,7 +33662,10 @@ async function addPlanCalendar() {
     if (!existing) return;
     const linksKey = (c) => JSON.stringify([c.url || "", ...(c.moreLinks || []).map((l) => l.url)]);
     const urlChanged = linksKey(existing) !== linksKey({ url, moreLinks });
-    state[store] = (state[store] || []).map((c) => c.id === id ? (store === "planCalendars" ? normalizePlanCalendars([{ ...c, name, color, url, moreLinks }])[0] : { ...c, name, color, url }) : c);
+    // Your own calendar that gains outside links keeps taking new events (ownEvents).
+    const ownEvents = store === "planCalendars" && (existing.ownEvents || !existing.url);
+    state[store] = (state[store] || []).map((c) => c.id === id ? (store === "planCalendars" ? normalizePlanCalendars([{ ...c, name, color, url, moreLinks, ...(ownEvents ? { ownEvents: true } : {}) }])[0] : { ...c, name, color, url }) : c);
+    if (store === "planCalendars" && !url) delete planCalendarCache[id]; // last link removed: drop its fetched events
     if (store === "planCalendars" || existing.googleCalendarId) setCalendarOnMealPlan(id, showOnMealPlan);
     persist();
     maybeWriteCloudSnapshot({ force: true }).catch(() => {});
