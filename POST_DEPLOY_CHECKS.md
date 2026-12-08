@@ -15,9 +15,9 @@ git (this file before 2026-11-17).
   Face ID, native players, the camera). Kept short and batched: one pass per TestFlight build.
 
 
-## Deploy 2026-12-08 (all of UNDEPLOYED.md as of #474)
+## Deploy 2026-12-08 (all of UNDEPLOYED.md as of #477)
 
-Shipped: hold an email's article link → Add to Listen; email article links open in Liv (and the iPhone fix); Economist narration; Liv's weather (street-address Home town, "Tonight: low"); Liv sees shared dinners; misheard names and meal changes by voice; share sheet works out what was shared; Liv saves recipes to the review queue; Apple Music retries; Shazam tile; the app renamed to Liv with Overview gone; the Liv button's speech bubble; Taxes: confirmed rules, the FreeTaxUSA check and the third review. Service worker cache `liv-v63`.
+Shipped: hold an email's article link → Add to Listen; email article links open in Liv (and the iPhone fix); Economist narration; Liv's weather (street-address Home town, "Tonight: low"); Liv sees shared dinners; misheard names and meal changes by voice; share sheet works out what was shared; Liv saves recipes to the review queue; Apple Music retries; Shazam tile; the app renamed to Liv with Overview gone; the Liv button's speech bubble; Taxes: confirmed rules, the FreeTaxUSA check and the third review; Meal Plan's bell opens in Bottom-up; Cooking Now rows are compact. Service worker cache `liv-v63`.
 
 **Claude, server**
 - [x] Liv's weather with a street address as the Home town — verified 2026-12-07 (`get_weather` answers for Minneapolis).
@@ -39,6 +39,7 @@ Shipped: hold an email's article link → Add to Listen; email article links ope
 - [ ] Home-screen label reads "Liv"; the tools grid's Shazam tile sits well beside the others.
 - [ ] Apple Music: play as usual over a few days; if "Couldn't play this Apple Music track" still shows, note when and what was playing.
 - [ ] Taxes 2026 › Check against FreeTaxUSA: type one line.
+- [ ] Meal Plan in Bottom-up with new recipes waiting: tap the bell — the cards open above the day tabs. Start cooking a recipe with a photo — the meal plan below keeps its room.
 
 
 ## Deploy 2026-12-06 (all of UNDEPLOYED.md as of #455)

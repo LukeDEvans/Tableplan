@@ -17,7 +17,7 @@ import { eventDaySpan, eventRunsPastMidnight, mealColumnIndexForTime, mealtimeFo
 import { hasMealAheadTask, restoreWeekPlan, snapshotWeekPlan } from './meal-plan-state.js';
 import { icon as ldeIcon } from './live-icons.js';
 import { attachSwipeGesture } from './swipe-deck.js';
-import { usableViewportBottom, dockInset } from './dock-space.js';
+import { usableViewportBottom, usableViewportTop, dockInset } from './dock-space.js';
 
 function createId(prefix = "id") {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -430,6 +430,17 @@ function positionMealPlanNotifPanel() {
   const gap = Math.max(8, Math.round(window.innerWidth - r.right)); // current distance from the right edge
   panel.style.left = gap + "px";
   panel.style.right = gap + "px";
+  // Bottom-up layout puts the day tabs and the bell along the window's foot
+  // (styles.css "Bottom-up layout"), so there's no room under the bell — the
+  // window opens upward instead, from just above the bell to under the dock.
+  // (Placing it under the bell there gave it zero height: the bell did nothing.)
+  const roomBottom = usableViewportBottom();
+  if (r.top > roomBottom / 2) {
+    const screenBottom = roomBottom + dockInset(); // the screen's height, by the house helpers
+    panel.style.top = (usableViewportTop() + Math.min(gap, 10)) + "px";
+    panel.style.bottom = Math.round(screenBottom - r.top + 6) + "px";
+    return;
+  }
   // The window stops above the bottom dock, level with the page window behind it.
   panel.style.bottom = (dockInset() + Math.min(gap, 10)) + "px";
   panel.style.top = Math.round(r.bottom + 6) + "px"; // just under the bell = where it opened before
