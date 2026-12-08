@@ -1032,11 +1032,15 @@ svg {
   justify-content: center;
 }
 
+/* Cooking Now (Luke, 2026-12-08): a compact strip — one short row per recipe
+   being cooked (small photo, name, servings and timer, Done) — so the page
+   window below keeps its room. A full-width square photo here once took the
+   whole phone screen and left the meal plan no room to scroll. */
 .active-cooking {
   display: grid;
-  gap: 10px;
-  margin: -2px 0 18px;
-  padding: 14px;
+  gap: 8px;
+  margin: -2px 0 12px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: color-mix(in srgb, var(--surface) 84%, var(--accent-soft));
@@ -1061,16 +1065,19 @@ svg {
 
 .active-cooking-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 8px;
+  /* Several at once: about two and a half rows, then the list scrolls. */
+  max-height: 180px;
+  overflow-y: auto;
 }
 
 .active-cooking-card {
   display: grid;
-  grid-template-rows: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: 8px;
-  min-height: 150px;
-  padding: 8px;
+  padding: 6px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface-strong);
@@ -1084,11 +1091,14 @@ svg {
 
 .active-cooking-thumb {
   display: grid;
-  align-content: space-between;
-  gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "photo title" "photo status";
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 4px;
   width: 100%;
-  min-height: 104px;
-  padding: 12px;
+  min-width: 0;
+  padding: 6px 8px;
   border-radius: 7px;
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent-soft) 74%, var(--surface-strong)), var(--surface-strong));
   color: var(--ink);
@@ -1096,8 +1106,9 @@ svg {
 }
 
 .active-cooking-photo {
-  width: 100%;
-  aspect-ratio: 1 / 1;
+  grid-area: photo;
+  width: 52px;
+  height: 52px;
   object-fit: cover;
   border-radius: 7px;
 }
@@ -1109,19 +1120,25 @@ svg {
 }
 
 .active-cooking-title {
+  grid-area: title;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 900;
   line-height: 1.18;
 }
 
 .active-cooking-status {
+  grid-area: status;
   flex-wrap: wrap;
   justify-content: flex-start;
+  gap: 6px;
 }
 
 .active-cooking-servings,
 .active-cooking-timer {
-  min-height: 28px;
+  min-height: 24px;
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
@@ -1141,7 +1158,6 @@ svg {
 }
 
 .active-cooking-done {
-  width: 100%;
   justify-content: center;
 }
 
@@ -9699,9 +9715,6 @@ body[data-theme="dark"] .published-meal-entry .custom-meal-link {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .active-cooking-list {
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  }
 
   .day-tab .day-tab-full,
   .day-tab .day-tab-date-long {
@@ -9951,10 +9964,9 @@ body[data-theme="dark"] .published-meal-entry .custom-meal-link {
   }
 
   .active-cooking {
-    padding: 12px;
+    padding: 10px 12px;
   }
 
-  .active-cooking-status,
   .recipe-view-actions {
     align-items: stretch;
     display: grid;

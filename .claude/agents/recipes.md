@@ -31,7 +31,9 @@ Tableplan** — a single-page, vanilla-ESM web app. Recipes has been **extracted
   library/folders/tags, recipe box page, the recipe **view** + **editor** (form, photo,
   steps, ingredient rows, tag choices), **import/scan/parse** (URL/gateway/JSON-LD/scan),
   **Cook** (active-cooking widget + session + cook log — no standalone surface, it lives in
-  the recipe view), the **recipe timer**, **AI cleanup**, **trash** UI, the **recipe
+  the recipe view; the **Cooking Now** strip above the page stays compact — one short row per
+  recipe with a small photo, never a full-width image, so the page below keeps its room — Luke,
+  2026-12-08), the **recipe timer**, **AI cleanup**, **trash** UI, the **recipe
   nutrition editor** + per-recipe AI estimate dialog, and the **relational
   `eat_recipes`/`eat_folders` data layer**. 17 pure normalizers (`normalizeRecipe`,
   `normalizeCookLog`, `normalizeActiveCooking`, `normalizeRecipeTags`, `seedFolders`,
