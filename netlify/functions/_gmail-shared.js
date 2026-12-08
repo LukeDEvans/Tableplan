@@ -16,7 +16,7 @@ const { scanBookingFromEmailText } = require("../../booking-scan");
 const { claudeCall } = require("./_claude");
 const { recipeSourceForSender, extractRecipes, handleExtractedRecipes, aiTrashTestMode, findAiTrashLabelId, disposeProcessedEmail, enabledRecipeSources } = require("./_recipe-digest");
 const MailJobs = require("./_mail-jobs");
-const { conversionSourceFor, conversionTooShort, convertNewsEmailToArticle, saveArticleToMediaSection } = require("./_news-articles");
+const { emailSenderDomain, conversionSourceFor, conversionTooShort, convertNewsEmailToArticle, saveArticleToMediaSection } = require("./_news-articles");
 const MusicShow = require("./_music-show");
 const NewsLinks = require("./_news-links");
 
@@ -704,7 +704,7 @@ async function runInboxSweep(tokens, serviceKey, userId, { anthropicKey, preClai
         if (show) {
           try {
             await MusicShow.resolveShowSongs(show);
-            const article = MusicShow.musicShowArticle(show, showSource, { messageId, subject: hdrs.subject || "", date: hdrs.date || "" });
+            const article = { ...MusicShow.musicShowArticle(show, showSource, { messageId, subject: hdrs.subject || "", date: hdrs.date || "" }), senderDomain: emailSenderDomain(hdrs.from) };
             await saveArticleToMediaSection(serviceKey, userId, article);
             converted = true;
             const found = show.songs.filter((s) => s.appleMusicId).length;
@@ -731,6 +731,7 @@ async function runInboxSweep(tokens, serviceKey, userId, { anthropicKey, preClai
             author: convSource.publication,
             date: hdrs.date ? new Date(hdrs.date).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "",
             publication: "email",
+            senderDomain: emailSenderDomain(hdrs.from),
             savedAt: (hdrs.date && !isNaN(new Date(hdrs.date)) ? new Date(hdrs.date) : new Date()).toISOString(),
             text: articleHtml
           };

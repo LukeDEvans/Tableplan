@@ -19608,6 +19608,15 @@ body:has(#exploreMainPage:not([hidden])) #exploreMainPage {
   font-size: 1.1rem;
   background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
+.media-all-art--icon > svg { color: var(--muted); }
+/* A site logo smaller than its box (publication-logo.js marks it): show it at
+   about its own size, centred on a plain tile, rather than stretched and blocky. */
+img.logo-low-res {
+  object-fit: contain !important;
+  padding: 22%;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
 #mediaAllList .podcast-episode-row.is-dragging { opacity: 0.4; }
 #mediaAllList .podcast-episode-row.is-drag-over { box-shadow: inset 0 2px 0 var(--accent); }
 
