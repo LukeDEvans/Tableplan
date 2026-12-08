@@ -68,3 +68,22 @@ describe("depreciation by year", () => {
     expect(depreciationFor(car, 2025).rows[0].total).toBe(20200);
   });
 });
+
+describe("checked against the published forms (2026-12-06)", () => {
+  it("Minnesota 2025 homestead refund uses the 2025 table plus 14.88%", async () => {
+    const { homesteadRefund: h25 } = await import("../taxes/rules/minnesota-2025.js");
+    // $50,000 household income, $3,000 property tax: 3,000 − 2% × 50,000 = 2,000 over; × 68% = 1,360; + 14.88% = 202
+    expect(h25({ householdIncome: 50000, propertyTax: 3000 })).toBe(1360 + 202);
+    expect(h25({ householdIncome: 142490, propertyTax: 9000 })).toBe(0);
+  });
+  it("1040-X: line 4a is the QBI deduction, 4b Schedule 1-A", async () => {
+    const { X_LINES } = await import("../taxes/amend.js");
+    expect(X_LINES.federal.find((l) => l[2] === "qbiDeduction")[0]).toBe("4a");
+    expect(X_LINES.federal.find((l) => l[2] === "schedule1A")[0]).toBe("4b");
+  });
+  it("Minnesota AMTI leaves out the 529 and K-12 subtractions", () => {
+    const i = (extra) => ({ filingStatus: "mfj", taxpayer: { ssn: true }, spouse: { ssn: true }, dependents: [], w2s: [{ owner: "taxpayer", wages: 400000 }], mn: { contributions529: 3000, ...extra } });
+    const m = computeOne(i({})).minnesota.result;
+    expect(m.value("mnAmti")).toBeGreaterThan(m.value("agi") - 1);
+  });
+});

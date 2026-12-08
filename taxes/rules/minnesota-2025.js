@@ -6,10 +6,13 @@
 // amounts, deduction limits, Social Security subtraction, AMT exemption, dependent care
 // and K-12 thresholds, child credit $1,750 and the working family credit, the 529
 // credit thresholds, the renter's credit table ($2,720 max, none at $77,570).
-// Not published there and carried from 2026 (close, but to confirm against the 2025
-// forms): the household-income dependent subtractions, the marriage credit maximum,
-// the AMT phase-out starts. The Homestead Credit Refund for 2025 (taxes payable 2026)
-// uses a table not in that list — `homestead2025` is flagged and the 2026 table used.
+// From the 2025 forms (checked 2026-12-06): M1RENT / M1PR household-income subtractions
+// ($7,280 … $31,200 for dependents, $5,200 at 65+), M1MT phase-out starts (unchanged:
+// $150,000 / $75,000 / $112,500), M1MA thresholds (joint taxable income $48,000, look-up
+// table below $123,000), and the 2025 Homestead Credit Refund table (Tax Year 2026
+// Inflation-Adjusted Amounts: "property tax refund amounts are for tax year 2025") plus
+// the 2026 law's 14.88% increase (M1PR line 17a). Still carried from 2026: the marriage
+// credit maximum ($1,894; 2024's was $1,801).
 
 import { P as P26, minnesotaRules } from "./minnesota-2026.js";
 import { PAST_TABLES } from "../check-past.js";
@@ -44,8 +47,19 @@ export const P = Object.freeze({
     [73140, 0.020, 0.50, 680], [75350, 0.020, 0.50, 270],
   ],
   rentersLimit: 77570,
-  marriage: { ...P26.marriage, halfJointStandard: 14950 },
-  homesteadTableYear: 2026,
+  marriage: { ...P26.marriage, halfJointStandard: 14950, minJointTaxable: 48000, tableBelow: 123000 },
+  household: { ...P26.household, age65OrDisabled: 5200, dependents: [0, 7280, 14040, 20280, 26000, 31200] },
+  // [low, decimal, state's share (1 − claimant's), cap]; $142,490 and up: none.
+  homestead: [
+    [0, 0.010, 0.88, 3480], [2190, 0.011, 0.88, 3480], [4360, 0.012, 0.88, 3480], [6600, 0.013, 0.83, 3480],
+    [8810, 0.014, 0.83, 3480], [10990, 0.015, 0.83, 3480], [15380, 0.016, 0.83, 3480], [17560, 0.017, 0.83, 3480],
+    [19780, 0.018, 0.83, 3480], [21970, 0.019, 0.78, 3480], [24150, 0.020, 0.78, 3480], [30770, 0.020, 0.73, 3480],
+    [32960, 0.020, 0.73, 3480], [37370, 0.020, 0.68, 3480], [52720, 0.020, 0.68, 2820], [76880, 0.020, 0.63, 2470],
+    [87860, 0.021, 0.63, 2040], [98850, 0.022, 0.63, 1830], [109840, 0.023, 0.63, 1600], [120820, 0.024, 0.58, 1350],
+    [127420, 0.025, 0.58, 1130], [131840, 0.025, 0.53, 920], [137160, 0.025, 0.53, 680],
+  ],
+  homesteadLimit: 142490,
+  homesteadBoost: 0.1488,
 });
 
 export const { dictionary, rentersCredit, homesteadRefund, specialRefund, marriageCredit, credit529Max, minnesotaTax } = minnesotaRules(P, TAX_YEAR);

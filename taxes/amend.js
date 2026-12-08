@@ -10,7 +10,8 @@ export const X_LINES = Object.freeze({
   federal: [
     ["1", "Adjusted gross income", "agi"],
     ["2", "Itemized or standard deduction", "deduction"],
-    ["4b", "Qualified business income deduction", "qbiDeduction"],
+    ["4a", "Qualified business income deduction", "qbiDeduction"],
+    ["4b", "Tips, overtime, car loan and senior deductions (Schedule 1-A)", "schedule1A"],
     ["5", "Taxable income", "taxableIncome"],
     ["6", "Tax", "line16Tax"],
     ["7", "Nonrefundable credits", "nonrefundableCredits"],

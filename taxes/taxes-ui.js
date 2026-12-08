@@ -29,6 +29,7 @@ import { expectedDocuments, checklist } from "./checklist.js";
 import { taxFormLabel } from "./tax-forms.js";
 import { payingDuringYear } from "./estimates.js";
 import { returnForms } from "./forms.js";
+import { compareReturn, compareSummaryText } from "./compare.js";
 import { paymentByStatus } from "./loans.js";
 import { planning } from "./planning.js";
 import { checkFiledReturn } from "./check-past.js";
@@ -315,6 +316,46 @@ export function createTaxesModule(deps) {
     };
     return `<div class="tax-diag"><p class="tax-note tax-ready">${readyToFile(all) ? "✓ Nothing stops you from filing." : "Not ready to file yet — fix the items below."}</p>${group("fix", "Fix before filing", false)}${group("check", "Worth a second look", true)}${group("note", "Have ready when you file", false)}</div>`;
   }
+  // Liv beside FreeTaxUSA, line by line (decision 12). The amounts typed in aren't
+  // redrawn; Liv's values, the marks and the summary follow the typing (renderEstimate).
+  const ftuCell = (x) => (typeof x === "number" ? (Math.abs(x) < 1 && x !== 0 ? String(x) : `${x < 0 ? "−" : ""}$${Math.abs(Math.round(x)).toLocaleString("en-US")}`) : "—");
+  const ftuMark = (r) => (r.status === "match" ? "✓" : r.status === "differ" ? `${r.diff > 0 ? "Liv +" : "Liv −"}${ftuCell(Math.abs(r.diff))}` : "");
+  function compareHtml(est) {
+    const chosen = est.result?.chosen;
+    if (!(row.facts?.w2s || []).length) return "";
+    const cmp = compareReturn(chosen, row.facts?.freeTaxUsa || {});
+    if (!cmp || !cmp.summary.lines) return "";
+    const whoName = { t: "Your return", s: "Your spouse's return" };
+    return `<section class="tax-section">
+      <h3 class="tax-h">Check against FreeTaxUSA</h3>
+      <p class="tax-note tax-ftu-sum">${esc(compareSummaryText(cmp.summary))}</p>
+      ${cmp.parts.map((p) => {
+        const forms = [...new Map(p.rows.map((r) => [r.form, r.title])).entries()];
+        return `${p.who ? `<h4 class="tax-card-title">${esc(whoName[p.who])}</h4>` : ""}${forms.map(([form, title]) => {
+          const rows = p.rows.filter((r) => r.form === form);
+          const open = rows.some((r) => r.status === "differ");
+          return `<details class="tax-ftu-form"${open ? " open" : ""}><summary>${esc(title)}</summary><table class="tax-ftu-table"><thead><tr><th></th><th></th><th class="tax-lines-v">Liv</th><th>FreeTaxUSA</th><th></th></tr></thead><tbody>${rows.map((r) => `<tr>
+            <td class="tax-lines-no">${esc(String(r.line))}</td><td>${esc(r.label)}</td>
+            <td class="tax-lines-v" data-ftu-liv="${esc(r.key)}">${esc(ftuCell(r.liv))}</td>
+            <td><input type="number" inputmode="decimal" class="tax-ftu-in" aria-label="FreeTaxUSA ${esc(String(r.line))}" data-tax-path="freeTaxUsa.${esc(r.key)}" value="${r.theirs == null ? "" : esc(String(r.theirs))}"></td>
+            <td class="tax-ftu-st is-${r.status}" data-ftu-st="${esc(r.key)}">${esc(ftuMark(r))}</td></tr>`).join("")}</tbody></table></details>`;
+        }).join("")}`;
+      }).join("")}
+    </section>`;
+  }
+  function renderCompare(est) {
+    const cmp = compareReturn(est.result?.chosen, row.facts?.freeTaxUsa || {});
+    if (!cmp) return;
+    const sum = dialog.querySelector(".tax-ftu-sum");
+    if (sum) sum.textContent = compareSummaryText(cmp.summary);
+    for (const p of cmp.parts) for (const r of p.rows) {
+      const liv = dialog.querySelector(`[data-ftu-liv="${r.key}"]`);
+      if (liv) liv.textContent = ftuCell(r.liv);
+      const st = dialog.querySelector(`[data-ftu-st="${r.key}"]`);
+      if (st) { st.textContent = ftuMark(r); st.className = `tax-ftu-st is-${r.status}`; }
+    }
+  }
+
   function filingTimeHtml(est) {
     const { ready, netOf, fmt, d, snap } = filingCtx(est);
     if (!d || !(row.facts?.w2s || []).length) return "";
@@ -500,6 +541,7 @@ export function createTaxesModule(deps) {
         ${select(`paidLeave.${i}.kind`, "Kind of leave", [["family", "Family — a new child, caring for family"], ["medical", "Medical — your own health, incl. recovering from birth"]], "family")}
         <div class="tax-two">${field(`paidLeave.${i}.amount`, "Benefits paid")}${field(`paidLeave.${i}.withheld`, "Federal tax withheld")}</div>
         ${field(`paidLeave.${i}.stateWithheld`, "Minnesota tax withheld")}
+        ${(f.paidLeave[i]?.kind || "family") === "medical" ? select(`paidLeave.${i}.amountIs`, "The amount is", [["form", "From the 1099-G (the taxable part)"], ["total", "All the benefits paid (employer paid half the premium)"], ["totalSmall", "All the benefits paid (a small employer, which paid a third of the premium)"]], "form") : ""}
         <p class="tax-note">${x.kind === "medical" ? "Medical leave: only the part paid for by your employer's premiums is taxed (Liv assumes half)." : "Family leave is taxed in full, as income that isn't wages."}</p>
       </div>`).join("")}
       <div class="tax-two"><button type="button" class="secondary-btn tax-add" data-tax-add="socialSecurity">Add an SSA-1099</button><button type="button" class="secondary-btn tax-add" data-tax-add="unemploymentForms">Add unemployment</button></div>
@@ -986,7 +1028,7 @@ export function createTaxesModule(deps) {
     financeCache = est.totals;
     carriedCache = carriedIn(row.facts || {}, lastYearFacts?.facts || null).facts;
     keepCarryovers(est);
-    dialog.querySelector(".tax-body").innerHTML = `${filingHtml()}${estimateHtml(est)}${tipsHtml(est)}${planningHtml(est)}${reviewHtml()}${filingTimeHtml(est)}${ipPinHtml()}${waitingHtml()}${numbersHtml(est)}
+    dialog.querySelector(".tax-body").innerHTML = `${filingHtml()}${estimateHtml(est)}${tipsHtml(est)}${planningHtml(est)}${reviewHtml()}${filingTimeHtml(est)}${compareHtml(est)}${ipPinHtml()}${waitingHtml()}${numbersHtml(est)}
       <p class="tax-foot">An estimate from what's here, for ${year}. Liv prepares returns; it isn't tax advice.</p>`;
     onChanged?.();
   }
@@ -1025,6 +1067,7 @@ export function createTaxesModule(deps) {
     if (amendBody) amendBody.outerHTML = amendBodyHtml(est);
     const diag = dialog.querySelector(".tax-diag");
     if (diag) diag.outerHTML = diagHtml(est);
+    renderCompare(est);
     dialog.querySelector(".tax-estimate")?.insertAdjacentHTML("afterend", tipsHtml(est));
     onChanged?.();
   }

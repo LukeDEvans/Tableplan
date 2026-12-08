@@ -28378,6 +28378,16 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .tax-needs-h { font-weight: 700; }
 .tax-diag-fix .tax-needs-h { color: var(--tomato); }
 .tax-ready { font-weight: 600; }
+/* Taxes: Liv beside FreeTaxUSA (taxes/compare.js) */
+.tax-ftu-form { margin: 6px 0; }
+.tax-ftu-form > summary { cursor: pointer; font-weight: 600; }
+.tax-ftu-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tax-ftu-table td { padding: 3px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.tax-ftu-table th { font-size: 11px; font-weight: 600; color: var(--muted); text-align: left; padding: 2px 4px; }
+.tax-ftu-in { width: 6.5em; max-width: 100%; }
+.tax-ftu-st { white-space: nowrap; font-size: 12px; }
+.tax-ftu-st.is-match { color: var(--accent); }
+.tax-ftu-st.is-differ { color: var(--tomato); font-weight: 600; }
 .tax-x-table { width: 100%; border-collapse: collapse; font-size: 0.75rem; table-layout: fixed; }
 .tax-x-table th, .tax-x-table td { padding: 3px 4px; text-align: right; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
 .tax-x-table th:nth-child(1), .tax-x-table td:nth-child(1) { width: 2.2em; text-align: left; }

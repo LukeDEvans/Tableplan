@@ -8,6 +8,7 @@
 // It never sends anything anywhere; it reads the saved facts, the engine inputs and the
 // computed return.
 
+import { compareReturn } from "./compare.js";
 import { checks as basicChecks } from "./filing.js";
 import { CLASSES } from "./depreciation.js";
 
@@ -48,6 +49,13 @@ export function diagnose({ facts = {}, inputs = {}, one = null, status = "mfj", 
   (facts.farms || []).forEach((fm, i) => {
     if (fm.fromForms && !["raised", "resaleSales", "expenses", "customHire", "other"].some((k) => n(fm[k]) > 0)) push("check", `farm-from-coop-${i}`, "A farm was started from a co-op's 1099-PATR and has nothing else on it — patronage from personal purchases isn't income; remove the farm if the co-op isn't for a farm or business.", "Farm");
   });
+
+  // Liv against FreeTaxUSA (decision 12: they must match before filing).
+  if (one && facts.freeTaxUsa && Object.keys(facts.freeTaxUsa).length) {
+    const cmp = compareReturn(one, facts.freeTaxUsa);
+    const off = (cmp?.parts || []).flatMap((p) => p.rows.filter((r) => r.status === "differ"));
+    if (off.length) push("fix", "freetaxusa", `Liv and FreeTaxUSA differ on ${off.length} line${off.length === 1 ? "" : "s"} (${off.slice(0, 3).map((r) => `${r.form} ${r.line}`).join(", ")}${off.length > 3 ? "…" : ""}) — find out why before filing either.`, "Check against FreeTaxUSA");
+  }
 
   // ── People ─────────────────────────────────────────────────────────────────────
   // (A dependent with no name is in the basic checks below.)

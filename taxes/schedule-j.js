@@ -12,7 +12,7 @@
 // 2024-40 (taxes/check-past.js). Base years' capital gain rates aren't used (elected
 // farm income is ordinary).
 
-import { bracketTax, round2, clamp0 } from "./engine.js";
+import { bracketTax, round2, clamp0, taxTableIncome, dollars } from "./engine.js";
 import { PAST_TABLES } from "./check-past.js";
 
 const B = (tops) => [...tops.map((t, i) => [t, [0.10, 0.12, 0.22, 0.24, 0.32, 0.35][i]]), [Infinity, 0.37]];
@@ -46,7 +46,11 @@ const fs = (s) => (s === "qss" ? "mfj" : s);
 export function baseYearTax(year, taxable, status) {
   const t = BASE_BRACKETS[year]?.[fs(status)] || BASE_BRACKETS[year]?.single;
   if (!t) return null;
-  return round2(bracketTax(clamp0(taxable), t));
+  // Schedule J line 4/8/12: that year's Tax Table under $100,000 (its $50 rows), the
+  // Tax Computation Worksheet above. A base year's capital gains rates aren't used —
+  // Liv treats base-year income as ordinary (to confirm when it matters).
+  const x = clamp0(taxable);
+  return x < 100000 ? dollars(bracketTax(taxTableIncome(x), t)) : round2(bracketTax(x, t));
 }
 
 // → { elected, extra (base years' added tax), base: [{ year, before, after }] } for one amount.

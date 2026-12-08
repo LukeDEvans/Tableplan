@@ -1068,10 +1068,11 @@ export function federalRules(P, YEAR) {
         // §199A(i) (OBBBA): at least $400 with $1,000+ of QBI from active businesses — the
         // wage limits don't reduce it; a specified service business above the range has no QBI.
         if (Math.min(q, counted) >= S.qbiMinimumFloor) d = Math.max(d, Math.min(S.qbiMinimum, ti));
-        // §199A(g) deduction a co-op passes through (1099-PATR box 6), within what's left of
-        // taxable income less net capital gain.
+        // §199A(g) deduction a co-op passes through (1099-PATR box 6): Form 8995-A line 38 —
+        // no more than taxable income before the deduction (line 33) less line 37 (not reduced
+        // by net capital gain; checked against the 2024 form, 2026-12-06).
         const passed = sum(g("farms"), (f) => clamp0(f.coopDeduction));
-        if (passed > 0) d += Math.min(passed, clamp0(ti - g("preferentialIncome") - d));
+        if (passed > 0) d += Math.min(passed, clamp0(ti - d));
         return round2(d);
       },
     },

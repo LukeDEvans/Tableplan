@@ -561,8 +561,12 @@ describe("Minnesota Paid Leave (2026)", () => {
     expect(r.minnesota.result.value("mnWithholding")).toBe(400);
   });
   it("medical leave: the employee-paid share is excluded", () => {
-    const r = run({ w2s: [{ wages: 30000 }], paidLeave: [{ amount: 8000, kind: "medical" }] }, "single");
+    // Typed as all the benefits: half (the employee's premium share) is left out.
+    const r = run({ w2s: [{ wages: 30000 }], paidLeave: [{ amount: 8000, kind: "medical", amountIs: "total" }] }, "single");
     expect(r.federal.result.value("paidLeaveIncome")).toBe(4000);
+    // The 1099-G already shows only the taxable part (DEED, 2026).
+    const form = run({ w2s: [{ wages: 30000 }], paidLeave: [{ amount: 4000, kind: "medical" }] }, "single");
+    expect(form.federal.result.value("paidLeaveIncome")).toBe(4000);
   });
 });
 
