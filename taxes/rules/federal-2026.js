@@ -1354,8 +1354,9 @@ export function federalRules(P, YEAR) {
       compute: (g) => {
         const a = g("amtItems") || {};
         const back = g("itemizing") ? g("saltDeduction") : g("deduction");
-        // §68's 2/37 cut doesn't apply for the minimum tax (§56(b)(1)(F)): taken back out.
-        return round2(g("taxableIncome") + back + (g("itemizing") ? g("itemizedReduction") : 0) + clamp0(a.iso) + clamp0(a.privateBonds) + (Number(a.other) || 0));
+        // §68's 2/37 cut doesn't apply for the minimum tax (§56(b)(1)(F)): the full itemized
+        // deductions count, so the cut (already in taxable income) comes off.
+        return round2(g("taxableIncome") + back - (g("itemizing") ? g("itemizedReduction") : 0) + clamp0(a.iso) + clamp0(a.privateBonds) + (Number(a.other) || 0));
       },
     },
     amtExemption: {
@@ -1526,7 +1527,7 @@ export function federalRules(P, YEAR) {
         if (g("farmIncome") < 0) out.push("farmLoss");
         const ftcLimit = P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single;
         if (clamp0(g("foreignTaxPaid")) > ftcLimit && g("foreignIncome") == null) out.push("form1116");
-        if (g("retirement").some((r) => r.taxableNotDetermined && !/[GH]/.test(String(r.code || "").toUpperCase()))) out.push("retirementTaxableNotDetermined");
+        if (g("retirement").some((r) => r.taxableNotDetermined && !/[GH]/.test(String(r.code || "").toUpperCase()) && !(/J/.test(String(r.code || "").toUpperCase()) && g("rothEarly")[(r.owner || "taxpayer") === "spouse" ? "spouse" : "taxpayer"]))) out.push("retirementTaxableNotDetermined");
         if (g("retirement").some((r) => /[J]/.test(String(r.code || "").toUpperCase()) && !g("rothEarly")[(r.owner || "taxpayer") === "spouse" ? "spouse" : "taxpayer"])) out.push("rothEarlyDistribution");
         if (g("w2s").some((w) => (w.dependentCareBenefits || 0) > (g("filingStatus") === "mfs" ? P.dependentCare.benefitExclusion.mfs : P.dependentCare.benefitExclusion.other))) out.push("dependentCareBenefitsOverLimit");
         if (g("hsaForms").some((h) => h.employerExcess > 0)) out.push("hsaExcess");

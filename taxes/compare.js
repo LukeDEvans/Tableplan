@@ -20,9 +20,12 @@ const amount = (v) => (v === "" || v == null || Number.isNaN(Number(v)) ? null :
 export function compareForms(forms = [], entered = {}, { who = "", tolerance = TOLERANCE } = {}) {
   const rows = [];
   for (const f of forms || []) {
+    const seen = {};
     for (const l of f.lines || []) {
       if (typeof l.value !== "number" && l.value != null) continue;      // text lines (names, choices) aren't compared
-      const key = compareKey(f.form, l.line, who);
+      // A line that repeats on a form (Form 4797 line 2, one per sale) gets _2, _3…
+      seen[l.line] = (seen[l.line] || 0) + 1;
+      const key = compareKey(f.form, seen[l.line] > 1 ? `${l.line}_${seen[l.line]}` : l.line, who);
       const liv = typeof l.value === "number" ? l.value : null;
       const theirs = amount(entered?.[key]);
       // A line Liv leaves blank counts as zero against a number typed for it.

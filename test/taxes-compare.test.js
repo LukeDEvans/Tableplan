@@ -55,3 +55,12 @@ describe("a real return", () => {
     expect(r.parts.map((p) => p.who)).toEqual(["t", "s"]);
   });
 });
+
+describe("repeated lines", () => {
+  it("two sales on Form 4797 get their own boxes", () => {
+    const f = [{ form: "4797", title: "Form 4797", lines: [{ line: "2", label: "Sale A", value: 100 }, { line: "2", label: "Sale B", value: 200 }] }];
+    const r = compareForms(f, {});
+    expect(new Set(r.rows.map((x) => x.key)).size).toBe(2);
+    expect(r.rows[1].key).toBe("k4797_2_2");
+  });
+});

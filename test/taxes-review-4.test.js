@@ -61,7 +61,8 @@ describe("the 2/37 cut isn't in the AMT", () => {
     const i = base({ w2s: [{ owner: "taxpayer", wages: 1000000 }], itemized: { mortgageInterest: 60000, charityCash: 75000 } });
     const r = evaluate(fed, i);
     expect(r.value("itemizedReduction")).toBeGreaterThan(0);
-    expect(r.value("amti")).toBeCloseTo(r.value("taxableIncome") + r.value("saltDeduction") + r.value("itemizedReduction"), 0);
+    // AGI less the itemized deductions other than SALT, with no 2/37 cut.
+    expect(r.value("amti")).toBeCloseTo(r.value("taxableIncome") + r.value("saltDeduction") - r.value("itemizedReduction"), 0);
   });
 });
 
