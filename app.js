@@ -144,6 +144,7 @@ import * as TravelIngest from './travel-ingest.js';
 import { usableViewportBottom } from './dock-space.js';
 import { installStatusTapScroll } from './status-tap-scroll.js';
 import { installInputClear } from './input-clear.js';
+import { publicationLogoUrl, senderDomain, emailArticleLogoDomain, installLogoSharpness } from './publication-logo.js';
 import { createAssistantConnectorsPanel } from './assistant-connectors-ui.js';
 import { createAssistantSettings, livPrefs } from './assistant-settings-ui.js';
 import { mergeToolResults } from './assistant-agent-loop.js';
@@ -2541,6 +2542,7 @@ bindEvents();
 // iPhone app: tap the status bar to scroll the page/sheet in front back to the top.
 installStatusTapScroll();
 installInputClear();
+installLogoSharpness();
 
 // Refresh task-time reminders every minute while the app is open: keep the
 // page notification dot current, and if the To-Do page is showing (panel
@@ -12705,6 +12707,8 @@ async function moveMailToMedia(thread, lastMsg) {
     author: parseDisplayName(lastMsg.from),
     date: lastMsg.date ? new Date(lastMsg.date).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "",
     publication: "email",
+    // The sender's site, for its logo in Listen (publication-logo.js).
+    senderDomain: senderDomain(lastMsg.from),
     // Recorded at the email's ARRIVAL time, not when it was saved to Listen,
     // so it sorts among articles by when it actually showed up.
     savedAt: (() => {
@@ -37302,7 +37306,7 @@ function renderMediaAllList() {
     const remain = (isResume && dur && progress[e.id]?.position) ? Math.max(0, dur - progress[e.id].position) : 0;
     const art = e.showArt
       ? `<img class="media-all-art" src="${escapeHtml(e.showArt)}" alt="" loading="lazy" onerror="this.style.display='none'">`
-      : `<span class="media-all-art media-all-art--icon">${isBook ? "📚" : isArt ? "📰" : isMusic ? "🎵" : "🎧"}</span>`;
+      : `<span class="media-all-art media-all-art--icon">${isBook ? "📚" : isArt ? articleArtIcon(e) : isMusic ? "🎵" : "🎧"}</span>`;
     const saved = isPod ? (state.podcastSaved || []).includes(e.id)
       : isArt ? !!(state.savedArticles || []).find((a) => a.id === e.id && a.pinned)
       : false;
@@ -37469,7 +37473,7 @@ function renderMediaArchive() {
     .filter((a) => readIds.has(a.id))
     .map((a) => {
       const pubInfo = { label: publicationLabelFor(a.publication) };
-      return { id: a.id, type: "article", title: a.title, showTitle: pubInfo?.label || a.author || a.publication || "Article", showArt: articleArtUrl(a), when: readDates[a.id] || a.savedAt || "" };
+      return { id: a.id, type: "article", publication: a.publication, title: a.title, showTitle: pubInfo?.label || a.author || a.publication || "Article", showArt: articleArtUrl(a), when: readDates[a.id] || a.savedAt || "" };
     })
     .sort((a, b) => new Date(b.when || 0) - new Date(a.when || 0)).slice(0, 50);
 
@@ -37495,7 +37499,7 @@ function renderMediaArchive() {
     <div class="article-row podcast-episode-row article-row--read" data-archive-id="${escapeHtml(e.id)}" data-archive-type="${escapeHtml(e.type)}" role="button" tabindex="0">
       ${e.showArt
         ? `<img class="media-all-art" src="${escapeHtml(e.showArt)}" alt="" width="38" height="38" loading="lazy" onerror="this.style.display='none'">`
-        : `<span class="media-all-art media-all-art--icon">${e.type === "book" ? "📚" : e.type === "article" ? "📰" : "🎧"}</span>`}
+        : `<span class="media-all-art media-all-art--icon">${e.type === "book" ? "📚" : e.type === "article" ? articleArtIcon(e) : "🎧"}</span>`}
       <div class="article-row-main">
         <div class="article-row-title">${escapeHtml(e.title || "")}</div>
         <div class="article-row-meta">
@@ -37999,7 +38003,7 @@ function renderAutoPlaylist(listEl, items) {
         <span class="playlist-drag-handle" title="Drag to reprioritize" aria-label="Drag to reorder">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
         </span>
-        ${mediaRowArt(e.showArt, "📰")}
+        ${mediaRowArt(e.showArt, articleArtIcon(e))}
         <div class="article-row-main">
           <div class="article-row-title">${escapeHtml(e.title)}</div>
           <div class="article-row-meta">
@@ -42537,7 +42541,7 @@ function articleRowHtml(a, { pub }) {
   const artUrl = articleArtUrl(a) || "";
   return `
     <div class="article-row" data-article-id="${escapeHtml(a.id)}" role="button" tabindex="0">
-      ${mediaRowArt(artUrl, "📰")}
+      ${mediaRowArt(artUrl, articleArtIcon(a))}
       <div class="article-row-main">
         <div class="article-row-title">${escapeHtml(a.title || a.url)}</div>
         <div class="article-row-meta">
@@ -43630,33 +43634,23 @@ async function loadHclAvailability(itemId, title, authors) {
   }
 }
 
-// Publications whose real logo reads far better than the tiny generic favicon.
-// Bundled as data-URI SVGs so they always render (no network, no CORS) and are
-// used everywhere a publication logo appears (media list, sidebar tabs, …).
-const PUBLICATION_LOGOS = {
-  "nytimes.com": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iIzAwMCIvPjx0ZXh0IHg9IjUwIiB5PSI3NSIgZmlsbD0iI2ZmZiIgZm9udC1mYW1pbHk9Ikdlb3JnaWEsc2VyaWYiIGZvbnQtc2l6ZT0iNzQiIGZvbnQtd2VpZ2h0PSI3MDAiIHRleHQtYW5jaG9yPSJtaWRkbGUiPlQ8L3RleHQ+PC9zdmc+",
-  "economist.com": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iI0UzMTIwQiIvPjx0ZXh0IHg9IjUwIiB5PSI0MyIgZmlsbD0iI2ZmZiIgZm9udC1mYW1pbHk9Ikdlb3JnaWEsc2VyaWYiIGZvbnQtc2l6ZT0iMTciIGZvbnQtd2VpZ2h0PSI3MDAiIHRleHQtYW5jaG9yPSJtaWRkbGUiPlRoZTwvdGV4dD48dGV4dCB4PSI1MCIgeT0iNjYiIGZpbGw9IiNmZmYiIGZvbnQtZmFtaWx5PSJHZW9yZ2lhLHNlcmlmIiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNzAwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5FY29ub21pc3Q8L3RleHQ+PC9zdmc+",
-};
-
-function publicationLogoUrl(domain) {
-  if (!domain) return null;
-  const d = domain.replace(/^www\./, "").toLowerCase();
-  for (const base in PUBLICATION_LOGOS) {
-    if (d === base || d.endsWith("." + base)) return PUBLICATION_LOGOS[base];
-  }
-  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=64`;
-}
-
-// NutritionFacts articles carry no publication domain (they're a special tab),
-// so give them the NutritionFacts.org logo; every other article uses its
-// publication's favicon. To swap in a bundled hi-res copy later, point
-// NUTRITIONFACTS_LOGO at a local asset (e.g. "/nutritionfacts-logo.png").
-const NUTRITIONFACTS_LOGO = "https://www.google.com/s2/favicons?domain=nutritionfacts.org&sz=128";
+// Logos: publication-logo.js (each site's own icon at 256px; the hand-drawn
+// NYT / Economist tiles are gone — Luke, 2026-12-08). An emailed article takes
+// its sender's logo; one with none falls back to ARTICLE_ICON / EMAIL_ICON.
 function articleArtUrl(a) {
   if (!a) return null;
-  if (isNutritionFactsArticle(a)) return NUTRITIONFACTS_LOGO;
+  if (isNutritionFactsArticle(a)) return publicationLogoUrl("nutritionfacts.org");
+  if (a.publication === "email") return publicationLogoUrl(emailArticleLogoDomain(a));
   const pub = getReadPublications().find((p) => p.key === a.publication);
-  return pub?.domain ? publicationLogoUrl(pub.domain) : null;
+  if (pub?.domain) return publicationLogoUrl(pub.domain);
+  // Any other site's article: that site's own logo.
+  try { return a.url ? publicationLogoUrl(new URL(a.url).hostname) : null; } catch { return null; }
+}
+// Art-tile stand-ins (in place of the 📰 emoji, which read as a strange tiny picture).
+const ARTICLE_ICON = `<svg viewBox="0 0 24 24" width="55%" height="55%" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7h10M7 12h10M7 17h6"/></svg>`;
+const EMAIL_ICON = `<svg viewBox="0 0 24 24" width="55%" height="55%" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="2,4 12,13 22,4"/></svg>`;
+function articleArtIcon(a) {
+  return a?.publication === "email" ? EMAIL_ICON : ARTICLE_ICON;
 }
 
 function getArticleSortDate(article) {
