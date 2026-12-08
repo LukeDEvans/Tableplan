@@ -14263,6 +14263,11 @@ body[data-theme="dark"] .watch-provider-link:hover {
 .plan-cal-dot:focus-visible { outline: 2px solid var(--dot-color, currentColor); outline-offset: 2px; }
 
 .plan-cal-name { flex: 1; font-weight: 600; font-size: 0.9rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Tap a calendar's name for its settings; long-press a row for its menu
+   (Luke, 2026-12-08) — so no text selection or iOS callout on a long press. */
+.plan-cal-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.plan-cal-row[data-cal-id] .plan-cal-name, .plan-cal-nocal-row .plan-cal-name { cursor: pointer; }
+.plan-cal-count { flex-shrink: 0; font-size: 0.75rem; color: var(--text-muted); padding-right: 4px; }
 .plan-cal-delete { flex-shrink: 0; color: var(--text-muted, #888); }
 
 .plan-add-cal-open-btn {
