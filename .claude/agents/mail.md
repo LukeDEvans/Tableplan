@@ -212,3 +212,7 @@ each with + (Add to Listen). Adding saves it like News › Save (News › Saved 
 Listen's queue). No automatic adds to Listen (Luke, same day). Which links count:
 `mail-articles.js` (`classifyMailLink`, `articleLinksFromAnchors`); wiring: app.js
 "Articles linked in an email". See MAIL_ARTICLE_LINKS_DESIGN.md.
+Holding an article link shows Liv's own menu (Add to Listen · Open in Liv · Open in
+Safari; LinkOutPlugin.swift `LivLinkMenuDelegate`), right-click in a browser (Luke,
+2026-12-07). WebKit runs no listener inside the email frame, so on the iPhone/Mac app
+article links go through LinkOut (`mail-article.liv.invalid` + token), never a click handler.

@@ -13832,10 +13832,48 @@ function mailArticleTapUrl(link) {
     mailArticleTapListening = true;
     nativeLinkOut()?.addListener?.("mailArticle", (e) => {
       const l = mailArticleTapTokens.get(String(e?.k || ""));
-      if (l) openMailArticle(l);
+      if (l) mailArticleAction(l, e?.action || "open");
     });
   }
-  return `https://${MAIL_ARTICLE_TAP_HOST}/open?k=${k}`;
+  // t = the headline, only for the long-press menu's card (LinkOutPlugin.swift).
+  const t = link.title ? `&t=${encodeURIComponent(link.title.slice(0, 200))}` : "";
+  return `https://${MAIL_ARTICLE_TAP_HOST}/open?k=${k}${t}`;
+}
+// A tap opens the article; the long-press menu (iPhone/Mac: Liv's own menu from
+// LinkOutPlugin.swift; browsers: right-click) can also add it straight to Listen
+// or open it in the browser.
+function mailArticleAction(link, action) {
+  if (action === "listen") {
+    showMailToast(addMailArticleToListen(link) ? "Added to Listen" : "Already in Listen");
+  } else if (action === "browser") {
+    window.open(link.url, "_blank", "noopener");
+  } else {
+    openMailArticle(link);
+  }
+}
+function showMailArticleMenu(x, y, link) {
+  closeMailMenus();
+  document.getElementById("mailArticleMenu")?.remove();
+  const menu = document.createElement("div");
+  menu.id = "mailArticleMenu";
+  menu.className = "mail-more-menu";
+  menu.style.position = "fixed";
+  menu.style.left = Math.max(8, Math.min(x, window.innerWidth - 220)) + "px";
+  menu.style.top = Math.max(8, Math.min(y, usableViewportBottom() - 150)) + "px";
+  menu.innerHTML = `
+    <button type="button" data-mail-article-act="listen">Add to Listen</button>
+    <button type="button" data-mail-article-act="open">Open in Liv</button>
+    <button type="button" data-mail-article-act="browser">Open in browser</button>`;
+  document.body.appendChild(menu);
+  const close = () => { menu.remove(); document.removeEventListener("pointerdown", outside, true); };
+  const outside = (e) => { if (!menu.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener("pointerdown", outside, true), 0);
+  menu.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-mail-article-act]");
+    if (!b) return;
+    close();
+    mailArticleAction(link, b.dataset.mailArticleAct);
+  });
 }
 function wireMailArticleLinks(holder, root, msg) {
   if (!root) return;
@@ -13853,6 +13891,13 @@ function wireMailArticleLinks(holder, root, msg) {
       return;
     }
     a.el.addEventListener("click", (e) => { e.preventDefault(); openMailArticle(link); });
+    a.el.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      const frame = root.ownerDocument?.defaultView?.frameElement;
+      const r = frame ? frame.getBoundingClientRect() : { left: 0, top: 0 };
+      const zoom = parseFloat(root.ownerDocument?.body?.style.zoom) || 1;
+      showMailArticleMenu(r.left + e.clientX * zoom, r.top + e.clientY * zoom, link);
+    });
   });
   const links = articleLinksFromAnchors(anchors, { from });
   holder.querySelector(":scope > .mail-articles-btn")?.remove();

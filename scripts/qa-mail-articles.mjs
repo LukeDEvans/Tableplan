@@ -6,7 +6,8 @@
 //   • a tap on an article link opens Liv's reader (not a new window), with + Add to Listen;
 //   • Add to Listen saves it (News › Saved / Listen's queue) and the button goes;
 //   • a tap on a non-article link is left to the browser;
-//   • the Articles sheet lists them, + adds one, ✓ shows what's in Listen; it fits 360px.
+//   • the Articles sheet lists them, + adds one, ✓ shows what's in Listen; it fits 360px;
+//   • right-click (the long-press menu's browser form) → Add to Listen adds straight away.
 import { chromium } from "playwright";
 import { existsSync } from "node:fs";
 const URL = process.argv[2] || "http://localhost:4174/";
@@ -121,6 +122,29 @@ await page.evaluate(() => document.querySelector('#mailArticlesDialog [data-mail
 await page.waitForTimeout(300);
 const after2 = await page.evaluate(() => ({ n: window.__ma.saved().filter((a) => /economist/.test(a.url)).length, tick: document.querySelector('#mailArticlesDialog [data-mail-article-add="1"]')?.textContent.trim() }));
 check("+ adds the second to Listen and ticks it", after2.n === 2 && after2.tick === "✓", JSON.stringify(after2));
+// Right-click a third, unsaved article link → the menu → Add to Listen, without opening it.
+await page.evaluate(() => { document.getElementById("mailArticlesDialog")?.close(); });
+const A3 = "https://www.economist.com/finance-and-economics/2026/12/04/a-third-story-about-banks";
+await page.evaluate((href) => {
+  const doc = document.querySelector("#qaMailMsg iframe").contentDocument;
+  const a = doc.createElement("a"); a.href = href; a.textContent = "A third story about the banks and their loans";
+  doc.body.appendChild(a);
+}, A3);
+await page.evaluate((m) => window.__ma.mountMailMessageBody(document.getElementById("qaMailMsg"), m), { id: "m1", from: "The Economist <newsletters@e.economist.com>", body: EMAIL.replace("</body>", `<a href="${A3}">A third story about the banks and their loans</a></body>`), attachments: [] });
+await page.waitForTimeout(800);
+await page.evaluate((href) => {
+  const frames = document.querySelectorAll("#qaMailMsg iframe");
+  const doc = frames[frames.length - 1].contentDocument;
+  const a = [...doc.querySelectorAll("a")].find((x) => x.getAttribute("href") === href);
+  a.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+}, A3);
+await page.waitForTimeout(200);
+const menuItems = await page.evaluate(() => [...document.querySelectorAll("#mailArticleMenu button")].map((b) => b.textContent.trim()));
+check("right-click on an article link shows Add to Listen · Open in Liv · Open in browser", menuItems.join("|") === "Add to Listen|Open in Liv|Open in browser", menuItems.join("|"));
+await page.evaluate(() => document.querySelector('#mailArticleMenu [data-mail-article-act="listen"]').click());
+await page.waitForTimeout(300);
+const r3 = await page.evaluate((u) => ({ saved: window.__ma.saved().some((a) => a.url === u), menu: !!document.getElementById("mailArticleMenu"), readerOpenId: window.__ma.openId() }), A3);
+check("Add to Listen from the menu saves it without opening it", r3.saved && !r3.menu, JSON.stringify(r3));
 check("no page errors", errors.length === 0, errors.join(" | "));
 
 await browser.close();
