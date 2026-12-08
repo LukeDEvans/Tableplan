@@ -5,6 +5,7 @@ import { historySortOptions, resolveHistorySort, nextHistorySort, sortHistoryLog
 import { fileHealthWorkout, healthLogFields, healthInbox, ringFractions, ringWeek, healthLogSummary, activityLabel, HEALTH_ACTIVITIES } from './health-workouts.js';
 import { safeUrl, isSafeHref, isSafeSrc, parseInertHtml, scrubActiveAttributes, sanitizeUntrustedHtml } from './html-sanitize.js';
 import { buildMailBodyFrame as buildMailFrame, sanitizeMailFrameHtml } from './mail-frame.js';
+import { classifyMailLink, articleLinksFromAnchors, linkHostLabel } from './mail-articles.js';
 import { createMealplanModule, autoRule, defaultMealPlanConfig, groceryMealSlotId, mealEntryList, minimumMealEntryCount, normalizeMealPlanConfig, defaultMealEntries, weekdayDefaultDayIds, daySpecificDefaultMealEntries } from './mealplan-ui.js';
 import { createRecipesModule, combinedRecipeTime, defaultRecipeTags, migrateRecipeFoldersToTags, normalizeActiveCooking, normalizeCookLog, normalizeInstructionSteps, normalizeNutritionCandidate, normalizeNutritionFacts, normalizeRecipe, normalizeRecipeTagSelection, normalizeRecipeTags, normalizeTrashedRecipe, seedFolders } from './recipes-ui.js';
 import { createGroceriesModule, baseGroceryItemKey, defaultGroceryBaseItems, defaultGroceryDailyDozenTags, ensureGroceryCatalog, mergeGroceryStoreItemSections, normalizeGroceryAliases, normalizeGroceryBaseItems, normalizeGroceryChecklist, normalizeGroceryDailyDozenTags, normalizeGroceryItemLocations, normalizeGroceryPriceObservations, normalizeGroceryPricingSettings, normalizeGrocerySplitPreferences, normalizeGroceryStoreItemSections, normalizeGroceryStoreSections, normalizeGroceryStores, normalizePriceHistory, normalizeReceipts } from './groceries-ui.js';
@@ -2840,25 +2841,6 @@ function bindEvents() {
       row.open(event);
     });
   }
-  document.getElementById("homeOverviewBtn")?.addEventListener("click", openOverview);
-  document.getElementById("titleOverviewBtn")?.addEventListener("click", (event) => {
-    event.stopPropagation();
-    commitMenuView();
-    openOverview();
-  });
-  document.getElementById("closeOverviewBtn")?.addEventListener("click", closeOverview);
-  document.getElementById("overviewDialog")?.addEventListener("click", closeDialogOnBackdropClick);
-  document.getElementById("homeBriefingRefresh")?.addEventListener("click", () => {
-    const todayKey = dateKeyFromDate(new Date());
-    try { localStorage.removeItem(`briefing_ai_${todayKey}`); } catch { /* ok */ }
-    const aiEl = document.getElementById("homeBriefingAi");
-    const cacheKey = `briefing_ai_${todayKey}`;
-    if (aiEl) {
-      aiEl.innerHTML = `<span class="home-briefing-ai-loading">Regenerating…</span>`;
-      fetchAndStreamBriefing(aiEl, cacheKey);
-    }
-    renderHomeBriefingPanels();
-  });
   // Contacts lives inside Mail: a sidebar entry under the folders (and a button on
   // the not-connected screen). Choosing a mail folder leaves contacts mode.
   document.getElementById("mailContactsBtn")?.addEventListener("click", showContactsApp);
@@ -4903,7 +4885,7 @@ function renderDiagnosticsPanel(snap) {
   panel.setAttribute("style", "position:fixed;right:8px;bottom:8px;z-index:99999;max-width:min(92vw,420px);max-height:70vh;overflow:auto;background:var(--window-bg,#fff);border:1px solid #888;border-radius:8px;padding:10px 12px;font:12px/1.5 ui-monospace,monospace;box-shadow:0 6px 24px rgba(0,0,0,.25)");
   const rows = formatDiagnostics(snap).map((l) => `<div><b>${escapeHtml(l.group)}</b> · ${escapeHtml(l.label)}: ${escapeHtml(l.value)}</div>`).join("");
   const errs = snap.errors.slice(-5).map((e) => `<div style="color:#c00">${escapeHtml(e.at.slice(11, 19))} ${escapeHtml(e.message)}</div>`).join("");
-  panel.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px"><b>Live diagnostics</b><button id="liveDiagClose" style="cursor:pointer;border:0;background:none;font:inherit">✕</button></div>${rows}${errs ? `<div style="margin-top:6px"><b>errors</b></div>${errs}` : ""}`;
+  panel.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px"><b>Liv diagnostics</b><button id="liveDiagClose" style="cursor:pointer;border:0;background:none;font:inherit">✕</button></div>${rows}${errs ? `<div style="margin-top:6px"><b>errors</b></div>${errs}` : ""}`;
   document.body.appendChild(panel);
   panel.querySelector("#liveDiagClose").addEventListener("click", () => panel.remove());
 }
@@ -5494,7 +5476,7 @@ function openGroupSetupDialog() {
   const dialog = document.getElementById("groupSetupDialog");
   if (!dialog || dialog.open) return;
   const hasInvite = Boolean(pendingInviteToken);
-  dialog.querySelector("[data-setup-title]").textContent = hasInvite ? "You've been invited" : "Welcome to Live";
+  dialog.querySelector("[data-setup-title]").textContent = hasInvite ? "You've been invited" : "Welcome to Liv";
   dialog.querySelector("[data-setup-desc]").textContent = hasInvite ? "Enter your name to join your family group." : "Enter your name to set up your group.";
   dialog.querySelector("[data-setup-submit]").textContent = hasInvite ? "Join" : "Get Started";
   dialog.querySelector("[data-setup-error]").textContent = "";
@@ -5901,9 +5883,9 @@ function persist() {
 // config section on every chat message or read-aloud.
 function trackUsage(_key) {}
 
-// App Name was removed from Settings (Luke, 2026-10-14); the app is "Live".
+// App Name was removed from Settings (Luke, 2026-10-14); the app is "Liv" (renamed from "Live", Luke 2026-12-06).
 function getAppName() {
-  return "Live";
+  return "Liv";
 }
 
 function getCurrentProfileMember() {
@@ -9887,7 +9869,7 @@ function documentsDeps() {
     nativeDocumentsLock,
     nativeDocumentScanner,
     nativeAttachmentPreview,
-    userName: authSession?.user?.email || "Live",
+    userName: authSession?.user?.email || "Liv",
     signOutOtherSessions,
     receipts: () => (Array.isArray(state.receipts) ? state.receipts : []),
     household: () => (userGroup?.id ? { scope: userGroup.id, members: groupMembers.map((m) => ({ user_id: m.user_id, display_name: m.display_name })) } : null),
@@ -11208,7 +11190,7 @@ async function connectGmail() {
   // An older app build without the plugin: connect from a browser instead
   // (tokens are per account, so it syncs straight through to the app).
   if (isNativeApp()) {
-    alert("To connect Gmail, open Live in a web browser (e.g. Safari) and connect it there — it then syncs to this app automatically. In-app Gmail sign-in is coming in an update.");
+    alert("To connect Gmail, open Liv in a web browser (e.g. Safari) and connect it there — it then syncs to this app automatically. In-app Gmail sign-in is coming in an update.");
     if (btn) { btn.disabled = false; btn.textContent = "Connect Gmail"; }
     return;
   }
@@ -12838,7 +12820,7 @@ async function showTravelIngestDialog(thread, source) {
   }
 
   body.innerHTML =
-    `<p class="ingest-intro">Live found ${entities.length} item${entities.length === 1 ? "" : "s"}. Review before anything is added — nothing changes your trips until you confirm.</p>` +
+    `<p class="ingest-intro">Liv found ${entities.length} item${entities.length === 1 ? "" : "s"}. Review before anything is added — nothing changes your trips until you confirm.</p>` +
     `<div class="ingest-cards" id="ingestCards"></div>`;
   const cards = body.querySelector("#ingestCards");
   entities.forEach(entity => cards.appendChild(buildIngestEntityCard(entity, source, d)));
@@ -13776,6 +13758,7 @@ function mountMailMessageBody(holder, msg) {
       onReady: (iframe, doc) => {
         linkifyMailDocument(doc);
         wireMailFrameAddressLinks(iframe);
+        wireMailArticleLinks(holder, doc, msg);
         // The email body fills most of the reader; the iframe swallows touches
         // over it, so drive the swipe-between-emails pager from here too. Touch
         // coords are frame-relative and the frame moves with the drag, so add
@@ -13798,6 +13781,7 @@ function mountMailMessageBody(holder, msg) {
     pre.innerHTML = linkifyMailPlainText(msg.body || "");
     wireMailAddressLinks(pre);
     holder.appendChild(pre);
+    wireMailArticleLinks(holder, pre, msg);
   }
 }
 
@@ -13818,6 +13802,211 @@ function loadMailEmbeddedImage(messageId, att) {
 }
 
 // The frame itself (sanitizing, image handling, fit/size) lives in mail-frame.js.
+
+// ── Articles linked in an email (MAIL_ARTICLE_LINKS_DESIGN.md) ──
+// Luke, 2026-12-07: see an article linked in any email quickly and send it to
+// Listen. A tap on an article link opens it in Liv's reader (signed in to the
+// papers on the phone) instead of Safari, with Add to Listen; an "Articles" button
+// above the email lists every article it links to, each with +. Which links count
+// is mail-articles.js. Nothing is saved until Add to Listen / +; adding saves the
+// article like News › Save, so it's in News › Saved and Listen's queue.
+function mailAnchorsOf(root) {
+  return [...root.querySelectorAll("a[href]")].map((a) => ({
+    el: a, href: a.getAttribute("href") || "", text: a.textContent || "",
+    alt: [...a.querySelectorAll("img[alt]")].map((i) => i.getAttribute("alt")).join(" ")
+  }));
+}
+// iPhone / Mac app: WebKit doesn't run the app's click handlers inside the email
+// frame (its sandbox has scripting off), so an article link is pointed at an
+// address the native LinkOut plugin catches (LinkOutPlugin.swift
+// shouldOverrideLoad) and hands back as a token. Only links this page wired have
+// a token, so an email can't make Liv open anything it didn't show as an article.
+const MAIL_ARTICLE_TAP_HOST = "mail-article.liv.invalid";
+const mailArticleTapTokens = new Map(); // token → { url, title, paper }
+let mailArticleTapListening = false;
+function mailArticleTapUrl(link) {
+  const k = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`).replace(/-/g, "");
+  mailArticleTapTokens.set(k, link);
+  if (mailArticleTapTokens.size > 500) mailArticleTapTokens.delete(mailArticleTapTokens.keys().next().value);
+  if (!mailArticleTapListening) {
+    mailArticleTapListening = true;
+    nativeLinkOut()?.addListener?.("mailArticle", (e) => {
+      const l = mailArticleTapTokens.get(String(e?.k || ""));
+      if (l) mailArticleAction(l, e?.action || "open");
+    });
+  }
+  // t = the headline, only for the long-press menu's card (LinkOutPlugin.swift).
+  const t = link.title ? `&t=${encodeURIComponent(link.title.slice(0, 200))}` : "";
+  return `https://${MAIL_ARTICLE_TAP_HOST}/open?k=${k}${t}`;
+}
+// A tap opens the article; the long-press menu (iPhone/Mac: Liv's own menu from
+// LinkOutPlugin.swift; browsers: right-click) can also add it straight to Listen
+// or open it in the browser.
+function mailArticleAction(link, action) {
+  if (action === "listen") {
+    showMailToast(addMailArticleToListen(link) ? "Added to Listen" : "Already in Listen");
+  } else if (action === "browser") {
+    window.open(link.url, "_blank", "noopener");
+  } else {
+    openMailArticle(link);
+  }
+}
+function showMailArticleMenu(x, y, link) {
+  closeMailMenus();
+  document.getElementById("mailArticleMenu")?.remove();
+  const menu = document.createElement("div");
+  menu.id = "mailArticleMenu";
+  menu.className = "mail-more-menu";
+  menu.style.position = "fixed";
+  menu.style.left = Math.max(8, Math.min(x, window.innerWidth - 220)) + "px";
+  menu.style.top = Math.max(8, Math.min(y, usableViewportBottom() - 150)) + "px";
+  menu.innerHTML = `
+    <button type="button" data-mail-article-act="listen">Add to Listen</button>
+    <button type="button" data-mail-article-act="open">Open in Liv</button>
+    <button type="button" data-mail-article-act="browser">Open in browser</button>`;
+  document.body.appendChild(menu);
+  const close = () => { menu.remove(); document.removeEventListener("pointerdown", outside, true); };
+  const outside = (e) => { if (!menu.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener("pointerdown", outside, true), 0);
+  menu.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-mail-article-act]");
+    if (!b) return;
+    close();
+    mailArticleAction(link, b.dataset.mailArticleAct);
+  });
+}
+function wireMailArticleLinks(holder, root, msg) {
+  if (!root) return;
+  const from = msg?.from || "";
+  const anchors = mailAnchorsOf(root);
+  const native = !!nativeLinkOut();
+  anchors.forEach((a) => {
+    const c = classifyMailLink(a.href, a.text || a.alt, { from });
+    if (!c.kind || !c.open) return; // other links open in the browser as before
+    const title = (a.text || a.alt || "").replace(/\s+/g, " ").trim();
+    const link = { url: c.url, title: title.split(" ").length >= 4 ? title : "", paper: c.paper };
+    if (native) { // see above: the tap comes back through the plugin
+      a.el.setAttribute("href", mailArticleTapUrl(link));
+      a.el.setAttribute("target", "_blank");
+      return;
+    }
+    a.el.addEventListener("click", (e) => { e.preventDefault(); openMailArticle(link); });
+    a.el.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      const frame = root.ownerDocument?.defaultView?.frameElement;
+      const r = frame ? frame.getBoundingClientRect() : { left: 0, top: 0 };
+      const zoom = parseFloat(root.ownerDocument?.body?.style.zoom) || 1;
+      showMailArticleMenu(r.left + e.clientX * zoom, r.top + e.clientY * zoom, link);
+    });
+  });
+  const links = articleLinksFromAnchors(anchors, { from });
+  holder.querySelector(":scope > .mail-articles-btn")?.remove();
+  if (!links.length) return;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "mail-articles-btn";
+  btn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h13a2 2 0 0 1 2 2v12a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2z"/><path d="M8 8h7M8 12h7M8 16h4"/></svg><span>${links.length === 1 ? "1 article" : `${links.length} articles`}</span>`;
+  btn.addEventListener("click", () => openMailArticlesSheet(links));
+  holder.insertBefore(btn, holder.firstChild);
+}
+
+// A stable id per address, so opening the same link twice reuses one copy.
+function mailArticleId(url) {
+  let h = 0;
+  for (let i = 0; i < url.length; i++) h = (Math.imul(31, h) + url.charCodeAt(i)) | 0;
+  return `mail-${(h >>> 0).toString(36)}`;
+}
+// The saved article for this link, else this session's copy (made if needed).
+function mailArticleRecord(link) {
+  const saved = findSavedArticleByUrl(link.url) || (state.savedArticles || []).find((a) => a.id === mailArticleId(link.url));
+  if (saved) return saved;
+  const id = mailArticleId(link.url);
+  if (!newsSessionArticles.has(id)) {
+    const pub = detectArticlePublication(link.url);
+    addNewsSessionArticle({
+      id, url: link.url, canonicalUrl: canonicalizeImportUrl(link.url), title: link.title || linkHostLabel(link.url) || link.url,
+      publication: pub !== "other" ? pub : (link.paper || pub), savedAt: null, author: null, date: null, text: null,
+      fromEmailLink: true
+    });
+  }
+  return newsSessionArticles.get(id);
+}
+function openMailArticle(link) {
+  const article = mailArticleRecord(link);
+  if (article) openArticle(article.id);
+}
+function isMailArticleSaved(link) {
+  return !!(findSavedArticleByUrl(link.url) || (state.savedArticles || []).some((a) => a.id === mailArticleId(link.url)));
+}
+// Add to Listen: save this session copy (with any body already fetched), then
+// fetch the body in the background — on the phone that also finds a paper's own
+// narration — so it's ready to play, even from the locked-screen queue.
+function addSessionArticleToListen(id) {
+  const copy = newsSessionArticles.get(id);
+  if (!copy) return false;
+  if (!Array.isArray(state.savedArticles)) state.savedArticles = [];
+  const savedAt = new Date().toISOString();
+  const { sessionOnly, ...rest } = copy;
+  const article = {
+    ...rest, savedAt,
+    provenance: makeProvenance({ origin: PROV_ORIGIN.IMPORTED, source: "email", sourceUrl: copy.url, importedAt: savedAt })
+  };
+  state.savedArticles.unshift(article);
+  newsSessionArticles.delete(id);
+  persist();
+  if (article.text) stashArticleBody(article);
+  else ensureArticleText(id).catch(() => {});
+  return true;
+}
+function addMailArticleToListen(link) {
+  if (isMailArticleSaved(link)) return false;
+  const article = mailArticleRecord(link);
+  return !!article && addSessionArticleToListen(article.id);
+}
+function updateReaderAddToListenBtn() {
+  const btn = document.getElementById("articleAddToListenBtn");
+  if (!btn) return;
+  const a = openArticleId ? newsSessionArticles.get(openArticleId) : null;
+  btn.hidden = !(a && a.fromEmailLink);
+}
+function onReaderAddToListen() {
+  if (!openArticleId || !addSessionArticleToListen(openArticleId)) return;
+  updateReaderAddToListenBtn();
+  showMailToast("Added to Listen");
+}
+
+function openMailArticlesSheet(links) {
+  let dialog = document.getElementById("mailArticlesDialog");
+  if (!dialog) {
+    dialog = document.createElement("dialog");
+    dialog.id = "mailArticlesDialog";
+    dialog.className = "recipe-dialog mail-articles-dialog settings-window";
+    document.body.appendChild(dialog);
+    dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+  }
+  const render = () => {
+    dialog.innerHTML = `<div class="recipe-form">
+      <div class="dialog-head"><h2>Articles in this email</h2>
+        <button class="icon-btn" type="button" data-mail-articles-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+      <ul class="mail-articles-list">${links.map((l, i) => {
+        const done = isMailArticleSaved(l);
+        const label = l.paper ? (publicationLabelFor(l.paper) || linkHostLabel(l.url)) : linkHostLabel(l.url);
+        return `<li class="mail-articles-row">
+          <button type="button" class="mail-articles-open" data-mail-article-open="${i}"><span class="mail-articles-title">${escapeHtml(l.title || linkHostLabel(l.url))}</span><span class="mail-articles-src">${escapeHtml(label)}</span></button>
+          <button type="button" class="mail-articles-add${done ? " is-done" : ""}" data-mail-article-add="${i}" ${done ? "disabled" : ""} aria-label="${done ? "In Listen" : "Add to Listen"}">${done ? "✓" : "+"}</button>
+        </li>`;
+      }).join("")}</ul></div>`;
+  };
+  dialog.onclick = (e) => {
+    if (e.target === dialog || e.target.closest("[data-mail-articles-close]")) { dialog.close(); return; }
+    const open = e.target.closest("[data-mail-article-open]");
+    if (open) { dialog.close(); openMailArticle(links[Number(open.dataset.mailArticleOpen)]); return; }
+    const add = e.target.closest("[data-mail-article-add]");
+    if (add && addMailArticleToListen(links[Number(add.dataset.mailArticleAdd)])) { render(); showMailToast("Added to Listen"); }
+  };
+  render();
+  dialog.showModal();
+}
 
 async function generateAiDraft(thread) {
   const btn = document.getElementById("mailAiGenerateBtn");
@@ -18991,7 +19180,6 @@ function alignScopesToView() {
     planRangeCache.clear();
     if (sectionScope("finance") !== financeBefore) onFinanceScopeChanged(); // bank feed, store and history follow
     if (activeAppArea === "plan") renderPlanPage();
-    if (document.getElementById("overviewDialog")?.open) renderHomeBriefingPanels(); // the glance reads the view's rows
   };
   alignScopesToView.chain = (alignScopesToView.chain || Promise.resolve()).then(run, run);
   return alignScopesToView.chain;
@@ -19385,8 +19573,6 @@ function pageNavShown(row, view = currentViewKey()) {
 // removed (a group can hold a single page — Message — and shouldn't vanish).
 function updatePageTitleMenu() {
   const view = menuViewKey();
-  const overview = document.getElementById("titleOverviewBtn");
-  if (overview) overview.hidden = view !== "personal";
   for (const row of pageNavButtons()) {
     const btn = elements[row.title];
     if (!btn) continue;
@@ -19399,8 +19585,6 @@ function updatePageTitleMenu() {
 }
 
 function updatePageVisibility() {
-  const overview = document.getElementById("homeOverviewBtn");
-  if (overview) overview.hidden = currentViewKey() !== "personal";
   for (const row of pageNavButtons()) {
     if (elements[row.home]) elements[row.home].hidden = !pageNavShown(row);
   }
@@ -23310,7 +23494,7 @@ async function exportMyData() {
     const zip = buildExportZip(files, fflate, `live-export-${exportedAt.slice(0, 10)}`);
     const fileName = `live-export-${exportedAt.slice(0, 10)}.zip`;
     // Share sheet (Save to Files) in the iOS app, an ordinary download elsewhere.
-    const saved = await saveFile(new Blob([zip], { type: "application/zip" }), fileName, { title: "Live data export" });
+    const saved = await saveFile(new Blob([zip], { type: "application/zip" }), fileName, { title: "Liv data export" });
     if (saved === "cancelled") return;
     const csvCount = manifest.files.filter((f) => f.file?.endsWith(".csv") && !f.error).length;
     showMailToast(`Exported ${csvCount} spreadsheets + full backup${notes.length ? " (see README for notes)" : ""}.`);
@@ -33754,6 +33938,7 @@ function wireSavedArticles() {
   document.getElementById("articleAddBtn")?.addEventListener("click", openArticleSaveDialog);
   document.getElementById("articleSyncBtn")?.addEventListener("click", () => syncSavedArticles("read"));
   document.getElementById("listenPlayPauseBtn")?.addEventListener("click", toggleReaderListen);
+  document.getElementById("articleAddToListenBtn")?.addEventListener("click", onReaderAddToListen);
   document.getElementById("listenStopBtn")?.addEventListener("click", stopListen);
   document.getElementById("closeArticleSaveBtn")?.addEventListener("click", closeArticleSaveDialog);
   document.getElementById("cancelArticleSaveBtn")?.addEventListener("click", closeArticleSaveDialog);
@@ -38774,7 +38959,7 @@ function startPodcastPlayback(episode, show, { autoplay = true, advance = false,
     navigator.mediaSession.metadata = new MediaMetadata({
       title: episode.title,
       artist: show?.title || "Podcast",
-      album: "Live",
+      album: "Liv",
       artwork: podcastArt ? [{ src: podcastArt }] : undefined
     });
     navigator.mediaSession.setActionHandler("play", () => podcastAudio?.play().catch(() => {}));
@@ -42617,6 +42802,7 @@ function showArticleInReader(id, fromListId) {
   if (readerBody) readerBody.scrollTop = 0;
   readerPanel.scrollTop = 0;
   updateListenPlayBtn(); // Play / Pause is about THIS article now
+  updateReaderAddToListenBtn(); // an article opened from an email, not yet saved
 }
 
 function closeArticleReader() {
@@ -42862,6 +43048,13 @@ function applyFetchedArticleBody(article, res) {
   if (res.title && res.title !== article.url) article.title = res.title;
   if (res.author) article.author = res.author;
   if (res.date) article.date = res.date;
+  if (res.audioUrl) article.narrationUrl = res.audioUrl; // the paper's own narration (ECONOMIST_AUDIO_DESIGN.md)
+  // A link from an email is often a click-tracker; keep the article's real address once the phone has followed it.
+  if (article.fromEmailLink && /^https?:\/\//i.test(res.finalUrl || "") && res.finalUrl !== article.url && !/\/(?:login|signin|sign-in|auth)\b/i.test(res.finalUrl)) {
+    article.url = res.finalUrl;
+    article.canonicalUrl = canonicalizeImportUrl(res.finalUrl);
+    if (!article.publication || article.publication === "other") article.publication = detectArticlePublication(res.finalUrl);
+  }
   persist();
   stashArticleBody(article); // mirror the fetched body into the content store
 }
@@ -42895,6 +43088,8 @@ function fetchArticleBodyLive(article) {
     let serverRes = null;
     try { serverRes = await callNetlifyFunction("fetch-article", { url: article.url, publication: article.publication }); } catch { serverRes = null; }
     const best = chooseLongerResult(nativeRes, serverRes?.text ? serverRes : null);
+    // Only the phone sees the paper's narration; keep it whichever body won.
+    if (best && nativeRes?.audioUrl && !best.audioUrl) return { ...best, audioUrl: nativeRes.audioUrl };
     if (best) return best;
     // The phone's answer explains more than the server's: the papers always
     // refuse the server (an "HTTP 403" said nothing about the phone).
@@ -44064,8 +44259,8 @@ function setListenMediaSession(article) {
   if (listenSpeechSynth && listenSpeechSynth.native) { clearWebMediaSession(); return; }
   navigator.mediaSession.metadata = new MediaMetadata({
     title: article.title || "Article",
-    artist: article.author || article.publication || "Live",
-    album: "Live"
+    artist: article.author || article.publication || "Liv",
+    album: "Liv"
   });
   setMediaSessionPlaybackState("playing");
   // AirPod / lock-screen / headset controls reach the article audio.
@@ -44341,10 +44536,21 @@ async function articleAudioItem(article, text) {
   if (!url) return null;
   return { prepared, item: { id: article.id, kind: "audio", url, title: article.title || "Article", subtitle: article.author || article.publication || "", startPosition: 0 } };
 }
+// The paper's own narration (an Economist article read by its narrator), as a
+// native audio item like Emily's. Liv's voice is the fallback when an article
+// has none (ECONOMIST_AUDIO_DESIGN.md).
+function articleNarrationItem(article, text) {
+  if (!article?.narrationUrl) return null;
+  const prepared = prepareArticleListenText(text ? { ...article, text } : article);
+  if (!prepared) return null;
+  return { prepared, narration: true, item: { id: article.id, kind: "audio", url: article.narrationUrl, title: article.title || "Article", subtitle: article.author || article.publication || "", startPosition: 0 } };
+}
 async function startListenNativeArticleAudio(article, myGenId) {
   const tts = nativeTts();
-  let made = null;
-  try { made = await articleAudioItem(article); } catch (e) { console.warn("Emily article audio failed:", e?.message); }
+  let made = articleNarrationItem(article);
+  if (!made) {
+    try { made = await articleAudioItem(article); } catch (e) { console.warn("Emily article audio failed:", e?.message); }
+  }
   if (myGenId !== listenGenId) return;
   if (!tts || !made) {
     listenLoading = false; updateListenPlayBtn();
@@ -44360,7 +44566,7 @@ async function startListenNativeArticleAudio(article, myGenId) {
   listenTimings = null; listenWordAbsTimes = null; clearWordHighlight();
   listenChunkDurations = []; listenChunkOffsets = [];
   // A stream has no length until it's done; estimate (~15 chars/s) until the player knows.
-  listenTotalDuration = Math.max(1, Math.round((made.prepared.text || "").length / (15 * articleVoiceSpeed())));
+  listenTotalDuration = Math.max(1, Math.round((made.prepared.text || "").length / (15 * (made.narration ? 1 : articleVoiceSpeed()))));
   session.audioDur = listenTotalDuration;
   showMiniPlayerForArticle(article);
   setListenMediaSession(article);
@@ -44370,7 +44576,15 @@ async function startListenNativeArticleAudio(article, myGenId) {
     await tts.play({ item: made.item, voiceId: nativeVoiceIdPref(), rate, speechSpeed: articleVoiceSpeed() });
     queueNativeUpcoming(session);
   } catch (e) {
-    if (session.genId === listenGenId) { listenSpeaking = false; teardownSystemVoice(); updateListenPlayBtn(); showVoiceToast("Couldn't play Emily: " + String(e?.message || e).slice(0, 80)); }
+    if (session.genId !== listenGenId) return;
+    listenSpeaking = false; teardownSystemVoice(); updateListenPlayBtn();
+    if (made.narration) { // the paper's file wouldn't play: forget it and read the article with Liv's voice
+      console.warn("Narration failed, using Liv's voice:", e?.message);
+      delete article.narrationUrl; persist();
+      if (nativeArticleAudioOn()) startListenNativeArticleAudio(article, myGenId); else startListenNativeTts(article);
+      return;
+    }
+    showVoiceToast("Couldn't play Emily: " + String(e?.message || e).slice(0, 80));
   }
 }
 
@@ -44465,9 +44679,9 @@ function nativeUpcomingItems(anchorId, listTab, n) {
       const item = byId.get(id);
       if (!item || !mediaItemPlayable(item)) continue; // advanceMediaAllQueue skips these too
       if (item.type === "article") {
-        if (!isSystemArticleVoice() && !nativeArticleAudioOn()) break; // other voices read in the web player (JS advance)
         const a = byArticleId.get(id);
         if (!a) break;
+        if (!a.narrationUrl && !isSystemArticleVoice() && !nativeArticleAudioOn()) break; // other voices read in the web player (JS advance)
         out.push({ type: "article", article: a });
       } else if (item.providerId === "podcast") {
         const { episode, show } = findPodcastEpisode(id);
@@ -44532,7 +44746,11 @@ async function queueNativeUpcoming(session) {
       const a = next.article;
       const text = await nativeLookaheadText(a);
       if (!live()) return;
-      if (text && nativeArticleAudioOn()) {
+      const narration = text ? articleNarrationItem(a, text) : null;
+      if (narration) { // the paper's own reading
+        prepared.set(a.id, narration.prepared);
+        items.push(narration.item);
+      } else if (text && nativeArticleAudioOn()) {
         // Emily: a stream URL per article (nothing is made until it plays).
         let made = null;
         try { made = await articleAudioItem(a, text); } catch { made = null; }
@@ -44563,6 +44781,10 @@ async function queueNativeUpcoming(session) {
 // read (onListenArticleFinished), an episode played (onPodcastEnded). A failed
 // audio load isn't "played".
 function markNativeItemDone(e) {
+  if (e && e.id && e.failed && e.kind === "audio") { // a paper's narration that wouldn't load: Liv's voice reads it next time
+    const a = isSavedArticleId(e.id) ? readerArticle(e.id) : null;
+    if (a?.narrationUrl) { delete a.narrationUrl; persist(); }
+  }
   if (!e || !e.id || e.failed) return;
   if (e.kind === "audio" && isSavedArticleId(e.id)) markArticleRead(e.id); // Emily's article audio
   else if (e.kind === "audio") setPodcastEpisodePlayed(e.id, true);
@@ -44770,6 +44992,8 @@ async function startListenTTS(article) {
 
   // On-device (Web Speech) voice: speak directly, bypassing the whole
   // synth/engine/Storage pipeline. Foreground-only (see startListenSystemVoice).
+  // The paper's own narration (iPhone app): its file on the native player, whatever voice is picked.
+  if (article.narrationUrl && nativeTts()) { await startListenNativeArticleAudio(article, myGenId); return; }
   if (isSystemArticleVoice()) { await startListenSystemVoice(article); return; }
   // Emily in the iPhone app: the native player, so locking the phone doesn't stop her.
   if (nativeArticleAudioOn()) { await startListenNativeArticleAudio(article, myGenId); return; }
@@ -50109,7 +50333,7 @@ function renderTripIdeas(trip, panel) {
             </li>`).join("")}</ul>`
         : `<p class="itin-ideas-empty">No saved ideas yet.</p>`) +
       (savedHtml ? `<div class="itin-refs-saved"><div class="itin-section-label">Saved to this trip</div>${savedHtml}</div>` : "") +
-      (enrichHtml ? `<div class="itin-enrich"><div class="itin-section-label">Bring it along</div><p class="itin-enrich-intro">From the rest of Live, chosen for this trip. Saving links them here — nothing is copied.</p>${enrichHtml}</div>` : "") +
+      (enrichHtml ? `<div class="itin-enrich"><div class="itin-section-label">Bring it along</div><p class="itin-enrich-intro">From the rest of Liv, chosen for this trip. Saving links them here — nothing is copied.</p>${enrichHtml}</div>` : "") +
     `</div>`;
 
   const add = (title) => {
@@ -53169,192 +53393,6 @@ function buildChatTravelContext() {
   }
 
   return lines.join("\n") || "No travel data yet.";
-}
-
-// ── Home-screen briefing panel ────────────────────────────────────────────────
-
-// The Overview (Luke, 2026-10-20): a window over the current page, opened from
-// "Overview" at the top of the landing links and the page menu, in the Personal
-// view only. It used to sit under the landing links; there it widened the page.
-function openOverview() {
-  const dialog = document.getElementById("overviewDialog");
-  if (!dialog || currentViewKey() !== "personal") return;
-  closePageTitleMenu();
-  if (!dialog.open) dialog.showModal();
-  renderHomeBriefing();
-}
-
-function closeOverview() {
-  const dialog = document.getElementById("overviewDialog");
-  if (dialog?.open) dialog.close();
-}
-
-async function renderHomeBriefing() {
-  const panel = document.getElementById("homeBriefing");
-  if (!panel) return;
-
-  const dateEl = document.getElementById("homeBriefingDate");
-  if (dateEl) {
-    dateEl.textContent = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-  }
-
-  renderHomeBriefingPanels();
-
-  const todayKey = dateKeyFromDate(new Date());
-  const cacheKey = `briefing_ai_${todayKey}`;
-  const cached = readBriefingCache(cacheKey);
-  const aiEl = document.getElementById("homeBriefingAi");
-  if (!aiEl) return;
-
-  if (cached) {
-    aiEl.textContent = cached;
-  } else {
-    aiEl.innerHTML = `<span class="home-briefing-ai-loading">Generating…</span>`;
-    await fetchAndStreamBriefing(aiEl, cacheKey);
-  }
-}
-
-function readBriefingCache(key) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const { text, ts } = JSON.parse(raw);
-    if (Date.now() - ts > 6 * 60 * 60 * 1000) return null;
-    return text;
-  } catch { return null; }
-}
-
-function renderHomeBriefingPanels() {
-  const el = document.getElementById("homeBriefingPanels");
-  if (!el) return;
-
-  const todayKey = dateKeyFromDate(new Date());
-  const tomorrowKey = dateKeyFromDate(addDays(new Date(), 1));
-
-  // Calendar: today + tomorrow
-  const events = (state.planEvents || [])
-    .filter(e => e.date === todayKey || e.date === tomorrowKey)
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.startTime || "").localeCompare(b.startTime || ""));
-
-  // Tasks: today's tasks from the do planner
-  const wk = weekKey();
-  const todayDayId = doPrepDays.find(d => {
-    const ws = startOfPrepWindow(new Date());
-    const dd = addDays(ws, d.offset);
-    dd.setHours(0, 0, 0, 0);
-    const t = new Date(); t.setHours(0, 0, 0, 0);
-    return dd.getTime() === t.getTime();
-  })?.id;
-  const todayTasks = todayDayId ? rawDoTasksForDay(todayDayId, wk).filter(t => !t.done) : [];
-  const overdueTasks = doPrepDays
-    .flatMap(d => rawDoTasksForDay(d.id, wk).filter(t => !t.done && t.dueDate && t.dueDate < todayKey))
-    .slice(0, 3);
-
-  // Dinner tonight — slot keys are named "MJ Dinner", "Luke Dinner", etc.
-  const plan = state.plans?.[wk];
-  const todaySlots = plan?.slots?.[todayDayId] || {};
-  const dinner = Object.entries(todaySlots)
-    .filter(([key]) => key.toLowerCase().includes("dinner"))
-    .flatMap(([, v]) => Array.isArray(v) ? v : [v])
-    .filter(Boolean)
-    .map(entry => mealInputValue(entry))
-    .filter(Boolean)
-    .filter((name, i, arr) => arr.indexOf(name) === i); // dedupe combined/individual
-
-  function evHtml(e) {
-    const isTomorrow = e.date === tomorrowKey;
-    const time = !e.allDay && e.startTime ? `${e.startTime} ` : "";
-    return `<div class="home-briefing-item${isTomorrow ? " hb-tomorrow" : ""}">${escapeHtml(time + (isTomorrow ? "Tomorrow: " : "") + e.title)}</div>`;
-  }
-
-  function taskHtml(t, overdue) {
-    return `<div class="home-briefing-item${overdue ? " hb-overdue" : ""}">${escapeHtml(t.title)}</div>`;
-  }
-
-  const allTasks = [...overdueTasks.map(t => taskHtml(t, true)), ...todayTasks.slice(0, 3 - overdueTasks.length).map(t => taskHtml(t, false))];
-
-  el.innerHTML = `
-    <button type="button" class="home-briefing-panel home-briefing-panel--btn" id="hbCalPanel">
-      <div class="home-briefing-panel-label">Calendar</div>
-      ${events.length ? events.slice(0, 3).map(evHtml).join("") : '<div class="home-briefing-empty">Clear</div>'}
-    </button>
-    <button type="button" class="home-briefing-panel home-briefing-panel--btn" id="hbDoPanel">
-      <div class="home-briefing-panel-label">Tasks</div>
-      ${allTasks.length ? allTasks.join("") : '<div class="home-briefing-empty">All clear</div>'}
-    </button>
-    ${dinner.length ? `
-    <button type="button" class="home-briefing-panel home-briefing-panel--btn" id="hbEatPanel">
-      <div class="home-briefing-panel-label">Tonight</div>
-      ${dinner.slice(0, 2).map(m => `<div class="home-briefing-item">${escapeHtml(m)}</div>`).join("")}
-    </button>` : ""}
-  `;
-
-  document.getElementById("hbCalPanel")?.addEventListener("click", () => { closeOverview(); showPlanApp(); });
-  document.getElementById("hbDoPanel")?.addEventListener("click", () => { closeOverview(); showDoApp(); });
-  document.getElementById("hbEatPanel")?.addEventListener("click", () => { closeOverview(); showEatApp(); });
-}
-
-async function fetchAndStreamBriefing(targetEl, cacheKey) {
-  const session = supabaseClient ? await supabaseClient.auth.getSession() : null;
-  const token = session?.data?.session?.access_token;
-  if (!token) { targetEl.textContent = ""; return; }
-
-  // Pull recent inbox for mail context
-  let mailContext = "";
-  try {
-    const mailData = await callGmailApi({ action: "list", labelIds: ["INBOX"], maxResults: 6 });
-    const threads = (mailData?.messages || []).slice(0, 6);
-    if (threads.length) {
-      mailContext = "\n\nRECENT INBOX:\n" + threads.map(m =>
-        `  - From ${m.from || "unknown"}: "${m.subject || "(no subject)"}"`
-        + (m.snippet ? ` — ${cleanMailSnippet(m.snippet).slice(0, 80)}` : "")
-      ).join("\n");
-    }
-  } catch { /* mail unavailable, continue without it */ }
-
-  const ctx = buildBriefingContext() + mailContext;
-  const prompt = "Give me a 2–3 sentence morning briefing for my home screen. Lead with the single most time-sensitive thing today across my calendar, tasks, and mail. Be warm but direct — prose only, no bullet points.";
-  const messages = [{ role: "user", content: `CURRENT CONTEXT:\n${ctx}\n\n---\n\n${prompt}` }];
-
-  let res;
-  try {
-    res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ messages })
-    });
-  } catch { targetEl.textContent = ""; return; }
-
-  if (!res.ok) { targetEl.textContent = ""; return; }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  let text = "";
-  targetEl.textContent = "";
-
-  try {
-    outer: while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const lines = buf.split("\n");
-      buf = lines.pop() ?? "";
-      for (const line of lines) {
-        if (!line.startsWith("data: ")) continue;
-        const raw = line.slice(6).trim();
-        if (!raw) continue;
-        let ev;
-        try { ev = JSON.parse(raw); } catch { continue; }
-        if (ev.type === "text") { text += ev.text; targetEl.textContent = text; }
-        if (ev.type === "done") break outer;
-      }
-    }
-  } catch { /* partial text is fine */ }
-
-  if (text) {
-    try { localStorage.setItem(cacheKey, JSON.stringify({ text, ts: Date.now() })); } catch { /* storage full */ }
-  }
 }
 
 async function sendDailyBriefing() {

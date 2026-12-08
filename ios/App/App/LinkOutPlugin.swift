@@ -1,4 +1,5 @@
 import UIKit
+import WebKit
 import Capacitor
 
 // Hands a title or a game off to the service's own app, exposed as the "LinkOut"
@@ -10,6 +11,15 @@ import Capacitor
 //         https://…  → opened ONLY as a universal link, i.e. only when an
 //                      installed app claims it (never Safari at this step).
 //         scheme://… → one of `allowedSchemes`; opens the app if it's installed.
+//   • "mailArticle" event { k } — a tap on an article link inside an email
+//       (MAIL_ARTICLE_LINKS_DESIGN.md). The email frame runs no scripts, and
+//       WebKit doesn't run the app's click handlers inside it, so app.js points
+//       each article link at https://mail-article.liv.invalid/open?k=<token>;
+//       shouldOverrideLoad catches that before iOS would hand it to Safari and
+//       passes the token back (only the page knows which article it stands for).
+//       Holding one of those links shows Liv's own menu instead of iOS's link
+//       preview (LivLinkMenuDelegate below): Add to Listen · Open in Liv ·
+//       Open in Safari → "mailArticle" { k, action: "listen" | "open" | "browser" }.
 //       If none opened, webUrl (https only) opens normally — in Safari, or in an
 //       app that claims it. `index` is the appUrl that opened (-1 for web).
 // Never plays anything here and never loads the service inside this app: the
@@ -68,5 +78,118 @@ public class LinkOutPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             tryApp(0)
         }
+    }
+
+    // Article links in an email: see the header. Anything else is left to Capacitor.
+    static let mailArticleHost = "mail-article.liv.invalid"
+    public override func shouldOverrideLoad(_ navigationAction: WKNavigationAction) -> NSNumber? {
+        guard let url = navigationAction.request.url, url.scheme?.lowercased() == "https",
+              url.host?.lowercased() == LinkOutPlugin.mailArticleHost else { return nil }
+        let k = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "k" })?.value ?? ""
+        sendMailArticle(k, action: "open")
+        return true // never load it anywhere
+    }
+
+    func sendMailArticle(_ k: String, action: String) {
+        guard !k.isEmpty, k.count <= 64 else { return }
+        DispatchQueue.main.async { self.notifyListeners("mailArticle", data: ["k": k, "action": action]) }
+    }
+
+    // The long-press menu needs the web view's UI delegate; wrap Capacitor's so
+    // everything else still goes to it.
+    private var linkMenuDelegate: LivLinkMenuDelegate?
+    public override func load() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, let webView = self.bridge?.webView, self.linkMenuDelegate == nil else { return }
+            let d = LivLinkMenuDelegate(inner: webView.uiDelegate, plugin: self)
+            self.linkMenuDelegate = d // the web view holds its UI delegate weakly
+            webView.uiDelegate = d
+        }
+    }
+
+    static func mailArticleParts(_ url: URL?) -> (k: String, title: String)? {
+        guard let url = url, url.scheme?.lowercased() == "https", url.host?.lowercased() == mailArticleHost else { return nil }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let k = items.first(where: { $0.name == "k" })?.value ?? ""
+        guard !k.isEmpty else { return nil }
+        return (k, String((items.first(where: { $0.name == "t" })?.value ?? "").prefix(200)))
+    }
+}
+
+// Liv's menu for a held article link in an email; every other link (and every other
+// UI-delegate call) goes to Capacitor's own delegate, so iOS's usual menu and
+// preview are unchanged there.
+final class LivLinkMenuDelegate: NSObject, WKUIDelegate {
+    weak var inner: WKUIDelegate?
+    weak var plugin: LinkOutPlugin?
+    init(inner: WKUIDelegate?, plugin: LinkOutPlugin) { self.inner = inner; self.plugin = plugin }
+
+    override func responds(to aSelector: Selector!) -> Bool {
+        super.responds(to: aSelector) || (inner?.responds(to: aSelector) ?? false)
+    }
+    override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        (inner?.responds(to: aSelector) ?? false) ? inner : nil
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if LinkOutPlugin.mailArticleParts(navigationAction.request.url) != nil { return nil } // caught in shouldOverrideLoad
+        return inner?.webView?(webView, createWebViewWith: configuration, for: navigationAction, windowFeatures: windowFeatures)
+    }
+
+    func webView(_ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
+                 completionHandler: @escaping (UIContextMenuConfiguration?) -> Void) {
+        guard let parts = LinkOutPlugin.mailArticleParts(elementInfo.linkURL) else {
+            // Not ours: an empty configuration gives WebKit's own preview and menu.
+            completionHandler(UIContextMenuConfiguration(identifier: nil, previewProvider: nil, actionProvider: nil))
+            return
+        }
+        let k = parts.k, title = parts.title
+        let config = UIContextMenuConfiguration(identifier: k as NSString, previewProvider: {
+            LivLinkPreview(title: title.isEmpty ? "Article" : title)
+        }, actionProvider: { [weak self] _ in
+            UIMenu(title: "", children: [
+                UIAction(title: "Add to Listen", image: UIImage(systemName: "headphones")) { _ in self?.plugin?.sendMailArticle(k, action: "listen") },
+                UIAction(title: "Open in Liv", image: UIImage(systemName: "doc.text")) { _ in self?.plugin?.sendMailArticle(k, action: "open") },
+                UIAction(title: "Open in Safari", image: UIImage(systemName: "safari")) { _ in self?.plugin?.sendMailArticle(k, action: "browser") }
+            ])
+        })
+        completionHandler(config)
+    }
+
+    // Tapping the preview opens the article in Liv.
+    func webView(_ webView: WKWebView, contextMenuForElement elementInfo: WKContextMenuElementInfo,
+                 willCommitWithAnimator animator: UIContextMenuInteractionCommitAnimating) {
+        if let parts = LinkOutPlugin.mailArticleParts(elementInfo.linkURL) {
+            animator.addCompletion { [weak self] in self?.plugin?.sendMailArticle(parts.k, action: "open") }
+            return
+        }
+        inner?.webView?(webView, contextMenuForElement: elementInfo, willCommitWithAnimator: animator)
+    }
+}
+
+// The card above the menu: the headline, instead of a web preview of the link.
+final class LivLinkPreview: UIViewController {
+    private let text: String
+    init(title: String) { self.text = title; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        let label = UILabel()
+        label.text = text
+        label.font = .preferredFont(forTextStyle: .headline)
+        label.numberOfLines = 0
+        label.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            label.topAnchor.constraint(equalTo: view.topAnchor, constant: 14)
+        ])
+        let width: CGFloat = 320
+        let size = label.sizeThatFits(CGSize(width: width - 32, height: .greatestFiniteMagnitude))
+        preferredContentSize = CGSize(width: width, height: ceil(size.height) + 28)
     }
 }

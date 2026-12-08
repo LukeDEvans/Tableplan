@@ -99,8 +99,30 @@ export function parseNativeExtractResult(res) {
     author: typeof data.author === "string" ? data.author : "",
     date: typeof data.date === "string" ? data.date : "",
     text: data.text,
-    finalUrl: typeof res.finalUrl === "string" ? res.finalUrl : ""
+    finalUrl: typeof res.finalUrl === "string" ? res.finalUrl : "",
+    audioUrl: pickNarrationUrl(data.audioCandidates)
   };
+}
+
+// The paper's own narration of the article (The Economist reads every article in
+// the weekly edition aloud; ECONOMIST_AUDIO_DESIGN.md). The extractor hands back
+// every audio-file URL it saw on the page — <audio>/<source> elements first, then
+// any in the page's embedded JSON — and this picks the narration: https only, an
+// audio file, not a podcast host (a related-podcast embed is not the article),
+// the paper's own host first. "" when there's none; Listen then uses Liv's voice.
+const PODCAST_HOST_RE = /(^|\.)(acast\.com|megaphone\.fm|omny\.fm|simplecast\.com|podtrac\.com|art19\.com|libsyn\.com|buzzsprout\.com|spotify\.com|anchor\.fm|doubleclick\.net|googlesyndication\.com)$/i;
+const AUDIO_PATH_RE = /\.(mp3|m4a|aac)$/i;
+export function pickNarrationUrl(candidates) {
+  if (!Array.isArray(candidates)) return "";
+  const ok = [];
+  for (const raw of candidates.slice(0, 20)) {
+    let u;
+    try { u = new URL(String(raw || "")); } catch { continue; }
+    if (u.protocol !== "https:" || !AUDIO_PATH_RE.test(u.pathname) || PODCAST_HOST_RE.test(u.hostname)) continue;
+    if (!ok.some((x) => x.href === u.href)) ok.push(u);
+  }
+  const own = ok.find((u) => /(^|\.)economist\.com$/i.test(u.hostname));
+  return (own || ok[0])?.href || "";
 }
 
 // Runs INSIDE the publisher's page (evaluated by the native web view), so it must
@@ -194,7 +216,22 @@ export function articleDomExtractor() {
     if (document.querySelector('#gateway-content, [data-testid="gateway-content"], [data-testid="paywall"]')) return JSON.stringify({ blocked: "paywall" });
     return "null";
   }
-  return JSON.stringify({ title: title.trim(), author: author.trim(), date: date.trim(), text: best.blocks.join("\n") });
+  // Audio files on the page (the paper's narration of the article, when it has
+  // one): <audio>/<source> elements, then URLs inside the page's embedded JSON.
+  // pickNarrationUrl (outside this function) chooses among them.
+  const audioCandidates = [];
+  try {
+    document.querySelectorAll("audio[src], audio source[src], source[type^='audio'][src]").forEach(function (el) {
+      const src = el.src || el.getAttribute("src");
+      if (src) audioCandidates.push(src);
+    });
+    const AUDIO_URL_RE = /https?:\/\/[^"'\s<>\\]+?\.(?:mp3|m4a|aac)(?:\?[^"'\s<>\\]*)?/gi;
+    document.querySelectorAll('script#__NEXT_DATA__, script[type="application/json"], script[type="application/ld+json"]').forEach(function (sc) {
+      const text = String(sc.textContent || "").slice(0, 2000000).replace(/\\u002F/gi, "/").replace(/\\\//g, "/");
+      (text.match(AUDIO_URL_RE) || []).forEach(function (u) { if (audioCandidates.length < 20) audioCandidates.push(u); });
+    });
+  } catch (e) { /* no audio is fine */ }
+  return JSON.stringify({ title: title.trim(), author: author.trim(), date: date.trim(), text: best.blocks.join("\n"), audioCandidates: audioCandidates.slice(0, 20) });
 }
 
 // The script string handed to the native side.

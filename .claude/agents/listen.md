@@ -153,6 +153,14 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   "month".
 - **A podcast whose audio never loads moves the queue on** (`onPodcastLoadFailed`,
   2026-10-26), like music; an error after playback started leaves it for a retry.
+- **A paper's own narration beats any voice (Luke, 2026-12-07).** When the phone's
+  signed-in fetch of an article finds the paper's narration (The Economist reads every
+  article), it's saved as `narrationUrl` and Listen plays that file on the native player,
+  whatever voice is picked; a file that won't load is dropped and Liv's voice reads it.
+  Picker in `article-native-reader.js` (`pickNarrationUrl`). No articles go to Listen
+  automatically (Luke, 2026-12-07); an article linked in an email goes to Listen in a
+  tap instead (MAIL_ARTICLE_LINKS_DESIGN.md). See
+  ECONOMIST_AUDIO_DESIGN.md.
 - **Music shows live under the Listen bell, not in the queue (2026-10-28).** NYT's
   The Amplifier is parsed by the inbox sweep (`netlify/functions/_music-show.js`, no
   AI; Mail → Automation toggle `amplifierToListen`) into a saved article `show-<gmail

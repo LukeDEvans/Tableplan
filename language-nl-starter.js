@@ -157,7 +157,7 @@ export const DUTCH_COURSE = Object.freeze({
   sources: {
     [SOURCE]: {
       kind: "original",
-      title: "Live starter set — common beginner Dutch, written for the app",
+      title: "Liv starter set — common beginner Dutch, written for the app",
       retrieved: "2026-10-20",
       confidence: "Translations checked by hand; not tied to any Rosetta Stone lesson",
       curriculumVersion: null,

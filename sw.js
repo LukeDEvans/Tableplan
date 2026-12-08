@@ -145,9 +145,9 @@ async function trimPhotoCache(cache) {
 
 self.addEventListener("push", (event) => {
   let data = {};
-  try { data = event.data?.json() ?? {}; } catch { data = { title: "Live", body: event.data?.text() ?? "" }; }
+  try { data = event.data?.json() ?? {}; } catch { data = { title: "Liv", body: event.data?.text() ?? "" }; }
 
-  const title = data.title || "Live";
+  const title = data.title || "Liv";
   const options = {
     body: data.body || "",
     icon: data.icon || "/favicon.svg",

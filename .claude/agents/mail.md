@@ -21,7 +21,7 @@ changes to Mail only.
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `mail-frame.js`, `mail-receipt-ui.js`, `mail-attachment-view.js`, `mail-attachment-viewers.js`, `html-sanitize.js`, `netlify/functions/gmail*.js`, `netlify/functions/gmail-attachment.mjs`, `netlify/functions/_gmail-shared.js`, `netlify/functions/sweep-background.js`, `netlify/functions/_mail-jobs.js`, `netlify/functions/scheduled-email.js`, `netlify/functions/recipe-digest.js`, `netlify/functions/_recipe-digest.js`
+- files: `mail-frame.js`, `mail-articles.js`, `mail-receipt-ui.js`, `mail-attachment-view.js`, `mail-attachment-viewers.js`, `html-sanitize.js`, `netlify/functions/gmail*.js`, `netlify/functions/gmail-attachment.mjs`, `netlify/functions/_gmail-shared.js`, `netlify/functions/sweep-background.js`, `netlify/functions/_mail-jobs.js`, `netlify/functions/scheduled-email.js`, `netlify/functions/recipe-digest.js`, `netlify/functions/_recipe-digest.js`
 - state: `mail*`
 
 ## Your scope (edit these)
@@ -201,3 +201,18 @@ in another format) plus `x-liv-user`, and **only** `list` or `get` with `peek: t
 anything else is 403. liv-mcp checks the household's Mail switch
 (`mailAiSettings.assistantMailRead`) first; the share sheet never gets Mail. Tests:
 `test/mail-liv-jobs.test.js`. Don't widen the allowed actions without Luke.
+
+## Articles linked in an email open in Liv (Luke, 2026-12-07)
+
+Tapping an article link in any email opens it in Liv's reader (News's reader, a
+session-only copy; signed in to the papers on the phone) instead of Safari, with
+**+ Add to Listen**; other links (unsubscribe, accounts, shops) still open in the
+browser. An **"N articles"** button above an email lists every article it links to,
+each with + (Add to Listen). Adding saves it like News › Save (News › Saved and
+Listen's queue). No automatic adds to Listen (Luke, same day). Which links count:
+`mail-articles.js` (`classifyMailLink`, `articleLinksFromAnchors`); wiring: app.js
+"Articles linked in an email". See MAIL_ARTICLE_LINKS_DESIGN.md.
+Holding an article link shows Liv's own menu (Add to Listen · Open in Liv · Open in
+Safari; LinkOutPlugin.swift `LivLinkMenuDelegate`), right-click in a browser (Luke,
+2026-12-07). WebKit runs no listener inside the email frame, so on the iPhone/Mac app
+article links go through LinkOut (`mail-article.liv.invalid` + token), never a click handler.
