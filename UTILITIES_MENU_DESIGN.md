@@ -200,12 +200,10 @@ No database migration: every new key sits in an existing section.
   **Tap = Chat with Liv; press and hold = talk to Liv** (release sends, slide away
   cancels). Hold-to-talk left the tools button, which is tap only now.
   `bindHoldToTalk` in utilities-ui.js; `bindLivButton` in app.js.
-- **The Liv mark** is Luke's drawing (2026-12-03), traced to a vector so it is sharp at
-  any size and follows the theme: the button is the theme's accent, Liv is drawn in
-  `--on-accent`, her three speech marks in gold (`--liv-spark`, rimmed in
-  `--accent-dark` so they show on gold-accent themes). Cropped closer than the original
-  so her face fills the small button. **While she listens, the speech marks pulse**
-  (this replaces the dots → sound-wave morph).
+- **The Liv mark** (Luke, 2026-12-07) is an outlined speech bubble with a four-point
+  sparkle in the top-right gap, drawn in `--on-accent` on the theme's accent. **While she
+  listens, the sparkle fills, pulses and turns** (this replaces the dots → sound-wave
+  morph). The earlier face drawing (2026-12-03) is mothballed in `mothballed/`.
 - **Tools open as a grid**: tiles four to a row, each a rounded icon with a small label
   (Scan, Camera, Shazam, Calculator, Clock, Wallet, Profile, Settings): two full rows on
   the phone, six tiles on a laptop (no Camera or Shazam). Chat with Liv left the list.
