@@ -103,6 +103,13 @@ describe("pickNarrationUrl", () => {
       "https://www.economist.com/media-assets/audio/a.mp3"
     ])).toBe("https://www.economist.com/media-assets/audio/a.mp3");
   });
+  it("NYT (seen on a real page 2026-12-08): its narrated-articles file, a person's reading over the automated voice", () => {
+    const synth = "https://static.nytimes.com/narrated-articles/synthetic/article-a40ac27e-2851-5b20-a2cb-3fbbe622f05f-job-1767175360490.mp3";
+    const human = "https://static.nytimes.com/narrated-articles/2026/12/08/business/media/viral-video.mp3";
+    const promo = "https://static01.nyt.com/podcasts/the-daily/promo.mp3";
+    expect(pickNarrationUrl([promo, synth])).toBe(synth);
+    expect(pickNarrationUrl([synth, human, promo])).toBe(human);
+  });
   it("takes another host's audio file when the paper has none, and rejects http and junk", () => {
     expect(pickNarrationUrl(["http://www.economist.com/a.mp3", "not a url", "https://cdn.example.net/n/a.m4a?sig=1"])).toBe("https://cdn.example.net/n/a.m4a?sig=1");
     expect(pickNarrationUrl([])).toBe("");
@@ -143,6 +150,23 @@ describe("articleDomExtractor", () => {
       expect(out.audioCandidates).toEqual(["https://www.economist.com/media-assets/audio/el.mp3", "https://www.economist.com/media-assets/audio/json.mp3"]);
       // and the same through the real script string the phone runs
       expect(JSON.parse(new Function("return " + ARTICLE_DOM_EXTRACTOR_SOURCE)()).audioCandidates).toHaveLength(2);
+    } finally { delete globalThis.document; }
+  });
+  it("reads NYT's inline window.__preloadedData script for its narration", () => {
+    const long = "A paragraph of real article text that is comfortably long enough.";
+    const doc = fakeDocument({ nodes: [["p", long + " 1"], ["p", long + " 2"], ["p", long + " 3"]] });
+    const baseAll = doc.querySelectorAll.bind(doc);
+    const preloaded = 'window.__preloadedData = {"featuredAudio":{"asset":{"audioContentType":"SYNTHETIC_NARRATION","fileUrl":"https:\\u002F\\u002Fstatic.nytimes.com\\u002Fnarrated-articles\\u002Fsynthetic\\u002Farticle-1.mp3"}}};';
+    doc.querySelectorAll = (sel) => {
+      if (sel === "script:not([src])") return [{ type: "", textContent: "window.ads = {a:1};" }, { type: "", textContent: preloaded }];
+      if (sel.startsWith("audio[src]") || sel.startsWith("script#__NEXT_DATA__")) return [];
+      return baseAll(sel);
+    };
+    globalThis.document = doc;
+    try {
+      const out = JSON.parse(articleDomExtractor());
+      expect(out.audioCandidates).toEqual(["https://static.nytimes.com/narrated-articles/synthetic/article-1.mp3"]);
+      expect(pickNarrationUrl(out.audioCandidates)).toBe("https://static.nytimes.com/narrated-articles/synthetic/article-1.mp3");
     } finally { delete globalThis.document; }
   });
   it("returns \"null\" when there isn't an article", () => {
