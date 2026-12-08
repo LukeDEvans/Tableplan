@@ -58,6 +58,25 @@ backlog can't grow without end.
 States, Finance & economics), set in News › gear › The Economist. Alternatives: the top N from For you
 (learns, but less predictable), or the whole weekly issue (~80 articles, too many).
 
+## 6. NYT too (Luke, 2026-12-08)
+
+Checked on a real NYT article in Luke's Chrome (signed in), 2026-12-08: the page's inline
+`window.__preloadedData` script holds `featuredAudio.asset` with `audioContentType: "SYNTHETIC_NARRATION"`
+and `fileUrl: https://static.nytimes.com/narrated-articles/synthetic/article-<uuid>-job-<n>.mp3` (no
+query string, no token; NYT's own `<audio>` element plays the same file; 627 s for that article).
+Most NYT articles have this automated voice; some are read by a person (Reporter Reads, magazine).
+
+**Luke: NYT's audio, either kind, beats Liv's voice.** So:
+- the extractor also reads untyped inline scripts that mention `narrated-articles` (`__preloadedData`);
+- `pickNarrationUrl` prefers NYT's `narrated-articles` files: a person's reading (path without
+  `/synthetic/`) over the automated one, then The Economist's, then anything else;
+- everything else (saving `narrationUrl`, playing it natively, the fallback) is §3 unchanged.
+
+Not checked: a human-read NYT article's exact path (assumed to be under `narrated-articles/` without
+`synthetic/`; if it isn't, the automated file still plays). An anonymous request for the file from
+another site was refused by the browser's cross-origin rule, which says nothing about the phone's
+player; the first TestFlight check is to play an NYT article.
+
 ## 5. Checks
 
 - `test/media-article-native-reader.test.js` (+5): the picker (own host first, podcast hosts / http / junk

@@ -121,7 +121,12 @@ export function pickNarrationUrl(candidates) {
     if (u.protocol !== "https:" || !AUDIO_PATH_RE.test(u.pathname) || PODCAST_HOST_RE.test(u.hostname)) continue;
     if (!ok.some((x) => x.href === u.href)) ok.push(u);
   }
-  const own = ok.find((u) => /(^|\.)economist\.com$/i.test(u.hostname));
+  // The papers' own narration first: a person reading (NYT's non-synthetic
+  // narrated-articles), then NYT's automated voice (…/narrated-articles/synthetic/…,
+  // Luke 2026-12-08: either kind beats Liv's voice), then The Economist's, then anything else.
+  const nyt = ok.filter((u) => /(^|\.)nytimes\.com$/i.test(u.hostname) && /\/narrated-articles\//i.test(u.pathname));
+  const own = nyt.find((u) => !/\/synthetic\//i.test(u.pathname)) || nyt[0]
+    || ok.find((u) => /(^|\.)economist\.com$/i.test(u.hostname));
   return (own || ok[0])?.href || "";
 }
 
@@ -226,7 +231,13 @@ export function articleDomExtractor() {
       if (src) audioCandidates.push(src);
     });
     const AUDIO_URL_RE = /https?:\/\/[^"'\s<>\\]+?\.(?:mp3|m4a|aac)(?:\?[^"'\s<>\\]*)?/gi;
-    document.querySelectorAll('script#__NEXT_DATA__, script[type="application/json"], script[type="application/ld+json"]').forEach(function (sc) {
+    // JSON data blocks, plus NYT's inline window.__preloadedData script (no type),
+    // which holds featuredAudio.fileUrl (static.nytimes.com/narrated-articles/…mp3).
+    const dataScripts = Array.prototype.slice.call(document.querySelectorAll('script#__NEXT_DATA__, script[type="application/json"], script[type="application/ld+json"]'))
+      .concat(Array.prototype.filter.call(document.querySelectorAll("script:not([src])"), function (sc) {
+        return !sc.type && /narrated-articles/.test(String(sc.textContent || "").slice(0, 3000000));
+      }));
+    dataScripts.forEach(function (sc) {
       const text = String(sc.textContent || "").slice(0, 2000000).replace(/\\u002F/gi, "/").replace(/\\\//g, "/");
       (text.match(AUDIO_URL_RE) || []).forEach(function (u) { if (audioCandidates.length < 20) audioCandidates.push(u); });
     });
