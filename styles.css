@@ -3360,30 +3360,6 @@ input.live-toggle:checked::before,
   background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
 }
 
-.day-event-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin: 0 0 8px;
-}
-
-.day-event-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.72rem;
-  font-weight: 850;
-  text-transform: uppercase;
-}
-
-.day-event-pill strong {
-  font: inherit;
-}
-
 .calendar-event-dot {
   flex: 0 0 auto;
   width: 9px;
