@@ -70,7 +70,7 @@ export function mealPlanEventsFromScope(scope, cacheFor = () => null) {
   for (const event of Array.isArray(scope.planEvents) ? scope.planEvents : []) {
     if (!event?.id) continue;
     if (!event.showInMealPlan && !(event.calendarId && flags[event.calendarId])) continue;
-    events.push({ ...event, color: event.color || calendarById.get(event.calendarId)?.color || null });
+    events.push({ ...event, color: calendarById.get(event.calendarId)?.color || event.color || null }); // colour follows the calendar (2026-12-08)
   }
 
   const hidden = hiddenIdSet(scope.planExternalExclusions);
