@@ -63,6 +63,22 @@ Luke: Star Tribune links "open the article in a web page, not the Liv app". Two 
 **Not verified:** that WebKit asks the plugin before opening the popup from the sandboxed frame (it should —
 every navigation goes through `decidePolicyFor`, which asks plugins first). Check on the next build.
 
+## 6. Long-press → straight to Listen (Luke, 2026-12-07)
+
+"A long click on a link [should] open a menu to send straight to listen, rather than open the article
+and have to save it." Holding an article link in an email shows Liv's own menu instead of iOS's link
+preview: a card with the headline, then **Add to Listen** (saved at once, a toast says so; "Already in
+Listen" if it was), **Open in Liv**, **Open in Safari**. Tapping the card opens it in Liv.
+
+- iPhone / Mac app: `LivLinkMenuDelegate` in LinkOutPlugin.swift wraps Capacitor's web-view UI delegate
+  (installed in the plugin's `load()`), answers `contextMenuConfigurationForElement` for
+  `mail-article.liv.invalid` links only and hands every other link and call to Capacitor's delegate, so
+  iOS's usual menu is unchanged elsewhere. Actions come back as `mailArticle { k, action }`
+  (`listen` / `open` / `browser`); the headline rides along as `t=` for the card only.
+- Browsers: right-click on an article link shows the same three (`showMailArticleMenu`).
+- Checks: `qa:mail-articles` +2 (right-click menu's items; Add to Listen saves without opening). The
+  iPhone menu itself is checked by compiling in CI and on the phone only.
+
 ## 4. Checks
 
 - `test/mail-articles.test.js` (8): paper patterns, trackers with/without headlines and news senders, junk
