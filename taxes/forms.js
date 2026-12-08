@@ -96,7 +96,7 @@ export function federalForms(result) {
     L("1a", "Excess advance premium tax credit", v("excessAdvancePtc")),
     L("2", "Alternative minimum tax (Form 6251)", v("amt")),
     L("4", "Self-employment tax (Schedule SE)", v("seTax")),
-    L("8", "Additional tax on early distributions", v("earlyDistributionTax")),
+    L("8", "Additional tax on IRAs and other tax-favored accounts (Form 5329)", num((v("earlyDistributionTax") || 0) + (v("hsaExcessTax") || 0))),
     L("9", "Household employment taxes (Schedule H)", num(raw("householdTax")?.total)),
     L("11", "Additional Medicare tax (Form 8959)", v("additionalMedicare")),
     L("12", "Net investment income tax (Form 8960)", v("niit")),

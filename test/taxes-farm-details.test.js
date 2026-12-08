@@ -63,10 +63,13 @@ describe("co-op patrons", () => {
 
 describe("Schedule J", () => {
   it("base years use their rate schedules", () => {
-    // 2024 joint: 10% of 23,200 + 12% of (50,000 − 23,200) = 2,320 + 3,216
-    expect(baseYearTax(2024, 50000, "mfj")).toBe(5536);
-    expect(baseYearTax(2023, 30000, "single")).toBeCloseTo(1100 + 0.12 * 19000, 2);
-    expect(baseYearsExtra({ 2023: 0, 2024: 0, 2025: 0 }, 30000, "mfj", 2026).extra).toBe(3000);
+    // The base year's Tax Table under $100,000 (the $50 row's midpoint), as Schedule J says:
+    // 2024 joint, $50,000–$50,050 row: 10% of 23,200 + 12% of (50,025 − 23,200) = 5,539
+    expect(baseYearTax(2024, 50000, "mfj")).toBe(5539);
+    expect(baseYearTax(2023, 30000, "single")).toBe(Math.round(1100 + 0.12 * 19025));
+    // Over $100,000 the rate schedule is exact.
+    expect(baseYearTax(2024, 150000, "mfj")).toBeCloseTo(2320 + 0.12 * (94300 - 23200) + 0.22 * (150000 - 94300), 2);
+    expect(baseYearsExtra({ 2023: 0, 2024: 0, 2025: 0 }, 30000, "mfj", 2026).extra).toBe(3 * 1003);  // $10,000 a year: the $10,000–$10,050 row
   });
   it("a big farm year with low base years saves tax", () => {
     const i = base({ w2s: [], farms: [{ owner: "taxpayer", raised: 400000 }], farmAveraging: { base: { 2023: 20000, 2024: 25000, 2025: 30000 } } });

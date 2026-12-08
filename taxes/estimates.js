@@ -21,6 +21,16 @@
 //   Minnesota (270C.40, per calendar year): 2026 7%; 2027 not out yet — 7% assumed.
 
 export const ESTIMATE_RULES = Object.freeze({
+  // 2025: IRS underpayment rate 7% all year (and Q1 2026); Minnesota 8% for 2025, 7% for
+  // 2026. Second-quarter due date moved to Monday, June 16, 2025.
+  2025: {
+    due: ["2025-04-15", "2025-06-16", "2025-09-15", "2026-01-15"],
+    returnDue: "2026-04-15",
+    federal: { floor: 1000, rates: [["2025-01-01", 0.07], ["2026-01-01", 0.07], ["2026-04-01", 0.06]] },
+    minnesota: { floor: 500, rates: [["2025-01-01", 0.08], ["2026-01-01", 0.07]] },
+    highAgi: { other: 150000, mfs: 75000 },
+    nextDue: ["2026-04-15", "2026-06-15", "2026-09-15", "2027-01-15"],
+  },
   2026: {
     due: ["2026-04-15", "2026-06-15", "2026-09-15", "2027-01-15"],
     returnDue: "2027-04-15",
@@ -31,6 +41,24 @@ export const ESTIMATE_RULES = Object.freeze({
   },
 });
 
+// Any year: its own entry, or one built from the calendar with the nearest year's rates
+// (a weekend due date moves to Monday; the yearly rules task adds the real entry).
+const weekday = (y, m, d) => {
+  const dt = new Date(Date.UTC(y, m - 1, d)); const w = dt.getUTCDay();
+  if (w === 6) dt.setUTCDate(d + 2); if (w === 0) dt.setUTCDate(d + 1);
+  // Martin Luther King Jr. Day (the third Monday of January) isn't a business day.
+  if (m === 1 && dt.getUTCDay() === 1 && dt.getUTCDate() >= 15 && dt.getUTCDate() <= 21) dt.setUTCDate(dt.getUTCDate() + 1);
+  return dt.toISOString().slice(0, 10);
+};
+const quarters = (y) => [weekday(y, 4, 15), weekday(y, 6, 15), weekday(y, 9, 15), weekday(y + 1, 1, 15)];
+export function estimateRules(year) {
+  const y = Number(year) || 2026;
+  if (ESTIMATE_RULES[y]) return ESTIMATE_RULES[y];
+  const known = Object.keys(ESTIMATE_RULES).map(Number).sort((a, b) => a - b);
+  const near = ESTIMATE_RULES[y > known[known.length - 1] ? known[known.length - 1] : known[0]];
+  return { ...near, due: quarters(y), returnDue: weekday(y + 1, 4, 15), nextDue: quarters(y + 1) };
+}
+
 const DAY = 86400000;
 const t = (iso) => Date.parse(`${iso}T00:00:00Z`);
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -38,7 +66,7 @@ const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 // Required annual payment: the smaller of 90% now and 100%/110% of last year.
 export function requiredAnnualPayment({ tax, priorTax, priorAgi, filingStatus, year = 2026, farmer = false }) {
-  const R = ESTIMATE_RULES[year];
+  const R = estimateRules(year);
   const ninety = (farmer ? 2 / 3 : 0.9) * Math.max(0, tax);
   if (farmer) return r2(priorTax == null || !Number.isFinite(Number(priorTax)) ? ninety : Math.min(ninety, Math.max(0, priorTax)));
   if (priorTax == null || !Number.isFinite(Number(priorTax))) return r2(ninety);
@@ -49,7 +77,7 @@ export function requiredAnnualPayment({ tax, priorTax, priorAgi, filingStatus, y
 // { penalty, required, shortBy, reason } — reason when there's none: "under-floor",
 // "safe-harbor", "no-tax".
 export function underpaymentPenalty({ jurisdiction = "federal", tax, withholding = 0, estimated = 0, estimatedDated = null, priorTax = null, priorAgi = null, filingStatus = "mfj", year = 2026, farmer = false }) {
-  const R = ESTIMATE_RULES[year];
+  const R = estimateRules(year);
   const J = R[jurisdiction];
   if (!J) throw new Error(`taxes: no ${jurisdiction} estimate rules for ${year}`);
   const paidAll = withholding + (estimatedDated ? estimatedDated.reduce((s, p) => s + (Number(p.amount) || 0), 0) : estimated);
@@ -80,7 +108,7 @@ export function underpaymentPenalty({ jurisdiction = "federal", tax, withholding
 // Next year's quarterly payments to be safe: 100% (110% over $150k AGI) of this year's
 // tax, less the withholding expected (this year's, unless given).
 export function nextYearEstimates({ tax, agi, withholding, filingStatus = "mfj", year = 2026 }) {
-  const R = ESTIMATE_RULES[year];
+  const R = estimateRules(year);
   const high = agi > (filingStatus === "mfs" ? R.highAgi.mfs : R.highAgi.other);
   const target = Math.max(0, tax) * (high ? 1.1 : 1);
   const need = Math.max(0, target - withholding);
@@ -135,7 +163,7 @@ export function payingDuringYear(one, { prior = null, filingStatus = "mfj", toda
   };
   // Self-employed (no withholding on that income): the next quarterly payment due, so
   // the screen can say what to send and when.
-  const R = ESTIMATE_RULES[year];
+  const R = estimateRules(year);
   const upcoming = (farmer ? [R?.due?.[3]].filter(Boolean) : R?.due || []).filter((d) => Date.parse(`${d}T23:59:59Z`) >= today.getTime());
   let installment = null;
   if (upcoming.length && (v(f, "seTax") > 0 || v(f, "businessIncome") > 0 || farmer)) {

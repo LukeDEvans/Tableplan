@@ -439,7 +439,9 @@ export function federalRules(P, YEAR) {
         return round2(total);
       },
     },
-    pensionTaxable: { compute: (g) => round2(sum(g("retirement").filter((r) => !r.ira), retirementTaxable)) },// 5b
+    // A Roth IRA's 1099-R usually doesn't tick the IRA/SEP/SIMPLE box: a code J item with
+    // Roth basis typed goes through rothEarly (line 4b) instead.
+    pensionTaxable: { compute: (g) => { const roth = g("rothEarly"); return round2(sum(g("retirement").filter((r) => !r.ira && !(/J/.test(String(r.code || "").toUpperCase()) && roth[(r.owner || "taxpayer") === "spouse" ? "spouse" : "taxpayer"])), retirementTaxable)); } },// 5b
     // Form 8606 part III: a Roth IRA distribution before 59½ (code J) comes out of your own
     // contributions first, then conversions (oldest first), then earnings. Only earnings are
     // taxable; the 10% applies to earnings and to conversions less than 5 years old.
@@ -455,7 +457,8 @@ export function federalRules(P, YEAR) {
           const fromContrib = Math.min(gross, clamp0(b.contributions));
           const fromConv = Math.min(gross - fromContrib, clamp0(b.conversions));
           const earnings = clamp0(gross - fromContrib - fromConv);
-          const recent = Math.min(fromConv, clamp0(b.recentConversions));
+          const older = clamp0(clamp0(b.conversions) - clamp0(b.recentConversions));
+          const recent = clamp0(fromConv - older);
           out[o] = { gross: round2(gross), taxable: round2(earnings), penaltyBase: round2(earnings + recent) };
         }
         return out;
@@ -981,7 +984,7 @@ export function federalRules(P, YEAR) {
         const out = {};
         for (const x of sales) {
           let v = x.ordinary;
-          if (net1231 < 0) v += Math.min(0, x.section1231);
+          if (net1231 < 0) v += x.section1231;          // §1231(a)(2): all of it ordinary
           else if (recaptured > 0 && pos > 0) v += recaptured * clamp0(x.section1231) / pos;
           out[x.activity] = round2((out[x.activity] || 0) + v);
         }
@@ -1068,10 +1071,11 @@ export function federalRules(P, YEAR) {
         // §199A(i) (OBBBA): at least $400 with $1,000+ of QBI from active businesses — the
         // wage limits don't reduce it; a specified service business above the range has no QBI.
         if (Math.min(q, counted) >= S.qbiMinimumFloor) d = Math.max(d, Math.min(S.qbiMinimum, ti));
-        // §199A(g) deduction a co-op passes through (1099-PATR box 6), within what's left of
-        // taxable income less net capital gain.
+        // §199A(g) deduction a co-op passes through (1099-PATR box 6): Form 8995-A line 38 —
+        // no more than taxable income before the deduction (line 33) less line 37 (not reduced
+        // by net capital gain; checked against the 2024 form, 2026-12-06).
         const passed = sum(g("farms"), (f) => clamp0(f.coopDeduction));
-        if (passed > 0) d += Math.min(passed, clamp0(ti - g("preferentialIncome") - d));
+        if (passed > 0) d += Math.min(passed, clamp0(ti - d));
         return round2(d);
       },
     },
@@ -1350,7 +1354,9 @@ export function federalRules(P, YEAR) {
       compute: (g) => {
         const a = g("amtItems") || {};
         const back = g("itemizing") ? g("saltDeduction") : g("deduction");
-        return round2(g("taxableIncome") + back + clamp0(a.iso) + clamp0(a.privateBonds) + (Number(a.other) || 0));
+        // §68's 2/37 cut doesn't apply for the minimum tax (§56(b)(1)(F)): the full itemized
+        // deductions count, so the cut (already in taxable income) comes off.
+        return round2(g("taxableIncome") + back - (g("itemizing") ? g("itemizedReduction") : 0) + clamp0(a.iso) + clamp0(a.privateBonds) + (Number(a.other) || 0));
       },
     },
     amtExemption: {
@@ -1496,6 +1502,9 @@ export function federalRules(P, YEAR) {
           section179: g("section179").carryOut,
           qbiLoss: g("qbiBusinesses").lossOut,
           section1231Losses: g("assetSales").lossesLeft,
+          // HSA money over the limit still in the account (Form 5329 part VII): next year's
+          // "over-the-limit money from earlier years", per person.
+          hsaExcess: (() => { const o = {}; g("hsa").forEach((h, i) => { const k = g("hsaForms")[i]?.excessKept || 0; if (k > 0) { const w = h.owner === "spouse" ? "spouse" : "taxpayer"; o[w] = round2((o[w] || 0) + k); } }); return o; })(),
           cropInsurance: round2(sum(g("scheduleFs"), (c) => c.cropDeferred)),
           conservation: round2(sum(g("scheduleFs"), (c) => c.conservationOver)),
           iraBasis,
@@ -1518,7 +1527,7 @@ export function federalRules(P, YEAR) {
         if (g("farmIncome") < 0) out.push("farmLoss");
         const ftcLimit = P.foreignTaxElection[fs(g("filingStatus"))] ?? P.foreignTaxElection.single;
         if (clamp0(g("foreignTaxPaid")) > ftcLimit && g("foreignIncome") == null) out.push("form1116");
-        if (g("retirement").some((r) => r.taxableNotDetermined && !/[GH]/.test(String(r.code || "").toUpperCase()))) out.push("retirementTaxableNotDetermined");
+        if (g("retirement").some((r) => r.taxableNotDetermined && !/[GH]/.test(String(r.code || "").toUpperCase()) && !(/J/.test(String(r.code || "").toUpperCase()) && g("rothEarly")[(r.owner || "taxpayer") === "spouse" ? "spouse" : "taxpayer"]))) out.push("retirementTaxableNotDetermined");
         if (g("retirement").some((r) => /[J]/.test(String(r.code || "").toUpperCase()) && !g("rothEarly")[(r.owner || "taxpayer") === "spouse" ? "spouse" : "taxpayer"])) out.push("rothEarlyDistribution");
         if (g("w2s").some((w) => (w.dependentCareBenefits || 0) > (g("filingStatus") === "mfs" ? P.dependentCare.benefitExclusion.mfs : P.dependentCare.benefitExclusion.other))) out.push("dependentCareBenefitsOverLimit");
         if (g("hsaForms").some((h) => h.employerExcess > 0)) out.push("hsaExcess");

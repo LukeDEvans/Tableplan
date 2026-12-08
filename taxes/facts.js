@@ -154,7 +154,11 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     estimatedDated: has(f.estimatedPayments) ? null : (financeTotals.fedEstimates || []).length ? financeTotals.fedEstimates : null,
     mnEstimatedDated: has(f.mn?.mnEstimatedPayments) ? null : (financeTotals.mnEstimates || []).length ? financeTotals.mnEstimates : null,
     socialSecurity: (f.socialSecurity || []).map((x) => ({ owner: x.owner || "taxpayer", benefits: num(x.benefits) || 0, withheld: num(x.withheld) || 0 })),
-    paidLeave: (f.paidLeave || []).map((x) => ({ owner: x.owner || "taxpayer", amount: num(x.amount) || 0, withheld: num(x.withheld) || 0, stateWithheld: num(x.stateWithheld) || 0, kind: x.kind === "medical" ? "medical" : "family", employeeShare: has(x.employeeShare) ? num(x.employeeShare) : 0.5 })),
+    paidLeave: (f.paidLeave || []).map((x) => ({ owner: x.owner || "taxpayer", amount: num(x.amount) || 0, withheld: num(x.withheld) || 0, stateWithheld: num(x.stateWithheld) || 0, kind: x.kind === "medical" ? "medical" : "family",
+      // Medical leave: the Paid Leave 1099-G reports only the part paid for by the employer's
+      // premium (DEED / MN Revenue guidance, Feb 2026), so a 1099-G amount is taxed as is.
+      // Typed as the total benefits: half is the employee's (a third taxable at a small employer).
+      employeeShare: has(x.employeeShare) ? num(x.employeeShare) : x.amountIs === "total" ? 0.5 : x.amountIs === "totalSmall" ? 2 / 3 : 0 })),
     unemploymentForms: (f.unemploymentForms || []).map((x) => ({ owner: x.owner || "taxpayer", amount: num(x.amount) || 0, withheld: num(x.withheld) || 0 })),
     // A state refund is taxable only to the extent last year's itemized state tax lowered
     // last year's federal tax; Liv takes the typed taxable amount.
@@ -207,6 +211,8 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
       ...(has(a.section179) ? { section179: num(a.section179) } : {}),
       ...(a.sold?.date && a.sold.on !== false ? { sold: { date: String(a.sold.date), price: num(a.sold.price) || 0, costs: num(a.sold.costs) || 0 } } : {}),
       owner: activityOwner(f, a.activity ?? "business:0"),
+      // The mid-quarter decision carried from the year it was placed (carryovers.js).
+      ...(typeof a.midQuarter === "boolean" ? { midQuarter: a.midQuarter } : {}),
     })),
     marketplace: f.marketplace && (num(f.marketplace.premiums) || 0) > 0 ? { premiums: num(f.marketplace.premiums) || 0, slcsp: num(f.marketplace.slcsp) || 0, advance: num(f.marketplace.advance) || 0 } : null,
     // IRA contributions for the year: typed per person, else the 5498s read.

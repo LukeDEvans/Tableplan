@@ -38,6 +38,7 @@ export function carryoversFrom(chosen) {
     cropInsurance: add("cropInsurance"), conservation: add("conservation"), qbiLoss: add("qbiLoss"), adoption: add("adoption"), mnAmtCredit: add("mnAmtCredit"),
     // On a separate return "taxpayer" is the person filing it.
     iraBasis: { ...(a.iraBasis?.taxpayer ? { taxpayer: a.iraBasis.taxpayer } : {}), ...(b.iraBasis?.taxpayer ? { spouse: b.iraBasis.taxpayer } : {}) },
+    hsaExcess: { ...(a.hsaExcess?.taxpayer ? { taxpayer: a.hsaExcess.taxpayer } : {}), ...(b.hsaExcess?.taxpayer ? { spouse: b.hsaExcess.taxpayer } : {}) },
     mnBonus: mergeBonus([...(a.mnBonus || []), ...(b.mnBonus || [])]),
     foreignTaxYears: mergeList([...(a.foreignTaxYears || []), ...(b.foreignTaxYears || [])], "amount"),
     adoptionYears: mergeList([...(a.adoptionYears || []), ...(b.adoptionYears || [])], "amount"),
@@ -62,11 +63,11 @@ function tidy(c) {
   return {
     capitalLoss: { shortTerm: r2(c.capitalLoss?.shortTerm), longTerm: r2(c.capitalLoss?.longTerm) },
     passive: r2(c.passive), charity: r2(c.charity), nol: r2(c.nol), amtCredit: r2(c.amtCredit), foreignTax: r2(c.foreignTax),
-    section179: r2(c.section179), qbiLoss: r2(c.qbiLoss), adoption: r2(c.adoption), cropInsurance: r2(c.cropInsurance), conservation: r2(c.conservation), mnAmtCredit: r2(c.mnAmtCredit), iraBasis: c.iraBasis || {}, foreignTaxYears: c.foreignTaxYears || [], adoptionYears: c.adoptionYears || [], mnBonus: c.mnBonus || [], section1231Losses: c.section1231Losses || [],
+    section179: r2(c.section179), qbiLoss: r2(c.qbiLoss), adoption: r2(c.adoption), cropInsurance: r2(c.cropInsurance), conservation: r2(c.conservation), mnAmtCredit: r2(c.mnAmtCredit), iraBasis: c.iraBasis || {}, hsaExcess: c.hsaExcess || {}, foreignTaxYears: c.foreignTaxYears || [], adoptionYears: c.adoptionYears || [], mnBonus: c.mnBonus || [], section1231Losses: c.section1231Losses || [],
   };
 }
 
-export const anyCarryover = (c) => Boolean(c) && (c.capitalLoss?.shortTerm > 0 || c.capitalLoss?.longTerm > 0 || c.passive > 0 || c.charity > 0 || c.nol > 0 || c.amtCredit > 0 || c.foreignTax > 0 || c.section179 > 0 || c.qbiLoss > 0 || c.adoption > 0 || c.cropInsurance > 0 || c.conservation > 0 || c.mnAmtCredit > 0 || Object.values(c.iraBasis || {}).some((v) => v > 0) || (c.mnBonus || []).some((b) => b.addition > 0) || (c.section1231Losses || []).some((b) => b.amount > 0));
+export const anyCarryover = (c) => Boolean(c) && (c.capitalLoss?.shortTerm > 0 || c.capitalLoss?.longTerm > 0 || c.passive > 0 || c.charity > 0 || c.nol > 0 || c.amtCredit > 0 || c.foreignTax > 0 || c.section179 > 0 || c.qbiLoss > 0 || c.adoption > 0 || c.cropInsurance > 0 || c.conservation > 0 || c.mnAmtCredit > 0 || Object.values(c.iraBasis || {}).some((v) => v > 0) || Object.values(c.hsaExcess || {}).some((v) => v > 0) || (c.mnBonus || []).some((b) => b.addition > 0) || (c.section1231Losses || []).some((b) => b.amount > 0));
 
 // Last year's row → what it carried out: the filed snapshot first (what was actually
 // filed), then the latest working figure, then what Liv read from an imported return.
@@ -102,6 +103,16 @@ export function carriedIn(facts = {}, lastFacts = null) {
     const cur = { ...(f.iraBasis[o] || {}) };
     if (n(cur.prior) == null) { cur.prior = r2(v); sources[`iraBasis.${o}.prior`] = "lastYear"; }
     f.iraBasis[o] = cur;
+  }
+  // HSA excess still in the account: onto that person's HSA card unless typed.
+  for (const o of ["taxpayer", "spouse"]) {
+    const v = last.hsaExcess?.[o];
+    if (!(Number(v) > 0)) continue;
+    const list = [...(f.hsa || facts.hsa || [])];
+    const i = list.findIndex((h) => (h.owner || "taxpayer") === o);
+    if (i < 0 || n(list[i].priorExcess) != null) continue;
+    list[i] = { ...list[i], priorExcess: r2(v) };
+    f.hsa = list; sources[`hsa.${i}.priorExcess`] = "lastYear";
   }
   if (!(facts.mnBonus || []).length && (last.mnBonus || []).length) { f.mnBonus = last.mnBonus; sources.mnBonus = "lastYear"; }
   if (!(facts.carryovers?.section1231Losses || []).length && (last.section1231Losses || []).length) { f.carryovers.section1231Losses = last.section1231Losses; sources["carryovers.section1231Losses"] = "lastYear"; }
@@ -160,6 +171,7 @@ export function carryoverLines(c, { year, money = (x) => `$${Math.round(x).toLoc
   if (c.conservation > 0) out.push(`Soil and water conservation over the 25% limit: ${money(c.conservation)}`);
   if (c.mnAmtCredit > 0) out.push(`Minnesota minimum tax credit (Schedule M1MTC): ${money(c.mnAmtCredit)}`);
   if (c.section179 > 0) out.push(`Equipment write-off over the income limit (§179): ${money(c.section179)}`);
+  for (const [o, v] of Object.entries(c.hsaExcess || {})) if (v > 0) out.push(`${o === "spouse" ? "Spouse's" : "Your"} HSA money over the limit, still in the account: ${money(v)} (6% a year until used or taken out)`);
   for (const [o, v] of Object.entries(c.iraBasis || {})) if (v > 0) out.push(`${o === "spouse" ? "Spouse's" : "Your"} after-tax IRA money (basis): ${money(v)}`);
   const l1231 = (c.section1231Losses || []).reduce((t, b) => t + (Number(b.amount) || 0), 0);
   if (l1231 > 0) out.push(`Business-property losses from the last 5 years (a later gain is ordinary up to this): ${money(l1231)}`);

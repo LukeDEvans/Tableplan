@@ -52,7 +52,8 @@ export const P = Object.freeze({
   gamblingLossRate: 1,
   excessBusinessLoss: { other: 313000, mfj: 626000 },
   mortgageInsurance: null,
-  amt: { ...P26.amt, exemption: { other: 88100, mfj: 137000, mfs: 68500 }, phaseStart: { other: 626350, mfj: 1252700, mfs: 626350 }, breakpoint: { other: 239100, mfs: 119550 } },
+  // The exemption phased out at 25¢ a dollar through 2025 (50¢ from 2026, OBBBA §70107).
+  amt: { ...P26.amt, phaseRate: 0.25, exemption: { other: 88100, mfj: 137000, mfs: 68500 }, phaseStart: { other: 626350, mfj: 1252700, mfs: 626350 }, breakpoint: { other: 239100, mfs: 119550 } },
   socialSecurityWageBase: 176100,
   farm: { ...P26.farm, optional: { grossMax: 10860, netUnder: 7840, max: 7240 } },
   householdEmployee: { ...P26.householdEmployee, threshold: 2800 },

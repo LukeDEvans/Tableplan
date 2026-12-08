@@ -183,6 +183,23 @@ async function run(browser, { width, height, dark }) {
   await page.click('[data-tax-remove="farms.0"]'); await page.waitForTimeout(60);
   await page.click('[data-tax-remove="assets.0"]'); await page.waitForTimeout(60);
   await page.click('[data-tax-remove="businesses.0"]'); await page.waitForTimeout(60);
+  // Liv beside FreeTaxUSA: type a different AGI, the line is marked and the error check says so.
+  check(Boolean(await page.$(".tax-ftu-sum")), "the FreeTaxUSA check is shown");
+  await page.evaluate(() => { const d = [...document.querySelectorAll(".tax-ftu-form")].find((x) => /Form 1040/.test(x.querySelector("summary")?.textContent || "")); if (d) d.open = true; });
+  const agiIn = await page.$('[data-tax-path="freeTaxUsa.k1040_11"]');
+  check(Boolean(agiIn), "Form 1040 line 11 can be typed in");
+  if (agiIn) {
+    await agiIn.fill("1"); await page.waitForTimeout(400);
+    check(/differ from FreeTaxUSA/.test(await page.textContent(".tax-ftu-sum")), "a different AGI is counted as a difference");
+    check(/Liv \+/.test(await page.textContent('[data-ftu-st="k1040_11"]')), "the line shows how far apart they are");
+    check(/Liv and FreeTaxUSA differ/.test(await page.textContent(".tax-diag")), "the error check says to find out why");
+    const liv = (await page.textContent('[data-ftu-liv="k1040_11"]')).replace(/[^0-9]/g, "");
+    await agiIn.fill(liv); await page.waitForTimeout(400);
+    check(/match/.test(await page.textContent(".tax-ftu-sum")), "typing Liv's own amount matches");
+    await agiIn.fill("1"); await page.waitForTimeout(300);
+    await (await page.$(".tax-ftu-sum")).scrollIntoViewIfNeeded(); await shot(page, "freetaxusa", tag);
+    await agiIn.fill(""); await page.waitForTimeout(200);
+  }
   const noSide2 = await page.evaluate(() => { const d = document.querySelector(".taxes-dialog"); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1; });
   check(noSide2, "no sideways scroll with the new sections");
 

@@ -162,7 +162,9 @@ export function minnesotaRules(P, YEAR) {
     const [, decimal, percentage, cap] = band(P.homestead, hi);
     const over = propertyTax - hi * decimal;
     if (over <= 0) return 0;
-    return dollars(Math.min(over * percentage, cap));
+    const base = Math.min(over * percentage, cap);
+    // 2025 only: the 2026 Legislature added 14.88% to the refund (M1PR line 17a).
+    return dollars(base + (P.homesteadBoost ? dollars(base) * P.homesteadBoost : 0));
   }
 
   // Schedule M1PR-SR: this year's and last year's net property tax on the homestead.
@@ -437,7 +439,8 @@ export function minnesotaRules(P, YEAR) {
         return dollars(total);
       },
     },
-    nonrefundableCredits: { compute: (g) => Math.min(g("tax"), dollars((g("marriageCredit") + g("credit529") + g("studentLoanCredit")) * g("residencyRatio"))) },
+    // The student loan credit is for full- and part-year residents only (M1SLC).
+    nonrefundableCredits: { compute: (g) => Math.min(g("tax"), dollars((g("marriageCredit") + g("credit529") + (g("residency")?.notResident ? 0 : g("studentLoanCredit"))) * g("residencyRatio"))) },
     // Schedule M1CWFC (refundable): the child credit and the working family credit,
     // phased out together by 12% of the greater of AGI or earned income over $38,770
     // (joint) / $32,680.
@@ -515,7 +518,13 @@ export function minnesotaRules(P, YEAR) {
         const f = g("fromFederal");
         const r = g("itemizedRaw");
         const allowed = g("mnItemizing") ? r.medical + r.charity : 0;
-        return round2(g("agi") + clamp0(f.amtAdjustments) + g("bonusAddition") + g("homeBuyerAddition") - allowed - clamp0(f.taxableStateRefund) - g("subtractions"));
+        // M1MT (2026): additions are only M1M lines 7–9 and M1MB's (the bonus add-back) — not
+        // the M1HOME addition; subtractions (lines 15–18) are the state refund, the bonus
+        // subtraction, U.S. bond interest, and M1M lines 13–14 (charitable, Social Security) —
+        // not the 529, K-12 or homebuyer-account subtractions.
+        const charity = g("mnItemizing") ? 0 : g("charitySubtraction");
+        const subs = g("bonusSubtraction") + clamp0(g("usBondInterest")) + g("socialSecuritySubtraction") + charity;
+        return round2(g("agi") + clamp0(f.amtAdjustments) + g("bonusAddition") - allowed - clamp0(f.taxableStateRefund) - subs);
       },
     },
     mnAmt: {                                                                                  // M1 line 11
