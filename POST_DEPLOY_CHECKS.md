@@ -15,6 +15,32 @@ git (this file before 2026-11-17).
   Face ID, native players, the camera). Kept short and batched: one pass per TestFlight build.
 
 
+## Deploy 2026-12-08 (all of UNDEPLOYED.md as of #474)
+
+Shipped: hold an email's article link → Add to Listen; email article links open in Liv (and the iPhone fix); Economist narration; Liv's weather (street-address Home town, "Tonight: low"); Liv sees shared dinners; misheard names and meal changes by voice; share sheet works out what was shared; Liv saves recipes to the review queue; Apple Music retries; Shazam tile; the app renamed to Liv with Overview gone; the Liv button's speech bubble; Taxes: confirmed rules, the FreeTaxUSA check and the third review. Service worker cache `liv-v63`.
+
+**Claude, server**
+- [x] Liv's weather with a street address as the Home town — verified 2026-12-07 (`get_weather` answers for Minneapolis).
+- [ ] Liv's weather "Tonight": call `get_weather` through the Liv connector in the evening; the forecast reads "Tonight: low …", not the low twice.
+- [ ] Shared dinners: `get_meal_plan` for a day with a Combined Dinner shows that dinner.
+- [ ] Misheard names: `get_recipe` "china masalo" opens Chana masala; `set_meal` on a test date shows on the Meal Plan, then `undo_change`.
+- [ ] Save recipe: `save_recipe` a test recipe, check `recipereview_<Luke>` holds it, then `undo_change`.
+
+**Claude, laptop** (Luke's Chrome)
+- [ ] The web app's tab title and web-app name read "Liv"; the landing list has no Overview and Personal starts at Calendar.
+- [ ] Taxes 2026 › Check against FreeTaxUSA opens and a typed line gets its mark.
+- [ ] Right-click an article link in an email on the web: Add to Listen / Open in Liv.
+
+**Luke, iPhone** (next TestFlight build — one pass)
+- [ ] Mail: open a Star Tribune or Economist newsletter. Tap a headline (opens in Liv with + Listen), hold one (card with Add to Listen), try the "N articles" list.
+- [ ] Listen: play an Economist article — the Economist's narrator means the audio was found; Liv's voice means tell Claude.
+- [ ] Hold the Liv button and say "put chana masala on for dinner Wednesday"; the button shows the bubble with the sparkle pulsing.
+- [ ] Share sheet: a receipt email from Mail and an order page from Safari → Send to Finance; a recipe page → Save recipe, then the Recipe Box bell shows it; a party invite → check what Liv proposes.
+- [ ] Home-screen label reads "Liv"; the tools grid's Shazam tile sits well beside the others.
+- [ ] Apple Music: play as usual over a few days; if "Couldn't play this Apple Music track" still shows, note when and what was playing.
+- [ ] Taxes 2026 › Check against FreeTaxUSA: type one line.
+
+
 ## Deploy 2026-12-06 (all of UNDEPLOYED.md as of #455)
 
 - [ ] **Liv step 11: evals** · PR (claude/liv-step11-evals) · client via TestFlight; `liv-assistant` (eval runner) and `push` (words) redeploy on merge — no Netlify deploy. Migration `2026-12-06g-assistant-evals` applied (verified: `assistant_eval_runs` service-only; `liv_evals_fire` service-only; crons `liv-evals-step` every 2 min only while a run is going, `liv-evals-check` Mondays 9:13 AM Chicago). 113 eval items (99 requests, 10 safety checks, 4 workflows) against a made-up household; runs when a newer model version appears or on demand; a version that scores at least as well with no safety failures becomes the pin automatically, with a card and push to Luke and Undo in Settings. Cost inside the $15 (Luke, 2026-12-06), about $0.50–2 a run. Also fixes Model versions' Undo (it sent a column that doesn't exist) and the score display. Claude after merge: Luke taps Run evals on Haiku (cheapest) — watch the run step through (`assistant_eval_runs`), check its score and cost, and read the failures to tune cases. Luke (iPhone): Settings › Assistant › Model versions › Run evals (Haiku) once; the card arrives in about 30 minutes.
