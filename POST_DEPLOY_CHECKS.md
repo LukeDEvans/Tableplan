@@ -17,14 +17,14 @@ git (this file before 2026-11-17).
 
 ## Deploy 2026-12-08 (all of UNDEPLOYED.md as of #477)
 
-Shipped: hold an email's article link → Add to Listen; email article links open in Liv (and the iPhone fix); Economist narration; Liv's weather (street-address Home town, "Tonight: low"); Liv sees shared dinners; misheard names and meal changes by voice; share sheet works out what was shared; Liv saves recipes to the review queue; Apple Music retries; Shazam tile; the app renamed to Liv with Overview gone; the Liv button's speech bubble; Taxes: confirmed rules, the FreeTaxUSA check and the third review; Meal Plan's bell opens in Bottom-up; Cooking Now rows are compact. Service worker cache `liv-v63`.
+Shipped: hold an email's article link → Add to Listen; email article links open in Liv (and the iPhone fix); Economist narration; Liv's weather (street-address Home town, "Tonight: low"); Liv sees shared dinners; misheard names and meal changes by voice; share sheet works out what was shared; Liv saves recipes to the review queue; Apple Music retries; Shazam tile; the app renamed to Liv with Overview gone; the Liv button's speech bubble; Taxes: confirmed rules, the FreeTaxUSA check and the third review; Meal Plan's bell opens in Bottom-up; Cooking Now rows are compact. Service worker cache `liv-v63` — live on the site 2026-12-08 (merge 5e8df47).
 
 **Claude, server**
 - [x] Liv's weather with a street address as the Home town — verified 2026-12-07 (`get_weather` answers for Minneapolis).
 - [ ] Liv's weather "Tonight": call `get_weather` through the Liv connector in the evening; the forecast reads "Tonight: low …", not the low twice.
-- [ ] Shared dinners: `get_meal_plan` for a day with a Combined Dinner shows that dinner.
-- [ ] Misheard names: `get_recipe` "china masalo" opens Chana masala; `set_meal` on a test date shows on the Meal Plan, then `undo_change`.
-- [ ] Save recipe: `save_recipe` a test recipe, check `recipereview_<Luke>` holds it, then `undo_change`.
+- [x] Shared dinners — verified 2026-12-08: `get_meal_plan` shows the shared dinners (Mon: Chana Masala + Naan; Tue: Tacos).
+- [x] Misheard names — verified 2026-12-08: `get_recipe` "china masalo" opened Chana Masala; `set_meal` "china masalo" asked "Did you mean …" instead of guessing; `set_meal` Chana Masala on 2027-03-03 showed for everyone, and Undo put it back.
+- [x] Save recipe — verified 2026-12-08: a test recipe landed in Luke's `recipereview_` row and Undo took it out.
 
 **Claude, laptop** (Luke's Chrome)
 - [ ] The web app's tab title and web-app name read "Liv"; the landing list has no Overview and Personal starts at Calendar.
