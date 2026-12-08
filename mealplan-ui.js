@@ -13,7 +13,7 @@
 // the restore machinery, and the eat shell (activateEatShell). The legacy week.manualGroceries
 // field is untouched (Decision #2b).
 import * as LiveMealPlanServings from './meal-plan-servings.js';
-import { eventDaySpan, eventRunsPastMidnight, mealColumnIndexForTime, mealtimeForLabel, minutesSinceMidnight, spanCoversMealtime } from './meal-plan-time.js';
+import { eventDaySpan, eventRunsPastMidnight, mealColumnIndexForTime, mealsForEventSpans, mealtimeForLabel, minutesSinceMidnight, spanCoversMealtime } from './meal-plan-time.js';
 import { hasMealAheadTask, restoreWeekPlan, snapshotWeekPlan } from './meal-plan-state.js';
 import { icon as ldeIcon } from './live-icons.js';
 import { attachSwipeGesture } from './swipe-deck.js';
@@ -116,7 +116,7 @@ export function groceryMealSlotId(item, servings = 1) {
 export function createMealplanModule(deps) {
   const groceryPace = deps.groceryPace || (() => null);
   const {
-    state, elements, meals, prepDays, PLAN_COLORS, mealColumnConfigs, combinedMealSections, autoRuleMealKeys, getActiveAppArea, getAuthSession, getCurrentWeek, getMealPlanCalendarEvents, getMealPlanMemberLabel, getDraggedDoTask, getDraggedPlayTask, getActivePlannerDayId, setActivePlannerDayId, getLastMealDragPoint, setLastMealDragPoint, getRestaurantSearchPending, setRestaurantSearchPending, getRestaurantSearchSuggestions, setRestaurantSearchSuggestions, setSuppressNextWeekLabelClick, getPendingMealRecipeSelection, setPendingMealRecipeSelection, getPendingMealIngredientSelection, setPendingMealIngredientSelection, getPendingAutoRuleRecipeSelection, setPendingAutoRuleRecipeSelection, getPendingAutoRuleIngredientSelection, setPendingAutoRuleIngredientSelection, getMealPlanNotifOpen, setMealPlanNotifOpen, getMealPlanRecipes, setMealPlanRecipes, setRestaurantInfoPopoverContext, acquireGroceryStoreSearchLocation, activeDayEventsTemplate, activeRecipes, addDays, bindConfigListDrag, calendarTabStyle, callGmailApi, clearDoTaskDragState, clearPlayTaskDragState, closeFloatingMenus, closeFolderMenu, closeSettingsMenu, closeWeekJumpMenu, combinedMealSectionsForWeek, combinedRecipeTime, compactDayLabel, compactMealSlotEntries, compactSlotEntries, dateKeyFromDate, defaultCollapsedSections, deleteDraggedDoTask, deleteDraggedPlayTask, displayMealName, doBacklogTasks, escapeHtml, focusGroceryLibraryInput, folderName, getAppName, getGroceryStoreSearchLocation, groceryPlacesApiUrl, groceryPlacesRequestOptions, grocerySuggestionItems, importViaGateway, isDescendantFolder, isPlannedRecipeEntry, makeSortable, mealEntryValue, mealKeysForDay, mealSlotsForWeek, minutesOfDay, normalizeAutoGenerateRule, normalizeAutoGenerateRules, normalizeCookLog, normalizeDoTasks, normalizeIngredients, normalizeInstructionSteps, normalizeNutritionFacts, normalizePlannedRecipeEntry, normalizeRecipeTagSelection, normalizeRecipeUrlInput, normalizedFolders, openDailyDozenPage, openGroceriesPage, openPlanEventDialog, openRecipeBoxPage, openRecipeView, persist, planEventOccursOn, plannedEntryAtLocation, plannerDayIdForDate, recipeDefaultServings, recipeForSlot, recipeIdForSlot, recipeTags, recomputeMealPlanLayout, render, renderCollapsedSections, renderDoPlanner, renderFolders, renderGroceries, renderGroceryLibrary, renderPlayPlanner, renderTasksPage, scaledIngredientToText, setCombinedMealSection, setPageNotifCount, setPageTitle, showMailToast, slotEntries, storeDirectionsUrl, syncedCalendarEventsForDate, updateTabIndicator, weekKey, weekState, queueRecipeForReview, recipeReviewCount, getHomeLocation,
+    state, elements, meals, prepDays, PLAN_COLORS, mealColumnConfigs, combinedMealSections, autoRuleMealKeys, getActiveAppArea, getAuthSession, getCurrentWeek, getMealPlanCalendarEvents, getMealPlanMemberLabel, getDraggedDoTask, getDraggedPlayTask, getActivePlannerDayId, setActivePlannerDayId, getLastMealDragPoint, setLastMealDragPoint, getRestaurantSearchPending, setRestaurantSearchPending, getRestaurantSearchSuggestions, setRestaurantSearchSuggestions, setSuppressNextWeekLabelClick, getPendingMealRecipeSelection, setPendingMealRecipeSelection, getPendingMealIngredientSelection, setPendingMealIngredientSelection, getPendingAutoRuleRecipeSelection, setPendingAutoRuleRecipeSelection, getPendingAutoRuleIngredientSelection, setPendingAutoRuleIngredientSelection, getMealPlanNotifOpen, setMealPlanNotifOpen, getMealPlanRecipes, setMealPlanRecipes, setRestaurantInfoPopoverContext, acquireGroceryStoreSearchLocation, activeRecipes, addDays, bindConfigListDrag, calendarTabStyle, callGmailApi, clearDoTaskDragState, clearPlayTaskDragState, closeFloatingMenus, closeFolderMenu, closeSettingsMenu, closeWeekJumpMenu, combinedMealSectionsForWeek, combinedRecipeTime, compactDayLabel, compactMealSlotEntries, compactSlotEntries, dateKeyFromDate, defaultCollapsedSections, deleteDraggedDoTask, deleteDraggedPlayTask, displayMealName, doBacklogTasks, escapeHtml, focusGroceryLibraryInput, folderName, getAppName, getGroceryStoreSearchLocation, groceryPlacesApiUrl, groceryPlacesRequestOptions, grocerySuggestionItems, importViaGateway, isDescendantFolder, isPlannedRecipeEntry, makeSortable, mealEntryValue, mealKeysForDay, mealSlotsForWeek, minutesOfDay, normalizeAutoGenerateRule, normalizeAutoGenerateRules, normalizeCookLog, normalizeDoTasks, normalizeIngredients, normalizeInstructionSteps, normalizeNutritionFacts, normalizePlannedRecipeEntry, normalizeRecipeTagSelection, normalizeRecipeUrlInput, normalizedFolders, openDailyDozenPage, openGroceriesPage, openPlanEventDialog, openRecipeBoxPage, openRecipeView, persist, planEventOccursOn, plannedEntryAtLocation, plannerDayIdForDate, recipeDefaultServings, recipeForSlot, recipeIdForSlot, recipeTags, recomputeMealPlanLayout, render, renderCollapsedSections, renderDoPlanner, renderFolders, renderGroceries, renderGroceryLibrary, renderPlayPlanner, renderTasksPage, scaledIngredientToText, setCombinedMealSection, setPageNotifCount, setPageTitle, showMailToast, slotEntries, storeDirectionsUrl, updateTabIndicator, weekKey, weekState, queueRecipeForReview, recipeReviewCount, getHomeLocation,
   } = deps;
   _appState = state;
 
@@ -1314,7 +1314,9 @@ function renderPlanner() {
       ${prepDays.map((day) => {
         const date = addDays(getCurrentWeek(), day.offset);
         const isActive = day.id === activeDay.id;
-        const calendarEventsForDay = syncedCalendarEventsForDate(date);
+        // The tab takes the colours of the events shared to the meal plan that day
+        // (the same events the Events & Notes cards show).
+        const calendarEventsForDay = mealPlanEventsForDate(dateKeyFromDate(date));
         const eventClass = calendarEventsForDay.length ? "has-synced-calendar" : "";
         const eventStyle = calendarEventsForDay.length ? ` style="${escapeHtml(calendarTabStyle(calendarEventsForDay))}"` : "";
         const tabLabel = `${day.name} ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
@@ -1340,7 +1342,6 @@ function renderPlanner() {
       return `<div class="meal-budget-note" role="note">Groceries: $${Math.round(pace.spent)} of $${Math.round(pace.budget)} this month${pace.left < 0 ? " (over budget)" : " — ahead of pace"}. Budget-friendly recipes come first when you add a meal.</div>`;
     })()}
     <section class="day-column planner-day-panel" role="tabpanel" id="panel-${activeDay.id}" aria-labelledby="tab-${activeDay.id}">
-      ${activeDayEventsTemplate(activeDay)}
       <div class="day-slots-carousel" style="--meal-column-count: ${mealPlanColumnCount};" aria-label="${escapeHtml(activeDay.name)} meals">
         ${mealPlanColumns.map(({ html, label }) => `
           <div class="meal-plan-column" data-meal-column="${escapeHtml(label)}">
@@ -1708,22 +1709,36 @@ function mealEventTimeLabel(event, span) {
   return end && end !== start ? `${start}–${end}` : start;
 }
 
-// Events shared with the meal plan that land on this meal: the event has to take
-// up the meal's mealtime (see meal-plan-time.js), so an 8–4 workday shows on
-// Lunch only and an evening or overnight shift shows on Dinner.
+// Events shared with the meal plan that land on this meal. The Events & Notes
+// card is the only place calendar events show on the meal plan (Luke,
+// 2026-12-08), so every shared event lands in one: on the meals whose mealtime
+// it takes up (see meal-plan-time.js — an 8–4 workday shows on Lunch only, an
+// evening or overnight shift on Dinner), else on the one meal whose part of the
+// day it starts in (mealsForEventSpans).
 function mealContextEvents(dateKey, meal) {
-  const mealtime = mealtimeForLabel(mealColumnConfigs.map((column) => column.label), meal);
+  const labels = mealColumnConfigs.map((column) => column.label);
+  const mealtime = mealtimeForLabel(labels, meal);
   if (!mealtime) return [];
   // getMealPlanCalendarEvents (app.js) gathers them: events ticked "Meal Plan" and
   // calendars switched to "Show on Meal Plan", from both of this device's Calendar
   // views and from what other household members shared.
   return (getMealPlanCalendarEvents() || [])
     .map((event) => {
-      const span = mealEventSpansOn(event, dateKey).find((candidate) => spanCoversMealtime(candidate, mealtime));
+      const spans = mealEventSpansOn(event, dateKey);
+      if (!mealsForEventSpans(labels, spans).includes(meal)) return null;
+      const span = spans.find((candidate) => spanCoversMealtime(candidate, mealtime)) || spans.find((candidate) => !candidate.allDay) || spans[0];
       return span ? { event, span } : null;
     })
     .filter(Boolean)
     .sort((a, b) => (a.span.allDay ? -1 : a.span.start) - (b.span.allDay ? -1 : b.span.start));
+}
+
+// Every event shared to the meal plan that touches `dateKey`, shaped for the day
+// tab's colour stripe (calendarTabStyle reads calendarColor).
+function mealPlanEventsForDate(dateKey) {
+  return (getMealPlanCalendarEvents() || [])
+    .filter((event) => mealEventSpansOn(event, dateKey).length)
+    .map((event) => ({ ...event, calendarColor: event.color || PLAN_COLORS[0] }));
 }
 
 function autosizeMealNote(textarea) {

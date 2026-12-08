@@ -88,6 +88,12 @@ complete). Make focused changes to Meal-plan only.
 - A calendar event shows **only on the meals its time of day covers** (an 8a–4p
   shift shows on lunch; breakfast and dinner are assumed at home). All-day events
   show on every meal. The logic is `meal-plan-time.js`; don't re-derive it in the UI.
+- **Every event shared to the meal plan goes into an Events & Notes card** (Luke,
+  2026-12-08), and that card is the only place calendar events show on the meal plan
+  (the old strip of every linked Google calendar's events above the meals is gone; the
+  day tabs take their colours from the shared events). An event that takes up no
+  mealtime (a 2–4pm appointment) lands on the one meal whose part of the day it starts
+  in — `mealsForEventSpans` in `meal-plan-time.js`.
 - Events & notes cards are **always open** (Luke, 2026-10-23): no open/close toggle. Where
   the chevron was, a same-size **"+"** offers **Event** (the event editor for that day,
   timed across the meal's mealtime and ticked "Meal Plan", so it lands on that meal) or

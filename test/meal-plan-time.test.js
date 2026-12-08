@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   eventDaySpan, eventRunsPastMidnight, isFridayBeforeLastMeal, mealColumnIndexForTime,
-  mealTimeWindowForLabel, mealtimeForLabel, spanCoversMealtime
+  mealTimeWindowForLabel, mealtimeForLabel, mealsForEventSpans, spanCoversMealtime
 } from "../meal-plan-time.js";
 
 const at = (h, m = 0) => h * 60 + m;
@@ -175,5 +175,28 @@ describe("which meals an event lands on", () => {
 
   it("takes up none of the next day when the event ends at midnight", () => {
     expect(eventDaySpan(timed("19:00", "00:00"), "end")).toBeNull();
+  });
+});
+
+describe("mealsForEventSpans — every shared event lands in a card", () => {
+  const labels = ["Breakfast", "Lunch", "Dinner"];
+  const spans = (startTime, endTime, part = "single") => [eventDaySpan({ startTime, endTime }, part)];
+  it("keeps the mealtime rule when the event takes up a mealtime", () => {
+    expect(mealsForEventSpans(labels, spans("08:00", "16:00"))).toEqual(["Lunch"]);
+    expect(mealsForEventSpans(labels, spans("19:30", "21:00"))).toEqual(["Dinner"]);
+    expect(mealsForEventSpans(labels, [{ allDay: true }])).toEqual(labels);
+  });
+  it("puts an event that takes up no mealtime on the meal whose part of the day it starts in", () => {
+    expect(mealsForEventSpans(labels, spans("14:00", "16:00"))).toEqual(["Lunch"]);
+    expect(mealsForEventSpans(labels, spans("09:30", "10:30"))).toEqual(["Breakfast"]);
+    expect(mealsForEventSpans(labels, spans("15:30", "16:30"))).toEqual(["Dinner"]);
+    expect(mealsForEventSpans(labels, spans("22:00", "23:00"))).toEqual(["Dinner"]);
+  });
+  it("places last night's remainder by the time it ends", () => {
+    expect(mealsForEventSpans(labels, spans("23:00", "02:00", "end"))).toEqual(["Breakfast"]);
+  });
+  it("returns nothing with no spans or no columns", () => {
+    expect(mealsForEventSpans(labels, [])).toEqual([]);
+    expect(mealsForEventSpans([], spans("14:00", "16:00"))).toEqual([]);
   });
 });

@@ -2450,7 +2450,7 @@ const _mealplan = createMealplanModule({
   getMealPlanNotifOpen: () => mealPlanNotifOpen, setMealPlanNotifOpen: (v) => { mealPlanNotifOpen = v; },
   getMealPlanRecipes: () => mealPlanRecipes, setMealPlanRecipes: (v) => { mealPlanRecipes = v; },
   setRestaurantInfoPopoverContext: (v) => { restaurantInfoPopoverContext = v; },
-  acquireGroceryStoreSearchLocation, activeDayEventsTemplate, activeRecipes, addDays, bindConfigListDrag,
+  acquireGroceryStoreSearchLocation, activeRecipes, addDays, bindConfigListDrag,
   calendarTabStyle, callGmailApi, clearDoTaskDragState, clearPlayTaskDragState,
   closeFloatingMenus, closeFolderMenu, closeSettingsMenu, closeWeekJumpMenu, combinedMealSectionsForWeek, combinedRecipeTime,
   compactDayLabel, compactMealSlotEntries, compactSlotEntries, dateKeyFromDate, defaultCollapsedSections,
@@ -2465,7 +2465,7 @@ const _mealplan = createMealplanModule({
   plannerDayIdForDate, recipeDefaultServings, recipeForSlot, recipeIdForSlot, recipeTags,
   recomputeMealPlanLayout, render, renderCollapsedSections, renderDoPlanner, renderFolders, renderGroceries,
   renderGroceryLibrary, renderPlayPlanner, renderTasksPage, scaledIngredientToText, setCombinedMealSection,
-  setPageNotifCount, setPageTitle, showMailToast, slotEntries, storeDirectionsUrl, syncedCalendarEventsForDate,
+  setPageNotifCount, setPageTitle, showMailToast, slotEntries, storeDirectionsUrl,
   updateTabIndicator, weekKey, weekState,
   queueRecipeForReview: (...a) => queueRecipeForReview(...a), recipeReviewCount: (...a) => recipeReviewCount(...a),
 });
@@ -24641,22 +24641,6 @@ function minutesOfDay(hhmm) {
 
 
 
-
-function activeDayEventsTemplate(day) {
-  const date = addDays(currentWeek, day.offset);
-  const events = syncedCalendarEventsForDate(date);
-  if (!events.length) return "";
-  return `
-    <div class="day-event-list" aria-label="Events for ${escapeHtml(day.name)}">
-      ${events.map((event) => `
-        <span class="day-event-pill">
-          <span class="calendar-event-dot" style="background: ${escapeHtml(event.calendarColor || normalizeCalendarColor(""))};"></span>
-          <strong>${escapeHtml(event.summary)}</strong>
-        </span>
-      `).join("")}
-    </div>
-  `;
-}
 
 function calendarTabStyle(events) {
   const colors = uniqueCalendarColors(events);
