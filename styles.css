@@ -1644,8 +1644,9 @@ h3 {
 }
 
 /* The Liv button, where Settings was (Luke, 2026-12-03): tap = Chat with Liv,
-   press and hold = talk. Liv's portrait in the theme's colours; her speech marks
-   pulse while she listens. */
+   press and hold = talk. A speech bubble with a sparkle (Luke, 2026-12-07 — the
+   face drawing is mothballed in mothballed/); the sparkle pulses while she
+   listens. */
 .liv-btn {
   overflow: hidden;
   touch-action: none;
@@ -1654,30 +1655,28 @@ h3 {
   user-select: none;
 }
 .brand-mark.liv-btn svg.liv-mark {
-  width: 100%;
-  height: 100%;
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
 }
-.liv-mark .liv-face { fill: currentColor; }
 .liv-mark .liv-spark {
-  fill: var(--liv-spark, #f3c145);
-  /* A rim in the theme's darker accent keeps the gold marks visible on the
-     themes whose accent is itself gold. */
-  stroke: var(--accent-dark);
-  stroke-width: 22;
-  paint-order: stroke;
+  stroke-width: 1.7;
   transform-box: fill-box;
-  transform-origin: left center;
-  transition: opacity 0.18s ease;
+  transform-origin: center;
+  transition: opacity 0.18s ease, fill 0.18s ease;
 }
 .liv-btn.is-talking { background: var(--accent-dark); }
-.liv-btn.is-talking .liv-spark { animation: liv-speak 0.8s ease-in-out infinite; }
-.liv-btn.is-talking .liv-spark:nth-of-type(3) { animation-delay: -0.2s; }
-.liv-btn.is-talking .liv-spark:nth-of-type(4) { animation-delay: -0.4s; }
+.liv-btn.is-talking .liv-spark { fill: currentColor; animation: liv-speak 0.8s ease-in-out infinite; }
 .liv-btn.is-cancelling { background: var(--muted); }
 .liv-btn.is-cancelling .liv-spark { animation: none; opacity: 0.35; }
 @keyframes liv-speak {
-  0%, 100% { transform: scale(0.55); opacity: 0.55; }
-  50% { transform: scale(1.25); opacity: 1; }
+  0%, 100% { transform: scale(0.8) rotate(0deg); opacity: 0.6; }
+  50% { transform: scale(1.2) rotate(45deg); opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .liv-btn.is-talking .liv-spark { animation: none; }
