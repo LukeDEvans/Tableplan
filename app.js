@@ -19706,12 +19706,38 @@ function handleLivBrowserAction(data) {
     openImportDialog(act.url, true);
   }
 }
+// The Safe's logins for a page, from Personal and the household (the Document page's
+// Safe, opened for this alone).
+async function livBrowserLoginsFor(url) {
+  if (!authSession?.user?.id || !/^https?:\/\//i.test(url)) return [];
+  if (!documentsUi) {
+    if (!groupMembers.length) await loadGroupMembers();
+    const root = document.getElementById("documentsRoot");
+    documentsUiLoading ||= import("./documents/page.js").then((m) => m.mountDocumentPage(root, documentsDeps()));
+    documentsUi = await documentsUiLoading;
+  }
+  const scopes = [currentViewList().includes("personal") ? `u-${authSession.user.id}` : null, userGroup?.id || null];
+  return documentsUi.loginsFor(url, scopes);
+}
 function bindLivBrowser() {
   const browser = nativeBrowser();
   if (!browser) return;
   try {
     browser.addListener("browserLink", (d) => { if (d?.url) openLivBrowserPage(String(d.url)); });
     browser.addListener("browserAction", handleLivBrowserAction);
+    // "Fill password from Safe" in the browser's ⋯ menu (BROWSER_DESIGN §7): the Safe
+    // opens (Face ID), its logins for the page's site go back to the browser, which
+    // fills them only if the same page is still showing.
+    browser.addListener("browserFillRequest", async (d) => {
+      const requestId = String(d?.requestId || "");
+      try {
+        const logins = await livBrowserLoginsFor(String(d?.url || ""));
+        await browser.fillLogins({ requestId, logins });
+      } catch (e) {
+        const cancelled = e?.code === "CANCELLED" || /cancel/i.test(e?.message || "");
+        await browser.fillLogins({ requestId, logins: [], error: cancelled ? "cancelled" : (e?.message || "The Safe couldn't open.") }).catch(() => {});
+      }
+    });
     document.getElementById("articleOpenInBrowserBtn")?.addEventListener("click", (e) => {
       const url = e.currentTarget?.dataset?.url;
       if (url) openLivBrowserPage(url);

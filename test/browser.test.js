@@ -9,7 +9,8 @@ import {
 } from "../browser.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const swift = readFileSync(join(root, "ios/App/App/LivBrowserPlugin.swift"), "utf8");
+const SWIFT_FILES = ["LivBrowserPlugin.swift", "LivBrowserViewController.swift", "LivBrowserLibrary.swift", "LivBrowserScripts.swift"];
+const swift = SWIFT_FILES.map((f) => readFileSync(join(root, "ios/App/App", f), "utf8")).join("\n");
 
 describe("address bar", () => {
   it("opens web addresses and searches everything else", () => {
@@ -85,6 +86,16 @@ describe("accounts and the Liv button", () => {
   });
 });
 
+describe("Liv's own scripts in pages", () => {
+  it("run in Liv's own content worlds, and fill passwords as arguments", () => {
+    expect(swift).toContain('WKContentWorld.world(name: "LivReader")');
+    expect(swift).toContain('WKContentWorld.world(name: "LivFill")');
+    expect(swift).toMatch(/callAsyncJavaScript\(LivBrowserScripts\.fill, arguments: \["u": username, "p": password\]/);
+    // Nothing is ever pasted into a script's text.
+    expect(swift).not.toMatch(/evaluateJavaScript\("[^"]*\\\(/);
+  });
+});
+
 describe("isolation rules in the Swift browser (BROWSER_DESIGN §4)", () => {
   it("never gives pages a way into Liv's code", () => {
     expect(swift).not.toMatch(/WKScriptMessageHandler|\.add\(\s*self\s*,\s*name:|addScriptMessageHandler/);
@@ -98,9 +109,13 @@ describe("isolation rules in the Swift browser (BROWSER_DESIGN §4)", () => {
   it("is registered with the app", () => {
     expect(readFileSync(join(root, "ios/App/App/MainViewController.swift"), "utf8")).toContain("registerPluginInstance(LivBrowserPlugin())");
     const pbx = readFileSync(join(root, "ios/App/App.xcodeproj/project.pbxproj"), "utf8");
-    expect(pbx).toContain("/* LivBrowserPlugin.swift in Sources */ = {isa = PBXBuildFile;");
-    expect(pbx).toContain("path = LivBrowserPlugin.swift;");
-    expect((pbx.match(/\/\* LivBrowserPlugin\.swift in Sources \*\/,/g) || []).length).toBe(1);
-    expect((pbx.match(/\/\* LivBrowserPlugin\.swift \*\/,/g) || []).length).toBe(1);
+    for (const f of SWIFT_FILES) {
+      const re = f.replace(/\./g, "\\.");
+      expect(pbx).toContain(`/* ${f} in Sources */ = {isa = PBXBuildFile;`);
+      expect(pbx).toContain(`path = ${f};`);
+      expect((pbx.match(new RegExp(`/\\* ${re} in Sources \\*/,`, "g")) || []).length).toBe(1);
+      expect((pbx.match(new RegExp(`/\\* ${re} \\*/,`, "g")) || []).length).toBe(1);
+    }
+    expect(pbx).toContain("/* LivBlocklist.deflate in Resources */,");
   });
 });

@@ -1,6 +1,7 @@
 import UIKit
 import ImageIO
 import PDFKit
+import Security
 import UniformTypeIdentifiers
 
 // "Liv" in the iOS share sheet. Two things in one sheet:
@@ -194,9 +195,32 @@ final class ShareViewController: UIViewController, UITextFieldDelegate {
 
     private static let actionTitles = ["finance": "Send to Finance", "recipe": "Save recipe", "calendar": "Add to calendar", "summarize": "Summarize", "list": "Add to my list"]
 
+    private func webURLForBrowser() -> URL? {
+        guard let raw = sharedURL, let url = URL(string: raw), let s = url.scheme?.lowercased(), s == "http" || s == "https" else { return nil }
+        return url
+    }
+
+    // "Open in Liv": the address waits in the shared keychain and opens in Liv's browser
+    // the next time Liv comes to the front. (A share sheet can't bring its app forward
+    // itself, so the person switches to Liv.)
+    private func openInLivBrowser() {
+        guard let url = webURLForBrowser() else { return }
+        let status = ShareTokenStore.save("\(Int(Date().timeIntervalSince1970))\n\(url.absoluteString)", account: ShareTokenStore.browserOpenAccount)
+        guard status == errSecSuccess else {
+            preview.text = "Couldn't hand the page to Liv (\(status))."
+            return
+        }
+        preview.text = "Ready — switch to Liv and the page opens in its browser."
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+            self?.extensionContext?.completeRequest(returningItems: nil)
+        }
+    }
+
     private func buildChips() {
         chips.arrangedSubviews.forEach { $0.removeFromSuperview() }
         var titles = ["Summarize", "Add to calendar", "Save recipe", "Add to my list"]
+        // A web page: open it in Liv's own browser (BROWSER_DESIGN.md).
+        if webURLForBrowser() != nil { titles.insert("Open in Liv", at: 0) }
         if !images.isEmpty || receiptText != nil { titles.append("Send to Finance") }
         // Liv's proposal goes first, filled; the rest stay as they were.
         let proposed = proposedAction.flatMap { Self.actionTitles[$0] }
@@ -212,6 +236,7 @@ final class ShareViewController: UIViewController, UITextFieldDelegate {
     }
 
     private func chipTapped(_ title: String) {
+        if title == "Open in Liv" { openInLivBrowser(); return }
         if title == "Send to Finance" { Task { await sendToFinance() } } else { ask(title) }
     }
 
