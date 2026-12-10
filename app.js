@@ -80,7 +80,7 @@ import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './financ
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
 import { createPushDevice } from "./push-device.js";
 import { buildWidgetSnapshot, snapshotFingerprint, parseWidgetUrl } from './calendar/widget-snapshot.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeLivePush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeLivePush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, nativeAudiobooks, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { syncLivShareKey, LIV_SHARE_OFF_KEY, LIV_SHARE_ID_KEY } from './liv-share-key.js';
 import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.js';
@@ -114,6 +114,7 @@ import { searchParts, searchResultsHtml } from './liv-search.js';
 import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet, openUtilitySheet } from './utilities-ui.js';
 import { createBrowseRunner } from './browser-agent.js';
 import { bookHandoff, bookOpenLabel } from './book-links.js';
+import { normalizeAudiobook, audiobookEpisode, findAudiobookEpisode, nextAudiobookEpisodes, audiobookResume, audiobookFraction, audiobookEpisodeId, formatHours } from './audiobooks.js';
 import { openInLivBrowser, cleanBrowserAction, watchTitleFromPage, pageReadAllowed, askReplyText } from './browser.js';
 import { createBrowserReaders, WATCH_READERS, pickTmdbMatch } from './browser-readers.js';
 import { createBrowserSync, createSharedSync, openLibrary } from './browser-sync.js';
@@ -969,6 +970,13 @@ let lastMealDragPoint = null;
 
 // ── Shared media playback speed (persisted across sessions & players) ─────────
 const PLAYBACK_SPEED_KEY = "live-playback-speed-v1";
+// Audiobook files on this phone (audiobooks.js; the Books › Audiobooks tab).
+// Declared up here: findPodcastEpisode reads it, and that can run early.
+let audiobookLibrary = [];
+let audiobookLibraryLoaded = false;
+let expandedAudiobookId = null;
+let audiobookSleepEndsAt = 0;
+let audiobookSleepMinutes = 0;
 let mediaPlaybackSpeed = (() => {
   try { return snapPlaybackSpeed(localStorage.getItem(PLAYBACK_SPEED_KEY)); } catch { return 1; }
 })();
@@ -2793,6 +2801,7 @@ function bindEvents() {
   elements.menuUserBtn.addEventListener("click", () => openSettingsMenuDialog(openProfileDialog));
   bindUtilitiesMenuButton();
   bindLivBrowser();
+  if (nativeAudiobooks()) loadAudiobookLibrary(); // so a book left in the mini-player can resume
   [elements.receiptScannerCameraInput, elements.receiptScannerPhotoInput].forEach((input) => input.addEventListener("change", () => {
     const files = [...(input.files || [])];
     input.value = ""; // same photo can be picked again
@@ -39195,6 +39204,9 @@ function findPodcastEpisode(episodeId) {
   }
   const cached = podcastTabEpisodeMap.get(episodeId);
   if (cached) return { episode: cached, show: null };
+  // A chapter of an audiobook file on this phone (audiobooks.js, "ab:<book>:<file>").
+  const book = findAudiobookEpisode(audiobookLibrary, episodeId);
+  if (book) return book;
   return { episode: null, show: null };
 }
 
@@ -45246,6 +45258,9 @@ const NATIVE_TTS_LOOKAHEAD = 5;
 // articles AND podcast episodes), else the article list (advanceListenArticle).
 // → [{ type: "article", article } | { type: "podcast", episode, show }]
 function nativeUpcomingItems(anchorId, listTab, n) {
+  // An audiobook carries on with its own next chapters (files), nothing else.
+  const bookNext = nextAudiobookEpisodes(audiobookLibrary, anchorId, n);
+  if (bookNext) return bookNext.map(({ episode, show }) => ({ type: "podcast", episode, show }));
   const byArticleId = new Map((state.savedArticles || []).map((a) => [a.id, a]));
   if (mediaAllQueueId && mediaAllQueueId === anchorId) {
     syncMediaAllQueueRest();
@@ -45967,6 +45982,7 @@ function addBookToWishlist(bookId, categoryId) {
 // The four built-in format tabs; custom "wishlist" tabs (readingSettings
 // .categories) follow, then a "+" to add one — matching the podcast bar.
 const BOOK_FORMAT_TABS = [
+  { key: "files", label: "Audiobooks", format: "files" },
   { key: "audible", label: "Audible", format: "audiobook" },
   { key: "libby", label: "Libby", format: "libby" },
   { key: "kindle", label: "Kindle", format: "ebook" },
@@ -46039,12 +46055,192 @@ function renderBooksView() {
   // A book added from Listen's search while this tab is open lands in this custom wishlist.
   activeReadingCategory = fmt ? "all" : activeBookTab;
   if (!elements.readingPlannerGrid) return;
-  if (fmt) renderBookFormatPanel(elements.readingPlannerGrid, { format: fmt.format, label: fmt.label });
+  if (fmt && fmt.format === "files") renderAudiobookFilesPanel(elements.readingPlannerGrid);
+  else if (fmt) renderBookFormatPanel(elements.readingPlannerGrid, { format: fmt.format, label: fmt.label });
   else {
     const cat = bookCategories().find((c) => c.id === activeBookTab);
     if (!cat) { activeBookTab = "audible"; return renderBooksView(); } // deleted tab → fall back
     renderBookFormatPanel(elements.readingPlannerGrid, { categoryId: cat.id, label: cat.name });
   }
+}
+
+// ── Audiobook files on this phone (AUDIOBOOKS_DESIGN.md §4) ──────────────────
+// DRM-free books Luke owns (Libro.fm, Downpour), added from Files on the iPhone
+// and kept there (in the iPhone backup). Each file plays as an "episode" on the
+// native player (audiobooks.js), so resume, the lock screen and the mini-player
+// work as for podcasts; the next files queue on their own. The list lives on the
+// phone only (never synced); the saved spot is state.podcastProgress.
+async function loadAudiobookLibrary(force = false) {
+  const plugin = nativeAudiobooks();
+  if (!plugin) return audiobookLibrary;
+  if (audiobookLibraryLoaded && !force) return audiobookLibrary;
+  try {
+    const { books } = await plugin.list();
+    audiobookLibrary = (books || []).map(normalizeAudiobook).filter(Boolean);
+    audiobookLibraryLoaded = true;
+  } catch (e) { console.warn("audiobooks: list failed", e?.message); }
+  return audiobookLibrary;
+}
+function audiobookCover(book) {
+  return book?.cover ? nativeFileSrc(book.cover) : "";
+}
+function renderAudiobookFilesPanel(gridEl) {
+  const plugin = nativeAudiobooks();
+  if (plugin && !audiobookLibraryLoaded) {
+    gridEl.innerHTML = `<div class="article-empty"><p>Loading…</p></div>`;
+    loadAudiobookLibrary().then(() => { if (activeBookTab === "files") renderBooksView(); });
+    return;
+  }
+  if (!plugin) {
+    gridEl.innerHTML = `<section class="day-column planner-day-panel do-backlog-panel watch-list-panel" aria-label="Audiobooks"><div class="do-board"><div class="article-empty">
+      <p>Audiobook files play in the iPhone app.</p>
+      <p>Books from Libro.fm or Downpour are yours to keep: download the M4B, then add it here on your iPhone. Free classics from LibriVox are in <strong>Search Listen</strong>.</p>
+    </div></div></section>`;
+    return;
+  }
+  const progress = state.podcastProgress || {};
+  const books = audiobookLibrary;
+  if (expandedAudiobookId && !books.some((b) => b.id === expandedAudiobookId)) expandedAudiobookId = null;
+  const addCard = `<button class="watch-card listen-card audiobook-add-card" type="button" data-audiobook-add aria-label="Add an audiobook from Files">
+      <div class="watch-poster watch-poster--ph"><span class="audiobook-add-plus" aria-hidden="true">+</span></div>
+      <div class="watch-card-meta"><span class="watch-card-title">Add from Files</span></div>
+    </button>`;
+  const cards = books.map((b) => {
+    const pct = Math.round(audiobookFraction(b, progress) * 100);
+    const cover = audiobookCover(b);
+    const expanded = expandedAudiobookId === b.id;
+    const card = `<article class="watch-card listen-card${expanded ? " is-expanded" : ""}" role="button" tabindex="0" aria-expanded="${expanded}" data-audiobook="${escapeHtml(b.id)}">
+        <div class="watch-poster${cover ? "" : " watch-poster--ph"}">
+          ${cover ? `<img class="watch-poster-img" src="${escapeHtml(cover)}" alt="" aria-hidden="true" loading="lazy" />` : LS_BOOK_SVG}
+          ${pct > 0 ? `<span class="audiobook-progress" style="width:${pct}%" aria-hidden="true"></span>` : ""}
+        </div>
+        <div class="watch-card-meta"><span class="watch-card-title">${escapeHtml(b.title)}</span></div>
+      </article>`;
+    return expanded ? card + audiobookDetailHtml(b, progress) : card;
+  }).join("");
+  gridEl.innerHTML = `
+    <section class="day-column planner-day-panel do-backlog-panel watch-list-panel" aria-label="Audiobooks">
+      <div class="do-board"><div class="watch-sections">
+        <div class="watch-section">
+          <div class="watch-item-list watch-grid listen-grid">${cards}${addCard}</div>
+        </div>
+        ${books.length ? "" : `<div class="article-empty"><p>Books from Libro.fm or Downpour are yours to keep: download the M4B (or the MP3s), then tap <strong>Add from Files</strong>.</p></div>`}
+      </div></div>
+    </section>`;
+  bindAudiobookPanel(gridEl);
+  const detail = gridEl.querySelector("[data-audiobook-detail]");
+  placeGridPanelPointer(gridEl, "audiobooks", detail,
+    detail ? gridEl.querySelector(`[data-audiobook="${CSS.escape(detail.dataset.audiobookDetail)}"]`) : null,
+    detail?.dataset.audiobookDetail);
+}
+function audiobookDetailHtml(b, progress) {
+  const id = escapeHtml(b.id);
+  const resume = audiobookResume(b, progress);
+  const started = audiobookFraction(b, progress) > 0 && !resume.finished;
+  const sub = [b.author, b.narrator ? `read by ${b.narrator}` : "", b.duration ? formatHours(b.duration) : ""].filter(Boolean).join(" · ");
+  const sleepOn = audiobookSleepEndsAt > Date.now();
+  const sleepLabel = sleepOn ? `Sleep: ${audiobookSleepMinutes} min (until ${new Date(audiobookSleepEndsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})` : "Sleep timer";
+  const chapters = b.chapters.map((c, i) => `<li><button type="button" class="audiobook-chapter" data-audiobook-chapter="${i}"><span>${escapeHtml(c.title)}</span></button></li>`).join("");
+  return `
+    <div class="watch-detail-row listen-detail-row" data-audiobook-detail="${id}" role="region" aria-label="${escapeHtml(b.title)}">
+      <span class="watch-detail-pointer" aria-hidden="true"></span>
+      <div class="watch-detail-inner">
+        <div class="watch-detail-top">
+          <div class="watch-detail-head">
+            <span class="watch-detail-title">${escapeHtml(b.title)}</span>
+            ${sub ? `<span class="watch-detail-sub">${escapeHtml(sub)}</span>` : ""}
+          </div>
+        </div>
+        <div class="listen-detail-links">
+          <button type="button" class="reading-library-btn reading-library-btn--libby" data-audiobook-play>${resume.finished ? "Play from the start" : started ? "Resume" : "Play"}</button>
+          <button type="button" class="reading-library-btn" data-audiobook-sleep>${escapeHtml(sleepLabel)}</button>
+          <button type="button" class="reading-library-btn" data-audiobook-remove>Remove</button>
+        </div>
+        ${b.chapters.length > 1 ? `<details class="audiobook-chapters"><summary>${b.chapters.length} chapters</summary><ol>${chapters}</ol></details>` : ""}
+      </div>
+    </div>`;
+}
+function bindAudiobookPanel(root) {
+  root.querySelector("[data-audiobook-add]")?.addEventListener("click", addAudiobookFiles);
+  root.querySelectorAll("[data-audiobook]").forEach((card) => {
+    const toggle = () => { expandedAudiobookId = expandedAudiobookId === card.dataset.audiobook ? null : card.dataset.audiobook; renderBooksView(); };
+    card.addEventListener("click", toggle);
+    card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  });
+  const detail = root.querySelector("[data-audiobook-detail]");
+  if (!detail) return;
+  const book = audiobookLibrary.find((b) => b.id === detail.dataset.audiobookDetail);
+  if (!book) return;
+  detail.querySelector("[data-audiobook-play]")?.addEventListener("click", () => playAudiobook(book));
+  detail.querySelector("[data-audiobook-sleep]")?.addEventListener("click", () => chooseAudiobookSleep());
+  detail.querySelector("[data-audiobook-remove]")?.addEventListener("click", () => removeAudiobook(book));
+  detail.querySelectorAll("[data-audiobook-chapter]").forEach((btn) => btn.addEventListener("click", () => {
+    const ch = book.chapters[Number(btn.dataset.audiobookChapter)];
+    if (ch) playAudiobook(book, { fileIndex: ch.fileIndex, position: ch.start });
+  }));
+}
+async function addAudiobookFiles() {
+  const plugin = nativeAudiobooks();
+  if (!plugin) return;
+  let added = [];
+  try {
+    showVoiceToast("Choose the M4B, or all the MP3s of one book", 3000);
+    const { books } = await plugin.pick();
+    added = (books || []).map(normalizeAudiobook).filter(Boolean);
+  } catch (e) {
+    if (e?.code !== "CANCELLED") showMailToast(String(e?.message || "Couldn't add that audiobook").slice(0, 100));
+    return;
+  }
+  await loadAudiobookLibrary(true);
+  if (added.length) {
+    expandedAudiobookId = added[0].id;
+    showMailToast(added.length === 1 ? `Added ${added[0].title}` : `Added ${added.length} audiobooks`);
+  }
+  if (activeBookTab === "files") renderBooksView();
+}
+// Start (or pick up) a book on the native player. `at` jumps to a chapter.
+async function playAudiobook(book, at = null) {
+  const progress = state.podcastProgress || (state.podcastProgress = {});
+  let target = at || audiobookResume(book, progress);
+  if (!at && target.finished) {
+    for (let i = 0; i < book.files.length; i++) delete progress[audiobookEpisodeId(book.id, i)];
+    target = { fileIndex: 0, position: 0 };
+  }
+  const pair = audiobookEpisode(book, target.fileIndex);
+  if (!pair) return;
+  const epId = pair.episode.id;
+  // nativePodcastItem starts from the saved spot; a chapter tap moves that spot.
+  if (at) { progress[epId] = { ...(progress[epId] || {}), position: at.position, played: false }; persist(); }
+  const ok = await startNativePodcastEpisode(pair.episode, pair.show);
+  if (!ok) showMailToast("Couldn't play that file");
+}
+// Each tap moves the timer on: 15 → 30 → 45 → 60 min → off. It runs on the
+// native player (LiveTtsPlugin sleepAfter), so it pauses with the phone locked.
+const AUDIOBOOK_SLEEP_STEPS = [15, 30, 45, 60, 0];
+async function chooseAudiobookSleep() {
+  const tts = nativeTts();
+  if (!tts || typeof tts.sleepAfter !== "function") { showMailToast("Update the app to use the sleep timer"); return; }
+  const current = audiobookSleepEndsAt > Date.now() ? audiobookSleepMinutes : 0;
+  const minutes = AUDIOBOOK_SLEEP_STEPS[(AUDIOBOOK_SLEEP_STEPS.indexOf(current) + 1) % AUDIOBOOK_SLEEP_STEPS.length];
+  try {
+    const { endsAt } = await tts.sleepAfter({ seconds: minutes * 60 });
+    audiobookSleepEndsAt = Number(endsAt) || 0;
+    audiobookSleepMinutes = minutes;
+    showMailToast(minutes ? `Pausing in ${minutes} min` : "Sleep timer off");
+  } catch { showMailToast("Couldn't set the sleep timer"); }
+  if (activeBookTab === "files") renderBooksView();
+}
+async function removeAudiobook(book) {
+  const plugin = nativeAudiobooks();
+  if (!plugin) return;
+  if (!window.confirm(`Remove “${book.title}” from this iPhone? The file is deleted here; keep your copy at Libro.fm or in Files.`)) return;
+  try { await plugin.remove({ id: book.id }); } catch { showMailToast("Couldn't remove it"); return; }
+  const progress = state.podcastProgress || {};
+  for (let i = 0; i < book.files.length; i++) delete progress[audiobookEpisodeId(book.id, i)];
+  persist();
+  expandedAudiobookId = null;
+  await loadAudiobookLibrary(true);
+  if (activeBookTab === "files") renderBooksView();
 }
 
 function renderBookFormatPanel(gridEl, { format, categoryId, label }) {

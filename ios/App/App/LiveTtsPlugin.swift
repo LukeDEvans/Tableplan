@@ -55,7 +55,8 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
         CAPPluginMethod(name: "seekSpeech", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stagedFile", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "stageFile", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "stageFile", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "sleepAfter", returnType: CAPPluginReturnPromise)
     ]
 
     // speech = an article read aloud; audio = a podcast episode (seekable);
@@ -399,6 +400,32 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
                             startPosition: max(0, start), skipRanges: ranges)
             item.isMusic = (o["mediaType"] as? String) == "music"
             return item
+        }
+    }
+
+    // Sleep timer (AUDIOBOOKS_DESIGN.md §4): pause after { seconds }; 0 cancels.
+    // Runs here, not in the page, because the page is suspended once the phone
+    // locks. Resolves { endsAt } (ms since 1970, 0 when off); "ttsSleep" { fired }
+    // tells the page when it pauses.
+    private var sleepTimer: Timer?
+    private var sleepEndsAt: Double = 0
+    @objc func sleepAfter(_ call: CAPPluginCall) {
+        let seconds = max(0, call.getDouble("seconds") ?? 0)
+        DispatchQueue.main.async {
+            self.sleepTimer?.invalidate()
+            self.sleepTimer = nil
+            self.sleepEndsAt = 0
+            if seconds > 0 {
+                self.sleepEndsAt = (Date().timeIntervalSince1970 + seconds) * 1000
+                self.sleepTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+                    guard let self = self else { return }
+                    self.sleepTimer = nil
+                    self.sleepEndsAt = 0
+                    self.doPause(notify: true)
+                    self.notifyListeners("ttsSleep", data: ["fired": true])
+                }
+            }
+            call.resolve(["endsAt": self.sleepEndsAt])
         }
     }
 

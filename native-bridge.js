@@ -520,6 +520,14 @@ function _registerIfAvailable(name) {
   } catch { return null; }
 }
 
+// Audiobook files Luke owns, kept on the phone (LivAudiobooksPlugin.swift,
+// AUDIOBOOKS_DESIGN.md §4): pick() → { books }, list() → { books }, remove({ id }).
+let _audiobooks;
+export function nativeAudiobooks() {
+  if (_audiobooks === undefined) _audiobooks = _registerIfAvailable("LivAudiobooks");
+  return _audiobooks;
+}
+
 // Alarms and timers through AlarmKit (LiveClockPlugin.swift, iOS 26+):
 // authorization(), requestAuthorization(), list(), scheduleAlarm({ hour, minute,
 // label, weekdays }), scheduleTimer({ seconds, label }), cancel({ id }),
