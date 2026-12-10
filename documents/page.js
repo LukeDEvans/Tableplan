@@ -955,6 +955,14 @@ export async function mountDocumentPage(root, deps) {
     },
     // Re-reads the open library (a receipt's file moved to Personal).
     reload() { if (visible && !inSafe && ui.scope && ui.view === "library") load(); },
+    // Liv's browser: matching logins from the Safe (documents/ui.js loginsFor).
+    async loginsFor(pageUrl, scopes) {
+      if (!safe) {
+        safeLoading ||= import("./ui.js").then((m) => m.mountDocuments(safeBox(), { ...deps, everyday: library }));
+        safe = await safeLoading;
+      }
+      return safe.loginsFor(pageUrl, scopes);
+    },
     // Opens the Safe directly (#documents/safe).
     openSafe: () => openSafe(),
     // Opens the Safe and keeps these files there once it's unlocked (Taxes: past returns).

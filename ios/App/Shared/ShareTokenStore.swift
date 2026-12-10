@@ -18,6 +18,9 @@ enum ShareTokenStore {
     /// AI_ASSISTANT_DESIGN.md #26) are separate items.
     static let receiptAccount = "receipt-share"
     static let livAccount = "liv-share"
+    /// "Open in Liv" from the share sheet (BROWSER_DESIGN.md): "<unix seconds>\n<address>",
+    /// read and removed by LivBrowserPlugin the next time Liv comes to the front.
+    static let browserOpenAccount = "liv-browser-open"
 
     private static func baseQuery(_ account: String) -> [String: Any] {
         [

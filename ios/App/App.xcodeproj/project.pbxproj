@@ -52,6 +52,10 @@
 		7A1C0E732E90000100C0FFEE /* ShareTokenStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0E742E90000100C0FFEE /* ShareTokenStore.swift */; };
 		7A1C0E762E90000100C0FFEE /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0E772E90000100C0FFEE /* ShareViewController.swift */; };
 		7A1C0E7B2E90000100C0FFEE /* ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7A1C0E7A2E90000100C0FFEE /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		EA163A9C248914834881CA80 /* LivBrowserViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FC260626FDC461A3B81D1F2 /* LivBrowserViewController.swift */; };
+		068282483E000BDD4FA69F59 /* LivBrowserLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01664EBF65861718B5F0ADAE /* LivBrowserLibrary.swift */; };
+		724FA927C8CC6AD8E7A4AA95 /* LivBrowserScripts.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB208B687770A0F9311D9868 /* LivBrowserScripts.swift */; };
+		3BAA07E76578109C8C955D93 /* LivBlocklist.deflate in Resources */ = {isa = PBXBuildFile; fileRef = F4423FB8A7FD6EBA30A547F3 /* LivBlocklist.deflate */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -139,6 +143,10 @@
 		7A1C0E782E90000100C0FFEE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		7A1C0E792E90000100C0FFEE /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
 		7A1C0E7A2E90000100C0FFEE /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		2FC260626FDC461A3B81D1F2 /* LivBrowserViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivBrowserViewController.swift; sourceTree = "<group>"; };
+		01664EBF65861718B5F0ADAE /* LivBrowserLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivBrowserLibrary.swift; sourceTree = "<group>"; };
+		DB208B687770A0F9311D9868 /* LivBrowserScripts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivBrowserScripts.swift; sourceTree = "<group>"; };
+		F4423FB8A7FD6EBA30A547F3 /* LivBlocklist.deflate */ = {isa = PBXFileReference; lastKnownFileType = file; path = LivBlocklist.deflate; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -224,6 +232,10 @@
 				4D5E6A1C2F10000100C0FFEE /* PhotoLibraryActions.swift */,
 				4D5E6A4C2F10000100C0FFEE /* SongRecognizerPlugin.swift */,
 				B70A5E1B2F20000100B70A5E /* LivBrowserPlugin.swift */,
+				F4423FB8A7FD6EBA30A547F3 /* LivBlocklist.deflate */,
+				DB208B687770A0F9311D9868 /* LivBrowserScripts.swift */,
+				01664EBF65861718B5F0ADAE /* LivBrowserLibrary.swift */,
+				2FC260626FDC461A3B81D1F2 /* LivBrowserViewController.swift */,
 				4D5E6A3C2F10000100C0FFEE /* LiveCameraPlugin.swift */,
 				4D5E6A2C2F10000100C0FFEE /* LiveClockPlugin.swift */,
 				A1C0FFEF2E90000100A1C0DE /* AppIconPlugin.swift */,
@@ -392,6 +404,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
+				3BAA07E76578109C8C955D93 /* LivBlocklist.deflate in Resources */,
 				50B271D11FEDC1A000F3C39B /* public in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
@@ -480,6 +493,9 @@
 				4D5E6A1B2F10000100C0FFEE /* PhotoLibraryActions.swift in Sources */,
 				4D5E6A4B2F10000100C0FFEE /* SongRecognizerPlugin.swift in Sources */,
 				B70A5E1A2F20000100B70A5E /* LivBrowserPlugin.swift in Sources */,
+				724FA927C8CC6AD8E7A4AA95 /* LivBrowserScripts.swift in Sources */,
+				068282483E000BDD4FA69F59 /* LivBrowserLibrary.swift in Sources */,
+				EA163A9C248914834881CA80 /* LivBrowserViewController.swift in Sources */,
 				4D5E6A3B2F10000100C0FFEE /* LiveCameraPlugin.swift in Sources */,
 				4D5E6A2B2F10000100C0FFEE /* LiveClockPlugin.swift in Sources */,
 				A1C0FFEE2E90000100A1C0DE /* AppIconPlugin.swift in Sources */,
