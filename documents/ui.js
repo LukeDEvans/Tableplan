@@ -312,7 +312,8 @@ export async function mountDocuments(root, deps) {
     const b = [];
     for (const a of ui.approvals || []) {
       const whose = a.userId === userId ? "Your" : `${esc(nameOf(a.userId))}'s`;
-      b.push({ warn: true, html: `${whose} ${esc(a.label || "device")} had its Documents reset on that device. Give it the keys again? Only allow it if you (or they) just did that. <button type="button" class="link-btn" data-approve="${esc(a.deviceId)}">Allow</button>` });
+      if (a.reason === "older") b.push({ warn: true, html: `${whose} ${esc(a.label || "device")} is on an older version of Liv, so it can't get the new quantum-resistant keys. Update Liv there, or allow it to get them with the older protection. <button type="button" class="link-btn" data-approve="${esc(a.deviceId)}">Allow</button>` });
+      else b.push({ warn: true, html: `${whose} ${esc(a.label || "device")} had its Documents reset on that device. Give it the keys again? Only allow it if you (or they) just did that. <button type="button" class="link-btn" data-approve="${esc(a.deviceId)}">Allow</button>` });
     }
     if (ui.kind === "household" && ui.unverified.length) {
       const who = esc(ui.unverified.join(" and "));
@@ -326,6 +327,10 @@ export async function mountDocuments(root, deps) {
       // PQ_MIGRATION_DESIGN.md: a code printed before hybrid keys still works, but the
       // keys sealed to it after a rotation use X25519 alone until a new one is printed.
       else if (ui.kind === "personal" && (await vaults.needsPqCode().catch(() => false))) b.push({ warn: false, html: `Print a new recovery code to give it the newer, quantum-resistant protection. Your current code keeps working until you do. <button type="button" class="link-btn" data-act="new-code">Make a new code</button>` });
+      // PQ_MIGRATION_DESIGN.md: once every device has the new keys, one key change
+      // finishes the upgrade (a key that was never sealed the old way).
+      const pq = await vaults.pqUpgradeStatus(scope).catch(() => ({ state: "n/a" }));
+      if (pq.state === "ready") b.push({ warn: false, html: `Every device has the quantum-resistant keys. Finish the upgrade with a new key for these documents. <button type="button" class="link-btn" data-act="pq-finish">Finish</button>` });
       const stale = await staleDevices(scope);
       if (my !== gen) return;
       ui.staleDevices = stale;
@@ -1136,6 +1141,15 @@ export async function mountDocuments(root, deps) {
     });
   }
 
+  async function finishPq() {
+    await run("Making the new key…", async () => {
+      await vaults.finishPqUpgrade(ui.scope);
+      await vaults.grantPending(ui.scope).catch(() => {});
+    });
+    await checkBanners();
+    draw();
+  }
+
   async function rekeyStale() {
     if (!window.confirm("Change the keys so the removed device can't open these documents? You'll get a new recovery code.")) return;
     await run("Changing the keys…", async () => {
@@ -1221,6 +1235,7 @@ export async function mountDocuments(root, deps) {
     else if (act === "passkey-reset") passkeyReset();
     else if (act === "passkey-off") passkeyOff();
     else if (act === "rekey") rekeyStale();
+    else if (act === "pq-finish") finishPq();
     else if (act === "move-out") moveOut();
     else if (act === "trash-file") {
       const id = ui.viewer?.id;

@@ -9,7 +9,8 @@ import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 import { x25519 } from "@noble/curves/ed25519.js";
 import { shake256, sha3_256 } from "@noble/hashes/sha3.js";
 import { loadSodium, sodium } from "../messaging/crypto/sodium.js";
-import { concat, utf8 } from "../messaging/crypto/bytes.js";
+import { concat, utf8, u32 } from "../messaging/crypto/bytes.js";
+import { contextBytes } from "../documents/crypto/wrap.js";
 import { generateDevice } from "../messaging/crypto/keys.js";
 import { generateKemKey, kemPubFromSeed, pqSeal, pqOpen, KEM_PUB_BYTES } from "../documents/crypto/pq.js";
 import {
@@ -124,6 +125,17 @@ describe("hybrid grants", () => {
     expect(() => openPqGrant({ grant: g, ctx, kem: { seed: generateKemKey().seed, pub: kem.pub }, granterSignPub: granter.device.signPub, removedDeviceIds: [] })).toThrow(/KEM key/);
   });
 
+  it("sealed bytes moved under a valid signature for another place still don't open (the seal's own context)", () => {
+    const { granter, kem, ctx, vaultKey } = setup();
+    const g = createPqGrant({ granter, vaultKey, ctx, removedDeviceIds: [] });
+    // A granter (or anyone holding its key) re-signs the same sealed bytes for version 4.
+    const ctx4 = { ...ctx, keyVersion: 4 };
+    const resigned = createPqGrant({ granter, vaultKey, ctx: ctx4, removedDeviceIds: [] });
+    const moved = { ...resigned, sealed: g.sealed };
+    const sigOnly = sodiumSign(granter, ctx4, moved.sealed);
+    expect(() => openPqGrant({ grant: { ...moved, sig: sigOnly }, ctx: ctx4, kem, granterSignPub: granter.device.signPub, removedDeviceIds: [] })).toThrow(/can't open/);
+  });
+
   it("a classic grant can't pass for a hybrid one (different labels)", () => {
     const { granter, box, kem, ctx, vaultKey } = setup();
     const classic = createGrant({ granter, vaultKey, ctx: { ...ctx, recipientBoxPub: box.pub }, removedDeviceIds: [] });
@@ -131,6 +143,18 @@ describe("hybrid grants", () => {
     expect(() => openPqGrant({ grant: classic, ctx, kem, granterSignPub: granter.device.signPub, removedDeviceIds: [] })).toThrow();
   });
 });
+
+// Signs sealed bytes for ctx exactly as createPqGrant does (to build a moved grant).
+function sodiumSign(granter, ctx, sealed) {
+  const label = (l) => { const b = utf8(l); return concat(u32(b.length), b); };
+  const f = (b) => concat(u32(b.length), b);
+  const context = concat(
+    contextBytes("LiveDocs/vault-pq-grant/v1", [["vaultId", ctx.vaultId], ["scope", ctx.scope], ["keyVersion", ctx.keyVersion], ["recipientUserId", ctx.recipientUserId], ["recipientDeviceId", ctx.recipientDeviceId]]),
+    f(ctx.recipientKemPub),
+  );
+  const msg = concat(label("LiveDocs/vault-pq-grant-sig/v1"), f(context), f(utf8(granter.userId)), f(utf8(granter.deviceId)), f(sealed));
+  return sodium().crypto_sign_detached(msg, granter.device.signPriv);
+}
 
 describe("the hybrid recovery key", () => {
   it("a code still derives the same anchor and X25519 keys as before hybrid keys existed", () => {

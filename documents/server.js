@@ -78,8 +78,10 @@ export function createDocumentsServer(transport) {
     addPqGrants: (rows) => rows.length ? transport.insert("doc_vault_pq_grants", rows) : Promise.resolve(null),
     // This device's classic (X25519-only) grants in a vault, removed once it holds a
     // hybrid grant at its version, so new copies stop sitting on the server.
-    removeClassicGrants: (vaultId, deviceId) => transport.remove("doc_vault_grants",
-      `vault_id=eq.${uuid(vaultId, "vault")}&device_id=eq.${uuid(deviceId, "device")}`),
+    removeClassicGrants: (vaultId, deviceId, upTo) => transport.remove("doc_vault_grants",
+      `vault_id=eq.${uuid(vaultId, "vault")}&device_id=eq.${uuid(deviceId, "device")}&key_version=lte.${version(upTo)}`),
+    myClassicGrantVersions: async (vaultId, deviceId) => (await transport.select("doc_vault_grants",
+      `vault_id=eq.${uuid(vaultId, "vault")}&device_id=eq.${uuid(deviceId, "device")}&select=key_version&limit=50`)).map((r) => r.key_version),
 
     // ---- grants -------------------------------------------------------------------------------
     // Every row for this device at this version: anyone with write access can add rows,
@@ -123,8 +125,8 @@ export function createDocumentsServer(transport) {
     // After a new code: the hybrid wraps for this vault were made to the old key.
     removeRecoveryPqWraps: (userId, vaultId) => transport.remove("doc_recovery_pq_wraps", `user_id=eq.${uuid(userId, "user")}&vault_id=eq.${uuid(vaultId, "vault")}`),
     // Classic sealed wraps for this vault (after a hybrid one covers the same version).
-    removeClassicSealedWraps: (userId, vaultId) => transport.remove("doc_recovery_wraps",
-      `user_id=eq.${uuid(userId, "user")}&vault_id=eq.${uuid(vaultId, "vault")}&kind=eq.sealed`),
+    removeClassicSealedWraps: (userId, vaultId, upTo) => transport.remove("doc_recovery_wraps",
+      `user_id=eq.${uuid(userId, "user")}&vault_id=eq.${uuid(vaultId, "vault")}&kind=eq.sealed&key_version=lte.${version(upTo)}`),
 
     // Every device of this person, removed ones included (messaging's table).
     myDeviceIds: async (userId) => (await transport.select("msg_devices", `user_id=eq.${uuid(userId, "user")}&select=device_id`)).map((r) => r.device_id),

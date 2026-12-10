@@ -162,9 +162,23 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
       const sig = signKemKey(s.device, { userId, deviceId: s.deviceId, boxPub: box.pub, kemPub: box.kemPub });
       await server.addKem({ device_id: s.deviceId, user_id: userId, kem_pub: pub, kem_sig: toB64(sig) });
       return true;
-    } catch { return false; }
+    } catch (e) {
+      if (isMissingTable(e)) { pqTables = false; return false; }
+      throw e;
+    }
   }
-  const pqRead = async (fn, fallback) => { try { return await fn(); } catch { return fallback; } };
+  // Falls back ONLY when the hybrid tables don't exist yet (PostgREST 404 /
+  // "schema cache"; the migration isn't applied). Any other failure is thrown, so a
+  // network blip can't turn into a classic grant (review finding 3).
+  const isMissingTable = (e) => e?.status === 404 || /\b404\b|schema cache|does not exist|PGRST205/i.test(String(e?.message || ""));
+  let pqTables = null; // null = unknown, true = present, false = missing
+  const pqRead = async (fn, fallback) => {
+    try { const out = await fn(); pqTables = true; return out; } catch (e) {
+      if (!isMissingTable(e)) throw e;
+      pqTables = false;
+      return fallback;
+    }
+  };
 
   // { deviceId → kemPub } for devices whose hybrid key verifies against their
   // certified signing key AND their verified box key.
@@ -301,16 +315,21 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
     return { state: "ready", vaultId: vault.id, version: v.settled };
   }
 
-  // Once this device can open a hybrid grant at its version, its classic grants (every
-  // version) are deleted, so no X25519-only copy of a vault key for it stays on the
+  // Once this device can open a hybrid grant at its version, its classic grants up to
+  // that version are deleted, so no X25519-only copy of a vault key for it stays on the
   // server. It keeps its keys locally, so nothing needs them. (Copies already in old
-  // backups are out of reach; they age out with the backups.) Done once per version.
+  // backups are out of reach; they age out with the backups.) Versions above its own
+  // are left alone: it may still need them (review finding 5). Re-checked on every
+  // visit while any classic grant for it is there, because an older build elsewhere
+  // can add one again (finding 4); the hybrid grant is verified once per version.
   async function retireClassicGrants(v, scope, members, removed, s) {
-    if (!server.myPqGrants || !server.removeClassicGrants) return;
-    const mark = `pqOnly:${v.vaultId}:${v.settled}`;
-    if (await store.get(mark)) return;
+    if (!server.myPqGrants || !server.removeClassicGrants || !server.myClassicGrantVersions) return;
     const box = await store.get("box");
     if (!box?.kemSeed) return;
+    const classic = await server.myClassicGrantVersions(v.vaultId, s.deviceId);
+    if (!classic.some((n) => n <= v.settled)) return;
+    const mark = `pqOnly:${v.vaultId}:${v.settled}`;
+    if (await store.get(mark)) { await server.removeClassicGrants(v.vaultId, s.deviceId, v.settled); return; }
     const pq = await pqRead(() => server.myPqGrants(v.vaultId, v.settled, s.deviceId), []);
     if (!pq.length) return;
     const { devices } = await trusted(pq.map((g) => g.granter_user_id).filter((u) => members.includes(u)));
@@ -328,8 +347,8 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
       } catch { return false; }
     });
     if (!ok) return;
-    try { await server.removeClassicGrants(v.vaultId, s.deviceId); } catch { return; }
     await store.set(mark, true);
+    await server.removeClassicGrants(v.vaultId, s.deviceId, v.settled);
   }
 
   // The new phone cuts off every device of mine not certified by my current identity
@@ -466,12 +485,13 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
       if (ok) valid.add(g.device_id);
     }
     const seen = (await store.get("boxesSeen")) || {};
-    // kemSeen: box keys this device has seen paired with a hybrid key. The same box key
-    // showing up WITHOUT one means the server dropped the row; a classic grant then
-    // needs the same yes as a reset device (no quiet downgrade).
-    const kemSeen = (await store.get("kemSeen")) || {};
+    // NO CLASSIC GRANTS WITHOUT A YES (review finding 2). Once the hybrid tables exist,
+    // this build never gives a new X25519-only copy of a vault key on its own: a
+    // device without a verified hybrid key (an older app, or one whose key the server
+    // hid) waits in pendingApprovals until someone taps Allow. Only when the tables
+    // are missing altogether (the migration isn't applied) does it grant as before.
+    const classicAllowed = pqTables === false || !server.kems;
     for (const deviceId of valid) seen[deviceId] = toB64(boxOf.get(deviceId));
-    for (const deviceId of kemOf.keys()) kemSeen[deviceId] = toB64(boxOf.get(deviceId));
     const waiting = [];
     const recipients = [];
     for (const [deviceId, boxPub] of boxOf) {
@@ -485,18 +505,76 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
       }
       const d = devices.get(deviceId);
       const reset = seen[deviceId] && seen[deviceId] !== toB64(boxPub);
-      const downgraded = !kemPub && kemSeen[deviceId] === toB64(boxPub);
-      if ((reset || downgraded) && !approve.includes(deviceId)) {
-        waiting.push({ deviceId, userId: d.userId, label: d.label || (d.kind === "phone" ? "iPhone" : "Browser") });
+      const classicOnly = !kemPub && !classicAllowed;
+      if ((reset || classicOnly) && !approve.includes(deviceId)) {
+        waiting.push({ deviceId, userId: d.userId, label: d.label || (d.kind === "phone" ? "iPhone" : "Browser"), reason: reset ? "reset" : "older" });
         continue;
       }
       recipients.push({ userId: d.userId, deviceId, boxPub, kemPub });
       seen[deviceId] = toB64(boxPub);
     }
     await store.set("boxesSeen", seen);
-    await store.set("kemSeen", kemSeen);
     await store.set(`approvals:${scope}`, waiting);
     return recipients.length ? grantTo(v, k, ver, recipients, s) : 0;
+  }
+
+  // ---- finishing the post-quantum upgrade (phone; review finding 1) -------------------------
+  //
+  // Upgrading grants in place doesn't change the vault KEY, and classic copies of that
+  // key may already sit in backups. So once every device of the scope holds a hybrid
+  // grant and the recovery sheet is hybrid too, the phone offers one rotation: a new
+  // key that has only ever been sealed with hybrid grants, which protects everything
+  // added from then on (files already there keep their file keys).
+  //
+  // { state: "n/a" | "done" | "devices" (some devices aren't upgraded yet: `devices`
+  //   lists them) | "code" (print a new recovery code first) | "ready", version }
+  async function pqUpgradeStatus(scope) {
+    const s = await signers();
+    const v = await localVault(scope);
+    if (!s.identity || !v || !keyAt(v, v.settled) || v.rekeyPending || !server.kems) return { state: "n/a" };
+    const doneAt = await store.get(`pqRotated:${v.vaultId}`);
+    if (doneAt && doneAt <= v.settled) return { state: "done", version: v.settled };
+    const removed = new Set(v.removed || []);
+    const members = await membersOf(scope);
+    const [{ devices }, boxes, existingPq] = await Promise.all([
+      trusted(members), server.boxes(members), pqRead(() => server.pqGrantsAt(v.vaultId, v.settled), []),
+    ]);
+    if (pqTables === false) return { state: "n/a" };
+    const boxOf = new Map();
+    for (const b of boxes) {
+      const d = devices.get(b.device_id);
+      if (!d || d.userId !== b.user_id || removed.has(entry(d.userId, d.deviceId))) continue;
+      const boxPub = fromB64(b.box_pub);
+      if (verifyBoxKey(d.signPub, { userId: d.userId, deviceId: d.deviceId, boxPub }, fromB64(b.box_sig))) boxOf.set(d.deviceId, boxPub);
+    }
+    const kemOf = await verifiedKems(devices, boxOf, members);
+    const covered = new Set();
+    for (const g of existingPq) {
+      const granter = devices.get(g.granter_device_id);
+      const kemPub = kemOf.get(g.device_id);
+      if (!granter || !kemPub || granter.userId !== g.granter_user_id || removed.has(entry(g.granter_user_id, g.granter_device_id))) continue;
+      if (verifyPqGrantSignature({
+        grant: { sealed: fromB64(g.sealed), sig: fromB64(g.granter_sig), granterUserId: g.granter_user_id, granterDeviceId: g.granter_device_id },
+        ctx: { vaultId: v.vaultId, scope, keyVersion: v.settled, recipientUserId: devices.get(g.device_id).userId, recipientDeviceId: g.device_id, recipientKemPub: kemPub },
+        granterSignPub: granter.signPub,
+      })) covered.add(g.device_id);
+    }
+    const behind = [...boxOf.keys()].filter((id) => !covered.has(id)).map((id) => {
+      const d = devices.get(id);
+      return { deviceId: id, userId: d.userId, label: d.label || (d.kind === "phone" ? "iPhone" : "Browser") };
+    });
+    if (behind.length) return { state: "devices", devices: behind, version: v.settled };
+    if (await needsPqCode()) return { state: "code", version: v.settled };
+    return { state: "ready", version: v.settled };
+  }
+
+  async function finishPqUpgrade(scope) {
+    const st = await pqUpgradeStatus(scope);
+    if (st.state !== "ready") throw new DocumentsError("NOT_READY", "The upgrade can't be finished yet.");
+    const v = await localVault(scope);
+    const out = await rotate(scope);
+    await store.set(`pqRotated:${v.vaultId}`, out.version);
+    return out;
   }
 
   // Devices whose Documents storage was reset and that wait for this device's yes.
@@ -665,7 +743,7 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
     const kemPub = await verifiedRecoveryKem(rk);
     if (kemPub) {
       await server.addRecoveryPqWrap({ user_id: userId, vault_id: v.vaultId, key_version: v.settled, wrapped: toB64(sealToRecoveryPq(kemPub, keyAt(v, v.settled), ctx)) });
-      try { await server.removeClassicSealedWraps(userId, v.vaultId); } catch { /* best effort */ }
+      try { await server.removeClassicSealedWraps(userId, v.vaultId, v.settled); } catch { /* best effort */ }
     } else {
       const sealed = sealToRecovery(rk.recoveryPub, keyAt(v, v.settled), ctx);
       await server.addRecoveryWrap({ user_id: userId, vault_id: v.vaultId, key_version: v.settled, kind: "sealed", wrapped: toB64(sealed) });
@@ -678,7 +756,9 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
   async function needsPqCode() {
     const rk = await verifiedRecoveryKey();
     if (!rk) return false;
-    return !(await verifiedRecoveryKem(rk));
+    const kem = await verifiedRecoveryKem(rk);
+    if (pqTables === false) return false; // nothing a new code could fix yet (finding 7)
+    return !kem;
   }
 
   // A new recovery code covering every vault this phone holds. Returns the code to show
@@ -711,11 +791,16 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
     }
     if (existing) await server.replaceRecoveryKey(userId, row);
     else await server.addRecoveryKey({ user_id: userId, ...row });
+    let pqRecovery = false;
     if (server.recoveryKem) try {
       const kemRow = { user_id: userId, generation, kem_pub: toB64(keys.kemPub), sig: toB64(signRecoveryKem(s.identity, { userId, recoveryPub: keys.recoveryPub, kemPub: keys.kemPub, generation })) };
       if (await server.recoveryKem(userId)) await server.replaceRecoveryKem(userId, kemRow);
       else await server.addRecoveryKem(kemRow);
-    } catch { /* no hybrid tables: the code still works; needsPqCode stays true */ }
+      pqRecovery = true;
+    } catch (e) {
+      if (!isMissingTable(e)) throw e; // the code isn't shown, so the old sheet keeps working
+      pqTables = false;
+    }
     await store.set("recoveryGen", generation);
     const fresh = new Set();
     for (const w of await server.recoveryWraps(userId)) if (w.kind === "anchor" && held.some((v) => v.vaultId === w.vault_id && v.settled === w.key_version)) fresh.add(w.id);
@@ -725,7 +810,7 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
     }
     for (const k of await store.keys("sealed:")) await store.remove(k);
     await store.remove("needsNewCode");
-    return { code, generation, vaults: held.map((v) => v.scope) };
+    return { code, generation, vaults: held.map((v) => v.scope), pqRecovery };
   }
 
   // On a new phone (messaging set up afresh, new identity): unlock each vault from the
@@ -781,7 +866,7 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
   }
 
   return {
-    ensureBox, createVault, open, status, keysFor, grantPending, needsPqCode,
+    ensureBox, createVault, open, status, keysFor, grantPending, needsPqCode, pqUpgradeStatus, finishPqUpgrade,
     rotate, removeDevice, newRecoveryCode, restore, pendingApprovals,
     needsNewCode: async () => Boolean(await store.get("needsNewCode")),
     // "after-recovery" (a new phone after a lost one: the OLD code still works and is

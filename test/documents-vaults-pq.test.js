@@ -14,7 +14,7 @@ import { toB64 } from "../messaging/crypto/bytes.js";
 import { generateDevice } from "../messaging/crypto/keys.js";
 import { createDocumentsServer } from "../documents/server.js";
 import { createDocumentsVaults } from "../documents/vaults.js";
-import { generateVaultKey, createPqGrant } from "../documents/crypto/index.js";
+import { generateVaultKey, createPqGrant, generateKemKey, signKemKey } from "../documents/crypto/index.js";
 import { createDocumentsDatabase, pgliteTransport, USERS, GROUP } from "./documents-pglite-harness.js";
 
 let db;
@@ -167,14 +167,39 @@ describe("devices set up by an older build", () => {
     expect(await classicFor(await deviceOf(herLaptop))).toBe(0);
   });
 
-  it("an older build still running elsewhere keeps working: it opens classic grants, and gets them for itself", async () => {
+  it("an older build elsewhere gets a new key only after an Allow (never a quiet classic copy), then keeps working", async () => {
     const { luke, her } = await legacyHousehold();
     luke.build(false); // Luke's phone updated; Marijane's still old
     await visit(luke, GROUP);
     await luke.vaults.rotate(GROUP);
-    expect(await pqFor(await deviceOf(her), 2)).toBe(0);
+    const herDevice = await deviceOf(her);
+    expect(await pqFor(herDevice, 2)).toBe(0);
+    expect(await classicFor(herDevice)).toBe(1); // only her v1 grant from before
+    // Her phone and Luke's (still old) browser both wait for a yes.
+    expect(await luke.vaults.pendingApprovals(GROUP)).toEqual(expect.arrayContaining([expect.objectContaining({ deviceId: herDevice, reason: "older" })]));
+    expect(await her.vaults.open(GROUP)).toMatchObject({ state: "waiting", version: 2 });
+    await luke.vaults.grantPending(GROUP, { approve: [herDevice] });
     expect(await her.vaults.open(GROUP)).toMatchObject({ state: "ready", version: 2 });
     expect(await keyOf(her, GROUP)).toEqual(await keyOf(luke, GROUP));
+  });
+
+  it("classic grants an older build adds again are retired again, and only up to the device's own version", async () => {
+    const { luke, her, br } = await legacyHousehold();
+    luke.build(false);
+    for (let i = 0; i < 2; i++) { await visit(luke, GROUP); await visit(luke, PERSONAL); }
+    const lukeDevice = await deviceOf(luke);
+    expect(await classicFor(lukeDevice)).toBe(0);
+    // Marijane's old phone re-adds a classic v1 grant for Luke's phone (as an old
+    // grantPending does), and writes one at v2 ahead of Luke's phone.
+    const vault = await luke.server.vault(GROUP);
+    const row = (await asOwner(`select * from public.doc_vault_pq_grants where device_id = $1 limit 1`, [lukeDevice])).rows[0];
+    await asOwner(`insert into public.doc_vault_grants (vault_id, key_version, device_id, sealed, granter_user_id, granter_device_id, granter_sig) values ($1, 1, $2, $3, $4, $5, $6), ($1, 2, $2, $3, $4, $5, $6)`,
+      [vault.id, lukeDevice, "A".repeat(200), USERS.wife, await deviceOf(her), "A".repeat(86)]);
+    expect(row).toBeTruthy();
+    await visit(luke, GROUP);
+    const left = (await asOwner(`select key_version from public.doc_vault_grants where device_id = $1 and vault_id = $2`, [lukeDevice, vault.id])).rows.map((r) => r.key_version);
+    expect(left).toEqual([2]);
+    void br;
   });
 });
 
@@ -234,12 +259,33 @@ describe("a server that lies", () => {
     const { luke, her } = await household();
     const herDevice = await deviceOf(her);
     const lukeDevice = await deviceOf(luke);
-    // Swap her KEM row for Luke's public key (signature then doesn't verify).
-    const lukeKem = (await asOwner(`select kem_pub from public.doc_device_kems where device_id = $1`, [lukeDevice])).rows[0].kem_pub;
-    await asOwner(`update public.doc_device_kems set kem_pub = $2 where device_id = $1`, [herDevice, lukeKem.slice(0, -1) + (lukeKem.endsWith("A") ? "B" : "A")]);
+    // Replace her KEM row with a key the server chose, signed by a device key the
+    // server holds (Luke's device signature for her ids doesn't verify either).
+    const fake = generateKemKey();
+    const lukeSigner = (await luke.account.signers()).device;
+    const herBox = (await her.store.get("box")).pub;
+    await asOwner(`update public.doc_device_kems set kem_pub = $2, kem_sig = $3 where device_id = $1`,
+      [herDevice, toB64(fake.pub), toB64(signKemKey(lukeSigner, { userId: USERS.wife, deviceId: herDevice, boxPub: herBox, kemPub: fake.pub }))]);
+    void lukeDevice;
     await luke.vaults.rotate(GROUP);
     expect(await pqFor(herDevice, 2)).toBe(0);
     expect(await classicFor(herDevice)).toBe(0); // treated like a dropped key: waits for a yes
+  });
+
+  it("a failure reading hybrid keys (not a missing table) stops grantPending; it never falls back to classic", async () => {
+    const luke = await phone("luke");
+    await luke.vaults.createVault(GROUP);
+    const her = await phone("wife");
+    await her.vaults.ensureBox();
+    await verify(luke, her);
+    await verify(her, luke);
+    const real = luke.server.kems;
+    const flaky = createDocumentsVaults({ server: { ...luke.server, kems: async () => { const e = new Error("documents: 503 upstream"); e.status = 503; throw e; } }, store: luke.store, account: luke.account, userId: USERS.luke, scopeMembers });
+    await expect(flaky.grantPending(GROUP)).rejects.toThrow(/503/);
+    expect(await classicFor(await deviceOf(her))).toBe(0);
+    expect(real).toBeTruthy();
+    await luke.vaults.grantPending(GROUP);
+    expect(await her.vaults.open(GROUP)).toMatchObject({ state: "ready", version: 1 });
   });
 
   it("a hybrid grant made up by the server (signed by an unknown device) is ignored", async () => {
@@ -271,6 +317,39 @@ describe("a server that lies", () => {
     const vault = await luke.server.vault(GROUP);
     await expect(stranger.insert("doc_vault_pq_grants", [{ vault_id: vault.id, key_version: 1, device_id: await deviceOf(luke), sealed: "A".repeat(1592), granter_user_id: USERS.stranger, granter_device_id: await deviceOf(luke), granter_sig: "A".repeat(86) }])).rejects.toThrow();
     await expect(stranger.insert("doc_recovery_kems", [{ user_id: USERS.luke, generation: 1, kem_pub: "A".repeat(1622), sig: "A".repeat(86) }])).rejects.toThrow();
+  });
+});
+
+describe("finishing the upgrade (a key never sealed the old way)", () => {
+  it("is offered only once every device has a hybrid grant and the code is hybrid; it rotates once", async () => {
+    const luke = await phone("luke", { legacy: true });
+    await luke.vaults.createVault(PERSONAL);
+    const br = await linkedBrowser(luke, { legacy: true });
+    await br.vaults.ensureBox();
+    await luke.vaults.grantPending(PERSONAL);
+    await br.vaults.open(PERSONAL);
+    await luke.vaults.newRecoveryCode([PERSONAL]);
+    luke.build(false);
+    const visit = async (d) => { await d.vaults.open(PERSONAL); await d.vaults.grantPending(PERSONAL); };
+    await visit(luke);
+    expect(await luke.vaults.pqUpgradeStatus(PERSONAL)).toMatchObject({ state: "devices", devices: [expect.objectContaining({ deviceId: await deviceOf(br) })] });
+    await expect(luke.vaults.finishPqUpgrade(PERSONAL)).rejects.toMatchObject({ code: "NOT_READY" });
+    br.build(false);
+    await visit(br); await visit(luke);
+    expect(await luke.vaults.pqUpgradeStatus(PERSONAL)).toMatchObject({ state: "code" });
+    await luke.vaults.newRecoveryCode([PERSONAL]);
+    expect(await luke.vaults.pqUpgradeStatus(PERSONAL)).toMatchObject({ state: "ready", version: 1 });
+    expect(await br.vaults.pqUpgradeStatus(PERSONAL)).toMatchObject({ state: "n/a" }); // only the phone
+
+    const k1 = await keyOf(luke, PERSONAL);
+    expect(await luke.vaults.finishPqUpgrade(PERSONAL)).toMatchObject({ version: 2 });
+    expect(await luke.vaults.pqUpgradeStatus(PERSONAL)).toMatchObject({ state: "done" });
+    const vault = await luke.server.vault(PERSONAL);
+    expect(await count(`select count(*)::int as n from public.doc_vault_grants where vault_id = $1 and key_version = 2`, [vault.id])).toBe(0);
+    expect(await count(`select count(*)::int as n from public.doc_recovery_wraps where vault_id = $1 and kind = 'sealed' and key_version = 2`, [vault.id])).toBe(0);
+    expect(await br.vaults.open(PERSONAL)).toMatchObject({ state: "ready", version: 2 });
+    expect(await keyOf(br, PERSONAL)).not.toEqual(k1);
+    expect(await keyOf(br, PERSONAL)).toEqual(await keyOf(luke, PERSONAL));
   });
 });
 
