@@ -73,7 +73,14 @@
 		     AVFoundation media loads only (not general networking). -->
 		<key>NSAllowsArbitraryLoadsForMedia</key>
 		<true/>
+		<!-- Home (HOME_DESIGN.md): Home Assistant on the home network may be plain
+		     http/ws (homeassistant.local:8123, 192.168.x.x). Local addresses only;
+		     everything else on the internet still needs HTTPS. -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
 	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Liv connects to Home Assistant on your home network so you can control your lights, locks and thermostat.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

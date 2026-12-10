@@ -24,6 +24,10 @@ const PAGE_WORDS = {
   mail: ["mail", "email", "inbox"], contacts: ["contacts", "people"], exercise: ["exercise", "workouts"], leisure: ["leisure", "dutch", "hobbies"],
 };
 
+// Home (HOME_DESIGN.md): Home Assistant, reached from the phone. The actions are
+// home-assistant.js's HOME_ACTIONS (kept in step by test/home-assistant.test.js).
+export const HOME_TOOL_ACTIONS = Object.freeze(["turn_on", "turn_off", "toggle", "set_brightness", "set_temperature", "open", "close", "stop", "lock", "unlock", "activate", "arm", "disarm"]);
+
 export const PLAYBACK_ACTIONS = Object.freeze(["play", "pause", "toggle", "skip_forward", "skip_back"]);
 
 export const DEVICE_TOOLS = Object.freeze([
@@ -43,6 +47,22 @@ export const DEVICE_TOOLS = Object.freeze([
     input_schema: { type: "object", properties: {
       minutes: { type: "number", minimum: 0, maximum: 1440 }, seconds: { type: "number", minimum: 0, maximum: 3600 },
       label: { type: "string", description: "e.g. \"Pasta\"." } }, required: [] },
+  },
+  {
+    name: "home_status",
+    description: "What's on, open, locked or how warm it is at home (Home Assistant). Give a room, a device or a kind of device (lights, locks, thermostat…) to narrow it; nothing gives the whole house.",
+    input_schema: { type: "object", properties: {
+      room: { type: "string", description: "A room, e.g. \"Kitchen\"." },
+      device: { type: "string", description: "A device by name, e.g. \"front door\" or \"living room lamp\"." },
+      kind: { type: "string", description: "lights, switches, fans, blinds, garage, locks, thermostat, tv, scenes, alarm, temperature, doors, motion." } }, required: [] },
+  },
+  {
+    name: "home_control",
+    description: "Control devices at home through Home Assistant: lights, switches, fans, blinds, garage doors, locks, the thermostat, the TV, scenes and the alarm. Name a device, or a room and/or a kind (\"kitchen\" + \"lights\") to act on several. set_brightness takes 0–100; set_temperature takes degrees. Unlocking, opening a garage or gate and disarming the alarm show the person a confirm first — call it anyway when asked.",
+    input_schema: { type: "object", properties: {
+      action: { type: "string", enum: [...HOME_TOOL_ACTIONS] },
+      device: { type: "string" }, room: { type: "string" }, kind: { type: "string" },
+      value: { type: "number", description: "Brightness percent or temperature." } }, required: ["action"] },
   },
   {
     name: "set_alarm",
@@ -119,6 +139,20 @@ export function parseQuickCommand(text) {
   if (/^(?:play|resume|keep playing|continue)(?: (?:it|the podcast|playback))?$/.test(low)) return { tool: "playback", input: { action: "play" } };
   if (/^(?:skip ahead|skip forward|forward|skip)$/.test(low)) return { tool: "playback", input: { action: "skip_forward" } };
   if (/^(?:go back|skip back|back up|rewind)$/.test(low)) return { tool: "playback", input: { action: "skip_back" } };
+
+  // Home (HOME_DESIGN.md): "turn off the kitchen lights", "lock the front door",
+  // "dim the lamp to 30%". Which device that is gets worked out against the house.
+  m = /^(?:turn|switch) (on|off) (?:the |all the )?(.+)$/.exec(low) || /^(?:turn|switch) (?:the |all the )?(.+?) (on|off)$/.exec(low);
+  if (m) {
+    const [onOff, what] = m[1] === "on" || m[1] === "off" ? [m[1], m[2]] : [m[2], m[1]];
+    if (what && what.length <= 40) return { tool: "home_control", input: { action: onOff === "on" ? "turn_on" : "turn_off", device: what } };
+  }
+  m = /^(lock|unlock) (?:the )?(.+)$/.exec(low);
+  if (m && m[2].length <= 40) return { tool: "home_control", input: { action: m[1], device: m[2] } };
+  m = /^(?:dim|set|turn) (?:the )?(.+?) (?:to|at) (\d{1,3})\s*(?:%|percent)$/.exec(low);
+  if (m && Number(m[2]) <= 100) return { tool: "home_control", input: { action: "set_brightness", device: m[1], value: Number(m[2]) } };
+  m = /^set (?:the )?(?:thermostat|heat|temperature|heating) (?:to )?(\d{2})(?:°| degrees)?$/.exec(low);
+  if (m) return { tool: "home_control", input: { action: "set_temperature", kind: "thermostat", value: Number(m[1]) } };
 
   m = /^add (.+?) to (?:the |my )?(?:shopping |grocery )?list$/.exec(low);
   if (m) {

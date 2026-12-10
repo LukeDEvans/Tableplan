@@ -20,6 +20,8 @@ export const CANCEL_DISTANCE = 60;
 
 // Icons are Liv's own line drawings (24×24, stroked in currentColor).
 const ICONS = {
+  // Home: a house (HOME_DESIGN.md) — the Home Assistant control center.
+  home: '<path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/>',
   // Browse: a compass (BROWSER_DESIGN.md) — Liv's own web browser.
   browse: '<circle cx="12" cy="12" r="8.5"/><path d="m15.6 8.4-2.1 5.1-5.1 2.1 2.1-5.1 5.1-2.1Z"/>',
   scan: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/>',
@@ -33,6 +35,7 @@ const ICONS = {
 };
 
 export const UTILITY_ITEMS = Object.freeze([
+  { id: "home", label: "Home" },
   { id: "browse", label: "Browse", phoneOnly: true },
   { id: "scan", label: "Scan" },
   { id: "camera", label: "Camera", phoneOnly: true },
@@ -47,6 +50,9 @@ export const UTILITY_ITEMS = Object.freeze([
 // Chat with Liv left the list (Luke, 2026-12-03): it has its own button now,
 // where Settings was, and Settings moved in here (Profile and Settings tiles,
 // plus the page's own settings under the tiles).
+
+// Home controls the house through Home Assistant (HOME_DESIGN.md; Luke 2026-12-09:
+// "the control center in the tools button"). First, since it's the one used most.
 
 // Browse opens Liv's own browser (BROWSER_DESIGN.md; Luke chose the in-Liv route
 // 2026-12-09). iPhone app only — a web page can't host a browser.
