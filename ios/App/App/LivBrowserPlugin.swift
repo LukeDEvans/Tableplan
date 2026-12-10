@@ -43,7 +43,8 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "mergeLibrary", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readPage", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readerPrefs", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "syncKey", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "syncKey", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "askReply", returnType: CAPPluginReturnPromise)
     ]
 
     private var routingEnabled = false
@@ -129,6 +130,9 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
             vc.readerViews = self.readerViews
             vc.syncOn = LivBrowserSyncKey.load(account) != nil
             vc.onSyncSetup = { [weak self] in self?.notifyListeners("browserSyncSetup", data: ["account": account]) }
+            vc.onAsk = { [weak self] id, question, pageURL, title, text in
+                self?.notifyListeners("browserAsk", data: ["id": id, "question": question, "url": pageURL, "title": title, "text": text])
+            }
             self.watchLibrary(account)
             vc.modalPresentationStyle = .fullScreen
             self.browser = vc
@@ -190,6 +194,16 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         if let got = LivBrowserSyncKey.load(account) { call.resolve(["key": got.key, "version": got.version]) } else { call.resolve([:]) }
+    }
+
+    // MARK: Ask Liv about this page (step 5) — Liv's reply from the app's chat.
+    @objc func askReply(_ call: CAPPluginCall) {
+        let text = String((call.getString("text") ?? "").prefix(20000))
+        let error = call.getString("error")
+        DispatchQueue.main.async {
+            self.browser?.askReply(text: text, error: (error?.isEmpty ?? true) ? nil : error)
+            call.resolve()
+        }
     }
 
     // MARK: Fill from the Safe — Liv's JS answers a "browserFillRequest" here.

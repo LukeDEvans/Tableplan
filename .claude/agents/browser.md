@@ -70,6 +70,7 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
   account, iOS file protection; private writes nothing) and their sheets.
   `LivBrowserScripts.swift` — Liv's page scripts (extract, fill), run in Liv's own content
   worlds. `LivBlocklist.deflate` — the full block list (`scripts/build-browser-blocklist.mjs`).
+- `ios/App/App/LivBrowserAsk.swift` — the Ask Liv panel (step 5); app.js `browserAsk` listener → `sendChatMessage`, open item `webpage`, `pageReadAllowed`.
 - `ios/App/App/LivBrowserPlugin.swift` — the plugin (`open`, `setRouting`,
   `clearAccount`, `shouldOverrideLoad` catching tapped links in Liv's web view → the
   `browserLink` event) and the browser screen; registered in MainViewController.swift.

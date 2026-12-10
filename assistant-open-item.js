@@ -20,6 +20,8 @@ export const OPEN_ITEM_TYPES = Object.freeze({
   article: { label: "Article", area: null },
   transaction: { label: "Transaction", area: "finance" },
   email: { label: "Email", area: "mail" },
+  // A page in Liv's browser, read only when the person asks about it (BROWSER_DESIGN §12).
+  webpage: { label: "Web page", area: null },
 });
 const MAX_LINES = 40;
 const MAX_CHARS = 4000;
@@ -49,10 +51,12 @@ export function openItemBlock(item, access = {}) {
   const spec = OPEN_ITEM_TYPES[item.type];
   const lines = (Array.isArray(item.lines) ? item.lines : [])
     .map((l) => String(l ?? "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, MAX_LINES);
+  // A web page the person asked about gets more room (their question is about it).
+  const maxChars = item.type === "webpage" ? 12000 : MAX_CHARS;
   let body = lines.join("\n");
-  if (body.length > MAX_CHARS) body = `${body.slice(0, MAX_CHARS)}…`;
+  if (body.length > maxChars) body = `${body.slice(0, maxChars)}…`;
   // What's on screen can come from anywhere (an imported recipe, an email): fenced (step 10).
-  return `OPEN ON SCREEN (${spec.label.toLowerCase()}, id ${item.id}) — "this", "it" or "here" likely means this:\n${fenceData(`${String(item.title).trim()}${body ? `\n${body}` : ""}`, { source: `the ${spec.label.toLowerCase()} on screen`, max: MAX_CHARS + 200 })}`;
+  return `OPEN ON SCREEN (${spec.label.toLowerCase()}, id ${item.id}) — "this", "it" or "here" likely means this:\n${fenceData(`${String(item.title).trim()}${body ? `\n${body}` : ""}`, { source: `the ${spec.label.toLowerCase()} on screen`, max: maxChars + 200 })}`;
 }
 
 // Two kinds of context in front of a message: a FULL snapshot ("CURRENT CONTEXT:" —
