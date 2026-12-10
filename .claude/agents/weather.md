@@ -20,10 +20,16 @@ Weather domain only.
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `weather-*.js`, `netlify/functions/weather.js`
+- files: `weather-*.js`, `netlify/functions/weather.js`, `netlify/functions/_weather-grid.js`
 - state: `weather*`
 
 ## Your scope (edit these)
+- **More depth (Luke, 2026-12-10):** the radar map plays the last hour (IEM NEXRAD frames,
+  `action=radar-frames`, device fallback `fallbackRadarFrames`); 7-day rows open in place, one
+  at a time, with rain/snow/ice amounts, a 24-hour chart and NWS's worded day/night forecast
+  (`snapshot.days` / `gridHourly` from `_weather-grid.js`); the hero shows a "what's coming"
+  precip line only when precip is likely in 24 h. Keep additions uncluttered — detail lives
+  behind a tap. See WEATHER.md "More depth".
 - **Home place (Luke, 2026-10-13):** Profile → Home stores its picked city as the saved place
   with `id: "home"`, always first in `state.weatherLocations`, so it's the fallback wherever the
   page/ticker/assistant use `saved[0]`. Shown as "Home" (`wxPlaceName`). The module also returns

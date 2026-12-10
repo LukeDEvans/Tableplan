@@ -29,6 +29,7 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 const NWS_PRODUCT_TYPES = ["AFD", "HWO", "LSR", "PNS"];
+const { buildGridDetail, snowRangeFromText } = require("./_weather-grid.js");
 
 exports.handler = async (event) => {
   const headers = corsHeaders(event.headers?.origin || event.headers?.Origin);
@@ -47,6 +48,10 @@ exports.handler = async (event) => {
     if (action === "product") {
       const product = await getProduct(String(q.office || ""), String(q.type || ""));
       return respond(200, { product }, 600);
+    }
+    if (action === "radar-frames") {
+      const frames = await getRadarFrames();
+      return respond(200, frames, 120); // a new frame every 5 minutes
     }
     if (action === "capabilities") {
       const caps = await getRadarCapabilities();
@@ -128,12 +133,15 @@ async function buildSnapshot(lat, lon, label, timezone) {
 
   // 2. Fetch the dependent resources concurrently; one failure must not blank
   //    the whole page, so each is captured independently.
-  const [dailyRes, hourlyRes, obsRes, alertsRes, enrichRes] = await Promise.allSettled([
+  const [dailyRes, hourlyRes, obsRes, alertsRes, enrichRes, gridRes] = await Promise.allSettled([
     nwsFetch(p.forecast, { accept: "application/geo+json" }),
     nwsFetch(p.forecastHourly, { accept: "application/geo+json" }),
     fetchLatestObservation(p.observationStations, lat, lon),
     nwsFetch(`${NWS_BASE}/alerts/active?point=${round(lat)},${round(lon)}`, { accept: "application/geo+json" }),
-    enrichUvAqi(lat, lon) // optional; failure leaves UV/AQI null
+    enrichUvAqi(lat, lon), // optional; failure leaves UV/AQI null
+    // The numbers behind the worded forecast (amounts, gusts, sky cover…) for
+    // the day detail. Optional: a failure leaves `days` empty, never invented.
+    p.forecastGridData ? nwsFetch(p.forecastGridData, { accept: "application/geo+json", retries: 1 }) : Promise.reject(new Error("no grid"))
   ]);
 
   let daily = [];
@@ -163,6 +171,14 @@ async function buildSnapshot(lat, lon, label, timezone) {
     current.uvAqiProvenance = { provider: enrichRes.value.provider, fetchedAt: enrichRes.value.fetchedAt };
   }
 
+  // Per-day detail (rain/snow/ice totals, gusts, feels-like, sky) + an hourly
+  // series for 7 days, from the gridpoint data, in the location's time zone.
+  let detail = { days: [], hourly: [] };
+  if (gridRes.status === "fulfilled") {
+    try { detail = buildGridDetail(gridRes.value?.properties, tz); } catch { detail = { days: [], hourly: [] }; }
+  }
+  for (const d of daily) d.snowRange = snowRangeFromText(d.detailedForecast);
+
   let alerts = [];
   if (alertsRes.status === "fulfilled") alerts = normalizeAlerts(alertsRes.value?.features || []);
   else warnings.push("Active alerts could not be loaded.");
@@ -180,6 +196,8 @@ async function buildSnapshot(lat, lon, label, timezone) {
     current,
     hourly,
     daily,
+    days: detail.days,
+    gridHourly: detail.hourly,
     alerts,
     products,
     fetchedAt,
@@ -282,6 +300,40 @@ async function getRadarCapabilities() {
       attribution: "Radar © NOAA/NWS"
     };
   } catch { return { available: false }; }
+}
+
+// ── Radar frames for the animation (Iowa Environmental Mesonet) ─────────────
+// NOAA's own radar service has only the live frame, so the loop uses the Iowa
+// Environmental Mesonet's U.S. NEXRAD composite (NOAA radar data, mosaicked by
+// Iowa State; free, no key). It keeps the latest frame and one every 5 minutes
+// back 55 minutes, as map tiles. This reads when the latest frame is valid so
+// the page can label each frame with its clock time; if it can't, the page
+// labels frames "−50 min … Now" instead.
+const IEM_TILES = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0";
+function radarFrameList(validIso, count = 12) {
+  const valid = Date.parse(validIso);
+  const frames = [];
+  for (let i = count - 1; i >= 0; i--) {
+    const ago = i * 5;
+    const layer = ago === 0 ? "nexrad-n0q-900913" : `nexrad-n0q-900913-m${String(ago).padStart(2, "0")}m`;
+    frames.push({
+      minutesAgo: ago,
+      time: isFinite(valid) ? new Date(valid - ago * 60000).toISOString() : null,
+      url: `${IEM_TILES}/${layer}/{z}/{x}/{y}.png`
+    });
+  }
+  return frames;
+}
+async function getRadarFrames() {
+  let valid = null;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const res = await fetch("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json", { signal: controller.signal });
+    clearTimeout(timer);
+    if (res.ok) valid = (await res.json())?.meta?.valid || null;
+  } catch { /* labels fall back to minutes ago */ }
+  return { provider: "IEM", attribution: "Radar: NOAA NEXRAD via Iowa Environmental Mesonet", valid, frames: radarFrameList(valid) };
 }
 
 // ── Location search (Open-Meteo geocoding, U.S. only) ────────────────────────
@@ -538,4 +590,4 @@ function shortPath(url) { try { return new URL(url).pathname; } catch { return u
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 // Exported for unit tests (Vitest or node) — pure, no network.
-module.exports._test = { conv, normalizeCurrent, currentFromForecast, normalizeHourly, normalizeDaily, normalizeAlerts, cardinal, cardinalToDegrees, parseWindMph, cToF, haversineMiles, sunTimes, zoneId, nwsFetch, getProduct, searchLocations, splitPlaceQuery, getRadarCapabilities, enrichUvAqi };
+module.exports._test = { conv, normalizeCurrent, currentFromForecast, normalizeHourly, normalizeDaily, normalizeAlerts, cardinal, cardinalToDegrees, parseWindMph, cToF, haversineMiles, sunTimes, zoneId, nwsFetch, getProduct, searchLocations, splitPlaceQuery, getRadarCapabilities, enrichUvAqi, radarFrameList };
