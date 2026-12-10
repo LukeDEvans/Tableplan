@@ -287,6 +287,7 @@ describe("a server that lies", () => {
     // Wipe her real v2 grant and plant a forged one.
     const herMe = await her.account.me();
     await asOwner(`delete from public.doc_vault_grants where device_id = $1 and key_version = 2`, [herMe.deviceId]);
+    await asOwner(`delete from public.doc_vault_pq_grants where device_id = $1 and key_version = 2`, [herMe.deviceId]);
     const box = await her.vaults.ensureBox();
     const g = createGrant({
       granter: { userId: USERS.luke, deviceId: (await luke.account.me()).deviceId, device: generateDevice() }, vaultKey: generateVaultKey(),
@@ -432,6 +433,7 @@ describe("removing a device", () => {
     const g = createGrant({ granter: { userId: USERS.luke, deviceId: brDevice, device: s.device }, vaultKey: generateVaultKey(),
       ctx: { vaultId: vault.id, scope: GROUP, keyVersion: 2, recipientUserId: USERS.wife, recipientDeviceId: herDevice, recipientBoxPub: herBox.pub }, removedDeviceIds: [] });
     await asOwner(`delete from public.doc_vault_grants where device_id = $1`, [herDevice]);
+    await asOwner(`delete from public.doc_vault_pq_grants where device_id = $1`, [herDevice]);
     await db.exec("set session_replication_role = replica"); // skip the server's own guard: it's lying
     await asOwner(`update public.msg_devices set revoked_at = null where device_id = $1`, [brDevice]);
     await db.exec("set session_replication_role = origin");

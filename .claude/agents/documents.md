@@ -59,6 +59,19 @@ as security-critical. Everything below about vaults, keys and the lock is the Sa
 - **Never hand-roll a primitive.** libsodium comes from `messaging/crypto/sodium.js`
   (pinned 0.7.15). Shared helpers (`bytes.js`, `keys.js`, `padding.js`) are
   messaging's; a change there is a messaging change too.
+  The one other crypto library is **`@noble/post-quantum`** (pinned 0.8.0), used only
+  through `documents/crypto/pq.js` for X-Wing (ML-KEM-768 + X25519); its test rebuilds
+  X-Wing from the two halves to check the library.
+- **Post-quantum vault keys (Luke, 2026-12-09; PQ_MIGRATION_DESIGN.md).** Every device
+  has a hybrid X-Wing key beside its box key (`doc_device_kems`, signed by the device,
+  bound to its box key). A device with a valid hybrid key is granted **only** by hybrid
+  grants (`doc_vault_pq_grants`); once it opens one at its version it deletes its own
+  classic grants. A device that once showed a hybrid key and now shows none waits for
+  an Allow (no quiet downgrade). The recovery sheet gets a hybrid key with each new code
+  (`doc_recovery_kems`, identity-signed at the generation; newer keys go to
+  `doc_recovery_pq_wraps`); an older code keeps working and the phone suggests a new
+  one. Classic tables stay readable so older builds work during the switch. Messaging
+  (PQXDH) and Liv's memory facts are still X25519-only — later steps.
 - Every wrapped value names its **context** (vault, scope, file/folder id, key
   version) — never wrap without one.
 - **Trust = me + VERIFIED people** (safety-number scan) whose identity hasn't

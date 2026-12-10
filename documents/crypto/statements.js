@@ -25,6 +25,7 @@ import { sodium } from "../../messaging/crypto/sodium.js";
 import { concat, field, utf8, u32 } from "../../messaging/crypto/bytes.js";
 import { requireId, requireKey, generateDhKeyPair, dh } from "../../messaging/crypto/keys.js";
 import { encodeRecoveryParams } from "./recovery-params.js";
+import { requireKemPub } from "./pq.js";
 
 const SETTLED_LABEL = utf8("LiveDocs/vault-settled/v1");
 const RECOVERY_LABEL = utf8("LiveDocs/recovery-key/v1");
@@ -83,6 +84,34 @@ export function verifyRecoveryPub(identitySignPub, statement, sig) {
     if (!isSig(sig)) return false;
     dh(generateDhKeyPair().priv, statement.recoveryPub);
     return sodium().crypto_sign_verify_detached(sig, recoveryBytes(statement), identitySignPub);
+  } catch {
+    return false;
+  }
+}
+
+// RECOVERY KEM KEY — "my hybrid (X-Wing) recovery public key is K, paired with
+// recovery key P, generation G" (PQ_MIGRATION_DESIGN.md). Published with each new
+// code. A device seals new vault keys to K only if this verifies AND G and P match
+// the recovery key statement it accepted; otherwise it falls back to P alone.
+const RECOVERY_KEM_LABEL = utf8("LiveDocs/recovery-kem/v1");
+
+function recoveryKemBytes({ userId, recoveryPub, kemPub, generation }) {
+  requireId("userId", userId);
+  requireKey("recovery public key", recoveryPub);
+  requireKemPub(kemPub);
+  requireCount("generation", generation);
+  return concat(field(RECOVERY_KEM_LABEL), field(utf8(userId)), field(recoveryPub), field(kemPub), u32(generation));
+}
+
+export function signRecoveryKem(identity, statement) {
+  return sodium().crypto_sign_detached(recoveryKemBytes(statement), identity.signPriv);
+}
+
+export function verifyRecoveryKem(identitySignPub, statement, sig) {
+  try {
+    requireKey("identity signPub", identitySignPub);
+    if (!isSig(sig)) return false;
+    return sodium().crypto_sign_verify_detached(sig, recoveryKemBytes(statement), identitySignPub);
   } catch {
     return false;
   }
