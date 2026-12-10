@@ -1,0 +1,101 @@
+// Liv's browser — the JS rules (browser.js) and their Swift mirror (BROWSER_DESIGN.md).
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import {
+  addressToUrl, stripTrackingParams, isTrackingParam, TRACKING_PARAMS, shouldOpenInBrowser,
+  browserProfileForView, cleanBrowserAction, openInLivBrowser,
+} from "../browser.js";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const swift = readFileSync(join(root, "ios/App/App/LivBrowserPlugin.swift"), "utf8");
+
+describe("address bar", () => {
+  it("opens web addresses and searches everything else", () => {
+    expect(addressToUrl("example.com")).toBe("https://example.com/");
+    expect(addressToUrl("news.bbc.co.uk/sport")).toBe("https://news.bbc.co.uk/sport");
+    expect(addressToUrl("http://example.com/a")).toBe("http://example.com/a");
+    expect(addressToUrl("localhost:3000")).toBe("https://localhost:3000/");
+    expect(addressToUrl("best pizza minneapolis")).toBe("https://duckduckgo.com/?q=best%20pizza%20minneapolis");
+    expect(addressToUrl("pizza")).toBe("https://duckduckgo.com/?q=pizza");
+    expect(addressToUrl("1.5")).toBe("https://duckduckgo.com/?q=1.5");
+    expect(addressToUrl("javascript:alert(1)")).toMatch(/^https:\/\/duckduckgo\.com\/\?q=/);
+    expect(addressToUrl("pizza", "brave")).toBe("https://search.brave.com/search?q=pizza");
+    expect(addressToUrl("  ")).toBe("");
+  });
+});
+
+describe("tracking parameters", () => {
+  it("drops click trackers and keeps the rest", () => {
+    expect(stripTrackingParams("https://a.com/p?id=4&utm_source=x&fbclid=y#top")).toBe("https://a.com/p?id=4#top");
+    expect(stripTrackingParams("https://a.com/p?utm_medium=e")).toBe("https://a.com/p");
+    expect(stripTrackingParams("https://a.com/p?q=1")).toBe("https://a.com/p?q=1");
+    expect(isTrackingParam("UTM_Campaign")).toBe(true);
+    expect(isTrackingParam("id")).toBe(false);
+  });
+  it("uses the same list as the Swift browser", () => {
+    const block = /trackingParams: Set<String> = \[([\s\S]*?)\]/.exec(swift)?.[1] || "";
+    const swiftList = [...block.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+    expect(swiftList).toEqual([...TRACKING_PARAMS].sort());
+    expect(swift).toContain('n.hasPrefix("utm_")');
+  });
+});
+
+describe("which links open in the browser", () => {
+  const appOrigin = "capacitor://localhost";
+  it("takes web links that would have left Liv", () => {
+    expect(shouldOpenInBrowser({ href: "https://www.nytimes.com/x", appOrigin })).toBe(true);
+    expect(shouldOpenInBrowser({ href: "http://example.com", appOrigin })).toBe(true);
+  });
+  it("leaves app hand-offs, downloads, Liv's own pages and other schemes alone", () => {
+    expect(shouldOpenInBrowser({ href: "https://www.netflix.com/", linkOut: true })).toBe(false);
+    expect(shouldOpenInBrowser({ href: "https://a.com/f.pdf", download: true })).toBe(false);
+    expect(shouldOpenInBrowser({ href: "https://mail-article.liv.invalid/open?k=1" })).toBe(false);
+    expect(shouldOpenInBrowser({ href: "https://liv.example/x", appOrigin: "https://liv.example" })).toBe(false);
+    expect(shouldOpenInBrowser({ href: "mailto:a@b.com" })).toBe(false);
+    expect(shouldOpenInBrowser({ href: "not a url" })).toBe(false);
+  });
+});
+
+describe("profiles and the Liv button", () => {
+  it("gives each view its own profile", () => {
+    expect(browserProfileForView("household")).toBe("household");
+    expect(browserProfileForView("business")).toBe("business");
+    expect(browserProfileForView("anything")).toBe("personal");
+  });
+  it("accepts only known actions on web pages, without trackers", () => {
+    expect(cleanBrowserAction({ action: "saveArticle", url: "https://a.com/s?utm_source=z", title: "  A\n story " }))
+      .toEqual({ action: "saveArticle", url: "https://a.com/s", title: "A story" });
+    expect(cleanBrowserAction({ action: "deleteEverything", url: "https://a.com" })).toBeNull();
+    expect(cleanBrowserAction({ action: "saveRecipe", url: "file:///etc/passwd" })).toBeNull();
+  });
+  it("opens through the plugin, and says no without one", async () => {
+    const calls = [];
+    const browser = { open: async (o) => { calls.push(o); } };
+    expect(await openInLivBrowser("https://a.com/?gclid=1", { browser, profile: "household", theme: { tint: "#123456" } })).toBe(true);
+    expect(calls[0]).toMatchObject({ url: "https://a.com/", profile: "household", private: false, searchEngine: "duckduckgo", tint: "#123456" });
+    expect(await openInLivBrowser("", { browser })).toBe(true);
+    expect(calls[1].url).toBe("");
+    expect(await openInLivBrowser("ftp://a.com", { browser })).toBe(false);
+    expect(await openInLivBrowser("https://a.com", { browser: null })).toBe(false);
+  });
+});
+
+describe("isolation rules in the Swift browser (BROWSER_DESIGN §4)", () => {
+  it("never gives pages a way into Liv's code", () => {
+    expect(swift).not.toMatch(/WKScriptMessageHandler|\.add\(\s*self\s*,\s*name:|addScriptMessageHandler/);
+    expect(swift).not.toMatch(/WKWebsiteDataStore\.default\(\)/);
+    expect(swift).toContain("WKWebsiteDataStore(forIdentifier: id)");
+    expect(swift).toContain(".nonPersistent()");
+    expect(swift).toContain("isInspectable = false");
+  });
+  it("is registered with the app", () => {
+    expect(readFileSync(join(root, "ios/App/App/MainViewController.swift"), "utf8")).toContain("registerPluginInstance(LivBrowserPlugin())");
+    const pbx = readFileSync(join(root, "ios/App/App.xcodeproj/project.pbxproj"), "utf8");
+    expect(pbx).toContain("/* LivBrowserPlugin.swift in Sources */ = {isa = PBXBuildFile;");
+    expect(pbx).toContain("path = LivBrowserPlugin.swift;");
+    expect((pbx.match(/\/\* LivBrowserPlugin\.swift in Sources \*\/,/g) || []).length).toBe(1);
+    expect((pbx.match(/\/\* LivBrowserPlugin\.swift \*\/,/g) || []).length).toBe(1);
+  });
+});

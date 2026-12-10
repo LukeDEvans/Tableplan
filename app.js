@@ -80,7 +80,7 @@ import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './financ
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
 import { createPushDevice } from "./push-device.js";
 import { buildWidgetSnapshot, snapshotFingerprint, parseWidgetUrl } from './calendar/widget-snapshot.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeLivePush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeLivePush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { syncLivShareKey, LIV_SHARE_OFF_KEY, LIV_SHARE_ID_KEY } from './liv-share-key.js';
 import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.js';
@@ -112,6 +112,7 @@ import { computeSuggestions, pruneDismissed } from './assistant-suggestions.js';
 import { buildIndex as buildSearchIndex, toSearchDocsForViews, search as searchIndexQuery } from './search-index.js';
 import { searchParts, searchResultsHtml } from './liv-search.js';
 import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet } from './utilities-ui.js';
+import { openInLivBrowser, cleanBrowserAction } from './browser.js';
 import { SCAN_DESTINATIONS, suggestDestination, recognizedText, scanDocumentName } from './scan-route.js';
 import { recognizeTaxForm, isFiledReturn, taxDocumentName, taxDocumentTags, taxFolderName } from './taxes/tax-forms.js';
 import { normalizeCards, walletApps } from './wallet-model.js';
@@ -2787,6 +2788,7 @@ function bindEvents() {
   // header's top-right button is the receipt scanner.
   elements.menuUserBtn.addEventListener("click", () => openSettingsMenuDialog(openProfileDialog));
   bindUtilitiesMenuButton();
+  bindLivBrowser();
   [elements.receiptScannerCameraInput, elements.receiptScannerPhotoInput].forEach((input) => input.addEventListener("change", () => {
     const files = [...(input.files || [])];
     input.value = ""; // same photo can be picked again
@@ -19620,7 +19622,7 @@ function updateTopLeftNavigation() {
 // hold → talk to Liv. Items the device can't do are left off (decision 11).
 // (`utilitiesMenu` is declared near the top: bindEvents runs at module load.)
 function utilityCapabilities() {
-  return { scanCamera: Boolean(nativeDocumentScanner()), camera: Boolean(nativeCamera()), shazam: Boolean(nativeSongRecognizer()) };
+  return { browser: Boolean(nativeBrowser()), scanCamera: Boolean(nativeDocumentScanner()), camera: Boolean(nativeCamera()), shazam: Boolean(nativeSongRecognizer()) };
 }
 function bindUtilitiesMenuButton() {
   utilitiesMenu = bindUtilitiesMenu({
@@ -19644,6 +19646,7 @@ function bindUtilitiesMenuButton() {
       },
       // Scan opens the scanner straight away (Luke, 2026-11-20); with no document
       // camera (the laptop, the web) it opens the photo picker instead.
+      browse: () => openLivBrowserPage(""),
       scan: () => (nativeDocumentScanner() ? openScanCamera() : elements.receiptScannerPhotoInput.click()),
       camera: () => openLiveCamera(),
       shazam: () => openUtilitySheetFor("shazam"),
@@ -19663,6 +19666,48 @@ function bindUtilitiesMenuButton() {
 }
 function closeUtilitiesMenu() {
   utilitiesMenu?.close();
+}
+
+// ── Liv's browser (BROWSER_DESIGN.md; browser.js, LivBrowserPlugin.swift) ─────
+// iPhone app only. Every web link tapped inside Liv opens here instead of Safari
+// (Luke, 2026-12-09): the plugin catches the tap natively — main page, Mail's
+// email frame, target=_blank — and hands the address back as "browserLink", so the
+// page opens in the current view's profile and the theme's colours. App hand-offs
+// (link-out.js) and Liv's own hosts are left alone.
+function livBrowserTheme() {
+  try {
+    const cs = getComputedStyle(document.documentElement);
+    const v = (name) => cs.getPropertyValue(name).trim();
+    return { tint: v("--accent"), background: v("--surface"), ink: v("--ink") };
+  } catch { return null; }
+}
+function openLivBrowserPage(url = "") {
+  return openInLivBrowser(url, { browser: nativeBrowser(), profile: currentViewKey(), theme: livBrowserTheme() });
+}
+function handleLivBrowserAction(data) {
+  const act = cleanBrowserAction(data);
+  if (!act) return;
+  if (act.action === "saveArticle") {
+    const existed = Boolean(findSavedArticleByUrl(act.url));
+    saveArticleUrl(act.url);
+    if (!existed && act.title) {
+      const saved = findSavedArticleByUrl(act.url);
+      if (saved && saved.title === saved.url) { saved.title = act.title; persist(); }
+    }
+  } else if (act.action === "saveRecipe") {
+    openImportDialog(act.url, true);
+  }
+}
+function bindLivBrowser() {
+  const browser = nativeBrowser();
+  if (!browser) return;
+  try {
+    browser.addListener("browserLink", (d) => { if (d?.url) openLivBrowserPage(String(d.url)); });
+    browser.addListener("browserAction", handleLivBrowserAction);
+    // Liv's own hosts stay in Liv (sign-in returns, the server's pages).
+    const keepHosts = [location.hostname, "effervescent-malabi-e0af55.netlify.app", "noyocjcltrenwdovqrql.supabase.co"].filter(Boolean);
+    browser.setRouting({ enabled: true, keepHosts }).catch(() => {});
+  } catch { /* an older build: links keep opening Safari */ }
 }
 
 // The Liv button (top-left; bottom-left in Bottom-up): tap → Chat with Liv,

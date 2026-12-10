@@ -42,6 +42,7 @@
 		4D5E6A2B2F10000100C0FFEE /* LiveClockPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5E6A2C2F10000100C0FFEE /* LiveClockPlugin.swift */; };
 		4D5E6A3B2F10000100C0FFEE /* LiveCameraPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5E6A3C2F10000100C0FFEE /* LiveCameraPlugin.swift */; };
 		4D5E6A4B2F10000100C0FFEE /* SongRecognizerPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5E6A4C2F10000100C0FFEE /* SongRecognizerPlugin.swift */; };
+		B70A5E1A2F20000100B70A5E /* LivBrowserPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70A5E1B2F20000100B70A5E /* LivBrowserPlugin.swift */; };
 		4D5E6A1B2F10000100C0FFEE /* PhotoLibraryActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5E6A1C2F10000100C0FFEE /* PhotoLibraryActions.swift */; };
 		A1C0FFEE2E90000100A1C0DE /* AppIconPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0FFEF2E90000100A1C0DE /* AppIconPlugin.swift */; };
 		B7A11AC02E90000100A77AC0 /* AttachmentPreviewPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A11AC12E90000100A77AC0 /* AttachmentPreviewPlugin.swift */; };
@@ -126,6 +127,7 @@
 		4D5E6A2C2F10000100C0FFEE /* LiveClockPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveClockPlugin.swift; sourceTree = "<group>"; };
 		4D5E6A3C2F10000100C0FFEE /* LiveCameraPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveCameraPlugin.swift; sourceTree = "<group>"; };
 		4D5E6A4C2F10000100C0FFEE /* SongRecognizerPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongRecognizerPlugin.swift; sourceTree = "<group>"; };
+		B70A5E1B2F20000100B70A5E /* LivBrowserPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivBrowserPlugin.swift; sourceTree = "<group>"; };
 		4D5E6A1C2F10000100C0FFEE /* PhotoLibraryActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLibraryActions.swift; sourceTree = "<group>"; };
 		A1C0FFEF2E90000100A1C0DE /* AppIconPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconPlugin.swift; sourceTree = "<group>"; };
 		B7A11AC12E90000100A77AC0 /* AttachmentPreviewPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentPreviewPlugin.swift; sourceTree = "<group>"; };
@@ -221,6 +223,7 @@
 				4D5E6B1A2F10000100C0FFEE /* HealthSyncEngine.swift */,
 				4D5E6A1C2F10000100C0FFEE /* PhotoLibraryActions.swift */,
 				4D5E6A4C2F10000100C0FFEE /* SongRecognizerPlugin.swift */,
+				B70A5E1B2F20000100B70A5E /* LivBrowserPlugin.swift */,
 				4D5E6A3C2F10000100C0FFEE /* LiveCameraPlugin.swift */,
 				4D5E6A2C2F10000100C0FFEE /* LiveClockPlugin.swift */,
 				A1C0FFEF2E90000100A1C0DE /* AppIconPlugin.swift */,
@@ -476,6 +479,7 @@
 				4D5E6B192F10000100C0FFEE /* HealthSyncEngine.swift in Sources */,
 				4D5E6A1B2F10000100C0FFEE /* PhotoLibraryActions.swift in Sources */,
 				4D5E6A4B2F10000100C0FFEE /* SongRecognizerPlugin.swift in Sources */,
+				B70A5E1A2F20000100B70A5E /* LivBrowserPlugin.swift in Sources */,
 				4D5E6A3B2F10000100C0FFEE /* LiveCameraPlugin.swift in Sources */,
 				4D5E6A2B2F10000100C0FFEE /* LiveClockPlugin.swift in Sources */,
 				A1C0FFEE2E90000100A1C0DE /* AppIconPlugin.swift in Sources */,

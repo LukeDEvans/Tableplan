@@ -6,7 +6,7 @@
 //    and hold talks to Liv (her speech marks pulse; release sends, slide away
 //    cancels). bindHoldToTalk.
 //  - The tools button (nine dots): tap opens a panel of tool tiles, four to a
-//    row, each an icon with a small label (Scan, Camera, Shazam, Calculator,
+//    row, each an icon with a small label (Browse, Scan, Camera, Shazam, Calculator,
 //    Clock, Wallet, Profile, Settings), and under them the current page's own
 //    settings (what the old Settings menu held). bindUtilitiesMenu.
 // Each tool opens as a full-screen sheet over the current page (openUtilitySheet).
@@ -20,6 +20,8 @@ export const CANCEL_DISTANCE = 60;
 
 // Icons are Liv's own line drawings (24×24, stroked in currentColor).
 const ICONS = {
+  // Browse: a compass (BROWSER_DESIGN.md) — Liv's own web browser.
+  browse: '<circle cx="12" cy="12" r="8.5"/><path d="m15.6 8.4-2.1 5.1-5.1 2.1 2.1-5.1 5.1-2.1Z"/>',
   scan: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/>',
   camera: '<path d="M4.5 8H7l1.8-2.6h6.4L17 8h2.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-8A1.5 1.5 0 0 1 4.5 8Z"/><circle cx="12" cy="13.2" r="3.4"/>',
   shazam: '<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>',
@@ -31,6 +33,7 @@ const ICONS = {
 };
 
 export const UTILITY_ITEMS = Object.freeze([
+  { id: "browse", label: "Browse", phoneOnly: true },
   { id: "scan", label: "Scan" },
   { id: "camera", label: "Camera", phoneOnly: true },
   { id: "shazam", label: "Shazam", phoneOnly: true },
@@ -45,9 +48,12 @@ export const UTILITY_ITEMS = Object.freeze([
 // where Settings was, and Settings moved in here (Profile and Settings tiles,
 // plus the page's own settings under the tiles).
 
-// The items this device shows. `can` = { camera, shazam } capability flags.
-export function visibleUtilityItems({ camera = false, shazam = false } = {}) {
-  return UTILITY_ITEMS.filter((it) => (it.id === "camera" ? camera : it.id === "shazam" ? shazam : true));
+// Browse opens Liv's own browser (BROWSER_DESIGN.md; Luke chose the in-Liv route
+// 2026-12-09). iPhone app only — a web page can't host a browser.
+
+// The items this device shows. `can` = { browser, camera, shazam } capability flags.
+export function visibleUtilityItems({ browser = false, camera = false, shazam = false } = {}) {
+  return UTILITY_ITEMS.filter((it) => (it.id === "browse" ? browser : it.id === "camera" ? camera : it.id === "shazam" ? shazam : true));
 }
 
 export function utilityIcon(id) {
