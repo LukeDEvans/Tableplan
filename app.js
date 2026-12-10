@@ -113,6 +113,7 @@ import { buildIndex as buildSearchIndex, toSearchDocsForViews, search as searchI
 import { searchParts, searchResultsHtml } from './liv-search.js';
 import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet } from './utilities-ui.js';
 import { openInLivBrowser, cleanBrowserAction } from './browser.js';
+import { createBrowserReaders, WATCH_READERS } from './browser-readers.js';
 import { SCAN_DESTINATIONS, suggestDestination, recognizedText, scanDocumentName } from './scan-route.js';
 import { recognizeTaxForm, isFiledReturn, taxDocumentName, taxDocumentTags, taxFolderName } from './taxes/tax-forms.js';
 import { normalizeCards, walletApps } from './wallet-model.js';
@@ -9845,6 +9846,7 @@ function showWatchApp(event) {
   closePageTitleMenu();
   closeAppMenu();
   renderWatchTab();
+  runBrowserReaders("watch");
 }
 
 // Document (DOCUMENTS_DESIGN.md §25; Luke 2026-11-04, was "Documents"): everyday
@@ -10080,6 +10082,7 @@ function showFinanceApp(event) {
   setPageTitle("Finance");
   setPageHash("finance");
   onEnterFinancePage(); // finance render + link-status kick
+  runBrowserReaders("finance"); // Amazon orders read in through Liv's browser (when turned on)
   preloadTaxes(); // the Taxes button's estimate (one read per session)
   fileTaxInbox(); // tax forms from email → Document › Taxes (best-effort, throttled)
   closePageTitleMenu();
@@ -19719,6 +19722,74 @@ async function livBrowserLoginsFor(url) {
   const scopes = [currentViewList().includes("personal") ? `u-${authSession.user.id}` : null, userGroup?.id || null];
   return documentsUi.loginsFor(url, scopes);
 }
+// Reading Luke's lists in through the browser (BROWSER_DESIGN §9.1–9.2; browser-readers.js):
+// streaming lists into the Watch list showing when Watch opens, Amazon orders into
+// Finance when Finance opens — each at most every few hours, only while Liv is open.
+let livBrowserReaders = null;
+function browserReaders() {
+  const browser = nativeBrowser();
+  if (!browser) return null;
+  livBrowserReaders ||= createBrowserReaders({
+    browser,
+    account: () => livBrowserAccount(),
+    storage: window.localStorage,
+    tmdbSearch: async (title) => {
+      const r = await fetch(tmdbSearchUrl(title), { headers: { Authorization: `Bearer ${authSession?.access_token || ""}` } });
+      if (!r.ok) throw new Error("search failed");
+      return (await r.json()).results || [];
+    },
+    inWatch: (tmdbId) => Boolean(videoInWatchlist(tmdbId)),
+    addToWatch: (result) => { addWatchItemFromTmdb(result); if (activeAppArea === "watch") renderWatchTab(); },
+    importReceipts: (list) => importFinanceInboxReceipts(list),
+    toast: (text) => showMailToast(text),
+  });
+  return livBrowserReaders;
+}
+function runBrowserReaders(page) {
+  const r = browserReaders();
+  if (!r || !sharedStorageReady) return;
+  const view = currentViewKey();
+  // A moment after the page opens, so it draws first.
+  setTimeout(() => {
+    if (page === "watch") r.runWatch(view).catch(() => {});
+    else if (page === "finance") r.runAmazon(view).catch(() => {});
+  }, 1500);
+}
+// Watch › Streaming Services: when each list was last read, and titles to check by hand.
+function browserReadersSettingsHtml() {
+  const r = browserReaders();
+  if (!r) return "";
+  const rows = Object.entries(WATCH_READERS).filter(([, s]) => s.tested).map(([id, s]) => {
+    const st = r.status(id);
+    const when = st?.at ? new Date(st.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+    const line = !st ? "Turn on in Liv's browser: open netflix.com, ⋯ › Read my list into Watch."
+      : st.signedOut ? `Sign in to ${s.label} in Liv's browser (${when}).`
+      : st.ok ? `Last read ${when}${st.added ? ` · added ${st.added}` : ""}.`
+      : `Couldn't read your ${s.label} list (${when}).`;
+    return `<div class="sync-context-field"><div class="sync-context-field-header"><span class="sync-context-label">${escapeHtml(s.label)} list</span></div><p class="sync-context-status">${escapeHtml(line)}</p></div>`;
+  }).join("");
+  const check = r.checkThese();
+  const checkHtml = check.length ? `<div class="sync-context-heading"><p class="sync-context-label">Check these</p></div>${check.slice(-20).map((c) => `
+    <div class="sync-context-field"><div class="sync-context-field-header"><span class="sync-context-label">${escapeHtml(c.title)}</span>
+      <span class="article-paper-login-actions">
+        <button type="button" class="primary-btn compact-btn" data-reader-search="${escapeHtml(c.title)}">Find</button>
+        <button type="button" class="secondary-btn compact-btn" data-reader-dismiss="${escapeHtml(c.service)}|${escapeHtml(c.id)}">Dismiss</button>
+      </span></div></div>`).join("")}` : "";
+  return `<div class="sync-context-heading"><p class="sync-context-label">Read from Liv's browser</p></div>${rows}${checkHtml}`;
+}
+function bindBrowserReadersSettings(container) {
+  container.querySelectorAll("[data-reader-dismiss]").forEach((b) => b.addEventListener("click", () => {
+    const [service, id] = String(b.dataset.readerDismiss).split("|");
+    browserReaders()?.dismissCheck(service, id);
+    renderWatchServicesSettings();
+  }));
+  container.querySelectorAll("[data-reader-search]").forEach((b) => b.addEventListener("click", () => {
+    const title = b.dataset.readerSearch;
+    elements.contextSettingsDialog.close();
+    const input = document.getElementById("discoverSearchInput");
+    if (input) { input.value = title; runDiscoverSearch(title); }
+  }));
+}
 function bindLivBrowser() {
   const browser = nativeBrowser();
   if (!browser) return;
@@ -19744,7 +19815,7 @@ function bindLivBrowser() {
     });
     // Liv's own hosts stay in Liv (sign-in returns, the server's pages).
     const keepHosts = [location.hostname, "effervescent-malabi-e0af55.netlify.app", "noyocjcltrenwdovqrql.supabase.co"].filter(Boolean);
-    browser.setRouting({ enabled: true, keepHosts }).catch(() => {});
+    browser.setRouting({ enabled: true, keepHosts, views: currentViewList() }).catch(() => {});
   } catch { /* an older build: links keep opening Safari */ }
 }
 
@@ -22684,7 +22755,9 @@ function renderWatchServicesSettings() {
         <p class="sync-context-label">Sports apps</p>
       </div>
       ${SPORTS_SERVICE_OPTIONS.map(row).join("")}
+      ${browserReadersSettingsHtml()}
     </div>`;
+  bindBrowserReadersSettings(elements.contextSettingsBody);
   elements.contextSettingsBody.querySelectorAll("[data-watch-service]").forEach((btn) => btn.addEventListener("click", () => {
     const set = new Set(state.mediaServices || []);
     if (btn.dataset.on) set.delete(btn.dataset.watchService); else set.add(btn.dataset.watchService);

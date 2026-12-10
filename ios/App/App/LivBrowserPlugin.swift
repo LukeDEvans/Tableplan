@@ -40,7 +40,9 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "clearAccount", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "fillLogins", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "exportLibrary", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "mergeLibrary", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "mergeLibrary", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readPage", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readerPrefs", returnType: CAPPluginReturnPromise)
     ]
 
     private var routingEnabled = false
@@ -55,9 +57,11 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func setRouting(_ call: CAPPluginCall) {
         let enabled = call.getBool("enabled") ?? false
         let hosts = (call.getArray("keepHosts", String.self) ?? []).map { $0.lowercased() }.filter { !$0.isEmpty }
+        let views = (call.getArray("views", String.self) ?? []).filter { $0 == "personal" || $0 == "household" }
         DispatchQueue.main.async {
             self.routingEnabled = enabled
             self.keepHosts = Set(hosts + ["localhost"])
+            if !views.isEmpty { self.readerViews = views }
             call.resolve()
             if enabled { self.appBecameActive() } // a share-sheet "Open in Liv" from before Liv was running
         }
@@ -121,12 +125,50 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
                 self?.notifyListeners("browserFillRequest", data: ["requestId": id, "url": pageURL])
             }
             vc.otherDeviceTabs = self.otherDeviceTabs[account] ?? []
+            vc.readerViews = self.readerViews
             self.watchLibrary(account)
             vc.modalPresentationStyle = .fullScreen
             self.browser = vc
             top.present(vc, animated: true) { vc.show(url, account: account, isPrivate: isPrivate) }
             call.resolve()
         }
+    }
+
+    // MARK: Readers (BROWSER_DESIGN §9.1–9.2)
+    // The Watch lists this person has (Marijane: Household only), for the ⋯ menu's choice.
+    private var readerViews: [String] = ["household"]
+
+    @objc func readPage(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        let reader = call.getString("reader") ?? ""
+        guard LivBrowserStore.isValidAccount(account), let script = LivBrowserReader.script(for: reader),
+              let url = URL(string: call.getString("url") ?? ""), LivBrowserReader.hostAllowed(url, reader: reader) else {
+            call.reject("Not a page Liv reads", "INVALID")
+            return
+        }
+        // Only the arguments a reader takes, as plain text.
+        var args: [String: Any] = [:]
+        if reader == "watchlist" {
+            let pattern = (call.getObject("args")?["pattern"] as? String) ?? ""
+            guard !pattern.isEmpty, pattern.count < 200 else { call.reject("No pattern", "INVALID"); return }
+            args["pattern"] = pattern
+        }
+        let desktop = call.getBool("desktop") ?? true
+        DispatchQueue.main.async {
+            LivBrowserReader.shared.run(.init(account: account, url: url, script: script, args: args, desktop: desktop) { result in
+                call.resolve(result)
+            })
+        }
+    }
+
+    @objc func readerPrefs(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        guard LivBrowserStore.isValidAccount(account) else { call.reject("Unknown account", "INVALID"); return }
+        var out: [String: Any] = [:]
+        for (k, v) in LivBrowserReaderPrefs.get(account) {
+            if let s = v as? String { out[k] = s } else if let b = v as? Bool { out[k] = b }
+        }
+        call.resolve(out)
     }
 
     // MARK: Fill from the Safe — Liv's JS answers a "browserFillRequest" here.

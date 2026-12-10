@@ -9,7 +9,7 @@ import {
 } from "../browser.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SWIFT_FILES = ["LivBrowserPlugin.swift", "LivBrowserViewController.swift", "LivBrowserLibrary.swift", "LivBrowserScripts.swift"];
+const SWIFT_FILES = ["LivBrowserPlugin.swift", "LivBrowserViewController.swift", "LivBrowserLibrary.swift", "LivBrowserScripts.swift", "LivBrowserReader.swift"];
 const swift = SWIFT_FILES.map((f) => readFileSync(join(root, "ios/App/App", f), "utf8")).join("\n");
 
 describe("address bar", () => {

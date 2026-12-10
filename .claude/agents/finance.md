@@ -35,6 +35,9 @@ all your work is there. Make focused changes to the Finance domain only.
 - files: `finance-*.js`, `netlify/functions/simplefin.js`, `netlify/functions/_finance-*.js`, `netlify/functions/_receipt-link.js`, `netlify/functions/receipt-link-nightly.mjs`, `netlify/functions/share-receipt.js`, `netlify/functions/_receipt-extract.js`, `receipt-matcher.js`, `email-receipt-pdf.js`, `receipt-duplicates.js`, `receipts-sync.js`, `finance-settle.js`, `finance-plan.js`, `finance-tags.js`, `receipt-returns.js`, `receipt-pantry.js`, `finance-evidence.js`
 - state: `finance*`
 
+## Amazon orders through Liv's browser (Luke, 2026-12-09)
+- `browser-readers.js` (browser agent) reads Amazon's Your Orders page (and up to 5 order-detail pages a run) in a hidden web view when Finance opens, at most every 4 hours, once turned on in the browser's ⋯ menu on amazon.com. Each order goes through `importFinanceInboxReceipts` as a `share` receipt `amazon-<order #>` (a later read with more prices upgrades it), so the usual item-by-item flow, matching, returns and duplicate checks apply. BROWSER_DESIGN §9.2.
+
 ## Your scope (edit these)
 - **Share-sheet receipts** (RECEIPTS.md → "Share sheet"): `share-receipt.js` (share token + order-screenshot read into the `finreceipts_` inbox), `_receipt-extract.js` (receipt prompts/parsing shared with `simplefin.js`), the app-side token sync `receipt-share-token.js`, and the iOS Share Extension (`ios/App/ShareExtension/`, `ShareTokenPlugin.swift`, `ios/App/Shared/ShareTokenStore.swift`). The share token is auth: changes to it need Luke's OK. The extension also takes one **order-summary PDF** (Luke, 2026-10-13: Amazon's detailed Order Summary is the best source): its text is extracted on the phone (PDFKit) and read with the `summary` prompt; a scanned PDF falls back to page images.
 - **`finance-ui.js`** — the whole finance UI as `createFinanceModule(deps)`: the

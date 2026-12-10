@@ -43,6 +43,8 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
     private var restored = false
     // Tabs from the person's other devices (step 4 sync), shown in the tabs sheet.
     var otherDeviceTabs: [LivTabRecord] = []
+    // The Watch lists this person has, for "Read my list into Watch" (§9.1).
+    var readerViews: [String] = ["household"]
 
     private var ruleList: WKContentRuleList?
     private var rulesReady = false
@@ -530,6 +532,7 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
         }
 
         var siteItems: [UIMenuElement] = []
+        if let host = host, !isPrivate { siteItems.append(contentsOf: readerMenuItems(host: host, path: page?.path ?? "")) }
         if let host = host {
             let off = LivBrowserBlocking.isOff(for: host)
             siteItems.append(UIAction(title: off ? "Block trackers on this site" : "Turn off blocking for this site",
@@ -563,6 +566,41 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
             UIMenu(title: "", options: .displayInline, children: siteItems),
             UIMenu(title: "", options: .displayInline, children: modeItems)
         ])
+    }
+
+    // Reading lists into Liv, offered on the site itself (BROWSER_DESIGN §9.1–9.2).
+    private func readerMenuItems(host: String, path: String) -> [UIMenuElement] {
+        var items: [UIMenuElement] = []
+        let prefs = LivBrowserReaderPrefs.get(account)
+        if let svc = LivBrowserReaderPrefs.service(for: host) {
+            let now = prefs[svc.id] as? String
+            let label = { (v: String) in v == "personal" ? "Personal Watch list" : "Household Watch list" }
+            var choices: [UIMenuElement] = readerViews.map { v in
+                UIAction(title: label(v), state: now == v ? .on : .off) { [weak self] _ in
+                    guard let self = self else { return }
+                    LivBrowserReaderPrefs.set(self.account, svc.id, v)
+                    self.flash("Your \(svc.label) list will fill the \(label(v))")
+                    self.refreshMenus()
+                }
+            }
+            choices.append(UIAction(title: "Don't read my list", state: now == nil ? .on : .off) { [weak self] _ in
+                guard let self = self else { return }
+                LivBrowserReaderPrefs.set(self.account, svc.id, nil)
+                self.refreshMenus()
+            })
+            items.append(UIMenu(title: "Read my \(svc.label) list into Watch", image: UIImage(systemName: "tv"), children: choices))
+        }
+        if (host == "amazon.com" || host.hasSuffix(".amazon.com")) && !path.hasPrefix("/gp/video") {
+            let on = (prefs["amazon"] as? Bool) == true
+            items.append(UIAction(title: on ? "Stop reading my orders into Finance" : "Read my orders into Finance",
+                                  image: UIImage(systemName: on ? "cart.badge.minus" : "cart.badge.plus")) { [weak self] _ in
+                guard let self = self else { return }
+                LivBrowserReaderPrefs.set(self.account, "amazon", on ? nil : true)
+                self.flash(on ? "Amazon orders won't be read" : "Your orders come into Finance when you open it")
+                self.refreshMenus()
+            })
+        }
+        return items
     }
 
     private func send(_ action: String, done: String) {
