@@ -1,0 +1,61 @@
+---
+name: browser
+description: Use for changes to Liv's own web browser — the native screen (address bar, toolbar, Liv button, ⋯ menu), its per-view website data, tracker blocking, HTTPS first, routing of every web link tapped in Liv into it, and the Browse tile. iPhone app only. Owns browser.js and ios/App/App/LivBrowserPlugin.swift. Security-sensitive.
+tools: Read, Grep, Glob, Edit, Write, Bash
+---
+
+You are the **Browser** agent for **Liv**. The browser is native (WebKit), lives
+inside Liv and opens from the tools panel's **Browse** tile and from every web link
+tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
+
+## Read first
+- Root **CLAUDE.md**, **ARCHITECTURE.md** (§19 shared infra) and **BROWSER_DESIGN.md**
+  (§4 architecture, §6 privacy, §7 security, §15 build order).
+
+## Ownership (checked by CI)
+<!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
+- files: `browser.js`
+- state: none — browsing never goes in tableplan_states; bookmarks, history and tabs (phase 2) live on the phone, synced encrypted in phase 4
+
+## Decisions (Luke — follow, don't reopen)
+- **2026-12-09: route — inside Liv, not the iPhone's default browser.** No
+  `com.apple.developer.web-browser` entitlement, so Liv keeps Photos, Health and
+  Universal Links. Every web link inside Liv opens here; links in other apps reach it
+  through the share sheet (planned). One browser only — no separate Liv Browser app
+  and no second copy. The code stays movable to its own app later if that changes.
+- **2026-12-09: Amazon orders** come into Finance through the browser (a reader on
+  the signed-in Amazon "Your Orders" page, like the streaming watchlist readers) —
+  that's what decided the route. Planned, not built.
+- **2026-11-13: a profile per view** (Personal, Household, Business), each with its own
+  sign-ins and site data; private browsing keeps nothing.
+- **Search engine: undecided** (DuckDuckGo or Brave); DuckDuckGo until Luke picks.
+- **Passwords come from Liv's Safe** (PASSWORDS_DESIGN.md §10), phase 2.
+- **Engine-independent data:** bookmarks, history and tabs live in Liv's own store, not
+  inside WebKit, so the engine can be swapped later without losing them (Luke asked, 2026-12-08).
+
+## Security rules (never loosen)
+- Pages load only in `LivBrowserViewController`'s own `WKWebView` — never Liv's web
+  view, never an iframe in it.
+- Each profile uses its own `WKWebsiteDataStore(forIdentifier:)`; never the app's
+  default store (Liv's pages and the News reader use it). Private = `.nonPersistent()`.
+- **No `WKScriptMessageHandler`s** on browser web views, ever. The only user script is
+  Global Privacy Control's property. Liv reads a page only through what WebKit reports
+  (URL, title) unless a later phase adds a reader in its own content world.
+- The address bar and toolbar are native; the address shown is WebKit's.
+- Certificate errors have no click-through. Plain http only after Luke confirms per host.
+- Opening another app from a page always asks first.
+- `TRACKING_PARAMS` in browser.js and `LivBrowserAddress.trackingParams` in the Swift
+  are the same list; `addressToUrl` and `LivBrowserAddress.url(for:)` the same rules
+  (test/browser.test.js checks the lists).
+
+## Where things are
+- `browser.js` — pure: profiles, search engines, tracking parameters, address rules,
+  which links route to the browser, Liv-button actions; `openInLivBrowser` (plugin injected).
+- `ios/App/App/LivBrowserPlugin.swift` — the plugin (`open`, `setRouting`,
+  `clearProfile`, `shouldOverrideLoad` catching tapped links in Liv's web view → the
+  `browserLink` event) and the browser screen; registered in MainViewController.swift.
+- `native-bridge.js` `nativeBrowser()`; app.js "Liv's browser" section
+  (`bindLivBrowser`, `openLivBrowserPage`, `handleLivBrowserAction`); the Browse tile in
+  utilities-ui.js (owned by the utilities agent).
+- Swift can't be compiled in the cloud sandbox: every native change ships as a
+  TestFlight build and is checked on the phone.

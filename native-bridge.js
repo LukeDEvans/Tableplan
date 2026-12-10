@@ -411,6 +411,25 @@ export function nativeLinkOut() {
   return _linkOut;
 }
 
+// Liv's own web browser (LivBrowser plugin, BROWSER_DESIGN.md; browser.js decides
+// what to open): open({ url, profile, private, searchEngine, tint, background, ink }),
+// clearProfile({ profile }), and addListener("browserAction", { action, url, title })
+// for the browser's Liv button. null in a browser or an app build from before the
+// plugin → links keep opening the way they did.
+let _livBrowser;
+export function nativeBrowser() {
+  if (_livBrowser !== undefined) return _livBrowser;
+  try {
+    if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
+      _livBrowser = null;
+      return _livBrowser;
+    }
+    const p = registerPlugin("LivBrowser");
+    _livBrowser = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LivBrowser")) ? p : null;
+  } catch { _livBrowser = null; }
+  return _livBrowser;
+}
+
 // The phone's photo library (PhotoLibrary plugin, PHOTOS_DESIGN.md §2): status(),
 // probe() → counts and sizes (nothing leaves the phone), cancel(), and
 // addListener("photoProbeProgress"). null in a browser or an app build from before

@@ -147,13 +147,14 @@ describe("utilities menu", () => {
   it("keeps the agreed order and hides phone-only tools on a laptop", () => {
     // Chat with Liv has its own button (where Settings was); Profile and Settings
     // moved in as tiles (Luke, 2026-12-03).
-    expect(UTILITY_ITEMS.map((i) => i.label)).toEqual(["Scan", "Camera", "Shazam", "Calculator", "Clock", "Wallet", "Profile", "Settings"]);
+    expect(UTILITY_ITEMS.map((i) => i.label)).toEqual(["Browse", "Scan", "Camera", "Shazam", "Calculator", "Clock", "Wallet", "Profile", "Settings"]);
     expect(visibleUtilityItems({}).map((i) => i.id)).toEqual(["scan", "calculator", "clock", "wallet", "profile", "settings"]);
     expect(visibleUtilityItems({ camera: true, shazam: true }).length).toBe(8);
+    expect(visibleUtilityItems({ browser: true, camera: true, shazam: true }).map((i) => i.id)[0]).toBe("browse");
   });
   it("draws every tile with an icon and a label", () => {
-    const html = utilityTilesHtml(visibleUtilityItems({ camera: true, shazam: true }));
-    expect((html.match(/class="utility-tile"/g) || []).length).toBe(8);
+    const html = utilityTilesHtml(visibleUtilityItems({ browser: true, camera: true, shazam: true }));
+    expect((html.match(/class="utility-tile"/g) || []).length).toBe(9);
     for (const it of UTILITY_ITEMS) {
       expect(utilityIcon(it.id)).toMatch(/<svg[^>]*>.+<\/svg>/);
       expect(html).toContain(`<span class="utility-tile-label">${it.label}</span>`);

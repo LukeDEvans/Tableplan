@@ -1,0 +1,126 @@
+// browser.js — Liv's own web browser (BROWSER_DESIGN.md, Luke 2026-12-09).
+//
+// The browser itself is native (ios/App/App/LivBrowserPlugin.swift): its own
+// screen, a native address bar a page can't draw over, one WKWebView per page
+// with its own website data per view (Personal, Household, Business) and NO
+// bridge to Liv's code. This module is the JS side: which links go there, what
+// to open, and the actions its Liv button sends back.
+//
+// Route (Luke, 2026-12-09): the browser lives inside Liv and is NOT the iPhone's
+// default browser, so Liv keeps Photos, Health and Universal Links. Every web
+// link inside Liv opens here; links in other apps reach it through the share sheet.
+//
+// Pure apart from openInLivBrowser, whose plugin is injected. Only the iPhone
+// app has the browser; on the web app links keep opening a browser tab.
+
+export const BROWSER_PROFILES = Object.freeze(["personal", "household", "business"]);
+
+// DuckDuckGo until Luke picks (BROWSER_DESIGN §11, open question 2).
+export const SEARCH_ENGINES = Object.freeze({
+  duckduckgo: { label: "DuckDuckGo", url: "https://duckduckgo.com/?q=" },
+  brave: { label: "Brave Search", url: "https://search.brave.com/search?q=" },
+  google: { label: "Google", url: "https://www.google.com/search?q=" },
+});
+export const DEFAULT_SEARCH_ENGINE = "duckduckgo";
+
+// The view's own profile: its sign-ins, cookies and history stay in that view.
+export function browserProfileForView(view) {
+  return BROWSER_PROFILES.includes(view) ? view : "personal";
+}
+
+// Parameters that only track the click (BROWSER_DESIGN §6). Kept in step with
+// TRACKING_PARAMS in LivBrowserPlugin.swift (test/browser.test.js checks).
+export const TRACKING_PARAMS = Object.freeze([
+  "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "twclid", "ttclid",
+  "li_fat_id", "igshid", "mc_cid", "mc_eid", "_hsenc", "_hsmi", "mkt_tok", "yclid",
+  "oly_anon_id", "oly_enc_id", "vero_id", "rb_clickid", "s_cid", "ref_src",
+]);
+// …plus every utm_* parameter.
+export function isTrackingParam(name) {
+  const n = String(name || "").toLowerCase();
+  return n.startsWith("utm_") || TRACKING_PARAMS.includes(n);
+}
+
+export function stripTrackingParams(raw) {
+  let u;
+  try { u = new URL(String(raw || "")); } catch { return String(raw || ""); }
+  if (!/^https?:$/.test(u.protocol)) return u.href;
+  const drop = [...u.searchParams.keys()].filter(isTrackingParam);
+  if (!drop.length) return u.href;
+  for (const k of new Set(drop)) u.searchParams.delete(k);
+  return u.href;
+}
+
+// What the address bar does with what was typed: a web address, or a search.
+// Mirrored by LivBrowserPlugin.swift `addressURL` (keep the two in step).
+export function addressToUrl(input, engine = DEFAULT_SEARCH_ENGINE) {
+  const text = String(input || "").trim();
+  if (!text) return "";
+  const search = (SEARCH_ENGINES[engine] || SEARCH_ENGINES[DEFAULT_SEARCH_ENGINE]).url;
+  if (/\s/.test(text)) return search + encodeURIComponent(text);
+  if (/^https?:\/\//i.test(text)) {
+    try { return new URL(text).href; } catch { return search + encodeURIComponent(text); }
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^/:]+:\d+(\/|$)/.test(text)) return search + encodeURIComponent(text);
+  // A host: has a dot with letters after it, or is localhost; typed bare → https.
+  const host = text.split(/[/?#]/)[0];
+  if (/^localhost(:\d+)?$/i.test(host) || /^[^.\s]+(\.[^.\s]+)*\.[a-z][a-z0-9-]{1,62}(:\d+)?$/i.test(host)) {
+    try { return new URL(`https://${text}`).href; } catch { /* a search */ }
+  }
+  return search + encodeURIComponent(text);
+}
+
+// Hosts that are Liv's own placeholders, caught natively — never browsed.
+const LIV_INTERNAL_HOSTS = ["mail-article.liv.invalid"];
+
+// Should a tapped link open in Liv's browser? `link` = { href, target, download,
+// linkOut, appOrigin } read off the <a>. Only web links that would have left the
+// app: app hand-offs (data-link-out) keep opening the service's app, downloads
+// keep their own path, and Liv's own pages stay in Liv.
+export function shouldOpenInBrowser({ href = "", download = false, linkOut = false, appOrigin = "" } = {}) {
+  if (download || linkOut) return false;
+  let u;
+  try { u = new URL(String(href)); } catch { return false; }
+  if (!/^https?:$/.test(u.protocol)) return false;
+  if (LIV_INTERNAL_HOSTS.includes(u.hostname.toLowerCase())) return false;
+  if (appOrigin && u.origin === appOrigin) return false;
+  return true;
+}
+
+// What the browser's Liv button can send back (BROWSER_DESIGN §9). Each carries
+// { url, title } of the page as WebKit reports it — never the page's own script.
+// Phase 1: article and recipe. Save to Watch comes with the streaming readers (§9.1).
+export const BROWSER_ACTIONS = Object.freeze(["saveArticle", "saveRecipe"]);
+
+export function cleanBrowserAction(data) {
+  const action = String(data?.action || "");
+  if (!BROWSER_ACTIONS.includes(action)) return null;
+  let url;
+  try { url = new URL(String(data?.url || "")); } catch { return null; }
+  if (!/^https?:$/.test(url.protocol)) return null;
+  const title = String(data?.title || "").replace(/\s+/g, " ").trim().slice(0, 300);
+  return { action, url: stripTrackingParams(url.href), title };
+}
+
+/**
+ * Open a page in Liv's browser. deps.browser = nativeBrowser() (null on the web
+ * or an older app build → false, and the caller keeps its old path).
+ * Leave `url` empty to open the start screen (the address bar, ready to type).
+ */
+export async function openInLivBrowser(url = "", { browser = null, profile = "personal", privateMode = false, searchEngine = DEFAULT_SEARCH_ENGINE, theme = null } = {}) {
+  if (!browser || typeof browser.open !== "function") return false;
+  const clean = url ? stripTrackingParams(url) : "";
+  if (clean && !/^https?:\/\//i.test(clean)) return false;
+  try {
+    await browser.open({
+      url: clean,
+      profile: browserProfileForView(profile),
+      private: Boolean(privateMode),
+      searchEngine: SEARCH_ENGINES[searchEngine] ? searchEngine : DEFAULT_SEARCH_ENGINE,
+      ...(theme ? { tint: theme.tint || "", background: theme.background || "", ink: theme.ink || "" } : {}),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
