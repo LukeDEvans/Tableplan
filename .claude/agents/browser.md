@@ -14,7 +14,7 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `browser.js`
+- files: `browser.js`, `browser-readers.js`
 - state: none — browsing never goes in tableplan_states; bookmarks, history and tabs (phase 2) live on the phone, synced encrypted in phase 4
 
 ## Decisions (Luke — follow, don't reopen)
