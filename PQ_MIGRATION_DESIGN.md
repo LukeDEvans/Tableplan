@@ -1,6 +1,6 @@
 # Post-quantum migration: design and plan
 
-Status: **Step 1 (the Safe's vault keys) built on `claude/pq-vault-grants`, 2026-12-09. Held for Luke: the migration needs applying first.** Steps 2–4 not started.
+Status: **Step 1 (the Safe's vault keys) built, PR #485, 2026-12-09. Migration applied 2026-12-09.** Steps 2–4 not started.
 
 ## Why (Luke, 2026-12-09)
 
@@ -58,4 +58,5 @@ A separate reviewer attacked the first version. Fixed: no key rotation after the
 - `test/documents-vaults-pq.test.js` (real migrations, row security, PGlite): new devices get hybrid grants only; legacy devices upgrade in place and their classic grants go; an old build elsewhere still works; an updated build before the migration works and then upgrades; a dropped or re-paired hybrid key needs Allow; a forged hybrid grant is ignored; strangers can't read or write the new tables; the recovery sheet moves to hybrid with the next code and restore uses it.
 - Planted bugs caught: a classic grant counted for a hybrid device; the downgrade guard removed; the hybrid grant signature check removed; the hybrid key signature check removed; the version limit on retiring removed; any error treated as a missing table.
 - Full suite (5,263 + node), `vite build`, browser boot check, `qa:documents-crypto` in headless Chromium (the hybrid grant included).
-- **Not verified:** the iPhone's WebKit (the self-test there needs a TestFlight build), and the migration on Supabase (not applied yet).
+- Migration applied to Supabase 2026-12-09 and checked: row security on, 4 policies each including the MFA one, no anon access, no updates except `doc_recovery_kems`' three columns.
+- **Not verified:** the iPhone's WebKit (the self-test there needs a TestFlight build).
