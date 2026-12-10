@@ -19,7 +19,7 @@ import { isFridayBeforeLastMeal } from './meal-plan-time.js';
 import { categoriesFor, categoryById, resolveGenreId, filterSavedLibrary, filterTracks, textMatches, entityText, greetingFor } from './music-discover.js';
 import { pickBestMusicResult, mergeArtistSongs } from './music-search-best.js';
 import { rankListenSearch, nameScore, foldName, looksLikeFeedUrl } from './listen-search-rank.js';
-import { searchPodcastShows, searchPodcastEpisodes, searchBooks, withTimeout } from './listen-search-sources.js';
+import { searchPodcastShows, searchPodcastEpisodes, searchBooks, searchLibrivox, withTimeout } from './listen-search-sources.js';
 import * as LiveReceiptDomain from './receipt-domain.js';
 import { ocrRowsFromObservations } from './receipt-reconcile.js';
 import * as NutritionDomain from './nutrition-domain.js';
@@ -113,6 +113,7 @@ import { buildIndex as buildSearchIndex, toSearchDocsForViews, search as searchI
 import { searchParts, searchResultsHtml } from './liv-search.js';
 import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet, openUtilitySheet } from './utilities-ui.js';
 import { createBrowseRunner } from './browser-agent.js';
+import { bookHandoff, bookOpenLabel } from './book-links.js';
 import { openInLivBrowser, cleanBrowserAction, watchTitleFromPage, pageReadAllowed, askReplyText } from './browser.js';
 import { createBrowserReaders, WATCH_READERS, pickTmdbMatch } from './browser-readers.js';
 import { createBrowserSync, createSharedSync, openLibrary } from './browser-sync.js';
@@ -21346,11 +21347,13 @@ function linkTestGroups() {
     if (rows.length) groups.push({ title, rows });
   }
   groups.push({ title: "Maps", rows: [{ id: "m:apple", label: "Apple Maps" }, { id: "m:google", label: "Google Maps" }] });
+  groups.push({ title: "Books", rows: [{ id: "b:audible", label: "Audible · search “Piranesi”" }, { id: "b:libby", label: "Libby · search “Piranesi” (Liv's browser if not installed)" }] });
   return groups;
 }
 function linkTestSpec(id) {
   if (id.startsWith("p:")) return placeHandoff(id.slice(2));
   if (id.startsWith("s:")) return storeSearchHandoff(id.slice(2), "milk");
+  if (id.startsWith("b:")) return bookHandoff(id.slice(2), { title: "Piranesi", authors: ["Susanna Clarke"] }, { libraryKey: getLibraryKey() });
   if (id.startsWith("m:")) return mapsHandoffs("Minnehaha Falls, Minneapolis")[id === "m:apple" ? 0 : 1];
   return targetHandoff(id);
 }
@@ -34920,6 +34923,7 @@ function handOff(spec) {
   return openOutLink(spec, {
     linkOut: nativeLinkOut(),
     windowOpen: (u) => window.open(u, "_blank", "noopener"),
+    openBrowse: nativeBrowser() ? (u) => openLivBrowserPage(u) : null,
   });
 }
 document.addEventListener("click", (e) => {
@@ -35749,12 +35753,13 @@ async function doListenSearch(q) {
   }
   const music = Promise.all([getMusicCanon(), getMusicProviders()]).then(() => doMusicSearch(q));
   const radio = getRadio().then((reg) => reg.search(q, { limit: 10 }));
-  const [m, shows, episodes, stations, books] = await Promise.allSettled([
+  const [m, shows, episodes, stations, books, audiobooks] = await Promise.allSettled([
     withTimeout(music, 9000),
     withTimeout(searchPodcastShows(q, { limit: 8 })),
     withTimeout(searchPodcastEpisodes(q, { limit: 8 })),
     withTimeout(radio),
     withTimeout(searchBooks(q, { limit: 8 })),
+    withTimeout(searchLibrivox(q, { limit: 6 })),
   ]);
   if (!stillWanted()) return;
   const failed = [];
@@ -35766,7 +35771,9 @@ async function doListenSearch(q) {
   for (const e of eps) podcastTabEpisodeMap.set(e.id, e); // so they open and play like your own
   listenSearch = {
     ...listenSearch, q, loading: false, failed: [...new Set(failed)],
-    shows: listenSearchShowList(q, val(shows, "Podcasts", [])),
+    // LibriVox books are podcast feeds: they ride in `shows` (so they add and
+    // play like a show) but get their own Audiobooks section (`librivox: true`).
+    shows: listenSearchShowList(q, [...val(shows, "Podcasts", []), ...val(audiobooks, "LibriVox", [])]),
     episodes: eps,
     stations: (radioRes?.stations || []).filter((s) => s && s.id),
     books: val(books, "Books", []),
@@ -35862,7 +35869,7 @@ function listenBestCardHtml(best) {
     const action = it.subscribedId
       ? play(`data-ls-show-play="${best.key}"`, `the newest episode of ${it.title}`)
       : `<button class="listen-best-pill" type="button" data-ls-show="${best.key}">${escapeHtml(state_.label)}</button>`;
-    return card({ attr: `data-ls-show="${best.key}"`, art: it.art, ph: LS_PODCAST_SVG, title: it.title, sub: ["Podcast", it.author].filter(Boolean).join(" · "), action });
+    return card({ attr: `data-ls-show="${best.key}"`, art: it.art, ph: it.librivox ? LS_BOOK_SVG : LS_PODCAST_SVG, title: it.title, sub: [it.librivox ? "Audiobook · LibriVox" : "Podcast", it.author].filter(Boolean).join(" · "), action });
   }
   if (best.group === "episodes") {
     return card({ attr: `data-ls-episode="${escapeHtml(it.id)}"`, art: it.art, ph: LS_PODCAST_SVG, title: it.title, sub: ["Episode", it.showTitle].filter(Boolean).join(" · "), action: play(`data-ls-episode="${escapeHtml(it.id)}"`, it.title) });
@@ -35881,11 +35888,11 @@ function listenBestCardHtml(best) {
 
 // "Subscribe", "Loading…", "Subscribed" or "Failed: …" for a show in the results.
 function listenShowState(show) {
-  if (show.subscribedId) return { label: "Subscribed", done: true };
+  if (show.subscribedId) return { label: show.librivox ? "In Listen" : "Subscribed", done: true };
   const b = listenSearch.busy[`show:${show.feedUrl}`];
   if (b === "loading") return { label: "Loading…", busy: true };
   if (b && b.startsWith("failed:")) return { label: podcastFetchFailLabel(b.slice(7)) };
-  return { label: "Subscribe" };
+  return { label: show.librivox ? "Add" : "Subscribe" };
 }
 
 function renderListenSearchSections() {
@@ -35907,18 +35914,23 @@ function renderListenSearchSections() {
   const notBest = (g, key) => !(best && best.group === g && best.key === key);
 
   // Podcast shows: tap to subscribe (or open one you follow).
-  const shows = listenSearch.shows.map((s, i) => ({ s, i })).filter(({ i }) => notBest("podcasts", i)).slice(0, LISTEN_SEARCH_LIMITS.shows);
-  html += sec("podcasts", "Podcasts", shows.length ? `<div class="listen-search-list">${shows.map(({ s, i }) => {
+  const showRows = (list) => list.map(({ s, i }) => {
     const st = listenShowState(s);
     return `<button class="podcast-search-result listen-search-result${s.subscribedId ? " is-subscribed" : ""}${st.busy ? " is-loading" : ""}" type="button" data-ls-show="${i}">
-        ${s.art ? `<img class="podcast-result-art" src="${escapeHtml(s.art)}" alt="" loading="lazy">` : `<div class="podcast-result-art podcast-result-art-placeholder">${LS_PODCAST_SVG}</div>`}
+        ${s.art ? `<img class="podcast-result-art" src="${escapeHtml(s.art)}" alt="" loading="lazy">` : `<div class="podcast-result-art podcast-result-art-placeholder">${s.librivox ? LS_BOOK_SVG : LS_PODCAST_SVG}</div>`}
         <div class="podcast-result-info">
           <div class="podcast-result-name">${escapeHtml(s.title)}</div>
           <div class="podcast-result-meta">${escapeHtml([s.author, s.genre].filter(Boolean).join(" · ") || (s.subscribedId ? "Your show" : ""))}</div>
         </div>
         <span class="podcast-result-action">${escapeHtml(st.label)}</span>
       </button>`;
-  }).join("")}</div>` : "");
+  }).join("");
+  const showList = listenSearch.shows.map((s, i) => ({ s, i })).filter(({ i }) => notBest("podcasts", i));
+  const shows = showList.filter(({ s }) => !s.librivox).slice(0, LISTEN_SEARCH_LIMITS.shows);
+  html += sec("podcasts", "Podcasts", shows.length ? `<div class="listen-search-list">${showRows(shows)}</div>` : "");
+  // Free public-domain audiobooks (LibriVox): added like a show, chapters in order.
+  const audiobooks = showList.filter(({ s }) => s.librivox).slice(0, LISTEN_SEARCH_LIMITS.shows);
+  html += sec("podcasts", "Audiobooks · LibriVox", audiobooks.length ? `<div class="listen-search-list">${showRows(audiobooks)}</div>` : "");
 
   // Episodes from any show; they play like your own.
   const bestEp = best && best.group === "episodes" ? best.item.id : null;
@@ -36071,7 +36083,7 @@ async function subscribeListenShow(i) {
   try {
     s.subscribedId = await addPodcastFeed(s.feedUrl, { title: s.title, art: s.art });
     delete listenSearch.busy[key];
-    showMailToast(`Subscribed to ${s.title}`);
+    showMailToast(s.librivox ? `Added ${s.title} — its chapters are in Podcasts` : `Subscribed to ${s.title}`);
   } catch (err) {
     listenSearch.busy[key] = `failed:${err.message || ""}`;
   }
@@ -44035,13 +44047,14 @@ function hclCatalogUrl(title, authors) {
   return `https://${getLibraryKey()}.bibliocommons.com/v2/search?query=${encodeURIComponent(q)}&searchType=smart`;
 }
 
-function libbySearchUrl(title) {
-  return `https://libbyapp.com/library/${getLibraryKey()}/search/query-${encodeURIComponent(title)}`;
-}
-
-function audibleSearchUrl(title, authors) {
-  const q = [title, ...(authors || []).slice(0, 1)].filter(Boolean).join(" ");
-  return `https://www.audible.com/search?keywords=${encodeURIComponent(q)}`;
+// "Open in Libby" / "Open in Audible" on a book (AUDIOBOOKS_DESIGN.md §2):
+// the service's app first, through the same hand-off as Watch (book-links.js).
+function bookOpenButton(service, item, cls = "reading-library-btn") {
+  const spec = bookHandoff(service, item, { libraryKey: getLibraryKey() });
+  if (!spec) return "";
+  const icon = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>`;
+  const label = bookOpenLabel(service);
+  return `<button type="button" class="${cls} ${cls}--${escapeHtml(service)}" ${linkOutAttrs(spec, escapeHtml)} title="${escapeHtml(label)}">${icon} ${escapeHtml(label)}</button>`;
 }
 
 async function loadHclAvailability(itemId, title, authors) {
@@ -46249,8 +46262,6 @@ function readingItemTemplate(item) {
 
   const libKey = getLibraryKey();
   const catalogUrl = hclCatalogUrl(item.title, item.authors);
-  const libbyUrl = libbySearchUrl(item.title);
-  const audibleUrl = audibleSearchUrl(item.title, item.authors);
 
   return `
     <article class="do-task-item watch-item reading-item" data-reading-item="${escapeHtml(item.id)}">
@@ -46274,14 +46285,8 @@ function readingItemTemplate(item) {
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
           Find at library
         </a>
-        <a class="reading-library-btn reading-library-btn--libby" href="${escapeHtml(libbyUrl)}" target="_blank" rel="noopener noreferrer" title="Borrow in Libby">
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
-          Borrow in Libby
-        </a>
-        <a class="reading-library-btn reading-library-btn--audible" href="${escapeHtml(audibleUrl)}" target="_blank" rel="noopener noreferrer" title="Find on Audible">
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
-          Listen on Audible
-        </a>
+        ${bookOpenButton("libby", item)}
+        ${bookOpenButton("audible", item)}
       </div>
     </article>
   `;
@@ -46314,7 +46319,6 @@ function readingCardTemplate(item) {
     ? `<span class="reading-format-badge reading-format-${escapeHtml(item.format)}">${escapeHtml(formatLabels[item.format] || item.format)}</span>`
     : "";
   const libKey = getLibraryKey();
-  const linkIcon = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>`;
   const detail = `
     <div class="watch-detail-row listen-detail-row" data-reading-detail="${id}" role="region" aria-label="${escapeHtml(item.title)}">
       <span class="watch-detail-pointer" aria-hidden="true"></span>
@@ -46335,8 +46339,8 @@ function readingCardTemplate(item) {
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
             Find at library
           </a>
-          <a class="reading-library-btn reading-library-btn--libby" href="${escapeHtml(libbySearchUrl(item.title))}" target="_blank" rel="noopener noreferrer" title="Borrow in Libby">${linkIcon} Borrow in Libby</a>
-          <a class="reading-library-btn reading-library-btn--audible" href="${escapeHtml(audibleSearchUrl(item.title, item.authors))}" target="_blank" rel="noopener noreferrer" title="Find on Audible">${linkIcon} Listen on Audible</a>
+          ${bookOpenButton("libby", item)}
+          ${bookOpenButton("audible", item)}
         </div>
       </div>
     </div>`;

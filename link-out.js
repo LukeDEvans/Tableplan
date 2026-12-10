@@ -37,6 +37,10 @@ export const OUT_TARGETS = {
   mlb:       { label: "MLB",           app: ["mlbatbat://"],       web: "https://www.mlb.com/tv" },
   fanduel:   { label: "FanDuel Sports Network", app: ["fsapp://"], web: "https://www.fanduelsportsnetwork.com/" },
   youtube:   { label: "YouTube",       app: ["youtube://"],        web: "https://www.youtube.com/" },
+  // Books (AUDIOBOOKS_DESIGN.md §2; book-links.js builds a book's own link).
+  // Libby has no custom scheme we know of: its app claims libbyapp.com pages.
+  audible:   { label: "Audible",       app: ["audible://"],        web: "https://www.audible.com/library/titles" },
+  libby:     { label: "Libby",         app: ["https://libbyapp.com/shelf"], web: "https://libbyapp.com/shelf" },
 };
 
 export function outTarget(id) {
@@ -75,11 +79,25 @@ export function targetHandoff(id) {
  * Open a hand-off. deps:
  *   linkOut    — the native LinkOut plugin, or null (web / an older app build)
  *   windowOpen — (url) => void, the web path
- * Resolves "app" | "web" | "none".
+ *   openBrowse — (url) => void, Liv's own browser, or null where there is none.
+ *                Used for a spec with `browse: true` (Libby, whose website plays
+ *                loans): the app is tried first, then the website opens in Liv's
+ *                browser instead of Safari.
+ * Resolves "app" | "web" | "browse" | "none".
  */
-export async function openOutLink(spec, { linkOut = null, windowOpen } = {}) {
+export async function openOutLink(spec, { linkOut = null, windowOpen, openBrowse = null } = {}) {
   const appUrls = (spec && Array.isArray(spec.appUrls) ? spec.appUrls : []).filter(Boolean).slice(0, 4);
   const webUrl = spec && isHttps(spec.webUrl) ? spec.webUrl : "";
+  if (spec?.browse && webUrl && linkOut && typeof linkOut.open === "function" && typeof openBrowse === "function") {
+    let opened = "none";
+    try {
+      // No webUrl: the plugin only tries the apps and reports "none" if none took it.
+      if (appUrls.length) { const r = await linkOut.open({ appUrls, webUrl: "" }); opened = r && r.opened ? r.opened : "none"; }
+    } catch { opened = "none"; }
+    if (opened === "app") return "app";
+    openBrowse(webUrl);
+    return "browse";
+  }
   if (linkOut && typeof linkOut.open === "function") {
     try {
       // The phone's own fallback when the website would open the wrong app.
@@ -110,7 +128,7 @@ export function catalogSchemes() {
 // listener (app.js "Link out") opens it, so any page can render one.
 export function linkOutAttrs(spec, esc) {
   const apps = (spec?.appUrls || []).filter(Boolean).join(" ");
-  return `data-link-out="1" data-out-app="${esc(apps)}" data-out-web="${esc(spec?.webUrl || "")}"${spec?.phoneWebUrl ? ` data-out-phone-web="${esc(spec.phoneWebUrl)}"` : ""} data-out-label="${esc(spec?.label || "")}"${spec?.note ? ` data-out-note="${esc(spec.note)}"` : ""}`;
+  return `data-link-out="1" data-out-app="${esc(apps)}" data-out-web="${esc(spec?.webUrl || "")}"${spec?.phoneWebUrl ? ` data-out-phone-web="${esc(spec.phoneWebUrl)}"` : ""} data-out-label="${esc(spec?.label || "")}"${spec?.browse ? ` data-out-browse="1"` : ""}${spec?.note ? ` data-out-note="${esc(spec.note)}"` : ""}`;
 }
 
 /** Read a hand-off back from an element rendered with linkOutAttrs. */
@@ -122,5 +140,6 @@ export function linkOutFromElement(el) {
     ...(d.outPhoneWeb ? { phoneWebUrl: d.outPhoneWeb } : {}),
     label: d.outLabel || "",
     note: d.outNote || "",
+    ...(d.outBrowse === "1" ? { browse: true } : {}),
   };
 }

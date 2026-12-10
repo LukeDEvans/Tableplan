@@ -40,6 +40,8 @@ public class LinkOutPlugin: CAPPlugin, CAPBridgedPlugin {
         "sportscenter", "xfinitystream", "nflx", "disneyplus", "hulu", "aiv",
         "pplus", "peacock", "videos", "gametime", "youtube", "fubotv", "hbomax",
         "foxone", "nflmobile", "nhl", "mlbatbat", "fsapp",
+        // Books (AUDIOBOOKS_DESIGN.md §2)
+        "audible",
         // Banks, stores and maps (APP_LINKS_DESIGN.md, out-catalog.js)
         "chase", "bofa", "citiglobal", "usbank", "fidelity", "target", "shoebox", "comgooglemaps"
     ]
