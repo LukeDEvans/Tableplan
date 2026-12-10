@@ -37,6 +37,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(LivePushPlugin())
         bridge?.registerPluginInstance(LivWidgetPlugin())
         bridge?.registerPluginInstance(LivBrowserPlugin())
+        bridge?.registerPluginInstance(LivAudiobooksPlugin())
 
         // Tap the status bar → scroll to top. iOS only scrolls the web view's own
         // document on that tap, and this app's document never scrolls (each page
