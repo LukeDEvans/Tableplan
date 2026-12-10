@@ -107,7 +107,8 @@ address — set a real contact before relying on it in production.
       invented), tagged `current.uvAqiProvenance = { provider: "OPEN_METEO" }`,
       and shown with category labels (UV Low/Moderate/…; AQI Good/Moderate/…) plus
       a "via Open-Meteo" note. Unit-tested (mocked) + verified live.
-- [ ] Radar animation + timeline controls. **Blocked upstream:** NOAA's current
+- [x] Radar animation + timeline controls — **done 2026-12-10, see "More depth" below** (Iowa
+      Environmental Mesonet frames of NOAA NEXRAD). Original note: **Blocked upstream:** NOAA's current
       IDP radar service exposes only a single live frame (no time dimension /
       `radar_base_reflectivity_time` is gone), so there is no reliable NOAA frame
       source to animate. Revisit if NOAA restores a time-enabled radar WMS, or
@@ -170,3 +171,49 @@ light/dark, 0 horizontal overflow, no render errors; map opens, radar + GIBS sat
 tiles load, mode-switch + freshness labels correct. `weather-*` tests: 49 green.
 **Not live-verifiable at build time:** severe/alert + night + stale states (no active US
 alerts existed during QA; day everywhere) — covered by unit tests + the design mockup.
+
+
+## More depth (Luke, 2026-12-10)
+
+Luke likes the page's layout and wanted more depth without clutter — radar movement over
+time and tapping a forecast day for amounts were his examples.
+
+**Radar loop.** The map's Radar mode now plays the last hour: 12 frames, 5 minutes apart,
+from the **Iowa Environmental Mesonet's U.S. NEXRAD composite** (NOAA radar data mosaicked by
+Iowa State; free, keyless; tile layers `nexrad-n0q-900913[-mNNm]`). This is the "non-NOAA
+frame provider" decision the Phase 2 note left open — chosen over RainViewer because it is
+NOAA's own radar data and needs no key. `weather.js` `action=radar-frames` lists the frames and
+reads the latest frame's valid time (`n0q_0.json`) so each frame shows its clock time; if that
+call fails (or the function is older than this change) `weather-detail.js`
+`fallbackRadarFrames()` builds the same list on the device, labelled "−55 min … Now". All
+frames sit on the map at once and playback only changes which one is visible. Play/pause,
+a scrubber (dragging pauses), a 1.6 s hold on the newest frame, and no autoplay under Reduce
+Motion. If no loop tile loads within 9 s the map falls back to NOAA's single live WMS frame.
+
+**Forecast days open in place.** Each 7-day row is a button; one day open at a time. Opened:
+tiles for chance, **rain, snow (NWS's own worded range when it gives one, e.g. "1–3 in"),
+ice and thunder**; a 24-hour chart (temperature over precipitation-amount bars, or chance bars
+when nothing measurable is forecast); NWS's worded Day and Night forecasts; then feels-like
+range, wind/gusts, humidity and cloud cover. The row itself shows a small amount badge
+(❄1–3″ or 0.42″) only when there's something worth saying.
+
+- Data: `weather.js` now also fetches the point's `forecastGridData` (failure-isolated, one
+  retry) and `_weather-grid.js` `buildGridDetail` folds it into `snapshot.days` (per local day:
+  rain/snow/ice totals, max chance/thunder, gusts, feels-like, humidity, sky) and
+  `snapshot.gridHourly` (7 days hourly). **Rain = liquid in hours with no snow or ice** — NWS's
+  precipitation amount is liquid-equivalent, so counting it as rain would report rain in a
+  snowstorm. Totals cover the whole local day, including hours already past.
+- `daily[].snowRange` is parsed from the worded forecast ("New snow accumulation of 1 to 3
+  inches") so the page can show NWS's range word for word.
+
+**What's coming.** The hero shows one line when precipitation is likely (≥40 % with a precip
+word) in the next 24 hours — "Snow likely from about 3 PM to 9 PM · about 1.8 in", "Rain until
+about 3 PM" — and nothing otherwise (`precipOutlook`).
+
+Pure logic is in `weather-detail.js` + `netlify/functions/_weather-grid.js`, tested in
+`test/weather-detail.test.js`. **Needs a Netlify deploy** for the amounts, the outlook amounts
+and the radar clock times; before it, days still open (worded forecasts) and the loop still
+plays with "−N min" labels.
+
+Ideas not built (to keep the page calm): severe-alert push notifications (the Phase 2 worker),
+a future-radar/precip nowcast, temperature/snow-depth map overlays, "warmer than yesterday".
