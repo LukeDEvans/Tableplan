@@ -37,7 +37,13 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setRouting", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "clearAccount", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "clearAccount", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "fillLogins", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "exportLibrary", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "mergeLibrary", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readPage", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readerPrefs", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncKey", returnType: CAPPluginReturnPromise)
     ]
 
     private var routingEnabled = false
@@ -52,10 +58,13 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func setRouting(_ call: CAPPluginCall) {
         let enabled = call.getBool("enabled") ?? false
         let hosts = (call.getArray("keepHosts", String.self) ?? []).map { $0.lowercased() }.filter { !$0.isEmpty }
+        let views = (call.getArray("views", String.self) ?? []).filter { $0 == "personal" || $0 == "household" }
         DispatchQueue.main.async {
             self.routingEnabled = enabled
             self.keepHosts = Set(hosts + ["localhost"])
+            if !views.isEmpty { self.readerViews = views }
             call.resolve()
+            if enabled { self.appBecameActive() } // a share-sheet "Open in Liv" from before Liv was running
         }
     }
 
@@ -90,7 +99,11 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let isPrivate = call.getBool("private") ?? false
-        let engine = LivBrowserSearch(rawValue: call.getString("searchEngine") ?? "") ?? .duckduckgo
+        // The JS default seeds the browser's own search setting once; after that ⋯ › Search with wins.
+        if UserDefaults.standard.string(forKey: "livBrowser.searchEngine") == nil,
+           let engine = LivBrowserSearch(rawValue: call.getString("searchEngine") ?? "") {
+            UserDefaults.standard.set(engine.rawValue, forKey: "livBrowser.searchEngine")
+        }
         let theme = LivBrowserTheme(tint: UIColor(livCSS: call.getString("tint")),
                                     background: UIColor(livCSS: call.getString("background")),
                                     ink: UIColor(livCSS: call.getString("ink")))
@@ -105,15 +118,148 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             while let next = top.presentedViewController { top = next }
-            let vc = LivBrowserViewController(account: account, isPrivate: isPrivate, search: engine, theme: theme)
+            let vc = LivBrowserViewController(account: account, isPrivate: isPrivate, theme: theme)
             vc.onAction = { [weak self] action, pageURL, title in
                 self?.notifyListeners("browserAction", data: ["action": action, "url": pageURL, "title": title])
             }
+            vc.onFillRequest = { [weak self] id, pageURL in
+                self?.notifyListeners("browserFillRequest", data: ["requestId": id, "url": pageURL])
+            }
+            vc.otherDeviceTabs = self.otherDeviceTabs[account] ?? []
+            vc.readerViews = self.readerViews
+            vc.syncOn = LivBrowserSyncKey.load(account) != nil
+            vc.onSyncSetup = { [weak self] in self?.notifyListeners("browserSyncSetup", data: ["account": account]) }
+            self.watchLibrary(account)
             vc.modalPresentationStyle = .fullScreen
             self.browser = vc
             top.present(vc, animated: true) { vc.show(url, account: account, isPrivate: isPrivate) }
             call.resolve()
         }
+    }
+
+    // MARK: Readers (BROWSER_DESIGN §9.1–9.2)
+    // The Watch lists this person has (Marijane: Household only), for the ⋯ menu's choice.
+    private var readerViews: [String] = ["household"]
+
+    @objc func readPage(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        let reader = call.getString("reader") ?? ""
+        guard LivBrowserStore.isValidAccount(account), let script = LivBrowserReader.script(for: reader),
+              let url = URL(string: call.getString("url") ?? ""), LivBrowserReader.hostAllowed(url, reader: reader) else {
+            call.reject("Not a page Liv reads", "INVALID")
+            return
+        }
+        // Only the arguments a reader takes, as plain text.
+        var args: [String: Any] = [:]
+        if reader == "watchlist" {
+            let pattern = (call.getObject("args")?["pattern"] as? String) ?? ""
+            guard !pattern.isEmpty, pattern.count < 200 else { call.reject("No pattern", "INVALID"); return }
+            args["pattern"] = pattern
+        }
+        let desktop = call.getBool("desktop") ?? true
+        DispatchQueue.main.async {
+            LivBrowserReader.shared.run(.init(account: account, url: url, script: script, args: args, desktop: desktop) { result in
+                call.resolve(result)
+            })
+        }
+    }
+
+    @objc func readerPrefs(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        guard LivBrowserStore.isValidAccount(account) else { call.reject("Unknown account", "INVALID"); return }
+        var out: [String: Any] = [:]
+        for (k, v) in LivBrowserReaderPrefs.get(account) {
+            if let s = v as? String { out[k] = s } else if let b = v as? Bool { out[k] = b }
+        }
+        call.resolve(out)
+    }
+
+    // MARK: Sync key (step 4): kept in this phone's Keychain once Liv's JS has derived it
+    // from the Personal Safe. get: { account } → { key, version } | {}; set: + key, version.
+    @objc func syncKey(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        guard LivBrowserStore.isValidAccount(account) else { call.reject("Unknown account", "INVALID"); return }
+        if let key = call.getString("key") {
+            guard Data(base64Encoded: key)?.count == 32 else { call.reject("Bad key", "INVALID"); return }
+            let version = call.getInt("version") ?? 1
+            let ok = LivBrowserSyncKey.save(account, key: key, version: version)
+            DispatchQueue.main.async {
+                if let b = self.browser, b.account == account { b.syncOn = ok }
+                ok ? call.resolve() : call.reject("Keychain refused the key", "KEYCHAIN")
+            }
+            return
+        }
+        if let got = LivBrowserSyncKey.load(account) { call.resolve(["key": got.key, "version": got.version]) } else { call.resolve([:]) }
+    }
+
+    // MARK: Fill from the Safe — Liv's JS answers a "browserFillRequest" here.
+    @objc func fillLogins(_ call: CAPPluginCall) {
+        let requestId = call.getString("requestId") ?? ""
+        let error = call.getString("error")
+        let raw = call.getArray("logins", JSObject.self) ?? []
+        let logins: [(username: String, password: String, title: String)] = raw.prefix(20).map {
+            (($0["username"] as? String) ?? "", ($0["password"] as? String) ?? "", ($0["title"] as? String) ?? "")
+        }
+        DispatchQueue.main.async {
+            self.browser?.completeFill(requestId: requestId, logins: logins, error: error)
+            call.resolve()
+        }
+    }
+
+    // MARK: Sync (step 4) — bookmarks, history and tabs as JSON for Liv's JS to encrypt.
+    private var otherDeviceTabs: [String: [LivTabRecord]] = [:]
+    private var watchedLibraries: Set<String> = []
+    private var changeNotice: DispatchWorkItem?
+
+    private func watchLibrary(_ account: String) {
+        guard !watchedLibraries.contains(account) else { return }
+        watchedLibraries.insert(account)
+        LivBrowserLibrary.forAccount(account).onChange = { [weak self] in
+            // At most one notice every few seconds while browsing.
+            self?.changeNotice?.cancel()
+            let work = DispatchWorkItem { self?.notifyListeners("browserLibraryChanged", data: ["account": account]) }
+            self?.changeNotice = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+        }
+    }
+
+    @objc func exportLibrary(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        guard LivBrowserStore.isValidAccount(account) else { call.reject("Unknown account", "INVALID"); return }
+        DispatchQueue.main.async {
+            self.watchLibrary(account)
+            call.resolve(["json": LivBrowserLibrary.forAccount(account).exportJSON()])
+        }
+    }
+
+    @objc func mergeLibrary(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        let json = call.getString("json") ?? ""
+        guard LivBrowserStore.isValidAccount(account), json.utf8.count < 8 * 1024 * 1024 else { call.reject("Bad input", "INVALID"); return }
+        DispatchQueue.main.async {
+            let tabs = LivBrowserLibrary.forAccount(account).merge(json: json)
+            var others = self.otherDeviceTabs[account] ?? []
+            for t in tabs where !others.contains(where: { $0.url == t.url }) { others.append(t) }
+            self.otherDeviceTabs[account] = Array(others.suffix(60))
+            if let b = self.browser, b.account == account { b.otherDeviceTabs = self.otherDeviceTabs[account] ?? [] }
+            call.resolve()
+        }
+    }
+
+    // MARK: "Open in Liv" from the share sheet: the Share Extension leaves the address
+    // in the shared keychain; it opens here the next time Liv comes to the front.
+    public override func load() {
+        LivDownloadPreview.clearHolding()
+        NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    @objc private func appBecameActive() {
+        guard routingEnabled, let raw = ShareTokenStore.load(account: ShareTokenStore.browserOpenAccount) else { return }
+        ShareTokenStore.clear(account: ShareTokenStore.browserOpenAccount)
+        let parts = raw.split(separator: "\n", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let at = Double(parts[0]), Date().timeIntervalSince1970 - at < 30 * 60,
+              let url = URL(string: parts[1]), let s = url.scheme?.lowercased(), s == "http" || s == "https" else { return }
+        notifyListeners("browserLink", data: ["url": url.absoluteString], retainUntilConsumed: true)
     }
 
     @objc func clearAccount(_ call: CAPPluginCall) {
@@ -186,6 +332,13 @@ enum LivBrowserStore {
 // DuckDuckGo until Luke picks (BROWSER_DESIGN §11). Same list as browser.js.
 enum LivBrowserSearch: String {
     case duckduckgo, brave, google
+    var label: String {
+        switch self {
+        case .duckduckgo: return "DuckDuckGo"
+        case .brave: return "Brave Search"
+        case .google: return "Google"
+        }
+    }
     var base: String {
         switch self {
         case .duckduckgo: return "https://duckduckgo.com/?q="
@@ -319,16 +472,41 @@ enum LivBrowserBlocking {
         return String(data: data, encoding: .utf8) ?? "[]"
     }
 
+    // The full list (EasyList / EasyPrivacy hosts, ~50,000; scripts/build-browser-blocklist.mjs)
+    // ships compressed in the app. The short list above is the fallback if it's missing
+    // or doesn't compile.
+    private static func bundledList() -> (id: String, json: String)? {
+        guard let url = Bundle.main.url(forResource: "LivBlocklist", withExtension: "deflate"),
+              let packed = try? Data(contentsOf: url),
+              let raw = try? (packed as NSData).decompressed(using: .zlib) as Data,
+              let json = String(data: raw, encoding: .utf8) else { return nil }
+        return ("LivBlocklist-\(packed.count)", json)
+    }
+
     private static var compiled: WKContentRuleList?
+    private static var waiters: [(WKContentRuleList?) -> Void] = []
     static func ruleList(_ done: @escaping (WKContentRuleList?) -> Void) {
         if let c = compiled { done(c); return }
-        guard let store = WKContentRuleListStore.default() else { done(nil); return }
-        store.lookUpContentRuleList(forIdentifier: identifier) { found, _ in
-            if let found = found { compiled = found; done(found); return }
-            store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: rulesJSON()) { list, _ in
-                compiled = list
-                done(list)
+        waiters.append(done)
+        guard waiters.count == 1 else { return } // already working on it
+        guard let store = WKContentRuleListStore.default() else { finish(nil); return }
+        let full = bundledList()
+        let id = full?.id ?? identifier
+        store.lookUpContentRuleList(forIdentifier: id) { found, _ in
+            if let found = found { finish(found); return }
+            store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: full?.json ?? rulesJSON()) { list, _ in
+                if let list = list { finish(list); return }
+                // The full list failed: fall back to the short one.
+                store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: rulesJSON()) { short, _ in finish(short) }
             }
+        }
+    }
+    private static func finish(_ list: WKContentRuleList?) {
+        DispatchQueue.main.async {
+            compiled = list
+            let w = waiters
+            waiters = []
+            for f in w { f(list) }
         }
     }
 
@@ -344,576 +522,36 @@ enum LivBrowserBlocking {
     }
 }
 
-// MARK: - The browser screen
+// The browser sync key in this phone's Keychain (this device only, after first unlock).
+enum LivBrowserSyncKey {
+    private static let service = "com.mrlukedevans.live.browser-sync"
 
-final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, UITextFieldDelegate {
-    var onAction: ((String, String, String) -> Void)?
-
-    private(set) var account: String
-    private(set) var isPrivate: Bool
-    private let search: LivBrowserSearch
-    private let theme: LivBrowserTheme
-
-    private var webView: WKWebView!
-    private var observations: [NSKeyValueObservation] = []
-    private var ruleList: WKContentRuleList?
-    // The first page waits for the tracker list (compiled once, then cached).
-    private var rulesReady = false
-    private var pendingURL: URL?
-
-    // HTTPS first: hosts upgraded on this visit, and hosts Luke let through on plain http.
-    private var upgradedHosts: Set<String> = []
-    private var httpAllowedHosts: Set<String> = []
-    private var dialogTimes: [Date] = []
-
-    private let topBar = UIView()
-    private let doneButton = UIButton(type: .system)
-    private let addressField = UITextField()
-    private let lockIcon = UIImageView()
-    private let reloadButton = UIButton(type: .system)
-    private let progress = UIProgressView(progressViewStyle: .bar)
-    private let toolbar = UIToolbar()
-    private let webHolder = UIView()
-    private var backItem: UIBarButtonItem!
-    private var forwardItem: UIBarButtonItem!
-    private var shareItem: UIBarButtonItem!
-    private var livItem: UIBarButtonItem!
-    private var moreItem: UIBarButtonItem!
-
-    init(account: String, isPrivate: Bool, search: LivBrowserSearch, theme: LivBrowserTheme) {
-        self.account = account
-        self.isPrivate = isPrivate
-        self.search = search
-        self.theme = theme
-        super.init(nibName: nil, bundle: nil)
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    deinit { observations.removeAll() }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = theme.background ?? .systemBackground
-        view.tintColor = theme.tint ?? view.tintColor
-        buildChrome()
-        makeWebView()
-        LivBrowserBlocking.ruleList { [weak self] list in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.ruleList = list
-                self.rulesReady = true
-                self.applyBlocking(for: self.webView?.url?.host?.lowercased())
-                if let waiting = self.pendingURL {
-                    self.pendingURL = nil
-                    self.load(waiting)
-                }
-            }
-        }
+    private static func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
     }
 
-    // MARK: Layout
-
-    private func buildChrome() {
-        let bg = theme.background ?? .systemBackground
-        topBar.backgroundColor = bg
-        toolbar.barTintColor = bg
-        toolbar.tintColor = theme.tint
-        [topBar, webHolder, toolbar].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; view.addSubview($0) }
-
-        doneButton.setTitle("Done", for: .normal)
-        doneButton.titleLabel?.font = .preferredFont(forTextStyle: .headline)
-        doneButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
-
-        addressField.borderStyle = .none
-        addressField.backgroundColor = UIColor.secondarySystemFill
-        addressField.layer.cornerRadius = 10
-        addressField.textColor = theme.ink ?? .label
-        addressField.font = .preferredFont(forTextStyle: .body)
-        addressField.textAlignment = .center
-        addressField.keyboardType = .webSearch
-        addressField.returnKeyType = .go
-        addressField.autocapitalizationType = .none
-        addressField.autocorrectionType = .no
-        addressField.spellCheckingType = .no
-        addressField.clearButtonMode = .whileEditing
-        addressField.delegate = self
-        lockIcon.contentMode = .center
-        lockIcon.tintColor = .secondaryLabel
-        lockIcon.frame = CGRect(x: 0, y: 0, width: 28, height: 20)
-        addressField.leftView = lockIcon
-        addressField.leftViewMode = .unlessEditing
-
-        reloadButton.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal)
-        reloadButton.addTarget(self, action: #selector(reloadTapped), for: .touchUpInside)
-
-        [doneButton, addressField, reloadButton, progress].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            topBar.addSubview($0)
-        }
-        progress.progressTintColor = theme.tint
-        progress.trackTintColor = .clear
-
-        backItem = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), style: .plain, target: self, action: #selector(backTapped))
-        forwardItem = UIBarButtonItem(image: UIImage(systemName: "chevron.forward"), style: .plain, target: self, action: #selector(forwardTapped))
-        shareItem = UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.up"), style: .plain, target: self, action: #selector(shareTapped))
-        livItem = UIBarButtonItem(title: "Liv", image: UIImage(systemName: "sparkles"), primaryAction: nil, menu: nil)
-        moreItem = UIBarButtonItem(title: "More", image: UIImage(systemName: "ellipsis.circle"), primaryAction: nil, menu: nil)
-        let flex = { UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil) }
-        toolbar.items = [backItem, flex(), forwardItem, flex(), shareItem, flex(), livItem, flex(), moreItem]
-        refreshMenus()
-
-        let g = view.safeAreaLayoutGuide
-        NSLayoutConstraint.activate([
-            topBar.topAnchor.constraint(equalTo: view.topAnchor),
-            topBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            topBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-
-            doneButton.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 12),
-            doneButton.centerYAnchor.constraint(equalTo: addressField.centerYAnchor),
-            addressField.topAnchor.constraint(equalTo: g.topAnchor, constant: 6),
-            addressField.leadingAnchor.constraint(equalTo: doneButton.trailingAnchor, constant: 10),
-            addressField.trailingAnchor.constraint(equalTo: reloadButton.leadingAnchor, constant: -8),
-            addressField.heightAnchor.constraint(equalToConstant: 38),
-            reloadButton.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -12),
-            reloadButton.centerYAnchor.constraint(equalTo: addressField.centerYAnchor),
-            reloadButton.widthAnchor.constraint(equalToConstant: 32),
-            progress.topAnchor.constraint(equalTo: addressField.bottomAnchor, constant: 6),
-            progress.leadingAnchor.constraint(equalTo: topBar.leadingAnchor),
-            progress.trailingAnchor.constraint(equalTo: topBar.trailingAnchor),
-            progress.heightAnchor.constraint(equalToConstant: 2),
-            topBar.bottomAnchor.constraint(equalTo: progress.bottomAnchor),
-
-            webHolder.topAnchor.constraint(equalTo: topBar.bottomAnchor),
-            webHolder.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            webHolder.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            webHolder.bottomAnchor.constraint(equalTo: toolbar.topAnchor),
-
-            toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            toolbar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            toolbar.bottomAnchor.constraint(equalTo: g.bottomAnchor)
-        ])
+    static func save(_ account: String, key: String, version: Int) -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: ["key": key, "version": version]) else { return false }
+        let update: [String: Any] = [kSecValueData as String: data,
+                                     kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        let status = SecItemUpdate(query(account) as CFDictionary, update as CFDictionary)
+        if status == errSecSuccess { return true }
+        guard status == errSecItemNotFound else { return false }
+        var add = query(account)
+        add.merge(update) { _, new in new }
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
-    // MARK: The web view (rebuilt when the account or private mode changes)
-
-    private func makeWebView() {
-        observations.removeAll()
-        webView?.removeFromSuperview()
-
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = isPrivate ? .nonPersistent() : LivBrowserStore.dataStore(account: account)
-        config.applicationNameForUserAgent = "Version/26.0 Mobile/15E148 Safari/604.1"
-        config.upgradeKnownHostsToHTTPS = true
-        config.preferences.isFraudulentWebsiteWarningEnabled = true
-        config.preferences.javaScriptCanOpenWindowsAutomatically = false
-        config.allowsInlineMediaPlayback = true
-        config.dataDetectorTypes = []
-        // Global Privacy Control (the only script added; no message handlers, ever).
-        let gpc = "try{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{get:function(){return true},configurable:true})}catch(e){}"
-        config.userContentController.addUserScript(WKUserScript(source: gpc, injectionTime: .atDocumentStart, forMainFrameOnly: false))
-
-        let wv = WKWebView(frame: .zero, configuration: config)
-        wv.navigationDelegate = self
-        wv.uiDelegate = self
-        wv.allowsBackForwardNavigationGestures = true
-        wv.allowsLinkPreview = true
-        wv.isInspectable = false
-        wv.translatesAutoresizingMaskIntoConstraints = false
-        let refresh = UIRefreshControl()
-        refresh.addTarget(self, action: #selector(pulledToRefresh(_:)), for: .valueChanged)
-        wv.scrollView.refreshControl = refresh
-        webHolder.addSubview(wv)
-        NSLayoutConstraint.activate([
-            wv.topAnchor.constraint(equalTo: webHolder.topAnchor),
-            wv.leadingAnchor.constraint(equalTo: webHolder.leadingAnchor),
-            wv.trailingAnchor.constraint(equalTo: webHolder.trailingAnchor),
-            wv.bottomAnchor.constraint(equalTo: webHolder.bottomAnchor)
-        ])
-        webView = wv
-
-        observations = [
-            wv.observe(\.estimatedProgress) { [weak self] wv, _ in self?.updateProgress(wv) },
-            wv.observe(\.isLoading) { [weak self] wv, _ in self?.updateProgress(wv); self?.updateReloadButton() },
-            wv.observe(\.url) { [weak self] _, _ in self?.updateAddress() },
-            wv.observe(\.hasOnlySecureContent) { [weak self] _, _ in self?.updateAddress() },
-            wv.observe(\.canGoBack) { [weak self] _, _ in self?.updateNavButtons() },
-            wv.observe(\.canGoForward) { [weak self] _, _ in self?.updateNavButtons() }
-        ]
-        applyBlocking(for: nil)
-        updateAddress()
-        updateNavButtons()
-        refreshMenus()
-    }
-
-    // Shows a page (or the start screen), switching account or private mode first if asked.
-    func show(_ url: URL?, account: String, isPrivate: Bool) {
-        loadViewIfNeeded()
-        if account != self.account || isPrivate != self.isPrivate {
-            self.account = account
-            self.isPrivate = isPrivate
-            makeWebView()
-        }
-        if let url = url {
-            load(url)
-        } else if webView.url == nil {
-            addressField.becomeFirstResponder()
-        }
-    }
-
-    private func load(_ url: URL) {
-        guard rulesReady else { pendingURL = url; return }
-        let clean = LivBrowserAddress.stripped(url) ?? url
-        var request = URLRequest(url: clean)
-        request.setValue("1", forHTTPHeaderField: "Sec-GPC")
-        webView.load(request)
-    }
-
-    private func applyBlocking(for host: String?) {
-        guard let wv = webView, let list = ruleList else { return }
-        let controller = wv.configuration.userContentController
-        controller.removeAllContentRuleLists()
-        if let host = host, LivBrowserBlocking.isOff(for: host) { return }
-        controller.add(list)
-    }
-
-    // MARK: Chrome updates
-
-    private func updateProgress(_ wv: WKWebView) {
-        progress.isHidden = !wv.isLoading
-        progress.setProgress(Float(wv.estimatedProgress), animated: wv.isLoading)
-        if !wv.isLoading { wv.scrollView.refreshControl?.endRefreshing() }
-    }
-
-    private func updateReloadButton() {
-        let loading = webView?.isLoading ?? false
-        reloadButton.setImage(UIImage(systemName: loading ? "xmark" : "arrow.clockwise"), for: .normal)
-    }
-
-    private func updateNavButtons() {
-        backItem?.isEnabled = webView?.canGoBack ?? false
-        forwardItem?.isEnabled = webView?.canGoForward ?? false
-        let hasPage = webView?.url != nil
-        shareItem?.isEnabled = hasPage
-        livItem?.isEnabled = hasPage
-    }
-
-    private func updateAddress() {
-        let url = webView?.url
-        if !addressField.isEditing {
-            addressField.text = LivBrowserAddress.displayHost(url)
-        }
-        let secure = url?.scheme?.lowercased() == "https" && (webView?.hasOnlySecureContent ?? false)
-        if url == nil {
-            lockIcon.image = nil
-        } else {
-            lockIcon.image = UIImage(systemName: secure ? "lock.fill" : "exclamationmark.triangle.fill")
-            lockIcon.tintColor = secure ? .secondaryLabel : .systemOrange
-        }
-        addressField.placeholder = isPrivate ? "Private — search or enter address" : "Search or enter address"
-        addressField.backgroundColor = isPrivate ? UIColor.systemIndigo.withAlphaComponent(0.18) : UIColor.secondarySystemFill
-        updateNavButtons()
-        refreshMenus()
-    }
-
-    // The Liv button's menu and the ⋯ menu, rebuilt for the page showing.
-    private func refreshMenus() {
-        livItem?.menu = UIMenu(title: "Send to Liv", children: [
-            UIAction(title: "Save article", image: UIImage(systemName: "newspaper")) { [weak self] _ in self?.send("saveArticle", done: "Saved to News") },
-            UIAction(title: "Save recipe", image: UIImage(systemName: "fork.knife")) { [weak self] _ in self?.send("saveRecipe", done: "Sent to the Recipe Box") }
-        ])
-        let host = webView?.url?.host?.lowercased()
-        var siteItems: [UIMenuElement] = []
-        if let host = host {
-            let off = LivBrowserBlocking.isOff(for: host)
-            siteItems.append(UIAction(title: off ? "Block trackers on this site" : "Turn off blocking for this site",
-                                      image: UIImage(systemName: off ? "shield" : "shield.slash")) { [weak self] _ in
-                LivBrowserBlocking.setOff(!off, for: host)
-                self?.applyBlocking(for: host)
-                self?.webView.reload()
-                self?.refreshMenus()
-            })
-            if !isPrivate {
-                siteItems.append(UIAction(title: "Clear this site's data", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
-                    self?.clearSite(host)
-                })
-            }
-        }
-        let privateItem = UIAction(title: isPrivate ? "Leave private browsing" : "Private browsing",
-                                   image: UIImage(systemName: isPrivate ? "hand.raised.slash" : "hand.raised")) { [weak self] _ in
-            guard let self = self else { return }
-            let current = self.webView.url
-            self.isPrivate.toggle()
-            self.makeWebView()
-            if let current = current { self.load(current) } else { self.addressField.becomeFirstResponder() }
-        }
-        var modeItems: [UIMenuElement] = [privateItem]
-        if isPrivate {
-            modeItems.append(UIAction(title: "Private · nothing kept", image: UIImage(systemName: "eye.slash"), attributes: .disabled) { _ in })
-        }
-        moreItem?.menu = UIMenu(title: "", children: [
-            UIMenu(title: "", options: .displayInline, children: siteItems),
-            UIMenu(title: "", options: .displayInline, children: modeItems)
-        ])
-    }
-
-    private func send(_ action: String, done: String) {
-        guard let url = webView.url?.absoluteString else { return }
-        onAction?(action, url, webView.title ?? "")
-        flash(done)
-    }
-
-    private func clearSite(_ host: String) {
-        let store = webView.configuration.websiteDataStore
-        let base = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-        store.fetchDataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes()) { [weak self] records in
-            let mine = records.filter { $0.displayName == base || $0.displayName.hasSuffix("." + base) || base.hasSuffix("." + $0.displayName) }
-            store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: mine) {
-                self?.flash("Cleared \(base)")
-                self?.webView.reload()
-            }
-        }
-    }
-
-    // A short note over the page ("Saved to News").
-    private func flash(_ text: String) {
-        let label = PaddedLabel()
-        label.text = text
-        label.font = .preferredFont(forTextStyle: .subheadline)
-        label.textColor = .white
-        label.backgroundColor = UIColor.black.withAlphaComponent(0.78)
-        label.layer.cornerRadius = 14
-        label.clipsToBounds = true
-        label.alpha = 0
-        label.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(label)
-        NSLayoutConstraint.activate([
-            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            label.bottomAnchor.constraint(equalTo: toolbar.topAnchor, constant: -16)
-        ])
-        UIView.animate(withDuration: 0.2, animations: { label.alpha = 1 }) { _ in
-            UIView.animate(withDuration: 0.3, delay: 1.6, options: [], animations: { label.alpha = 0 }) { _ in
-                label.removeFromSuperview()
-            }
-        }
-    }
-
-    // MARK: Buttons
-
-    @objc private func closeTapped() {
-        view.endEditing(true)
-        dismiss(animated: true)
-    }
-    @objc private func reloadTapped() {
-        if webView.isLoading { webView.stopLoading() } else if webView.url != nil { webView.reload() }
-    }
-    @objc private func pulledToRefresh(_ sender: UIRefreshControl) {
-        if webView.url != nil { webView.reload() } else { sender.endRefreshing() }
-    }
-    @objc private func backTapped() { webView.goBack() }
-    @objc private func forwardTapped() { webView.goForward() }
-    @objc private func shareTapped() {
-        guard let url = webView.url else { return }
-        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        sheet.popoverPresentationController?.barButtonItem = shareItem
-        present(sheet, animated: true)
-    }
-
-    // MARK: Address field
-
-    func textFieldDidBeginEditing(_ textField: UITextField) {
-        textField.textAlignment = .left
-        textField.text = webView.url?.absoluteString ?? ""
-        DispatchQueue.main.async { textField.selectAll(nil) }
-    }
-    func textFieldDidEndEditing(_ textField: UITextField) {
-        textField.textAlignment = .center
-        updateAddress()
-    }
-    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-        if let url = LivBrowserAddress.url(for: textField.text ?? "", search: search) {
-            textField.resignFirstResponder()
-            load(url)
-        }
-        return false
-    }
-
-    // MARK: Navigation rules (BROWSER_DESIGN §6–7)
-
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
-        let scheme = url.scheme?.lowercased() ?? ""
-        let isMain = navigationAction.targetFrame?.isMainFrame ?? true
-
-        switch scheme {
-        case "http", "https":
-            break
-        case "about", "data", "blob", "javascript":
-            decisionHandler(.allow)
-            return
-        default:
-            // Another app (tel:, mailto:, an app's own scheme): only from a tap, and always ask.
-            decisionHandler(.cancel)
-            if navigationAction.navigationType == .linkActivated || isMain { askToOpenOtherApp(url) }
-            return
-        }
-
-        guard isMain else { decisionHandler(.allow); return }
-        let host = url.host?.lowercased() ?? ""
-
-        // HTTPS first: try the secure address; plain http only once Luke says so.
-        if scheme == "http" && !httpAllowedHosts.contains(host),
-           var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-            parts.scheme = "https"
-            if parts.port == 80 { parts.port = nil }
-            if let secure = parts.url {
-                decisionHandler(.cancel)
-                upgradedHosts.insert(host)
-                load(secure)
-                return
-            }
-        }
-        // Click-tracking parameters come off before the page loads.
-        if let clean = LivBrowserAddress.stripped(url) {
-            decisionHandler(.cancel)
-            load(clean)
-            return
-        }
-        applyBlocking(for: host)
-        decisionHandler(.allow)
-    }
-
-    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
-                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        if navigationResponse.isForMainFrame && !navigationResponse.canShowMIMEType {
-            decisionHandler(.cancel)
-            alert("Can't open this file here", "Downloads come in a later update. Use Share › Open in Safari for now.")
-            return
-        }
-        decisionHandler(.allow)
-    }
-
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        let ns = error as NSError
-        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
-        let failed = (ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
-        let host = failed?.host?.lowercased() ?? ""
-        let secureFailures: Set<Int> = [
-            NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateUntrusted,
-            NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid, NSURLErrorCannotConnectToHost,
-            NSURLErrorClientCertificateRejected
-        ]
-        if let failed = failed, upgradedHosts.contains(host), ns.domain == NSURLErrorDomain, secureFailures.contains(ns.code) {
-            // The http site has no working secure version: say so, and let Luke choose.
-            let sheet = UIAlertController(title: "This site isn't secure",
-                                          message: "\(host) doesn't offer a secure connection. Anything you see or type there can be read along the way.",
-                                          preferredStyle: .alert)
-            sheet.addAction(UIAlertAction(title: "Go back", style: .cancel))
-            sheet.addAction(UIAlertAction(title: "Open anyway", style: .destructive) { [weak self] _ in
-                guard let self = self, var parts = URLComponents(url: failed, resolvingAgainstBaseURL: false) else { return }
-                self.httpAllowedHosts.insert(host)
-                parts.scheme = "http"
-                if let plain = parts.url { self.load(plain) }
-            })
-            present(sheet, animated: true)
-            return
-        }
-        // Certificate errors never get a click-through (BROWSER_DESIGN §7).
-        alert("Couldn't open the page", ns.localizedDescription)
-    }
-
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        let ns = error as NSError
-        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
-        webView.scrollView.refreshControl?.endRefreshing()
-    }
-
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        webView.reload()
-    }
-
-    // target=_blank and window.open from a tap: same screen. Never a second window.
-    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-            load(url)
-        }
-        return nil
-    }
-
-    // Page dialogs, with a brake so a page can't stack them up.
-    private func dialogAllowed() -> Bool {
-        let now = Date()
-        dialogTimes = dialogTimes.filter { now.timeIntervalSince($0) < 10 } + [now]
-        return dialogTimes.count <= 3 && presentedViewController == nil
-    }
-
-    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
-                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
-        guard dialogAllowed() else { completionHandler(); return }
-        let a = UIAlertController(title: frame.securityOrigin.host, message: message, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
-        present(a, animated: true)
-    }
-
-    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
-                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
-        guard dialogAllowed() else { completionHandler(false); return }
-        let a = UIAlertController(title: frame.securityOrigin.host, message: message, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
-        a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
-        present(a, animated: true)
-    }
-
-    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
-                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
-        guard dialogAllowed() else { completionHandler(nil); return }
-        let a = UIAlertController(title: frame.securityOrigin.host, message: prompt, preferredStyle: .alert)
-        a.addTextField { $0.text = defaultText }
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(nil) })
-        a.addAction(UIAlertAction(title: "OK", style: .default) { [weak a] _ in completionHandler(a?.textFields?.first?.text) })
-        present(a, animated: true)
-    }
-
-    // Camera / microphone: asked each time (BROWSER_DESIGN §6).
-    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
-                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
-                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        decisionHandler(.prompt)
-    }
-
-    // MARK: Helpers
-
-    private func askToOpenOtherApp(_ url: URL) {
-        guard presentedViewController == nil else { return }
-        let scheme = url.scheme?.lowercased() ?? ""
-        let what: String
-        switch scheme {
-        case "tel": what = "Call \(url.absoluteString.dropFirst(4))?"
-        case "mailto": what = "Write an email in Mail?"
-        case "sms": what = "Send a message?"
-        default: what = "This page wants to open another app (\(scheme))."
-        }
-        let a = UIAlertController(title: "Leave Liv?", message: what, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        a.addAction(UIAlertAction(title: "Open", style: .default) { _ in UIApplication.shared.open(url) })
-        present(a, animated: true)
-    }
-
-    private func alert(_ title: String, _ message: String) {
-        guard presentedViewController == nil else { return }
-        let a = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "OK", style: .default))
-        present(a, animated: true)
-    }
-}
-
-// The toast's label, with room around the text.
-final class PaddedLabel: UILabel {
-    var insets = UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14)
-    override func drawText(in rect: CGRect) { super.drawText(in: rect.inset(by: insets)) }
-    override var intrinsicContentSize: CGSize {
-        let s = super.intrinsicContentSize
-        return CGSize(width: s.width + insets.left + insets.right, height: s.height + insets.top + insets.bottom)
+    static func load(_ account: String) -> (key: String, version: Int)? {
+        var q = query(account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let key = obj["key"] as? String else { return nil }
+        return (key, (obj["version"] as? Int) ?? 1)
     }
 }

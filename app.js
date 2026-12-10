@@ -111,8 +111,10 @@ import { captureBefore, captureAfter, canUndo, buildUndo } from './assistant-und
 import { computeSuggestions, pruneDismissed } from './assistant-suggestions.js';
 import { buildIndex as buildSearchIndex, toSearchDocsForViews, search as searchIndexQuery } from './search-index.js';
 import { searchParts, searchResultsHtml } from './liv-search.js';
-import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet } from './utilities-ui.js';
+import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet, openUtilitySheet } from './utilities-ui.js';
 import { openInLivBrowser, cleanBrowserAction } from './browser.js';
+import { createBrowserReaders, WATCH_READERS } from './browser-readers.js';
+import { createBrowserSync, openLibrary } from './browser-sync.js';
 import { SCAN_DESTINATIONS, suggestDestination, recognizedText, scanDocumentName } from './scan-route.js';
 import { recognizeTaxForm, isFiledReturn, taxDocumentName, taxDocumentTags, taxFolderName } from './taxes/tax-forms.js';
 import { normalizeCards, walletApps } from './wallet-model.js';
@@ -9845,6 +9847,7 @@ function showWatchApp(event) {
   closePageTitleMenu();
   closeAppMenu();
   renderWatchTab();
+  runBrowserReaders("watch");
 }
 
 // Document (DOCUMENTS_DESIGN.md §25; Luke 2026-11-04, was "Documents"): everyday
@@ -10080,6 +10083,7 @@ function showFinanceApp(event) {
   setPageTitle("Finance");
   setPageHash("finance");
   onEnterFinancePage(); // finance render + link-status kick
+  runBrowserReaders("finance"); // Amazon orders read in through Liv's browser (when turned on)
   preloadTaxes(); // the Taxes button's estimate (one read per session)
   fileTaxInbox(); // tax forms from email → Document › Taxes (best-effort, throttled)
   closePageTitleMenu();
@@ -19624,7 +19628,7 @@ function updateTopLeftNavigation() {
 // hold → talk to Liv. Items the device can't do are left off (decision 11).
 // (`utilitiesMenu` is declared near the top: bindEvents runs at module load.)
 function utilityCapabilities() {
-  return { browser: Boolean(nativeBrowser()), scanCamera: Boolean(nativeDocumentScanner()), camera: Boolean(nativeCamera()), shazam: Boolean(nativeSongRecognizer()) };
+  return { browser: Boolean(nativeBrowser()) || (!isNativeApp() && Boolean(authSession?.user?.id) && isPageEnabled("documents")), scanCamera: Boolean(nativeDocumentScanner()), camera: Boolean(nativeCamera()), shazam: Boolean(nativeSongRecognizer()) };
 }
 function bindUtilitiesMenuButton() {
   utilitiesMenu = bindUtilitiesMenu({
@@ -19649,7 +19653,7 @@ function bindUtilitiesMenuButton() {
       // Scan opens the scanner straight away (Luke, 2026-11-20); with no document
       // camera (the laptop, the web) it opens the photo picker instead.
       home: () => openUtilitySheetFor("home"),
-      browse: () => openLivBrowserPage(""),
+      browse: () => (nativeBrowser() ? openLivBrowserPage("") : openBrowserListsSheet()),
       scan: () => (nativeDocumentScanner() ? openScanCamera() : elements.receiptScannerPhotoInput.click()),
       camera: () => openLiveCamera(),
       shazam: () => openUtilitySheetFor("shazam"),
@@ -19691,6 +19695,7 @@ function livBrowserAccount() {
   return authSession?.user?.id || (localDevMode ? "local" : "");
 }
 function openLivBrowserPage(url = "") {
+  browserSync()?.pull().catch(() => {}); // other devices' bookmarks and history (at most every 15 min)
   return openInLivBrowser(url, { browser: nativeBrowser(), account: livBrowserAccount(), theme: livBrowserTheme() });
 }
 function handleLivBrowserAction(data) {
@@ -19707,19 +19712,195 @@ function handleLivBrowserAction(data) {
     openImportDialog(act.url, true);
   }
 }
+// The Safe's logins for a page, from Personal and the household (the Document page's
+// Safe, opened for this alone).
+async function documentsUiMounted() {
+  if (!documentsUi) {
+    if (!groupMembers.length) await loadGroupMembers();
+    const root = document.getElementById("documentsRoot");
+    documentsUiLoading ||= import("./documents/page.js").then((m) => m.mountDocumentPage(root, documentsDeps()));
+    documentsUi = await documentsUiLoading;
+  }
+  return documentsUi;
+}
+async function livBrowserLoginsFor(url) {
+  if (!authSession?.user?.id || !/^https?:\/\//i.test(url)) return [];
+  await documentsUiMounted();
+  const scopes = [currentViewList().includes("personal") ? `u-${authSession.user.id}` : null, userGroup?.id || null];
+  return documentsUi.loginsFor(url, scopes);
+}
+// Reading Luke's lists in through the browser (BROWSER_DESIGN §9.1–9.2; browser-readers.js):
+// streaming lists into the Watch list showing when Watch opens, Amazon orders into
+// Finance when Finance opens — each at most every few hours, only while Liv is open.
+// Encrypted sync of the browser's bookmarks, history and tabs (BROWSER_DESIGN §10;
+// browser-sync.js; table live_browser_sync — ciphertext only). The key comes from the
+// Personal Safe once per device. Laptop: the Browse tile lists what's synced.
+const browserSodium = async () => { const m = await import("./messaging/crypto/sodium.js"); await m.loadSodium(); return m.sodium(); };
+function browserDeviceId() {
+  let id = "";
+  try { id = localStorage.getItem("livBrowserDeviceId") || ""; } catch { /* private mode */ }
+  if (!/^[0-9a-f-]{36}$/.test(id)) {
+    id = crypto.randomUUID();
+    try { localStorage.setItem("livBrowserDeviceId", id); } catch { /* full */ }
+  }
+  return id;
+}
+const browserSyncRows = {
+  async list(since) {
+    const url = `${supabaseBaseUrl()}/rest/v1/live_browser_sync?select=device_id,kv,blob,updated_at&updated_at=gt.${encodeURIComponent(since)}&order=updated_at.asc&limit=20`;
+    const r = await fetch(url, { headers: supabaseHeaders() });
+    if (!r.ok) throw new Error(`sync list ${r.status}`);
+    return r.json();
+  },
+  async put(row) {
+    const r = await fetch(`${supabaseBaseUrl()}/rest/v1/live_browser_sync`, {
+      method: "POST",
+      headers: { ...supabaseHeaders(), Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({ ...row, updated_at: new Date().toISOString() }),
+    });
+    if (!r.ok) throw new Error(`sync put ${r.status}`);
+  },
+};
+const browserSyncKeyFromSafe = async () => (await documentsUiMounted()).browserSyncKey(`u-${authSession.user.id}`);
+let livBrowserSync = null;
+function browserSync() {
+  const browser = nativeBrowser();
+  if (!browser || !authSession?.user?.id) return null;
+  livBrowserSync ||= createBrowserSync({
+    browser, account: () => livBrowserAccount(), deviceId: browserDeviceId, sodium: browserSodium,
+    deriveKey: browserSyncKeyFromSafe, rows: browserSyncRows, storage: window.localStorage,
+  });
+  return livBrowserSync;
+}
+// Laptop / web: the Browse tile lists bookmarks, recent pages and phone tabs from every
+// device's synced row (decrypted here with a key from the Personal Safe, kept in memory).
+let browserListsKey = null;
+async function openBrowserListsSheet() {
+  const sheet = openUtilitySheet({ title: "Browse", className: "browser-lists-sheet" });
+  const body = sheet.body;
+  body.innerHTML = `<p class="msg-muted">Opening your Safe for the sync key…</p>`;
+  try {
+    const sodium = await browserSodium();
+    if (!browserListsKey) {
+      const d = await browserSyncKeyFromSafe();
+      browserListsKey = sodium.from_base64(d.key, sodium.base64_variants.ORIGINAL);
+    }
+    const rows = await browserSyncRows.list("1970-01-01T00:00:00Z");
+    const libs = [];
+    for (const r of rows) { try { libs.push(openLibrary(sodium, browserListsKey, r.blob, { userId: authSession.user.id, deviceId: r.device_id })); } catch { /* another key */ } }
+    if (!libs.length) { body.innerHTML = `<p class="msg-muted">Nothing synced yet. On your iPhone, open Browse and choose ⋯ › Sync bookmarks &amp; history.</p>`; return; }
+    const seen = new Set();
+    const uniq = (list) => list.filter((x) => x?.url && /^https?:\/\//i.test(x.url) && !seen.has(x.url) && seen.add(x.url));
+    const marks = uniq(libs.flatMap((l) => (l.bookmarks || []).filter((b) => !b.deleted)).sort((a, b) => b.updated - a.updated));
+    const tabs = uniq(libs.flatMap((l) => l.tabs || []));
+    const recent = uniq(libs.flatMap((l) => l.history || []).sort((a, b) => b.at - a.at)).slice(0, 40);
+    const list = (title, items) => items.length ? `<h3 class="browser-lists-head">${escapeHtml(title)}</h3><ul class="browser-lists">${items.map((x) => `<li><a href="${escapeHtml(x.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(x.title || x.url)}</a></li>`).join("")}</ul>` : "";
+    body.innerHTML = list("Open on your phone", tabs) + list("Bookmarks", marks) + list("Recently visited", recent);
+  } catch (e) {
+    body.innerHTML = `<p class="msg-error">${escapeHtml(e?.code === "CANCELLED" ? "The Safe stayed locked." : (e?.message || "Couldn't open your synced browser lists."))}</p>`;
+  }
+}
+let livBrowserReaders = null;
+function browserReaders() {
+  const browser = nativeBrowser();
+  if (!browser) return null;
+  livBrowserReaders ||= createBrowserReaders({
+    browser,
+    account: () => livBrowserAccount(),
+    storage: window.localStorage,
+    tmdbSearch: async (title) => {
+      const r = await fetch(tmdbSearchUrl(title), { headers: { Authorization: `Bearer ${authSession?.access_token || ""}` } });
+      if (!r.ok) throw new Error("search failed");
+      return (await r.json()).results || [];
+    },
+    inWatch: (tmdbId) => Boolean(videoInWatchlist(tmdbId)),
+    addToWatch: (result) => { addWatchItemFromTmdb(result); if (activeAppArea === "watch") renderWatchTab(); },
+    importReceipts: (list) => importFinanceInboxReceipts(list),
+    toast: (text) => showMailToast(text),
+  });
+  return livBrowserReaders;
+}
+function runBrowserReaders(page) {
+  const r = browserReaders();
+  if (!r || !sharedStorageReady) return;
+  const view = currentViewKey();
+  // A moment after the page opens, so it draws first.
+  setTimeout(() => {
+    if (page === "watch") r.runWatch(view).catch(() => {});
+    else if (page === "finance") r.runAmazon(view).catch(() => {});
+  }, 1500);
+}
+// Watch › Streaming Services: when each list was last read, and titles to check by hand.
+function browserReadersSettingsHtml() {
+  const r = browserReaders();
+  if (!r) return "";
+  const rows = Object.entries(WATCH_READERS).filter(([, s]) => s.tested).map(([id, s]) => {
+    const st = r.status(id);
+    const when = st?.at ? new Date(st.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+    const line = !st ? "Turn on in Liv's browser: open netflix.com, ⋯ › Read my list into Watch."
+      : st.signedOut ? `Sign in to ${s.label} in Liv's browser (${when}).`
+      : st.ok ? `Last read ${when}${st.added ? ` · added ${st.added}` : ""}.`
+      : `Couldn't read your ${s.label} list (${when}).`;
+    return `<div class="sync-context-field"><div class="sync-context-field-header"><span class="sync-context-label">${escapeHtml(s.label)} list</span></div><p class="sync-context-status">${escapeHtml(line)}</p></div>`;
+  }).join("");
+  const check = r.checkThese();
+  const checkHtml = check.length ? `<div class="sync-context-heading"><p class="sync-context-label">Check these</p></div>${check.slice(-20).map((c) => `
+    <div class="sync-context-field"><div class="sync-context-field-header"><span class="sync-context-label">${escapeHtml(c.title)}</span>
+      <span class="article-paper-login-actions">
+        <button type="button" class="primary-btn compact-btn" data-reader-search="${escapeHtml(c.title)}">Find</button>
+        <button type="button" class="secondary-btn compact-btn" data-reader-dismiss="${escapeHtml(c.service)}|${escapeHtml(c.id)}">Dismiss</button>
+      </span></div></div>`).join("")}` : "";
+  return `<div class="sync-context-heading"><p class="sync-context-label">Read from Liv's browser</p></div>${rows}${checkHtml}`;
+}
+function bindBrowserReadersSettings(container) {
+  container.querySelectorAll("[data-reader-dismiss]").forEach((b) => b.addEventListener("click", () => {
+    const [service, id] = String(b.dataset.readerDismiss).split("|");
+    browserReaders()?.dismissCheck(service, id);
+    renderWatchServicesSettings();
+  }));
+  container.querySelectorAll("[data-reader-search]").forEach((b) => b.addEventListener("click", () => {
+    const title = b.dataset.readerSearch;
+    elements.contextSettingsDialog.close();
+    const input = document.getElementById("discoverSearchInput");
+    if (input) { input.value = title; runDiscoverSearch(title); }
+  }));
+}
 function bindLivBrowser() {
   const browser = nativeBrowser();
   if (!browser) return;
   try {
     browser.addListener("browserLink", (d) => { if (d?.url) openLivBrowserPage(String(d.url)); });
     browser.addListener("browserAction", handleLivBrowserAction);
+    browser.addListener("browserLibraryChanged", () => { browserSync()?.push().catch(() => {}); });
+    browser.addListener("browserSyncSetup", async () => {
+      try {
+        await browserSync()?.setUp();
+        showMailToast("Bookmarks and history now sync, encrypted");
+      } catch (e) {
+        const cancelled = e?.code === "CANCELLED" || /cancel/i.test(e?.message || "");
+        if (!cancelled) showMailToast(/LOCKED|doesn't hold/i.test(e?.message || "") ? "Open your Personal Safe once on this phone, then try again." : (e?.message || "Sync couldn't start."));
+      }
+    });
+    // "Fill password from Safe" in the browser's ⋯ menu (BROWSER_DESIGN §7): the Safe
+    // opens (Face ID), its logins for the page's site go back to the browser, which
+    // fills them only if the same page is still showing.
+    browser.addListener("browserFillRequest", async (d) => {
+      const requestId = String(d?.requestId || "");
+      try {
+        const logins = await livBrowserLoginsFor(String(d?.url || ""));
+        await browser.fillLogins({ requestId, logins });
+      } catch (e) {
+        const cancelled = e?.code === "CANCELLED" || /cancel/i.test(e?.message || "");
+        await browser.fillLogins({ requestId, logins: [], error: cancelled ? "cancelled" : (e?.message || "The Safe couldn't open.") }).catch(() => {});
+      }
+    });
     document.getElementById("articleOpenInBrowserBtn")?.addEventListener("click", (e) => {
       const url = e.currentTarget?.dataset?.url;
       if (url) openLivBrowserPage(url);
     });
     // Liv's own hosts stay in Liv (sign-in returns, the server's pages).
     const keepHosts = [location.hostname, "effervescent-malabi-e0af55.netlify.app", "noyocjcltrenwdovqrql.supabase.co"].filter(Boolean);
-    browser.setRouting({ enabled: true, keepHosts }).catch(() => {});
+    browser.setRouting({ enabled: true, keepHosts, views: currentViewList() }).catch(() => {});
   } catch { /* an older build: links keep opening Safari */ }
 }
 
@@ -22686,7 +22867,9 @@ function renderWatchServicesSettings() {
         <p class="sync-context-label">Sports apps</p>
       </div>
       ${SPORTS_SERVICE_OPTIONS.map(row).join("")}
+      ${browserReadersSettingsHtml()}
     </div>`;
+  bindBrowserReadersSettings(elements.contextSettingsBody);
   elements.contextSettingsBody.querySelectorAll("[data-watch-service]").forEach((btn) => btn.addEventListener("click", () => {
     const set = new Set(state.mediaServices || []);
     if (btn.dataset.on) set.delete(btn.dataset.watchService); else set.add(btn.dataset.watchService);

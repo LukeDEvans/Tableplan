@@ -14,8 +14,8 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `browser.js`
-- state: none — browsing never goes in tableplan_states; bookmarks, history and tabs (phase 2) live on the phone, synced encrypted in phase 4
+- files: `browser.js`, `browser-readers.js`, `browser-sync.js`
+- state: none — browsing never goes in tableplan_states; bookmarks, history and tabs live on the phone (LivBrowserLibrary), synced encrypted through the live_browser_sync table (one ciphertext row per device; key derived from the Personal Safe, kept in the Keychain)
 
 ## Decisions (Luke — follow, don't reopen)
 - **2026-12-09: route — inside Liv, not the iPhone's default browser.** No
@@ -33,8 +33,15 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
 - **2026-12-09: News stories and email article links open in Liv's reader** (it has
   + Listen); the reader's compass button and the email long-press "Open in browser"
   open the page in Liv's browser. Other web links tapped in Liv open the browser directly.
-- **Search engine: undecided** (DuckDuckGo or Brave); DuckDuckGo until Luke picks.
-- **Passwords come from Liv's Safe** (PASSWORDS_DESIGN.md §10), phase 2.
+- **Search engine (2026-12-09):** DuckDuckGo by default with a switch in ⋯ › Search with
+  (Brave Search, Google); Luke hasn't picked between DuckDuckGo and Brave.
+- **Passwords come from Liv's Safe** (PASSWORDS_DESIGN.md §10): ⋯ › Fill password from Safe
+  → the Safe opens (Face ID) for that alone (`documents/ui.js` `loginsFor`, registrable-domain
+  match), the browser fills only if the same page is still showing, in its own content world.
+- **2026-12-09: all six steps built overnight** (Luke asked for every step to be knocked out
+  while he slept): 2 everyday use, 3 readers, 4 encrypted sync, 5 Ask Liv about this page,
+  6 Liv acts on pages. Steps 5–6: chat in a panel over the page; Liv reads a page outline
+  and takes a screenshot only when stuck. No Netlify deploy (laptop lists wait for the next).
 - **Engine-independent data:** bookmarks, history and tabs live in Liv's own store, not
   inside WebKit, so the engine can be swapped later without losing them (Luke asked, 2026-12-08).
 
@@ -57,6 +64,12 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
 ## Where things are
 - `browser.js` — pure: account key, search engines, tracking parameters, address rules,
   which links route to the browser, Liv-button actions; `openInLivBrowser` (plugin injected).
+- `ios/App/App/LivBrowserViewController.swift` — the screen: tabs, start page (bookmarks,
+  recent), ⋯ menu, reader view, find, downloads (holding folder → Quick Look → Share),
+  fill from the Safe. `LivBrowserLibrary.swift` — bookmarks, history, tabs (one file per
+  account, iOS file protection; private writes nothing) and their sheets.
+  `LivBrowserScripts.swift` — Liv's page scripts (extract, fill), run in Liv's own content
+  worlds. `LivBlocklist.deflate` — the full block list (`scripts/build-browser-blocklist.mjs`).
 - `ios/App/App/LivBrowserPlugin.swift` — the plugin (`open`, `setRouting`,
   `clearAccount`, `shouldOverrideLoad` catching tapped links in Liv's web view → the
   `browserLink` event) and the browser screen; registered in MainViewController.swift.

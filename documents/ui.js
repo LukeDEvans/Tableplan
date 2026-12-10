@@ -34,6 +34,10 @@ import { createDocumentsLibrary, RECENTLY_DELETED_DAYS } from "./library.js";
 import { createPasskeyLock, copyStore, WEB_LOCKED_DB } from "./web-lock.js";
 import { createBlobCache } from "./blob-cache.js";
 import { createLoginsLibrary } from "./passwords/library.js";
+import { loginMatches } from "./passwords/site.js";
+import { sodium } from "../messaging/crypto/sodium.js";
+import { toB64 } from "../messaging/crypto/bytes.js";
+import { contextBytes } from "./crypto/wrap.js";
 import { createPasswordsPane, PASSWORDS_ICON } from "./passwords/ui.js";
 import { deleteMessagingStore } from "../messaging/keystore.js";
 
@@ -1311,6 +1315,41 @@ export async function mountDocuments(root, deps) {
   document.addEventListener("visibilitychange", onVisibility);
 
   return {
+    // Liv's browser: "Fill password from Safe" (BROWSER_DESIGN.md §7). Opens the Safe's
+    // store (Face ID on the iPhone) just for this, reads the logins of `scopes` whose
+    // site matches the page (registrable domain, passwords/site.js), and locks again
+    // unless the Safe is on screen. Returns only username, password and title.
+    async loginsFor(pageUrl, scopes) {
+      await unlock();
+      try {
+        const out = [];
+        for (const scope of [...new Set((scopes || []).filter(Boolean))]) {
+          let list = [];
+          try { list = await logins.list(scope); } catch { continue; } // no access to that Safe on this device
+          for (const l of list) {
+            if (l.deletedAt || l.kind === "note" || !l.password || !loginMatches(l, pageUrl)) continue;
+            out.push({ username: l.username || "", password: l.password, title: l.title || "" });
+          }
+        }
+        return out.slice(0, 20);
+      } finally {
+        if (!visible) lock();
+      }
+    },
+    // Liv's browser sync key (BROWSER_DESIGN.md §10): derived from this scope's vault
+    // key, so every device holding the person's Personal Safe gets the same key and the
+    // server never does. Opens the Safe (Face ID) for this alone; the browser keeps the
+    // key in the phone's Keychain afterwards, so this is asked once per device.
+    async browserSyncKey(scope) {
+      await unlock();
+      try {
+        const k = await vaults.keysFor(scope);
+        const ctx = contextBytes("LiveDocs/browser-sync/v1", [["vaultId", k.vaultId], ["scope", k.scope], ["keyVersion", k.version]]);
+        return { key: toB64(sodium().crypto_generichash(32, ctx, k.key)), version: k.version };
+      } finally {
+        if (!visible) lock();
+      }
+    },
     // Keep these files in the Safe of `scope` once it's open (after Face ID).
     queueAdd(scope, files) { pendingAdd = [...files].map((file) => ({ scope, file })); },
     async show(scope, { kind = "household", title = "Documents" } = {}) {
