@@ -64,6 +64,64 @@ export async function searchBooks(query, { limit = 8, fetchImpl } = {}) {
   }));
 }
 
+// LibriVox: free public-domain audiobooks (AUDIOBOOKS_DESIGN.md §3). Each book
+// is a podcast feed (one chapter per item, chapter 1 first), so a result is
+// shaped like a podcast show and is added the same way. The API matches a
+// title only from its start (`title/^…`) and an author by last name, so both
+// are asked and merged. It answers 404 when nothing matches — that's an empty
+// list, not a failure. On the iPhone the request goes through the native HTTP
+// layer; whether the web app's browser is allowed to read it (CORS) is
+// unverified, and a refusal shows as "LibriVox unavailable".
+const LIBRIVOX = "https://librivox.org/api/feed/audiobooks";
+
+async function librivoxGet(path, fetchImpl) {
+  const res = await (fetchImpl || fetch)(`${LIBRIVOX}/${path}`);
+  if (res && res.status === 404) return [];
+  if (!res || !res.ok) throw new Error(`HTTP ${res ? res.status : "?"}`);
+  const data = await res.json();
+  return Array.isArray(data?.books) ? data.books : [];
+}
+
+export function librivoxBookToShow(b) {
+  if (!b || !b.id || !/^https:\/\/(www\.)?librivox\.org\/rss\/\d+$/i.test(String(b.url_rss || "").replace(/^http:/i, "https:"))) return null;
+  const authors = (Array.isArray(b.authors) ? b.authors : [])
+    .map((a) => [a?.first_name, a?.last_name].filter(Boolean).join(" ").trim()).filter(Boolean);
+  const hours = Number(b.totaltimesecs) > 0 ? Math.round(Number(b.totaltimesecs) / 360) / 10 : 0;
+  return {
+    id: `librivox-${b.id}`,
+    title: String(b.title || "").trim(),
+    author: authors.slice(0, 2).join(", "),
+    genre: ["Audiobook · LibriVox", hours ? `${hours} h` : ""].filter(Boolean).join(" · "),
+    art: "",
+    feedUrl: String(b.url_rss).replace(/^http:/i, "https:"),
+    librivox: true,
+  };
+}
+
+export async function searchLibrivox(query, { limit = 6, fetchImpl } = {}) {
+  const q = String(query || "").trim();
+  if (q.length < 2) return [];
+  const lastWord = q.split(/\s+/).pop();
+  const fields = "fields={id,title,authors,url_rss,totaltimesecs}&format=json";
+  const [byTitle, byAuthor] = await Promise.allSettled([
+    librivoxGet(`title/${encodeURIComponent("^" + q)}?limit=${limit}&${fields}`, fetchImpl),
+    lastWord.length >= 3 ? librivoxGet(`author/${encodeURIComponent(lastWord)}?limit=${limit}&${fields}`, fetchImpl) : Promise.resolve([]),
+  ]);
+  if (byTitle.status === "rejected" && byAuthor.status === "rejected") throw byTitle.reason;
+  const out = [];
+  const seen = new Set();
+  for (const r of [byTitle, byAuthor]) {
+    if (r.status !== "fulfilled") continue;
+    for (const b of r.value) {
+      const show = librivoxBookToShow(b);
+      if (!show || !show.title || seen.has(show.feedUrl)) continue;
+      seen.add(show.feedUrl);
+      out.push(show);
+    }
+  }
+  return out.slice(0, limit);
+}
+
 // Settles within `ms` either way, so one slow source can't hold up the page.
 export function withTimeout(promise, ms = 6000) {
   let t;
