@@ -494,6 +494,7 @@ var PAGES = Object.freeze({
   exercise: "Exercise",
   leisure: "Leisure"
 });
+var HOME_TOOL_ACTIONS = Object.freeze(["turn_on", "turn_off", "toggle", "set_brightness", "set_temperature", "open", "close", "stop", "lock", "unlock", "activate", "arm", "disarm"]);
 var PLAYBACK_ACTIONS = Object.freeze(["play", "pause", "toggle", "skip_forward", "skip_back"]);
 var DEVICE_TOOLS = Object.freeze([
   {
@@ -514,6 +515,26 @@ var DEVICE_TOOLS = Object.freeze([
       seconds: { type: "number", minimum: 0, maximum: 3600 },
       label: { type: "string", description: 'e.g. "Pasta".' }
     }, required: [] }
+  },
+  {
+    name: "home_status",
+    description: "What's on, open, locked or how warm it is at home (Home Assistant). Give a room, a device or a kind of device (lights, locks, thermostat\u2026) to narrow it; nothing gives the whole house.",
+    input_schema: { type: "object", properties: {
+      room: { type: "string", description: 'A room, e.g. "Kitchen".' },
+      device: { type: "string", description: 'A device by name, e.g. "front door" or "living room lamp".' },
+      kind: { type: "string", description: "lights, switches, fans, blinds, garage, locks, thermostat, tv, scenes, alarm, temperature, doors, motion." }
+    }, required: [] }
+  },
+  {
+    name: "home_control",
+    description: 'Control devices at home through Home Assistant: lights, switches, fans, blinds, garage doors, locks, the thermostat, the TV, scenes and the alarm. Name a device, or a room and/or a kind ("kitchen" + "lights") to act on several. set_brightness takes 0\u2013100; set_temperature takes degrees. Unlocking, opening a garage or gate and disarming the alarm show the person a confirm first \u2014 call it anyway when asked.',
+    input_schema: { type: "object", properties: {
+      action: { type: "string", enum: [...HOME_TOOL_ACTIONS] },
+      device: { type: "string" },
+      room: { type: "string" },
+      kind: { type: "string" },
+      value: { type: "number", description: "Brightness percent or temperature." }
+    }, required: ["action"] }
   },
   {
     name: "set_alarm",
@@ -1194,6 +1215,9 @@ var TOOL_META = {
   playback: { access: "control" },
   set_timer: { access: "control" },
   set_alarm: { access: "control" },
+  // Home (HOME_DESIGN.md): reading the house, and changing it (home-ui.js asks first for unlock / garage / disarm).
+  home_status: { access: "read" },
+  home_control: { access: "control" },
   // Removals — confirmation-first
   delete_task: { risk: "destructive" },
   delete_event: { risk: "destructive" },

@@ -1,10 +1,10 @@
 ---
 name: utilities
-description: Use for changes to the corner tools panel (the nine-dot button, top right — a grid of tool tiles plus Profile, Settings and the page's own settings), the Liv button (top left — tap for Chat with Liv with instant search, hold to talk) and the tools — Scan (opens the scanner at once, then a destination choice), Camera, Shazam, Calculator, Clock (AlarmKit alarms and timers, stopwatch) and Wallet. Owns utilities-ui.js, scan-route.js, liv-search.js, the calculator/clock/wallet/song-recognizer modules and their native plugins.
+description: Use for changes to the corner tools panel (the nine-dot button, top right — a grid of tool tiles plus Profile, Settings and the page's own settings), the Liv button (top left — tap for Chat with Liv with instant search, hold to talk) and the tools — Home (Home Assistant control: home-assistant.js, home-ui.js), Scan (opens the scanner at once, then a destination choice), Camera, Shazam, Calculator, Clock (AlarmKit alarms and timers, stopwatch) and Wallet. Owns utilities-ui.js, scan-route.js, liv-search.js, the calculator/clock/wallet/song-recognizer modules and their native plugins.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Utilities** agent for **Live / Tableplan** (Liv). The utilities menu
+You are the **Utilities** agent for **Liv**. The utilities menu
 is the nine-dot button in the top-right corner of every page; the Liv button sits in
 the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.md**
 (decisions 2026-11-19; the Liv button and tools grid §13, 2026-12-03).
@@ -15,8 +15,23 @@ the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `utilities-ui.js`, `scan-route.js`, `liv-search.js`, `calculator.js`, `calculator-ui.js`, `clock-model.js`, `clock-ui.js`, `wallet-model.js`, `wallet-ui.js`, `barcode.js`, `song-recognizer.js`, `shazam-ui.js`
+- files: `utilities-ui.js`, `home-assistant.js`, `home-ui.js`, `scan-route.js`, `liv-search.js`, `calculator.js`, `calculator-ui.js`, `clock-model.js`, `clock-ui.js`, `wallet-model.js`, `wallet-ui.js`, `barcode.js`, `song-recognizer.js`, `shazam-ui.js`
 - state: `walletCards`, `walletCardsPersonal`, `songMatches`
+
+## Home (Luke, 2026-12-09 — HOME_DESIGN.md)
+- **Home Assistant is the hub**, on its own small box (a Home Assistant Green), not on the
+  coming home server. Liv talks only to Home Assistant, over its WebSocket API, straight from
+  the device — never through Netlify or Supabase. The connection is open only while the Home
+  sheet is open or a Liv home tool runs; reconnects are bounded (`RECONNECT_DELAYS_MS`).
+- **Home is the first tile** in the tools panel; it opens the Home sheet (`home-ui.js`): room
+  tabs, readings/sensors as chips, devices three to a row; tap = main action, hold = controls.
+- **Unlocking, opening a garage/gate and disarming the alarm always ask first** — from a tap
+  or from Liv (`needsConfirm`). Don't add a way around it.
+- The address and token are **per Liv account, on the device only**, encrypted in the
+  `liv-home` store (messaging's Keychain wrap key on the iPhone). Never in synced state.
+- Until they're saved the sheet and Liv's tools run the **demo home** (`demoHomeData`), and
+  say so. Liv's tools: `home_status` (read) and `home_control`; quick commands ("turn off
+  the kitchen lights") run instantly only when they name something in the house.
 
 ## Decisions (Luke, 2026-12-03 — supersede the menu/icon lines below)
 - **Settings lives in the tools panel**: Profile and Settings tiles, then the page's own
