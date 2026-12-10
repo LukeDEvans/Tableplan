@@ -30,6 +30,12 @@ const count = async (sql, params = []) => Number((await asOwner(sql, params)).ro
 // The Documents server as an app build from before hybrid keys saw it.
 const PQ_METHODS = ["kems", "removeKem", "addKem", "myPqGrants", "pqGrantsAt", "addPqGrants", "removeClassicGrants",
   "recoveryKem", "addRecoveryKem", "replaceRecoveryKem", "recoveryPqWraps", "addRecoveryPqWrap", "removeRecoveryPqWraps", "removeClassicSealedWraps"];
+// …and as an updated build sees a database where the hybrid tables don't exist yet.
+function missingTablesServer(server) {
+  const out = { ...server };
+  for (const m of PQ_METHODS) out[m] = async () => { throw new Error("documents: 404 relation does not exist"); };
+  return out;
+}
 function legacyServer(server) {
   const out = { ...server };
   for (const m of PQ_METHODS) delete out[m];
@@ -45,7 +51,8 @@ function device(userKey, { legacy = false } = {}) {
   const store = createKeystore(memoryBackend());
   const d = { userId, account, store, server: fullServer };
   d.build = (isLegacy) => {
-    d.vaults = createDocumentsVaults({ server: isLegacy ? legacyServer(fullServer) : fullServer, store, account, userId, scopeMembers });
+    const server = isLegacy === "missing" ? missingTablesServer(fullServer) : isLegacy ? legacyServer(fullServer) : fullServer;
+    d.vaults = createDocumentsVaults({ server, store, account, userId, scopeMembers });
     return d;
   };
   return d.build(legacy);
@@ -168,6 +175,30 @@ describe("devices set up by an older build", () => {
     expect(await pqFor(await deviceOf(her), 2)).toBe(0);
     expect(await her.vaults.open(GROUP)).toMatchObject({ state: "ready", version: 2 });
     expect(await keyOf(her, GROUP)).toEqual(await keyOf(luke, GROUP));
+  });
+});
+
+describe("an updated build before the migration is applied", () => {
+  it("works exactly like an older build (classic grants and recovery), then upgrades once the tables exist", async () => {
+    const luke = await phone("luke", { legacy: "missing" });
+    expect(await luke.vaults.createVault(PERSONAL)).toMatchObject({ state: "ready" });
+    const br = await linkedBrowser(luke, { legacy: "missing" });
+    await br.vaults.ensureBox();
+    await luke.vaults.grantPending(PERSONAL);
+    expect(await br.vaults.open(PERSONAL)).toMatchObject({ state: "ready", version: 1 });
+    const { code } = await luke.vaults.newRecoveryCode([PERSONAL]);
+    expect(code).toBeTruthy();
+    await luke.vaults.rotate(PERSONAL);
+    expect(await br.vaults.open(PERSONAL)).toMatchObject({ state: "ready", version: 2 });
+    expect(await count(`select count(*)::int as n from public.doc_vault_pq_grants`)).toBe(0);
+
+    for (const d of [luke, br]) d.build(false);
+    for (let i = 0; i < 2; i++) for (const d of [luke, br]) { await d.vaults.open(PERSONAL); await d.vaults.grantPending(PERSONAL); }
+    for (const d of [luke, br]) {
+      expect(await pqFor(await deviceOf(d), 2)).toBeGreaterThan(0);
+      expect(await classicFor(await deviceOf(d))).toBe(0);
+    }
+    expect(await keyOf(br, PERSONAL)).toEqual(await keyOf(luke, PERSONAL));
   });
 });
 

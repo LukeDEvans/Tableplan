@@ -144,28 +144,34 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
       const sig = signBoxKey(s.device, { userId, deviceId: s.deviceId, boxPub: box.pub });
       await server.addBox({ device_id: s.deviceId, user_id: userId, box_pub: toB64(box.pub), box_sig: toB64(sig) });
     }
-    await publishKem(s, box);
+    box.pqReady = await publishKem(s, box);
     return box;
   }
 
   // The hybrid key's row, like the box key's: replaced if the server shows another one
   // for this device (a reset store), skipped quietly on a server without the table.
+  // Returns whether the hybrid key is published. A server without the hybrid tables
+  // (or failing on them) leaves the Safe working as before rather than locked.
   async function publishKem(s, box) {
-    if (!server.kems) return;
-    const rows = await server.kems([userId]);
-    const pub = toB64(box.kemPub);
-    if (rows.some((r) => r.device_id === s.deviceId && r.kem_pub === pub)) return;
-    if (rows.some((r) => r.device_id === s.deviceId)) await server.removeKem(s.deviceId);
-    const sig = signKemKey(s.device, { userId, deviceId: s.deviceId, boxPub: box.pub, kemPub: box.kemPub });
-    await server.addKem({ device_id: s.deviceId, user_id: userId, kem_pub: pub, kem_sig: toB64(sig) });
+    if (!server.kems) return false;
+    try {
+      const rows = await server.kems([userId]);
+      const pub = toB64(box.kemPub);
+      if (rows.some((r) => r.device_id === s.deviceId && r.kem_pub === pub)) return true;
+      if (rows.some((r) => r.device_id === s.deviceId)) await server.removeKem(s.deviceId);
+      const sig = signKemKey(s.device, { userId, deviceId: s.deviceId, boxPub: box.pub, kemPub: box.kemPub });
+      await server.addKem({ device_id: s.deviceId, user_id: userId, kem_pub: pub, kem_sig: toB64(sig) });
+      return true;
+    } catch { return false; }
   }
+  const pqRead = async (fn, fallback) => { try { return await fn(); } catch { return fallback; } };
 
   // { deviceId → kemPub } for devices whose hybrid key verifies against their
   // certified signing key AND their verified box key.
   async function verifiedKems(devices, boxOf, userIds) {
     const out = new Map();
     if (!server.kems) return out;
-    for (const r of await server.kems(userIds)) {
+    for (const r of await pqRead(() => server.kems(userIds), [])) {
       const d = devices.get(r.device_id);
       const boxPub = boxOf.get(r.device_id);
       if (!d || !boxPub || d.userId !== r.user_id) continue;
@@ -188,7 +194,7 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
     const key = generateVaultKey();
     await server.createVault(vaultId, scope);
     const v = await saveVault({ vaultId, scope, settled: 1, floor: 1, removed: [], keys: { 1: toB64(key) } });
-    await grantTo(v, key, 1, [{ userId, deviceId: s.deviceId, boxPub: box.pub, kemPub: box.kemPub }], s);
+    await grantTo(v, key, 1, [{ userId, deviceId: s.deviceId, boxPub: box.pub, kemPub: box.pqReady ? box.kemPub : null }], s);
     await settle(v, 1, [], s);
     return status(scope);
   }
@@ -225,7 +231,7 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
       const want = v.floor;
       const [grants, pqGrants] = await Promise.all([
         server.myGrants(vault.id, want, s.deviceId),
-        server.myPqGrants ? server.myPqGrants(vault.id, want, s.deviceId) : [],
+        server.myPqGrants ? pqRead(() => server.myPqGrants(vault.id, want, s.deviceId), []) : [],
       ]);
       const { devices } = await trusted([...grants, ...pqGrants].map((g) => g.granter_user_id).filter((u) => members.includes(u)));
       let key = null;
@@ -305,7 +311,7 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
     if (await store.get(mark)) return;
     const box = await store.get("box");
     if (!box?.kemSeed) return;
-    const pq = await server.myPqGrants(v.vaultId, v.settled, s.deviceId);
+    const pq = await pqRead(() => server.myPqGrants(v.vaultId, v.settled, s.deviceId), []);
     if (!pq.length) return;
     const { devices } = await trusted(pq.map((g) => g.granter_user_id).filter((u) => members.includes(u)));
     const want = keyAt(v, v.settled);
@@ -420,7 +426,7 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
     const members = await membersOf(scope);
     const [{ devices }, boxes, existing, existingPq] = await Promise.all([
       trusted(members), server.boxes(members), server.grantsAt(v.vaultId, ver),
-      server.pqGrantsAt ? server.pqGrantsAt(v.vaultId, ver) : [],
+      server.pqGrantsAt ? pqRead(() => server.pqGrantsAt(v.vaultId, ver), []) : [],
     ]);
     const boxOf = new Map();
     for (const b of boxes) {
@@ -638,7 +644,7 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
   // recovery key and generation (a code printed before hybrid keys has none).
   async function verifiedRecoveryKem(rk) {
     if (!server.recoveryKem) return null;
-    const row = await server.recoveryKem(userId);
+    const row = await pqRead(() => server.recoveryKem(userId), null);
     if (!row || row.generation !== rk.generation) return null;
     const s = await signers();
     let kemPub;
@@ -705,17 +711,17 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
     }
     if (existing) await server.replaceRecoveryKey(userId, row);
     else await server.addRecoveryKey({ user_id: userId, ...row });
-    if (server.recoveryKem) {
+    if (server.recoveryKem) try {
       const kemRow = { user_id: userId, generation, kem_pub: toB64(keys.kemPub), sig: toB64(signRecoveryKem(s.identity, { userId, recoveryPub: keys.recoveryPub, kemPub: keys.kemPub, generation })) };
       if (await server.recoveryKem(userId)) await server.replaceRecoveryKem(userId, kemRow);
       else await server.addRecoveryKem(kemRow);
-    }
+    } catch { /* no hybrid tables: the code still works; needsPqCode stays true */ }
     await store.set("recoveryGen", generation);
     const fresh = new Set();
     for (const w of await server.recoveryWraps(userId)) if (w.kind === "anchor" && held.some((v) => v.vaultId === w.vault_id && v.settled === w.key_version)) fresh.add(w.id);
     for (const v of held) {
       await server.removeRecoveryWrapsExcept(userId, v.vaultId, [...fresh]);
-      if (server.removeRecoveryPqWraps) await server.removeRecoveryPqWraps(userId, v.vaultId);
+      if (server.removeRecoveryPqWraps) await pqRead(() => server.removeRecoveryPqWraps(userId, v.vaultId), null);
     }
     for (const k of await store.keys("sealed:")) await store.remove(k);
     await store.remove("needsNewCode");
@@ -733,7 +739,7 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
     if (!row) throw new DocumentsError("NO_RECOVERY", "No recovery code was set up for Documents.");
     const keys = deriveRecoveryKeys(codeText, decodeRecoveryParams(fromB64(row.params)));
     const wraps = await server.recoveryWraps(userId);
-    const pqWraps = server.recoveryPqWraps ? await server.recoveryPqWraps(userId) : [];
+    const pqWraps = server.recoveryPqWraps ? await pqRead(() => server.recoveryPqWraps(userId), []) : [];
     const results = [];
     for (const scope of scopes) {
       const vault = await server.vault(scope);

@@ -27,6 +27,11 @@ Stored or external names that still say Eat / Tableplan / Live. Code-only names 
 - [ ] Capacitor plugin names `Live*Plugin` (JS ↔ Swift must match) — a code-only rename, but needs a TestFlight build in the same change.
 - [ ] GitHub repo `LukeDEvans/Tableplan` — GitHub redirects the old URL; check Netlify's link, workflows, the Claude connector and cloud environments after.
 
+- [ ] **[P1] Messaging and Calls are X25519-only (no PQXDH)** (messaging · messaging/crypto/x3dh · 2026-12-09)
+      Harvest-now-decrypt-later: recorded traffic and stored ciphertext could be read if X25519 falls. Messages expire after a week, which limits it. Step 2 of PQ_MIGRATION_DESIGN.md: PQXDH with `@noble/post-quantum` (already a dependency via documents/crypto/pq.js). Verdict: KNOWN GAP.
+- [ ] **[P1] Liv's memory facts are sealed to an X25519 key only** (assistant · assistant-memory-crypto.js sealFact · 2026-12-09)
+      Same exposure as the Safe's old grants, for Personal facts. Step 3 of PQ_MIGRATION_DESIGN.md: seal to an X-Wing key (reuse documents/crypto/pq.js). Verdict: KNOWN GAP.
+
 ## P0
 - [ ] **[P3] Two copies of the SSRF IP/host rules** (assistant · assistant-web.js vs netlify/functions/_import-url.js · 2026-12-05) — liv-web (Deno, ESM) can't require the CommonJS Netlify helper, so assistant-web.js carries an ESM twin (it also blocks documentation ranges, NAT64, `::ffff:7f00:1` and decimal/hex hostnames, which the Netlify one doesn't). → When the Netlify import functions move or go ESM, have them import assistant-web.js's guard.
 - [ ] **[P3] assistant-connectors-ui test failed once in CI, passes locally** (tests · test/assistant-connectors-ui.test.js "makes a key…" · 2026-12-02) — `TypeError: Cannot read properties of undefined (reading 'init')` on PR #357's first run (a change that doesn't touch it); passed 3/3 locally and on the CI re-run. Looks like a lazy libsodium load racing the test under CI load. → Await the sodium ready promise in the test (or the panel) before minting.
