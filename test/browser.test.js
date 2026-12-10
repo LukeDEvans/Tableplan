@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import {
   addressToUrl, stripTrackingParams, isTrackingParam, TRACKING_PARAMS, shouldOpenInBrowser,
-  browserProfileForView, cleanBrowserAction, openInLivBrowser,
+  browserAccountKey, cleanBrowserAction, openInLivBrowser,
 } from "../browser.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,11 +58,12 @@ describe("which links open in the browser", () => {
   });
 });
 
-describe("profiles and the Liv button", () => {
-  it("gives each view its own profile", () => {
-    expect(browserProfileForView("household")).toBe("household");
-    expect(browserProfileForView("business")).toBe("business");
-    expect(browserProfileForView("anything")).toBe("personal");
+describe("accounts and the Liv button", () => {
+  it("keys website data by the signed-in Liv account", () => {
+    expect(browserAccountKey("0b6a5d2e-1f2a-4c3b-9d8e-7f6a5b4c3d2e")).toBe("0b6a5d2e-1f2a-4c3b-9d8e-7f6a5b4c3d2e");
+    expect(browserAccountKey("local")).toBe("local");
+    expect(browserAccountKey("")).toBe("");
+    expect(browserAccountKey("../etc")).toBe("");
   });
   it("accepts only known actions on web pages, without trackers", () => {
     expect(cleanBrowserAction({ action: "saveArticle", url: "https://a.com/s?utm_source=z", title: "  A\n story " }))
@@ -73,12 +74,14 @@ describe("profiles and the Liv button", () => {
   it("opens through the plugin, and says no without one", async () => {
     const calls = [];
     const browser = { open: async (o) => { calls.push(o); } };
-    expect(await openInLivBrowser("https://a.com/?gclid=1", { browser, profile: "household", theme: { tint: "#123456" } })).toBe(true);
-    expect(calls[0]).toMatchObject({ url: "https://a.com/", profile: "household", private: false, searchEngine: "duckduckgo", tint: "#123456" });
-    expect(await openInLivBrowser("", { browser })).toBe(true);
+    expect(await openInLivBrowser("https://a.com/?gclid=1", { browser, account: "u1", theme: { tint: "#123456" } })).toBe(true);
+    expect(calls[0]).toMatchObject({ url: "https://a.com/", account: "u1", private: false, searchEngine: "duckduckgo", tint: "#123456" });
+    expect(calls[0]).not.toHaveProperty("profile");
+    expect(await openInLivBrowser("", { browser, account: "u1" })).toBe(true);
     expect(calls[1].url).toBe("");
-    expect(await openInLivBrowser("ftp://a.com", { browser })).toBe(false);
-    expect(await openInLivBrowser("https://a.com", { browser: null })).toBe(false);
+    expect(await openInLivBrowser("ftp://a.com", { browser, account: "u1" })).toBe(false);
+    expect(await openInLivBrowser("https://a.com", { browser: null, account: "u1" })).toBe(false);
+    expect(await openInLivBrowser("https://a.com", { browser })).toBe(false); // no one signed in
   });
 });
 
@@ -87,6 +90,8 @@ describe("isolation rules in the Swift browser (BROWSER_DESIGN §4)", () => {
     expect(swift).not.toMatch(/WKScriptMessageHandler|\.add\(\s*self\s*,\s*name:|addScriptMessageHandler/);
     expect(swift).not.toMatch(/WKWebsiteDataStore\.default\(\)/);
     expect(swift).toContain("WKWebsiteDataStore(forIdentifier: id)");
+    // The first account keeps the old Personal store, so its sign-ins survive the switch.
+    expect(swift).toContain('"livBrowser.storeId.personal"');
     expect(swift).toContain(".nonPersistent()");
     expect(swift).toContain("isInspectable = false");
   });

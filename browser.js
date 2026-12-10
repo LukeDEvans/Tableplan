@@ -1,9 +1,12 @@
 // browser.js — Liv's own web browser (BROWSER_DESIGN.md, Luke 2026-12-09).
 //
 // The browser itself is native (ios/App/App/LivBrowserPlugin.swift): its own
-// screen, a native address bar a page can't draw over, one WKWebView per page
-// with its own website data per view (Personal, Household, Business) and NO
-// bridge to Liv's code. This module is the JS side: which links go there, what
+// screen, a native address bar a page can't draw over, a WKWebView with its own
+// website data and NO bridge to Liv's code.
+//
+// One browser for every view (Luke, 2026-12-09), kept apart per Liv account: the
+// signed-in person's id picks the website data, so another person signed in to
+// Liv on the same phone never sees their sign-ins. This module is the JS side: which links go there, what
 // to open, and the actions its Liv button sends back.
 //
 // Route (Luke, 2026-12-09): the browser lives inside Liv and is NOT the iPhone's
@@ -13,8 +16,6 @@
 // Pure apart from openInLivBrowser, whose plugin is injected. Only the iPhone
 // app has the browser; on the web app links keep opening a browser tab.
 
-export const BROWSER_PROFILES = Object.freeze(["personal", "household", "business"]);
-
 // DuckDuckGo until Luke picks (BROWSER_DESIGN §11, open question 2).
 export const SEARCH_ENGINES = Object.freeze({
   duckduckgo: { label: "DuckDuckGo", url: "https://duckduckgo.com/?q=" },
@@ -23,9 +24,11 @@ export const SEARCH_ENGINES = Object.freeze({
 });
 export const DEFAULT_SEARCH_ENGINE = "duckduckgo";
 
-// The view's own profile: its sign-ins, cookies and history stay in that view.
-export function browserProfileForView(view) {
-  return BROWSER_PROFILES.includes(view) ? view : "personal";
+// The account whose website data the browser opens with: the Liv user's id
+// (letters, digits and dashes only), or "" when no one is signed in.
+export function browserAccountKey(id) {
+  const s = String(id || "").trim();
+  return /^[A-Za-z0-9-]{1,64}$/.test(s) ? s : "";
 }
 
 // Parameters that only track the click (BROWSER_DESIGN §6). Kept in step with
@@ -106,15 +109,18 @@ export function cleanBrowserAction(data) {
  * Open a page in Liv's browser. deps.browser = nativeBrowser() (null on the web
  * or an older app build → false, and the caller keeps its old path).
  * Leave `url` empty to open the start screen (the address bar, ready to type).
+ * `account` is the signed-in Liv user's id (browserAccountKey).
  */
-export async function openInLivBrowser(url = "", { browser = null, profile = "personal", privateMode = false, searchEngine = DEFAULT_SEARCH_ENGINE, theme = null } = {}) {
+export async function openInLivBrowser(url = "", { browser = null, account = "", privateMode = false, searchEngine = DEFAULT_SEARCH_ENGINE, theme = null } = {}) {
   if (!browser || typeof browser.open !== "function") return false;
+  const who = browserAccountKey(account);
+  if (!who) return false; // no one signed in: no website data to use
   const clean = url ? stripTrackingParams(url) : "";
   if (clean && !/^https?:\/\//i.test(clean)) return false;
   try {
     await browser.open({
       url: clean,
-      profile: browserProfileForView(profile),
+      account: who,
       private: Boolean(privateMode),
       searchEngine: SEARCH_ENGINES[searchEngine] ? searchEngine : DEFAULT_SEARCH_ENGINE,
       ...(theme ? { tint: theme.tint || "", background: theme.background || "", ink: theme.ink || "" } : {}),

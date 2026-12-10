@@ -13856,7 +13856,9 @@ function mailArticleAction(link, action) {
   if (action === "listen") {
     showMailToast(addMailArticleToListen(link) ? "Added to Listen" : "Already in Listen");
   } else if (action === "browser") {
-    window.open(link.url, "_blank", "noopener");
+    // Liv's own browser on the iPhone (Luke, 2026-12-09); a browser tab elsewhere.
+    if (nativeBrowser()) openLivBrowserPage(link.url);
+    else window.open(link.url, "_blank", "noopener");
   } else {
     openMailArticle(link);
   }
@@ -19672,7 +19674,9 @@ function closeUtilitiesMenu() {
 // iPhone app only. Every web link tapped inside Liv opens here instead of Safari
 // (Luke, 2026-12-09): the plugin catches the tap natively — main page, Mail's
 // email frame, target=_blank — and hands the address back as "browserLink", so the
-// page opens in the current view's profile and the theme's colours. App hand-offs
+// page opens with the signed-in person's website data and the theme's colours.
+// News stories and email article links still open in Liv's reader (which has
+// + Listen); the reader's compass button and the email long-press open the page here. App hand-offs
 // (link-out.js) and Liv's own hosts are left alone.
 function livBrowserTheme() {
   try {
@@ -19681,8 +19685,12 @@ function livBrowserTheme() {
     return { tint: v("--accent"), background: v("--surface"), ink: v("--ink") };
   } catch { return null; }
 }
+// One browser for every view, kept apart per Liv account (Luke, 2026-12-09).
+function livBrowserAccount() {
+  return authSession?.user?.id || (localDevMode ? "local" : "");
+}
 function openLivBrowserPage(url = "") {
-  return openInLivBrowser(url, { browser: nativeBrowser(), profile: currentViewKey(), theme: livBrowserTheme() });
+  return openInLivBrowser(url, { browser: nativeBrowser(), account: livBrowserAccount(), theme: livBrowserTheme() });
 }
 function handleLivBrowserAction(data) {
   const act = cleanBrowserAction(data);
@@ -19704,6 +19712,10 @@ function bindLivBrowser() {
   try {
     browser.addListener("browserLink", (d) => { if (d?.url) openLivBrowserPage(String(d.url)); });
     browser.addListener("browserAction", handleLivBrowserAction);
+    document.getElementById("articleOpenInBrowserBtn")?.addEventListener("click", (e) => {
+      const url = e.currentTarget?.dataset?.url;
+      if (url) openLivBrowserPage(url);
+    });
     // Liv's own hosts stay in Liv (sign-in returns, the server's pages).
     const keepHosts = [location.hostname, "effervescent-malabi-e0af55.netlify.app", "noyocjcltrenwdovqrql.supabase.co"].filter(Boolean);
     browser.setRouting({ enabled: true, keepHosts }).catch(() => {});
@@ -42981,6 +42993,13 @@ function showArticleInReader(id, fromListId) {
   readerPanel.scrollTop = 0;
   updateListenPlayBtn(); // Play / Pause is about THIS article now
   updateReaderAddToListenBtn(); // an article opened from an email, not yet saved
+  // Open in Liv's browser (Luke, 2026-12-09): the paper's own page, iPhone app only.
+  const browserBtn = document.getElementById("articleOpenInBrowserBtn");
+  if (browserBtn) {
+    const url = /^https?:\/\//i.test(article.url || "") ? article.url : "";
+    browserBtn.hidden = !(url && nativeBrowser());
+    browserBtn.dataset.url = url;
+  }
 }
 
 function closeArticleReader() {

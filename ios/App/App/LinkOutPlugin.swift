@@ -19,7 +19,7 @@ import Capacitor
 //       passes the token back (only the page knows which article it stands for).
 //       Holding one of those links shows Liv's own menu instead of iOS's link
 //       preview (LivLinkMenuDelegate below): Add to Listen · Open in Liv ·
-//       Open in Safari → "mailArticle" { k, action: "listen" | "open" | "browser" }.
+//       Open in browser (Liv's own browser) → "mailArticle" { k, action: "listen" | "open" | "browser" }.
 //       If none opened, webUrl (https only) opens normally — in Safari, or in an
 //       app that claims it. `index` is the appUrl that opened (-1 for web).
 // Never plays anything here and never loads the service inside this app: the
@@ -152,7 +152,7 @@ final class LivLinkMenuDelegate: NSObject, WKUIDelegate {
             UIMenu(title: "", children: [
                 UIAction(title: "Add to Listen", image: UIImage(systemName: "headphones")) { _ in self?.plugin?.sendMailArticle(k, action: "listen") },
                 UIAction(title: "Open in Liv", image: UIImage(systemName: "doc.text")) { _ in self?.plugin?.sendMailArticle(k, action: "open") },
-                UIAction(title: "Open in Safari", image: UIImage(systemName: "safari")) { _ in self?.plugin?.sendMailArticle(k, action: "browser") }
+                UIAction(title: "Open in browser", image: UIImage(systemName: "safari")) { _ in self?.plugin?.sendMailArticle(k, action: "browser") }
             ])
         })
         completionHandler(config)

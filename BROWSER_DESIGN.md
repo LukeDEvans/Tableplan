@@ -9,7 +9,7 @@ Goal: a browser inside the iPhone app for everyday browsing, built on Apple's We
 ## 1. Decisions (Luke)
 
 1. ~~Full Safari replacement, including applying to be a default-browser app~~ — superseded 2026-12-09 by 7.
-2. **A profile per view** (2026-11-13). Personal, Household and Business each keep their own sign-ins, cookies and history. Marijane gets the Household one.
+2. ~~A profile per view~~ (2026-11-13) — superseded 2026-12-09 by 10.
 3. **Everything synced, encrypted:** bookmarks, history and open tabs.
 4. **Search engine: undecided** between DuckDuckGo and Brave Search (§11). DuckDuckGo until he picks.
 5. **Passwords from Liv's Safe** (2026-11-21), built before the browser (PASSWORDS_DESIGN.md).
@@ -17,6 +17,8 @@ Goal: a browser inside the iPhone app for everyday browsing, built on Apple's We
 7. **Route (2026-12-09): inside Liv, not the default browser.** No `com.apple.developer.web-browser` entitlement, so Liv keeps Photos, Health and Universal Links. All browsing and every web link inside Liv opens in Liv's browser — "about 95% of how I'd use it". Links in other apps reach it through the share sheet. Luke weighed a separate "Liv Browser" default-browser app and decided against it; he saw no benefit in two copies of the browser.
 8. **Amazon orders (2026-12-09):** the browser also reads Luke's Amazon orders into Finance (§9.2) — what "put this version over the top".
 9. **Swappable engine (asked 2026-12-08):** bookmarks, history, tabs and settings live in Liv's own store, not inside WebKit, so a future engine change keeps them. Website sign-ins (cookies) are the engine's and would need signing in again; passwords come from the Safe either way.
+10. **One browser for every view, kept apart per person (2026-12-09).** After trying step 1 (an Amazon sign-in in Personal didn't show in Household), Luke chose one browser across Personal, Household and Business, individual to each Liv user. Website data is one store per Liv account. The step-1 Personal store was carried over so sign-ins survive. Trade-offs accepted: one Netflix sign-in fills one Watch list (pick which per service, §9.1); one Amazon sign-in (Finance already sorts personal vs household items); business accounts share the browser with personal ones.
+11. **Reader and email links (2026-12-09):** News stories and email article links keep opening in Liv's reader (it has + Listen). The reader has an Open in browser button, and the email long-press "Open in browser" opens Liv's browser instead of Safari.
 
 Not built from scratch: an engine is millions of lines of security-critical code, and Apple requires WebKit for iPhone browsers in the US (other engines only in the EU and Japan).
 
@@ -29,7 +31,7 @@ Not built from scratch: an engine is millions of lines of security-critical code
   - ⚠️ It uses **the app's default website data store**, the same store Liv's own web view uses. A general browser must not share that store (§4).
 - **Links out go through one place:** `link-out.js` `openOutLink()` → `LinkOutPlugin.swift` for app hand-offs. Other web links left for Safari (until phase 1).
 - **Info.plist** asks for none of the keys Apple forbids for browsers — no longer relevant with route 7.
-- **Deployment target is iOS 26** (raised for the utilities menu), so named data stores per profile (iOS 17+) are available.
+- **Deployment target is iOS 26** (raised for the utilities menu), so named data stores (iOS 17+) are available.
 - **Encrypted sync building blocks exist:** device keys and QR linking (MESSAGING_DESIGN), vault keys handed to each trusted device, the Face ID Keychain key (DOCUMENTS_DESIGN §3, §21).
 
 ---
@@ -58,23 +60,22 @@ Nothing is locked in: the browser code can move into its own app target later an
   - Native, not drawn by Liv's web view, because the address bar is a security surface: it shows the real address from WebKit, and a page can't draw over it.
   - It takes the theme's colours from the app (accent, surface, ink).
 - **Never Liv's web view, never an iframe.** Web pages get:
-  - their own data store per profile (§5), never the app's default store;
+  - their own data store per Liv account (§5), never the app's default store;
   - **no bridge to native code**: no script message handlers, ever. Liv's own reader scripts (§9.1, §9.2) run in a separate content world;
   - no access to Liv's storage, keys or sign-in.
 - **Pages reach Liv only through a button the user taps** (§9), with the exception of the readers (§9.1, §9.2), fixed scripts of Liv's on a short list of sites.
 - **Browser data lives natively**, on the phone, not in `tableplan_states` and not in Liv's IndexedDB.
 - `native-bridge.js` `nativeBrowser()`; `browser.js` holds the JS rules.
-- **Link routing:** while JS has turned routing on, the plugin's `shouldOverrideLoad` catches every web link **tapped** in Liv's own web view (pages, Mail's email frame, `target=_blank`) before iOS would hand it to Safari, and sends it back as `browserLink`; JS opens it in the current view's profile. Left alone: Liv's own hosts, App Store / Maps / Gmail links, Mail's article links (`LinkOutPlugin`), and app hand-offs (which never navigate).
+- **Link routing:** while JS has turned routing on, the plugin's `shouldOverrideLoad` catches every web link **tapped** in Liv's own web view (pages, Mail's email frame, `target=_blank`) before iOS would hand it to Safari, and sends it back as `browserLink`; JS opens it with the signed-in account's website data. Left alone: Liv's own hosts, App Store / Maps / Gmail links, Mail's article links (`LinkOutPlugin`), and app hand-offs (which never navigate).
 
 ---
 
-## 5. Profiles and views
+## 5. Accounts and views (changed 2026-12-09)
 
-- One profile per view: **Personal, Household, Business**, each with its own `WKWebsiteDataStore(forIdentifier:)` (an id kept on the phone). The ⋯ menu shows which one is open.
-- **Private browsing** in any profile: a throw-away store; nothing kept, nothing synced.
-- A fourth, empty **Assistant** profile is reserved for §12.
-- A link opened from a Liv page opens in the current view's profile.
-- **News reader:** paper sign-ins live in the app's default store. Proposal: the reader reads from the **Personal** profile instead, so signing in once in the browser also gives News the full text (open question 5).
+- **One browser for every view**, with **one `WKWebsiteDataStore(forIdentifier:)` per Liv account** (`LivBrowserStore`, an id kept on the phone; app updates keep it). Another person signed in to Liv on the same phone gets their own. Step 1's per-view stores: the first account took over Personal's (else Household's, else Business's); the rest were removed.
+- **Private browsing**: a throw-away store; nothing kept, nothing synced.
+- An empty **Assistant** store is reserved for §12.
+- **News reader:** paper sign-ins live in the app's default store. Proposal: the reader reads from the account's browser store instead, so signing in once in the browser also gives News the full text (open question 5).
 
 ---
 
@@ -87,7 +88,7 @@ Nothing is locked in: the browser code can move into its own app target later an
 - **Tracking parameters stripped** (`utm_*`, `fbclid`, `gclid`, …), and Global Privacy Control sent (header and `navigator.globalPrivacyControl`).
 - **No search suggestions** (they send each keystroke to the search engine).
 - Camera and microphone asked each time.
-- "Clear this site's data" per profile; "Clear everything" per profile (`clearProfile`, Settings in phase 2); optional clear-on-close (phase 2).
+- "Clear this site's data"; "Clear everything" for the account (`clearAccount`, Settings in phase 2); optional clear-on-close (phase 2).
 
 ### 6.1 Network privacy — options (asked 2026-12-08, not decided)
 
@@ -109,7 +110,7 @@ Moving from Safari loses iCloud Private Relay, which covers Safari only. Options
 - Pop-ups open in the same screen only from a tap; pages can't stack dialogs (three in ten seconds, then quiet).
 - Web Inspector off.
 - **Passwords: from Liv's Safe** (PASSWORDS_DESIGN.md §10). First test whether iOS offers the `LivAutoFill` extension's logins in this browser; if not, a "Fill from Safe" button in the toolbar. Passkeys: mostly unavailable on route C (§3).
-- Optional Face ID to open a profile (open question 6).
+- Optional Face ID to open the browser (open question 6).
 
 ---
 
@@ -143,12 +144,12 @@ A **Liv button** in the toolbar, with actions that fit the page:
 Goal: a show saved to "My List" on Netflix (in the Netflix app, on the TV, anywhere) shows up in Liv's Watch list, without Trakt and without a Chrome extension. One way only: services → Liv.
 
 **How it works**
-- Luke signs in to each streaming site once, in the browser profile of the view whose list it should fill (Personal → Personal Watch list, Household → Household list).
-- When Watch opens (at most every few hours), a **hidden web view on that profile's data store** loads each signed-in service's list page. Liv's reader script for that site runs in a separate content world and pulls out titles (and the service's own title id where visible).
+- Luke signs in to each streaming site once in the browser and picks which Watch list it fills (Personal or Household) — one browser since 2026-12-09.
+- When Watch opens (at most every few hours), a **hidden web view on the account's data store** loads each signed-in service's list page. Liv's reader script for that site runs in a separate content world and pulls out titles (and the service's own title id where visible).
 - Titles are matched to TMDB with the existing `tmdb-search` function; new ones are added with the service noted. Already-listed titles are skipped. Unclear matches go to a "Check these" row.
 
 **Where things live**
-- Sign-ins stay in the browser profile on the phone. **No streaming password or cookie ever reaches Liv's server.**
+- Sign-ins stay in the browser's store on the phone. **No streaming password or cookie ever reaches Liv's server.**
 - Readers are small per-site scripts shipped with the app. Nothing new on Supabase beyond the normal Watch save.
 - A reader that breaks after a site redesign fails quietly: Watch › Streaming Services shows "Couldn't read your Netflix list" with the date it last worked.
 
@@ -167,8 +168,8 @@ Goal: a show saved to "My List" on Netflix (in the Netflix app, on the TV, anywh
 Goal: Amazon orders show up in Finance as receipts without screenshots or forwarding emails.
 
 **How it works**
-- Luke signs in to Amazon once in the browser (Personal; Marijane in Household if she orders on her own account).
-- When Finance opens (at most every few hours), a hidden web view on that profile loads **Your Orders**; Liv's reader reads each new order: items, prices, tax, the card that paid, shipping and return status.
+- Luke signs in to Amazon once in the browser (Marijane on her own phone/account if she orders on her own account).
+- When Finance opens (at most every few hours), a hidden web view on the account's store loads **Your Orders**; Liv's reader reads each new order: items, prices, tax, the card that paid, shipping and return status.
 - Each order becomes a receipt in Document › Receipts and follows the item-by-item flow: categories, personal vs household items, matching to the bank charge (FINANCE_EVIDENCE_DESIGN), returns (RETURNS_DESIGN), duplicates (RECEIPT_DUPLICATES).
 - Sign-in stays on the phone; never on Liv's server.
 
@@ -184,8 +185,8 @@ Goal: Amazon orders show up in Finance as receipts without screenshots or forwar
 ## 10. Sync (encrypted)
 
 - **What syncs:** bookmarks, history, open tabs. **Never:** cookies, sign-ins, site data, private browsing, downloads.
-- **Keys:** each profile's data is encrypted on the device with a key handed to trusted devices, like Documents vaults. Supabase stores only ciphertext.
-- **Household:** bookmarks shared. History and tabs: **per person by default** (open question 3).
+- **Keys:** each account's browser data is encrypted on the device with a key handed to trusted devices, like Documents vaults. Supabase stores only ciphertext.
+- **Per person** (2026-12-09): bookmarks, history and tabs belong to the Liv account. Sharing bookmarks with Marijane: open question 3.
 - **Storage:** one new table (`live_browser_items`: scope, kind, encrypted blob, `updated_at`, tombstone), explicit grants, no `anon`, the MFA policy.
 - **Egress rules** (IOS_NOTIFICATIONS_DESIGN §2): never touches `tableplan_states`; `return=minimal`; batched uploads; pulls only when the browser opens and only newer rows; no polling. Synced history capped (proposal: 90 days).
 - **Laptop:** the web app can list synced bookmarks, history and phone tabs.
@@ -201,7 +202,7 @@ Goal: Amazon orders show up in Finance as receipts without screenshots or forwar
 | Paid by | ads matched to the search words | the same; paid ad-free option |
 | Risk | depends on Bing staying available | reviewers find it weaker on niche searches |
 
-Either way: a per-profile setting, plus a quick switch to the other (and Google). Phase 1 uses DuckDuckGo; `searchEngine` is already passed through.
+Either way: a setting, plus a quick switch to the other (and Google). Phase 1 uses DuckDuckGo; `searchEngine` is already passed through.
 
 ---
 
@@ -243,6 +244,7 @@ Either way: a per-profile setting, plus a quick switch to the other (and Google)
 All native, so each phase ships as a **TestFlight build**. Only sync (phase 4) needs a migration and a Netlify deploy.
 
 1. **Core — in PR `claude/liv-browser-core` (2026-12-09):** `LivBrowserPlugin.swift` (native screen, address bar with search, back/forward/share/reload, pull to refresh), a profile per view (pulled forward from phase 3: it was cheap with iOS 26), private browsing, isolation (§4), tracker blocking with the short list and a per-site switch, HTTPS first, tracking parameters stripped, GPC, ask-before-other-apps, Clear this site's data, link routing from all of Liv (§4), the **Browse** tile in the tools panel, and the Liv button: Save article, Save recipe.
+1b. **One store per account; reader and email "Open in browser"** — PR `claude/liv-browser-one-store` (2026-12-09).
 2. **Daily use:** tabs, bookmarks, history, find, reader, downloads, uploads check, password filling from the Safe (§7), full block list, "Open in Liv" in the share sheet, search-engine setting.
 3. News reader moved onto Personal; Marijane's Household profile check; **streaming watchlist readers (§9.1)**, Netflix first; **Amazon orders (§9.2)**; Save to Watch.
 4. **Encrypted sync** and the laptop lists.
@@ -274,9 +276,9 @@ All native, so each phase ships as a **TestFlight build**. Only sync (phase 4) n
 
 1. ~~Default-browser route~~ — decided 2026-12-09: inside Liv (§3).
 2. **Search engine:** DuckDuckGo or Brave? (§11)
-3. **Household history and tabs:** per person (proposed), or shared with Marijane like bookmarks?
+3. **Shared bookmarks with Marijane?** Everything is per person now (2026-12-09); a shared bookmarks folder could be added.
 4. ~~Name and place~~ — "Browse", a tile in the tools panel (2026-12-08/09).
 5. **News reader:** move paper sign-ins onto the Personal browser profile?
-6. **Face ID** to open the browser or a profile: off, on, or only Personal?
+6. **Face ID** to open the browser: off or on?
 7. **Laptop app:** what is it (installed web app, or the iPhone app running on the Mac)?
 8. **Network privacy (§6.1):** any of encrypted DNS, WireGuard to the home server, or Tor for private browsing?
