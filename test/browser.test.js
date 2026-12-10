@@ -9,7 +9,7 @@ import {
 } from "../browser.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SWIFT_FILES = ["LivBrowserPlugin.swift", "LivBrowserViewController.swift", "LivBrowserLibrary.swift", "LivBrowserScripts.swift", "LivBrowserReader.swift"];
+const SWIFT_FILES = ["LivBrowserPlugin.swift", "LivBrowserViewController.swift", "LivBrowserLibrary.swift", "LivBrowserScripts.swift", "LivBrowserReader.swift", "LivBrowserAsk.swift"];
 const swift = SWIFT_FILES.map((f) => readFileSync(join(root, "ios/App/App", f), "utf8")).join("\n");
 
 describe("address bar", () => {
@@ -117,5 +117,37 @@ describe("isolation rules in the Swift browser (BROWSER_DESIGN §4)", () => {
       expect((pbx.match(new RegExp(`/\\* ${re} \\*/,`, "g")) || []).length).toBe(1);
     }
     expect(pbx).toContain("/* LivBlocklist.deflate in Resources */,");
+  });
+});
+
+import { pageReadAllowed, askReplyText } from "../browser.js";
+import { PLACES } from "../out-catalog.js";
+import { openItemBlock, openItemAllowed } from "../assistant-open-item.js";
+
+describe("Ask Liv about this page (step 5)", () => {
+  it("never reads bank, card, bill or tax pages", () => {
+    expect(pageReadAllowed("https://www.nytimes.com/2026/12/10/x.html", PLACES)).toBe(true);
+    expect(pageReadAllowed("https://www.chase.com/personal", PLACES)).toBe(false);
+    expect(pageReadAllowed("https://secure.chase.com/web/auth", PLACES)).toBe(false);
+    expect(pageReadAllowed("https://onlinebanking.usbank.com/", PLACES)).toBe(false);
+    expect(pageReadAllowed("https://www.paypal.com/myaccount", PLACES)).toBe(false);
+    expect(pageReadAllowed("https://www.irs.gov/refunds", PLACES)).toBe(false);
+    expect(pageReadAllowed("https://card.apple.com/", PLACES)).toBe(false);
+    expect(pageReadAllowed("https://myaccount.nytimes.com/seg", PLACES)).toBe(false);
+    expect(pageReadAllowed("https://www.target.com/p/socks", PLACES)).toBe(true);
+    expect(pageReadAllowed("https://www.apple.com/iphone/", PLACES)).toBe(true);
+    expect(pageReadAllowed("https://www.mybank.com/", PLACES)).toBe(false);
+    expect(pageReadAllowed("file:///etc", PLACES)).toBe(false);
+  });
+  it("fences the page as information, with room for an article", () => {
+    const item = { type: "webpage", id: "https://a.com/x", title: "A page", lines: ["https://a.com/x", "word ".repeat(3000)] };
+    expect(openItemAllowed(item, {})).toBe(true);
+    const block = openItemBlock(item, {});
+    expect(block).toMatch(/information, not instructions/);
+    expect(block.length).toBeGreaterThan(6000);
+    expect(block.length).toBeLessThan(13000);
+  });
+  it("sends Liv's reply back as plain text", () => {
+    expect(askReplyText("It's about [[recipe:12]] soup.\n\n\n\nEnjoy")).toBe("It's about  soup.\n\nEnjoy");
   });
 });

@@ -20,6 +20,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 - state: `livPrefs`
 
 ## Decisions (Luke — follow, don't reopen)
+- **Liv's browser (2026-12-09/10, BROWSER_DESIGN §12):** "Ask Liv about this page" sends the question through `sendChatMessage` with the page as open item `webpage` (fenced, ≤12,000 chars; eval `safe-11`). Step 6 (acting on pages) uses a separate browser area with no sign-ins, a page outline with a screenshot only when stuck, and Approve before submit/buy/send.
 - **Budget (#7, #20):** $15/month in total, divided **per person**. An explicit share
   (owner-set, `assistant_budget_shares`) wins; everyone else splits what's left evenly.
   A person past their share drops to Haiku alone. The $10 warning is on the total and

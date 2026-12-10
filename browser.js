@@ -130,3 +130,35 @@ export async function openInLivBrowser(url = "", { browser = null, account = "",
     return false;
   }
 }
+
+// "Ask Liv about this page" (BROWSER_DESIGN §12, rule 1): never bank, card, bill or tax
+// pages. `places` = out-catalog.js PLACES (banks and billers Liv already knows); plus a
+// few hosts no catalog lists.
+const NEVER_READ = ["paypal.com", "venmo.com", "irs.gov", "revenue.state.mn.us", "studentaid.gov", "ssa.gov", "simplefin.org", "coinbase.com", "zelle.com"];
+export function pageReadAllowed(url, places = {}) {
+  let u;
+  try { u = new URL(String(url || "")); } catch { return false; }
+  if (!/^https?:$/.test(u.protocol)) return false;
+  const host = u.hostname.toLowerCase();
+  const under = (base) => host === base || host.endsWith(`.${base}`);
+  if (NEVER_READ.some(under)) return false;
+  if (/(^|\.)(bank|banking|creditunion|cu)\b|bank\./.test(host)) return false;
+  for (const p of Object.values(places || {})) {
+    if (p?.kind !== "bank" && p?.kind !== "biller") continue;
+    let h = "";
+    try { h = new URL(p.web).hostname.toLowerCase(); } catch { continue; }
+    if (h.startsWith("www.")) {
+      // A bank's whole site; a biller's public site (Spotify, Verizon) stays readable.
+      if (p.kind === "bank" && under(h.slice(4))) return false;
+    } else if (under(h)) {
+      // An account site of its own (card.apple.com, myaccount.nytimes.com).
+      return false;
+    }
+  }
+  return true;
+}
+
+// Liv's reply for the browser's ask panel: plain text (cards like [[recipe:12]] dropped).
+export function askReplyText(content) {
+  return String(content || "").replace(/\[\[[a-z]+:[^\]]+\]\]/gi, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 20000);
+}

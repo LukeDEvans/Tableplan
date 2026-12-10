@@ -49,6 +49,10 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
     // to fetch the key from the Personal Safe (Face ID once on this phone).
     var syncOn = false { didSet { if isViewLoaded { refreshMenus() } } }
     var onSyncSetup: (() -> Void)?
+    // Step 5: "Ask Liv about this page" → (ask id, question, page address, title, page text or "").
+    var onAsk: ((String, String, String, String, String) -> Void)?
+    private weak var askPanel: LivAskViewController?
+    private var askPageText = ""
 
     private var ruleList: WKContentRuleList?
     private var rulesReady = false
@@ -505,10 +509,13 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
 
     // The Liv button's menu and the ⋯ menu, rebuilt for the page showing.
     private func refreshMenus() {
-        livItem?.menu = UIMenu(title: "Send to Liv", children: [
-            UIAction(title: "Save article", image: UIImage(systemName: "newspaper")) { [weak self] _ in self?.send("saveArticle", done: "Saved to News") },
-            UIAction(title: "Save recipe", image: UIImage(systemName: "fork.knife")) { [weak self] _ in self?.send("saveRecipe", done: "Sent to the Recipe Box") }
-        ])
+        var livItems: [UIMenuElement] = []
+        if !isPrivate {
+            livItems.append(UIAction(title: "Ask Liv about this page", image: UIImage(systemName: "bubble.left.and.text.bubble.right")) { [weak self] _ in self?.openAsk() })
+        }
+        livItems.append(UIAction(title: "Save article", image: UIImage(systemName: "newspaper")) { [weak self] _ in self?.send("saveArticle", done: "Saved to News") })
+        livItems.append(UIAction(title: "Save recipe", image: UIImage(systemName: "fork.knife")) { [weak self] _ in self?.send("saveRecipe", done: "Sent to the Recipe Box") })
+        livItem?.menu = UIMenu(title: "Liv", children: livItems)
 
         let page = webView?.url
         let host = page?.host?.lowercased()
@@ -611,6 +618,42 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
             })
         }
         return items
+    }
+
+    // MARK: Ask Liv about this page (step 5)
+
+    private func openAsk() {
+        guard let wv = webView, let url = wv.url, !isPrivate else { return }
+        let title = wv.title ?? LivBrowserAddress.displayHost(url)
+        // Liv's reader script reads the page once, when the person asks.
+        wv.evaluateJavaScript(LivBrowserScripts.extract, in: nil, in: LivBrowserScripts.readerWorld) { [weak self] result in
+            guard let self = self else { return }
+            var text = ""
+            if case .success(let v) = result, let d = v as? [String: Any] { text = String((d["text"] as? String ?? "").prefix(12000)) }
+            self.askPageText = text
+            let panel = LivAskViewController(pageTitle: title)
+            panel.onSend = { [weak self] question, includePage in
+                guard let self = self else { return }
+                // The page must still be the one asked about.
+                guard self.webView?.url == url else {
+                    self.askPanel?.receive(text: "", error: "The page changed — close this and ask again.")
+                    return
+                }
+                self.onAsk?(UUID().uuidString, question, url.absoluteString, title, includePage ? self.askPageText : "")
+            }
+            self.askPanel = panel
+            let nav = UINavigationController(rootViewController: panel)
+            if let sheet = nav.sheetPresentationController {
+                sheet.detents = [.medium(), .large()]
+                sheet.prefersGrabberVisible = true
+                sheet.largestUndimmedDetentIdentifier = .medium
+            }
+            self.present(nav, animated: true)
+        }
+    }
+
+    func askReply(text: String, error: String?) {
+        askPanel?.receive(text: text, error: error)
     }
 
     private func send(_ action: String, done: String) {

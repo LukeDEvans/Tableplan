@@ -112,7 +112,7 @@ import { computeSuggestions, pruneDismissed } from './assistant-suggestions.js';
 import { buildIndex as buildSearchIndex, toSearchDocsForViews, search as searchIndexQuery } from './search-index.js';
 import { searchParts, searchResultsHtml } from './liv-search.js';
 import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet, openUtilitySheet } from './utilities-ui.js';
-import { openInLivBrowser, cleanBrowserAction } from './browser.js';
+import { openInLivBrowser, cleanBrowserAction, pageReadAllowed, askReplyText } from './browser.js';
 import { createBrowserReaders, WATCH_READERS } from './browser-readers.js';
 import { createBrowserSync, openLibrary } from './browser-sync.js';
 import { SCAN_DESTINATIONS, suggestDestination, recognizedText, scanDocumentName } from './scan-route.js';
@@ -19871,6 +19871,31 @@ function bindLivBrowser() {
   try {
     browser.addListener("browserLink", (d) => { if (d?.url) openLivBrowserPage(String(d.url)); });
     browser.addListener("browserAction", handleLivBrowserAction);
+    // "Ask Liv about this page" (BROWSER_DESIGN §12, step 5): the question goes into
+    // Liv's own chat (so it's in the conversation and her memory as usual), with the
+    // page's text as the open item the first time — fenced as information, never
+    // instructions (assistant-open-item.js). Bank, bill and tax pages are refused.
+    browser.addListener("browserAsk", async (d) => {
+      const id = String(d?.id || "");
+      const reply = (text, error = "") => browser.askReply({ id, text, error }).catch(() => {});
+      if (!pageReadAllowed(d?.url, PLACES)) { reply("", "Liv doesn't read bank, card, bill or tax pages."); return; }
+      if (d?.text) {
+        browserPageItem = { item: { type: "webpage", id: String(d.url).slice(0, 500), title: String(d.title || d.url).slice(0, 200), lines: [String(d.url), String(d.text)] }, at: Date.now() };
+      }
+      const before = chatMessages.length;
+      try {
+        await sendChatMessage(String(d?.question || ""));
+        // Bounded local wait for a reply still streaming (no network polling).
+        for (let i = 0; i < 400 && chatIsLoading; i++) await new Promise((r) => setTimeout(r, 300));
+      } catch (e) {
+        reply("", e?.message || "Liv couldn't answer.");
+        return;
+      } finally {
+        browserPageItem = null;
+      }
+      const last = chatMessages.slice(before).reverse().find((m) => m.role === "assistant" && typeof m.content === "string");
+      if (last) reply(askReplyText(last.content)); else reply("", "Liv didn't answer — check the chat in Liv.");
+    });
     browser.addListener("browserLibraryChanged", () => { browserSync()?.push().catch(() => {}); });
     browser.addListener("browserSyncSetup", async () => {
       try {
@@ -47467,7 +47492,10 @@ function decorateLivReply(el, text, trace) {
 // ── Liv sees the open page (#24; assistant-open-item.js) ─────────────────────
 // What's on screen right now: an open dialog first (recipe, event, transaction),
 // then the page's open item (article, email thread, trip, Watch title).
+// The page in Liv's browser while the person is asking about it (step 5).
+let browserPageItem = null;
 function detectOpenItem() {
+  if (browserPageItem && Date.now() - browserPageItem.at < 10 * 60 * 1000) return browserPageItem.item;
   const text = (el, max = 1500) => String(el?.innerText || el?.textContent || "").replace(/\s+\n/g, "\n").trim().slice(0, max);
   try {
     const rv = elements.recipeViewDialog;

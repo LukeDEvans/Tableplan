@@ -57,6 +57,7 @@
 		724FA927C8CC6AD8E7A4AA95 /* LivBrowserScripts.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB208B687770A0F9311D9868 /* LivBrowserScripts.swift */; };
 		3BAA07E76578109C8C955D93 /* LivBlocklist.deflate in Resources */ = {isa = PBXBuildFile; fileRef = F4423FB8A7FD6EBA30A547F3 /* LivBlocklist.deflate */; };
 		4200F0A31B177F2C334387F8 /* LivBrowserReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 981FFDBFF067BED39CD7E6F1 /* LivBrowserReader.swift */; };
+		72E0E7C45620B7018F6CFD49 /* LivBrowserAsk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A8CFE6E5E3D31D91E7EAFD /* LivBrowserAsk.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -149,6 +150,7 @@
 		DB208B687770A0F9311D9868 /* LivBrowserScripts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivBrowserScripts.swift; sourceTree = "<group>"; };
 		F4423FB8A7FD6EBA30A547F3 /* LivBlocklist.deflate */ = {isa = PBXFileReference; lastKnownFileType = file; path = LivBlocklist.deflate; sourceTree = "<group>"; };
 		981FFDBFF067BED39CD7E6F1 /* LivBrowserReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivBrowserReader.swift; sourceTree = "<group>"; };
+		22A8CFE6E5E3D31D91E7EAFD /* LivBrowserAsk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivBrowserAsk.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -234,6 +236,7 @@
 				4D5E6A1C2F10000100C0FFEE /* PhotoLibraryActions.swift */,
 				4D5E6A4C2F10000100C0FFEE /* SongRecognizerPlugin.swift */,
 				B70A5E1B2F20000100B70A5E /* LivBrowserPlugin.swift */,
+				22A8CFE6E5E3D31D91E7EAFD /* LivBrowserAsk.swift */,
 				981FFDBFF067BED39CD7E6F1 /* LivBrowserReader.swift */,
 				F4423FB8A7FD6EBA30A547F3 /* LivBlocklist.deflate */,
 				DB208B687770A0F9311D9868 /* LivBrowserScripts.swift */,
@@ -496,6 +499,7 @@
 				4D5E6A1B2F10000100C0FFEE /* PhotoLibraryActions.swift in Sources */,
 				4D5E6A4B2F10000100C0FFEE /* SongRecognizerPlugin.swift in Sources */,
 				B70A5E1A2F20000100B70A5E /* LivBrowserPlugin.swift in Sources */,
+				72E0E7C45620B7018F6CFD49 /* LivBrowserAsk.swift in Sources */,
 				4200F0A31B177F2C334387F8 /* LivBrowserReader.swift in Sources */,
 				724FA927C8CC6AD8E7A4AA95 /* LivBrowserScripts.swift in Sources */,
 				068282483E000BDD4FA69F59 /* LivBrowserLibrary.swift in Sources */,
