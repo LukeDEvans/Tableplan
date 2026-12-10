@@ -1350,6 +1350,18 @@ export async function mountDocuments(root, deps) {
         if (!visible) lock();
       }
     },
+    // Shared bookmark folders (BROWSER_DESIGN, Luke 2026-12-10): a key of their own from the
+    // Household Safe's vault key, so the household's members (and no one else) can read them.
+    async browserSharedKey(scope) {
+      await unlock();
+      try {
+        const k = await vaults.keysFor(scope);
+        const ctx = contextBytes("LiveDocs/browser-shared/v1", [["vaultId", k.vaultId], ["scope", k.scope], ["keyVersion", k.version]]);
+        return { key: toB64(sodium().crypto_generichash(32, ctx, k.key)), version: k.version };
+      } finally {
+        if (!visible) lock();
+      }
+    },
     // Keep these files in the Safe of `scope` once it's open (after Face ID).
     queueAdd(scope, files) { pendingAdd = [...files].map((file) => ({ scope, file })); },
     async show(scope, { kind = "household", title = "Documents" } = {}) {

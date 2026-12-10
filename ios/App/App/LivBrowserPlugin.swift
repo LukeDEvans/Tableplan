@@ -45,7 +45,9 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "readerPrefs", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "syncKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "askReply", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "agent", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "agent", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "exportShared", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "mergeShared", returnType: CAPPluginReturnPromise)
     ]
 
     private var routingEnabled = false
@@ -232,14 +234,18 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
     // MARK: Sync key (step 4): kept in this phone's Keychain once Liv's JS has derived it
     // from the Personal Safe. get: { account } → { key, version } | {}; set: + key, version.
     @objc func syncKey(_ call: CAPPluginCall) {
-        let account = call.getString("account") ?? ""
-        guard LivBrowserStore.isValidAccount(account) else { call.reject("Unknown account", "INVALID"); return }
+        let person = call.getString("account") ?? ""
+        guard LivBrowserStore.isValidAccount(person) else { call.reject("Unknown account", "INVALID"); return }
+        // slot "household": the key for shared bookmark folders (from the Household Safe),
+        // kept beside the person's own in the Keychain on this device only.
+        let household = call.getString("slot") == "household"
+        let account = household ? "hh-\(person)" : person
         if let key = call.getString("key") {
             guard Data(base64Encoded: key)?.count == 32 else { call.reject("Bad key", "INVALID"); return }
             let version = call.getInt("version") ?? 1
             let ok = LivBrowserSyncKey.save(account, key: key, version: version)
             DispatchQueue.main.async {
-                if let b = self.browser, b.account == account { b.syncOn = ok }
+                if !household, let b = self.browser, b.account == account { b.syncOn = ok }
                 ok ? call.resolve() : call.reject("Keychain refused the key", "KEYCHAIN")
             }
             return
@@ -294,6 +300,29 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.async {
             self.watchLibrary(account)
             call.resolve(["json": LivBrowserLibrary.forAccount(account).exportJSON()])
+        }
+    }
+
+    // Shared bookmark folders (Luke, 2026-12-10): each one shared with the household,
+    // with its bookmarks, for Liv's JS to seal with the household key and send…
+    @objc func exportShared(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        guard LivBrowserStore.isValidAccount(account) else { call.reject("Unknown account", "INVALID"); return }
+        DispatchQueue.main.async {
+            self.watchLibrary(account)
+            call.resolve(["json": LivBrowserLibrary.forAccount(account).exportSharedJSON()])
+        }
+    }
+
+    // …and one folder back from the household (owner = the member who sent it).
+    @objc func mergeShared(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        let json = call.getString("json") ?? ""
+        guard LivBrowserStore.isValidAccount(account), json.utf8.count < 2 * 1024 * 1024 else { call.reject("Bad input", "INVALID"); return }
+        let owner = call.getString("owner").flatMap { $0.isEmpty ? nil : String($0.prefix(60)) }
+        DispatchQueue.main.async {
+            LivBrowserLibrary.forAccount(account).mergeShared(json: json, owner: owner)
+            call.resolve()
         }
     }
 

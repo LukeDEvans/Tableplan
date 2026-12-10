@@ -115,7 +115,7 @@ import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet, openUtilit
 import { createBrowseRunner } from './browser-agent.js';
 import { openInLivBrowser, cleanBrowserAction, watchTitleFromPage, pageReadAllowed, askReplyText } from './browser.js';
 import { createBrowserReaders, WATCH_READERS, pickTmdbMatch } from './browser-readers.js';
-import { createBrowserSync, openLibrary } from './browser-sync.js';
+import { createBrowserSync, createSharedSync, openLibrary } from './browser-sync.js';
 import { SCAN_DESTINATIONS, suggestDestination, recognizedText, scanDocumentName } from './scan-route.js';
 import { recognizeTaxForm, isFiledReturn, taxDocumentName, taxDocumentTags, taxFolderName } from './taxes/tax-forms.js';
 import { normalizeCards, walletApps } from './wallet-model.js';
@@ -2031,7 +2031,7 @@ const _news = createNewsModule({
     canGoBack: (...a) => _scores.canGoBack(...a), goBack: (...a) => _scores.goBack(...a), onNavChange: (...a) => _scores.onNavChange(...a),
   },
   getDeviceSignIn: () => {
-    const reader = nativeArticleReader();
+    const reader = newsArticleReader();
     if (!reader || typeof reader.cookieNames !== "function") return null;
     return {
       check: () => checkDeviceSignIns(reader, { isMarked: paperSignInMarked }),
@@ -19691,12 +19691,29 @@ function livBrowserTheme() {
     return { tint: v("--accent"), background: v("--surface"), ink: v("--ink") };
   } catch { return null; }
 }
+// News uses the browser's sign-ins (Luke, 2026-12-10): before the reader signs in,
+// reads or checks a paper, the plugin is told which Liv account's browser store to use
+// (the first time, the papers' cookies already on the phone are copied across). A paper
+// signed in once — in News or in Liv's browser — then works in both.
+let newsReaderAccount = "";
+async function ensureNewsReaderOnBrowser(r) {
+  const account = livBrowserAccount();
+  if (!nativeBrowser() || !account || account === newsReaderAccount || typeof r?.useBrowserAccount !== "function") return;
+  try { await r.useBrowserAccount({ account }); newsReaderAccount = account; } catch { /* the app's own store stays in use */ }
+}
+function newsArticleReader() {
+  const r = nativeArticleReader();
+  if (!r) return null;
+  const via = (name) => async (opts) => { await ensureNewsReaderOnBrowser(r); return r[name](opts); };
+  return { login: via("login"), extract: via("extract"), logout: via("logout"), cookieNames: via("cookieNames") };
+}
 // One browser for every view, kept apart per Liv account (Luke, 2026-12-09).
 function livBrowserAccount() {
   return authSession?.user?.id || (localDevMode ? "local" : "");
 }
 function openLivBrowserPage(url = "") {
   browserSync()?.pull().catch(() => {}); // other devices' bookmarks and history (at most every 15 min)
+  browserSharedSync()?.pull().catch(() => {}); // the household's shared folders (same pace)
   return openInLivBrowser(url, { browser: nativeBrowser(), account: livBrowserAccount(), theme: livBrowserTheme() });
 }
 function handleLivBrowserAction(data) {
@@ -19790,6 +19807,37 @@ function browserSync() {
     deriveKey: browserSyncKeyFromSafe, rows: browserSyncRows, storage: window.localStorage,
   });
   return livBrowserSync;
+}
+// Shared bookmark folders (Luke, 2026-12-10; browser-sync.js createSharedSync; table
+// live_browser_shared — ciphertext only, readable by the household's members). The key
+// comes from the Household Safe once per device.
+const browserSharedRows = {
+  async list(groupId, since) {
+    const url = `${supabaseBaseUrl()}/rest/v1/live_browser_shared?select=folder_id,author,kv,blob,updated_at&group_id=eq.${encodeURIComponent(groupId)}&updated_at=gt.${encodeURIComponent(since)}&order=updated_at.asc&limit=50`;
+    const r = await fetch(url, { headers: supabaseHeaders() });
+    if (!r.ok) throw new Error(`shared list ${r.status}`);
+    return r.json();
+  },
+  async put(row) {
+    const r = await fetch(`${supabaseBaseUrl()}/rest/v1/live_browser_shared`, {
+      method: "POST",
+      headers: { ...supabaseHeaders(), Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({ ...row, author: authSession.user.id, updated_at: new Date().toISOString() }),
+    });
+    if (!r.ok) throw new Error(`shared put ${r.status}`);
+  },
+};
+let livBrowserSharedSync = null;
+function browserSharedSync() {
+  const browser = nativeBrowser();
+  if (!browser || !authSession?.user?.id || !userGroup?.id) return null;
+  livBrowserSharedSync ||= createSharedSync({
+    browser, account: () => livBrowserAccount(), groupId: () => userGroup?.id || "",
+    memberName: (id) => groupMembers.find((m) => m.user_id === id)?.display_name || "",
+    sodium: browserSodium, deriveKey: async () => (await documentsUiMounted()).browserSharedKey(userGroup.id),
+    rows: browserSharedRows, storage: window.localStorage,
+  });
+  return livBrowserSharedSync;
 }
 // Laptop / web: the Browse tile lists bookmarks, recent pages and phone tabs from every
 // device's synced row (decrypted here with a key from the Personal Safe, kept in memory).
@@ -19929,10 +19977,16 @@ function bindLivBrowser() {
       const last = chatMessages.slice(before).reverse().find((m) => m.role === "assistant" && typeof m.content === "string");
       if (last) reply(askReplyText(last.content)); else reply("", "Liv didn't answer — check the chat in Liv.");
     });
-    browser.addListener("browserLibraryChanged", () => { browserSync()?.push().catch(() => {}); });
+    browser.addListener("browserLibraryChanged", () => {
+      browserSync()?.push().catch(() => {});
+      // A shared folder made or changed: may open the Household Safe once for its key.
+      browserSharedSync()?.push({ interactive: true }).catch(() => {});
+    });
     browser.addListener("browserSyncSetup", async () => {
       try {
         await browserSync()?.setUp();
+        // The household's shared folders come with it (Household Safe, if there is one).
+        await browserSharedSync()?.setUp().catch(() => false);
         showMailToast("Bookmarks and history now sync, encrypted");
       } catch (e) {
         const cancelled = e?.code === "CANCELLED" || /cancel/i.test(e?.message || "");
@@ -22626,14 +22680,14 @@ function renderContextSettingsDialog(kind) {
     // in state.articleSync and still count.
     elements.contextSettingsBody.innerHTML = `
       <div class="sync-context-settings">
-        ${nativeArticleReader()
+        ${newsArticleReader()
           ? articlePaperLoginsSettingsHtml()
           : `<p class="settings-panel-note">Sign in to your newspapers from the iPhone app: News › Sync Settings there.</p>`}
       </div>
     `;
     // In the app, find out which papers this phone is signed in to (once per
     // opening), then show each row's one button.
-    if (nativeArticleReader() && !paperSignInCheckStarted && SUBSCRIBER_PAPERS.some((p) => paperSignInStateOnPhone(p.key) === null)) {
+    if (newsArticleReader() && !paperSignInCheckStarted && SUBSCRIBER_PAPERS.some((p) => paperSignInStateOnPhone(p.key) === null)) {
       paperSignInCheckStarted = true;
       verifyNewsSignIns().catch(() => null).finally(() => {
         paperSignInCheckDone = true;
@@ -23074,7 +23128,7 @@ function handleContextSettingsAction(event) {
     "paper-signin": () => signInToArticlePaper(SUBSCRIBER_PAPERS.find((p) => p.key === button.dataset.paper)),
     "paper-signout": async () => {
       const paper = SUBSCRIBER_PAPERS.find((p) => p.key === button.dataset.paper);
-      const reader = nativeArticleReader();
+      const reader = newsArticleReader();
       if (!paper || !reader) return;
       try { await reader.logout({ domain: paper.cookieDomain }); showMailToast(`Signed out of ${paper.name} on this phone.`); }
       catch (err) { showMailToast(err?.message || "Couldn't sign out."); return; }
@@ -43546,11 +43600,11 @@ function fetchArticleBodyLive(article) {
   if (articleLiveFetches.has(article.id)) return articleLiveFetches.get(article.id);
   const p = (async () => {
     const paper = subscriberPaperFor(article);
-    const reader = paper ? nativeArticleReader() : null;
+    const reader = paper ? newsArticleReader() : null;
     // Any other site, in the iPhone app: load its page on the phone too, alongside
     // the server's fetch, to find the publisher's own narration (and its text, when
     // that's longer). ECONOMIST_AUDIO_DESIGN.md §7. Bounded: 15 s, never blocks the text.
-    const otherReader = !paper && /^https?:\/\//i.test(article.url || "") ? nativeArticleReader() : null;
+    const otherReader = !paper && /^https?:\/\//i.test(article.url || "") ? newsArticleReader() : null;
     const otherPage = otherReader
       ? Promise.race([
           otherReader.extract({ url: article.url, script: ARTICLE_DOM_EXTRACTOR_SOURCE, minChars: 0, timeoutMs: 15000 }).catch(() => null),
@@ -43650,7 +43704,7 @@ function notePaperTeaser(paper) {
 }
 
 async function signInToArticlePaper(paper) {
-  const reader = nativeArticleReader();
+  const reader = newsArticleReader();
   if (!reader || !paper) return;
   let res = null;
   paperTeaserSeen.delete(paper.key);
@@ -43683,7 +43737,7 @@ async function reportPaperSignInsToNews(paper) {
 // only). Returns "" elsewhere.
 function articlePaperLoginActionsHtml(article, { teaser }) {
   const paper = subscriberPaperFor(article);
-  if (!paper || !nativeArticleReader()) return "";
+  if (!paper || !newsArticleReader()) return "";
   const st = paperSignInStateOnPhone(paper.key);
   const lapsed = teaser && paperTeaserSeen.has(paper.key) && (st === "signed-in" || st === "unverified");
   const lead = !teaser ? ""
@@ -43708,7 +43762,7 @@ function paperSignInStateOnPhone(key) {
 // News → Sync Settings, iPhone app only: each paper's sign-in on this phone, with
 // one button — Sign in when signed out, Sign out when signed in. "" elsewhere.
 function articlePaperLoginsSettingsHtml() {
-  if (!nativeArticleReader()) return "";
+  if (!newsArticleReader()) return "";
   const rows = SUBSCRIBER_PAPERS.map((p) => {
     // Still unknown once the check has run (offline, or it couldn't tell): offer Sign in.
     const known = paperSignInStateOnPhone(p.key);
@@ -43752,7 +43806,7 @@ function bindArticlePaperLoginActions(root, article) {
 // the reader load it; the article can also just be read in the sheet. Reloads
 // once the sheet closes.
 async function openArticleInPaperSheet(article) {
-  const reader = nativeArticleReader();
+  const reader = newsArticleReader();
   const paper = subscriberPaperFor(article);
   if (!reader || !paper || !article?.url) return;
   try { await reader.login({ url: article.url, title: paper.name, hint: "Finish any check, then tap Done" }); }
