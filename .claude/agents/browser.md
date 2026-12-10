@@ -1,6 +1,6 @@
 ---
 name: browser
-description: Use for changes to Liv's own web browser — the native screen (address bar, toolbar, Liv button, ⋯ menu), its per-view website data, tracker blocking, HTTPS first, routing of every web link tapped in Liv into it, and the Browse tile. iPhone app only. Owns browser.js and ios/App/App/LivBrowserPlugin.swift. Security-sensitive.
+description: Use for changes to Liv's own web browser — the native screen (address bar, toolbar, Liv button, ⋯ menu), its per-account website data, tracker blocking, HTTPS first, routing of every web link tapped in Liv into it, and the Browse tile. iPhone app only. Owns browser.js and ios/App/App/LivBrowserPlugin.swift. Security-sensitive.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
@@ -26,8 +26,13 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
 - **2026-12-09: Amazon orders** come into Finance through the browser (a reader on
   the signed-in Amazon "Your Orders" page, like the streaming watchlist readers) —
   that's what decided the route. Planned, not built.
-- **2026-11-13: a profile per view** (Personal, Household, Business), each with its own
-  sign-ins and site data; private browsing keeps nothing.
+- **2026-12-09: one browser for all views, kept apart per Liv account** (replaces the
+  2026-11-13 profile per view). The signed-in user's id picks the website data store;
+  the first account on a phone took over step 1's Personal store so sign-ins carried
+  over. Private browsing keeps nothing.
+- **2026-12-09: News stories and email article links open in Liv's reader** (it has
+  + Listen); the reader's compass button and the email long-press "Open in browser"
+  open the page in Liv's browser. Other web links tapped in Liv open the browser directly.
 - **Search engine: undecided** (DuckDuckGo or Brave); DuckDuckGo until Luke picks.
 - **Passwords come from Liv's Safe** (PASSWORDS_DESIGN.md §10), phase 2.
 - **Engine-independent data:** bookmarks, history and tabs live in Liv's own store, not
@@ -36,8 +41,9 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
 ## Security rules (never loosen)
 - Pages load only in `LivBrowserViewController`'s own `WKWebView` — never Liv's web
   view, never an iframe in it.
-- Each profile uses its own `WKWebsiteDataStore(forIdentifier:)`; never the app's
-  default store (Liv's pages and the News reader use it). Private = `.nonPersistent()`.
+- Each Liv account uses its own `WKWebsiteDataStore(forIdentifier:)` (`LivBrowserStore`);
+  never the app's default store (Liv's pages and the News reader use it). Private =
+  `.nonPersistent()`. App updates keep the stores.
 - **No `WKScriptMessageHandler`s** on browser web views, ever. The only user script is
   Global Privacy Control's property. Liv reads a page only through what WebKit reports
   (URL, title) unless a later phase adds a reader in its own content world.
@@ -49,13 +55,13 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
   (test/browser.test.js checks the lists).
 
 ## Where things are
-- `browser.js` — pure: profiles, search engines, tracking parameters, address rules,
+- `browser.js` — pure: account key, search engines, tracking parameters, address rules,
   which links route to the browser, Liv-button actions; `openInLivBrowser` (plugin injected).
 - `ios/App/App/LivBrowserPlugin.swift` — the plugin (`open`, `setRouting`,
-  `clearProfile`, `shouldOverrideLoad` catching tapped links in Liv's web view → the
+  `clearAccount`, `shouldOverrideLoad` catching tapped links in Liv's web view → the
   `browserLink` event) and the browser screen; registered in MainViewController.swift.
 - `native-bridge.js` `nativeBrowser()`; app.js "Liv's browser" section
-  (`bindLivBrowser`, `openLivBrowserPage`, `handleLivBrowserAction`); the Browse tile in
+  (`bindLivBrowser`, `livBrowserAccount`, `openLivBrowserPage`, `handleLivBrowserAction`), the reader's `#articleOpenInBrowserBtn`, Mail's `mailArticleAction` "browser"; the Browse tile in
   utilities-ui.js (owned by the utilities agent).
 - Swift can't be compiled in the cloud sandbox: every native change ships as a
   TestFlight build and is checked on the phone.

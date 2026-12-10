@@ -8,24 +8,24 @@ import Capacitor
 // Route (Luke, 2026-12-09): the browser lives inside Liv and Liv is NOT the
 // iPhone's default browser, so Liv keeps Photos, Health and Universal Links.
 //
-//   • open({ url?, profile, private, searchEngine, tint, background, ink })
+//   • open({ url?, account, private, searchEngine, tint, background, ink })
 //       Shows the browser full screen over Liv (or loads into it if it's open).
 //       No url → the start screen, the address bar ready to type.
 //   • setRouting({ enabled, keepHosts })
 //       While enabled, a web link TAPPED anywhere in Liv's own web view (pages,
 //       Mail's email frame, target=_blank) is caught here before iOS would hand it
 //       to Safari, and sent back as "browserLink" { url } — the page then opens it
-//       in the current view's profile. keepHosts (Liv's own servers) and the App
+//       with the signed-in person's website data. keepHosts (Liv's own servers) and the App
 //       Store / Maps links are left to Capacitor, as before.
-//   • clearProfile({ profile }) → removes that profile's cookies and site data.
+//   • clearAccount({ account }) → removes that account's cookies and site data.
 //   • "browserAction" { action, url, title } — the Liv button (Save article, Save
 //       recipe). Only the address and title WebKit reports; never the page's script.
 //
 // Isolation (BROWSER_DESIGN §4), the rules that make this safe inside Liv:
 //   • Pages never load in Liv's web view, never in an iframe of it.
-//   • Each profile (Personal, Household, Business) has its OWN website data
-//     store, never the app's default store (which Liv's own pages and the News
-//     reader use). Private pages use a store that's thrown away.
+//   • One website data store per Liv ACCOUNT, used in every view (Luke,
+//     2026-12-09), never the app's default store (which Liv's own pages and the
+//     News reader use). Private pages use a store that's thrown away.
 //   • NO script message handlers, so a page has no way to call Liv's code. The
 //     only script added is Global Privacy Control's one property.
 //   • The address bar and toolbar are native: a page can't draw over them, and
@@ -37,7 +37,7 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setRouting", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "clearProfile", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "clearAccount", returnType: CAPPluginReturnPromise)
     ]
 
     private var routingEnabled = false
@@ -84,7 +84,11 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             url = u
         }
-        let profile = LivBrowserProfile(rawValue: call.getString("profile") ?? "") ?? .personal
+        let account = call.getString("account") ?? ""
+        guard LivBrowserStore.isValidAccount(account) else {
+            call.reject("No signed-in account", "INVALID")
+            return
+        }
         let isPrivate = call.getBool("private") ?? false
         let engine = LivBrowserSearch(rawValue: call.getString("searchEngine") ?? "") ?? .duckduckgo
         let theme = LivBrowserTheme(tint: UIColor(livCSS: call.getString("tint")),
@@ -92,7 +96,7 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
                                     ink: UIColor(livCSS: call.getString("ink")))
         DispatchQueue.main.async {
             if let open = self.browser, open.presentingViewController != nil {
-                open.show(url, profile: profile, isPrivate: isPrivate)
+                open.show(url, account: account, isPrivate: isPrivate)
                 call.resolve()
                 return
             }
@@ -101,24 +105,25 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             while let next = top.presentedViewController { top = next }
-            let vc = LivBrowserViewController(profile: profile, isPrivate: isPrivate, search: engine, theme: theme)
+            let vc = LivBrowserViewController(account: account, isPrivate: isPrivate, search: engine, theme: theme)
             vc.onAction = { [weak self] action, pageURL, title in
                 self?.notifyListeners("browserAction", data: ["action": action, "url": pageURL, "title": title])
             }
             vc.modalPresentationStyle = .fullScreen
             self.browser = vc
-            top.present(vc, animated: true) { vc.show(url, profile: profile, isPrivate: isPrivate) }
+            top.present(vc, animated: true) { vc.show(url, account: account, isPrivate: isPrivate) }
             call.resolve()
         }
     }
 
-    @objc func clearProfile(_ call: CAPPluginCall) {
-        guard let profile = LivBrowserProfile(rawValue: call.getString("profile") ?? "") else {
-            call.reject("Unknown profile", "INVALID")
+    @objc func clearAccount(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        guard LivBrowserStore.isValidAccount(account) else {
+            call.reject("Unknown account", "INVALID")
             return
         }
         DispatchQueue.main.async {
-            let store = profile.dataStore()
+            let store = LivBrowserStore.dataStore(account: account)
             store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
                 call.resolve()
             }
@@ -126,36 +131,55 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
-// MARK: - Profiles, search, theme
+// MARK: - Website data, search, theme
 
-enum LivBrowserProfile: String {
-    case personal, household, business
+// One website data store per Liv account, used in every view (Luke, 2026-12-09).
+// Named by an id kept on this phone, so it survives app updates (TestFlight builds
+// included); another person signed in to Liv on the same phone gets their own.
+enum LivBrowserStore {
+    private static var stores: [String: WKWebsiteDataStore] = [:]
+    // Step 1 kept a store per view. The first account to open this browser takes
+    // over the first of those that exists (so its sign-ins, e.g. Amazon, carry
+    // over); the others are removed.
+    private static let viewStoreKeys = ["livBrowser.storeId.personal", "livBrowser.storeId.household", "livBrowser.storeId.business"]
 
-    var label: String {
-        switch self {
-        case .personal: return "Personal"
-        case .household: return "Household"
-        case .business: return "Business"
+    static func isValidAccount(_ s: String) -> Bool {
+        !s.isEmpty && s.count <= 64 && s.unicodeScalars.allSatisfy {
+            CharacterSet.alphanumerics.contains($0) && $0.isASCII || $0 == "-"
         }
     }
 
-    private static var stores: [LivBrowserProfile: WKWebsiteDataStore] = [:]
-
-    // Each profile's own persistent store, named by an id kept on this phone.
-    func dataStore() -> WKWebsiteDataStore {
-        if let s = LivBrowserProfile.stores[self] { return s }
-        let key = "livBrowser.storeId.\(rawValue)"
+    static func dataStore(account: String) -> WKWebsiteDataStore {
+        if let s = stores[account] { return s }
         let defaults = UserDefaults.standard
+        let key = "livBrowser.storeId.account.\(account)"
         let id: UUID
         if let saved = defaults.string(forKey: key), let u = UUID(uuidString: saved) {
             id = u
+        } else if let adopted = adoptViewStore() {
+            id = adopted
         } else {
             id = UUID()
-            defaults.set(id.uuidString, forKey: key)
         }
+        defaults.set(id.uuidString, forKey: key)
         let store = WKWebsiteDataStore(forIdentifier: id)
-        LivBrowserProfile.stores[self] = store
+        stores[account] = store
         return store
+    }
+
+    private static func adoptViewStore() -> UUID? {
+        let defaults = UserDefaults.standard
+        var kept: UUID?
+        for key in viewStoreKeys {
+            guard let raw = defaults.string(forKey: key), let u = UUID(uuidString: raw) else { continue }
+            defaults.removeObject(forKey: key)
+            if kept == nil {
+                kept = u
+            } else {
+                WKWebsiteDataStore.remove(forIdentifier: u) { _ in }
+            }
+        }
+        return kept
     }
 }
 
@@ -325,7 +349,7 @@ enum LivBrowserBlocking {
 final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, UITextFieldDelegate {
     var onAction: ((String, String, String) -> Void)?
 
-    private(set) var profile: LivBrowserProfile
+    private(set) var account: String
     private(set) var isPrivate: Bool
     private let search: LivBrowserSearch
     private let theme: LivBrowserTheme
@@ -356,8 +380,8 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
     private var livItem: UIBarButtonItem!
     private var moreItem: UIBarButtonItem!
 
-    init(profile: LivBrowserProfile, isPrivate: Bool, search: LivBrowserSearch, theme: LivBrowserTheme) {
-        self.profile = profile
+    init(account: String, isPrivate: Bool, search: LivBrowserSearch, theme: LivBrowserTheme) {
+        self.account = account
         self.isPrivate = isPrivate
         self.search = search
         self.theme = theme
@@ -470,14 +494,14 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
         ])
     }
 
-    // MARK: The web view (rebuilt when the profile or private mode changes)
+    // MARK: The web view (rebuilt when the account or private mode changes)
 
     private func makeWebView() {
         observations.removeAll()
         webView?.removeFromSuperview()
 
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = isPrivate ? .nonPersistent() : profile.dataStore()
+        config.websiteDataStore = isPrivate ? .nonPersistent() : LivBrowserStore.dataStore(account: account)
         config.applicationNameForUserAgent = "Version/26.0 Mobile/15E148 Safari/604.1"
         config.upgradeKnownHostsToHTTPS = true
         config.preferences.isFraudulentWebsiteWarningEnabled = true
@@ -521,11 +545,11 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
         refreshMenus()
     }
 
-    // Shows a page (or the start screen), switching profile or private mode first if asked.
-    func show(_ url: URL?, profile: LivBrowserProfile, isPrivate: Bool) {
+    // Shows a page (or the start screen), switching account or private mode first if asked.
+    func show(_ url: URL?, account: String, isPrivate: Bool) {
         loadViewIfNeeded()
-        if profile != self.profile || isPrivate != self.isPrivate {
-            self.profile = profile
+        if account != self.account || isPrivate != self.isPrivate {
+            self.account = account
             self.isPrivate = isPrivate
             makeWebView()
         }
@@ -622,11 +646,13 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
             self.makeWebView()
             if let current = current { self.load(current) } else { self.addressField.becomeFirstResponder() }
         }
-        let profileNote = UIAction(title: isPrivate ? "Private · nothing kept" : "\(profile.label) profile",
-                                   image: UIImage(systemName: "person.crop.circle"), attributes: .disabled) { _ in }
+        var modeItems: [UIMenuElement] = [privateItem]
+        if isPrivate {
+            modeItems.append(UIAction(title: "Private · nothing kept", image: UIImage(systemName: "eye.slash"), attributes: .disabled) { _ in })
+        }
         moreItem?.menu = UIMenu(title: "", children: [
             UIMenu(title: "", options: .displayInline, children: siteItems),
-            UIMenu(title: "", options: .displayInline, children: [privateItem, profileNote])
+            UIMenu(title: "", options: .displayInline, children: modeItems)
         ])
     }
 
