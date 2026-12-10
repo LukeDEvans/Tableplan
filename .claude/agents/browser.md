@@ -14,8 +14,8 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `browser.js`, `browser-readers.js`
-- state: none — browsing never goes in tableplan_states; bookmarks, history and tabs (phase 2) live on the phone, synced encrypted in phase 4
+- files: `browser.js`, `browser-readers.js`, `browser-sync.js`
+- state: none — browsing never goes in tableplan_states; bookmarks, history and tabs live on the phone (LivBrowserLibrary), synced encrypted through the live_browser_sync table (one ciphertext row per device; key derived from the Personal Safe, kept in the Keychain)
 
 ## Decisions (Luke — follow, don't reopen)
 - **2026-12-09: route — inside Liv, not the iPhone's default browser.** No

@@ -19032,9 +19032,9 @@ body.has-mini-player .app-shell { padding-bottom: max(0px, calc(var(--mini-playe
 .liv-improve-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
 .liv-improve-row { padding: 10px; border-radius: 10px; background: var(--surface-muted, var(--surface)); border: 1px solid var(--border-subtle, #e5e7eb); }
 .liv-improve-row.is-closed { opacity: 0.65; }
-.liv-improve-meta { font-size: 0.75rem; color: var(--muted, var(--ink)); }
+.liv-improve-meta { font-size: 0.75rem; color: var(--muted); }
 .liv-improve-summary { font-weight: 600; margin-top: 2px; }
-.liv-improve-detail { font-size: 0.82rem; margin-top: 4px; color: var(--muted, var(--ink)); overflow-wrap: anywhere; }
+.liv-improve-detail { font-size: 0.82rem; margin-top: 4px; color: var(--muted); overflow-wrap: anywhere; }
 .liv-improve-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
 .liv-improve-closed-head { margin: 8px 0 0; }
 
@@ -28321,12 +28321,12 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .tax-seg-btn { flex: 1 1 0; min-height: 40px; padding: 0 8px; border: 2px solid var(--window-border); border-radius: 12px; background: var(--window-bg); color: var(--ink); font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; }
 .tax-seg-btn.is-on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .tax-big { margin: 0; font-size: 1.8rem; font-weight: 800; }
-.tax-big-empty { font-size: 1rem; font-weight: 600; color: var(--muted, var(--ink)); }
+.tax-big-empty { font-size: 1rem; font-weight: 600; color: var(--muted); }
 .tax-split { display: flex; gap: 16px; margin-top: 4px; font-size: 0.85rem; flex-wrap: wrap; }
 .tax-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 .tax-compare-cell { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 2px solid var(--window-border); border-radius: 12px; font-size: 0.85rem; }
 .tax-compare-cell.is-better { border-color: var(--accent); }
-.tax-note { margin: 6px 0 0; font-size: 0.8rem; color: var(--muted, var(--ink)); }
+.tax-note { margin: 6px 0 0; font-size: 0.8rem; color: var(--muted); }
 .tax-needs { margin-top: 10px; font-size: 0.85rem; }
 .tax-needs-h { font-weight: 700; }
 .tax-diag-fix .tax-needs-h { color: var(--tomato); }
@@ -28365,7 +28365,7 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .tax-src { font-style: normal; font-weight: 600; color: var(--accent); }
 .tax-check { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 0.85rem; }
 .tax-add { width: 100%; }
-.tax-foot { margin: 12px 0 0; font-size: 0.75rem; color: var(--muted, var(--ink)); }
+.tax-foot { margin: 12px 0 0; font-size: 0.75rem; color: var(--muted); }
 .tax-file { display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .tax-reading { font-weight: 700; }
 .tax-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

@@ -45,6 +45,10 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
     var otherDeviceTabs: [LivTabRecord] = []
     // The Watch lists this person has, for "Read my list into Watch" (§9.1).
     var readerViews: [String] = ["household"]
+    // Step 4: bookmarks, history and tabs synced, encrypted. Turning it on asks Liv's JS
+    // to fetch the key from the Personal Safe (Face ID once on this phone).
+    var syncOn = false { didSet { if isViewLoaded { refreshMenus() } } }
+    var onSyncSetup: (() -> Void)?
 
     private var ruleList: WKContentRuleList?
     private var rulesReady = false
@@ -522,6 +526,12 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
         }
         if library != nil {
             pageItems.append(UIAction(title: "Bookmarks & history", image: UIImage(systemName: "clock")) { [weak self] _ in self?.openLists(.bookmarks) })
+            if !syncOn {
+                pageItems.append(UIAction(title: "Sync bookmarks & history", image: UIImage(systemName: "arrow.triangle.2.circlepath")) { [weak self] _ in
+                    self?.flash("Opening your Safe for the sync key…")
+                    self?.onSyncSetup?()
+                })
+            }
         }
         if page != nil {
             pageItems.append(UIAction(title: "Find on page", image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in

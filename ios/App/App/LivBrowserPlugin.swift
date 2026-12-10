@@ -42,7 +42,8 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "exportLibrary", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "mergeLibrary", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readPage", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "readerPrefs", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "readerPrefs", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncKey", returnType: CAPPluginReturnPromise)
     ]
 
     private var routingEnabled = false
@@ -126,6 +127,8 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             vc.otherDeviceTabs = self.otherDeviceTabs[account] ?? []
             vc.readerViews = self.readerViews
+            vc.syncOn = LivBrowserSyncKey.load(account) != nil
+            vc.onSyncSetup = { [weak self] in self?.notifyListeners("browserSyncSetup", data: ["account": account]) }
             self.watchLibrary(account)
             vc.modalPresentationStyle = .fullScreen
             self.browser = vc
@@ -169,6 +172,24 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
             if let s = v as? String { out[k] = s } else if let b = v as? Bool { out[k] = b }
         }
         call.resolve(out)
+    }
+
+    // MARK: Sync key (step 4): kept in this phone's Keychain once Liv's JS has derived it
+    // from the Personal Safe. get: { account } → { key, version } | {}; set: + key, version.
+    @objc func syncKey(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        guard LivBrowserStore.isValidAccount(account) else { call.reject("Unknown account", "INVALID"); return }
+        if let key = call.getString("key") {
+            guard Data(base64Encoded: key)?.count == 32 else { call.reject("Bad key", "INVALID"); return }
+            let version = call.getInt("version") ?? 1
+            let ok = LivBrowserSyncKey.save(account, key: key, version: version)
+            DispatchQueue.main.async {
+                if let b = self.browser, b.account == account { b.syncOn = ok }
+                ok ? call.resolve() : call.reject("Keychain refused the key", "KEYCHAIN")
+            }
+            return
+        }
+        if let got = LivBrowserSyncKey.load(account) { call.resolve(["key": got.key, "version": got.version]) } else { call.resolve([:]) }
     }
 
     // MARK: Fill from the Safe — Liv's JS answers a "browserFillRequest" here.
@@ -498,5 +519,39 @@ enum LivBrowserBlocking {
         var list = Set(UserDefaults.standard.stringArray(forKey: offKey) ?? [])
         if off { list.insert(host) } else { list.remove(host) }
         UserDefaults.standard.set(Array(list).sorted(), forKey: offKey)
+    }
+}
+
+// The browser sync key in this phone's Keychain (this device only, after first unlock).
+enum LivBrowserSyncKey {
+    private static let service = "com.mrlukedevans.live.browser-sync"
+
+    private static func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
+    }
+
+    static func save(_ account: String, key: String, version: Int) -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: ["key": key, "version": version]) else { return false }
+        let update: [String: Any] = [kSecValueData as String: data,
+                                     kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        let status = SecItemUpdate(query(account) as CFDictionary, update as CFDictionary)
+        if status == errSecSuccess { return true }
+        guard status == errSecItemNotFound else { return false }
+        var add = query(account)
+        add.merge(update) { _, new in new }
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func load(_ account: String) -> (key: String, version: Int)? {
+        var q = query(account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let key = obj["key"] as? String else { return nil }
+        return (key, (obj["version"] as? Int) ?? 1)
     }
 }
