@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  registrableDomain, senderDomain, publicationLogoUrl, emailArticleLogoDomain, isLowResLogo, LOGO_SOURCE_SIZE,
+  registrableDomain, senderDomain, publicationLogoUrl, emailArticleLogoDomain, isLowResLogo, LOGO_SOURCE_SIZE, logoFallbackUrl,
 } from "../publication-logo.js";
 const { emailSenderDomain } = require("../netlify/functions/_news-articles.js");
 
@@ -28,10 +28,16 @@ describe("domains", () => {
 
 describe("publicationLogoUrl", () => {
   it("asks for the large icon, never the old 64px one", () => {
-    const u = publicationLogoUrl("startribune.com");
+    const u = publicationLogoUrl("nytimes.com");
     expect(u).toContain(`sz=${LOGO_SOURCE_SIZE}`);
     expect(LOGO_SOURCE_SIZE).toBeGreaterThanOrEqual(180);
-    expect(u).toContain("domain=startribune.com");
+    expect(u).toContain("domain=nytimes.com");
+  });
+  it("gives the Star Tribune its 256px app icon (Google only has 24px), falling back to Google's", () => {
+    const u = publicationLogoUrl("www.startribune.com");
+    expect(u).toMatch(/^https:\/\/is1-ssl\.mzstatic\.com\/.+\/256x256bb\.jpg$/);
+    expect(logoFallbackUrl(u)).toContain("domain=startribune.com");
+    expect(logoFallbackUrl(publicationLogoUrl("nytimes.com"))).toBe(null);
   });
   it("gives NYT and The Economist their real site icons, not drawn tiles", () => {
     expect(publicationLogoUrl("nytimes.com")).toMatch(/^https:\/\//);
