@@ -20,6 +20,27 @@
 export const LOGO_SOURCE_SIZE = 256;
 const LOGO_URL_MARK = "google.com/s2/favicons";
 
+// Sites whose icon Google only has tiny. Checked 2026-12-10 from CI: Google's
+// favicon service returns startribune.com at 24×24 (the site's own icon link is
+// empty, "data:,"), while nytimes.com is 144 and economist.com 180. So the Star
+// Tribune uses its iPhone app's icon from its App Store listing instead (app id
+// 476107280, "The Minnesota Star Tribune"), at 256px. If Apple ever retires
+// that address the image fails to load, and installLogoSharpness falls back to
+// Google's icon rather than leaving the tile empty.
+const LOGO_OVERRIDES = {
+  "startribune.com": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/b0/9c/da/b09cda14-7cde-b93a-8395-8fab8cab4d00/mst-app-icon-0-0-1x_U007epad-0-1-sRGB-85-220.png/256x256bb.jpg",
+};
+const OVERRIDE_FALLBACK = new Map(Object.entries(LOGO_OVERRIDES).map(([d, u]) => [u, googleLogoUrl(d)]));
+
+function googleLogoUrl(d) {
+  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=${LOGO_SOURCE_SIZE}`;
+}
+
+/** The URL to try instead when a logo URL fails to load, or null. */
+export function logoFallbackUrl(src) {
+  return OVERRIDE_FALLBACK.get(String(src || "")) || null;
+}
+
 // Papers an older emailed article can be matched to by name.
 const KNOWN_PAPERS = [
   { domain: "theathletic.com", re: /\bthe athletic\b/i },
@@ -58,7 +79,7 @@ export function senderDomain(from) {
 export function publicationLogoUrl(domain) {
   const d = registrableDomain(String(domain || "").replace(/^https?:\/\//i, "").split("/")[0]);
   if (!d) return null;
-  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=${LOGO_SOURCE_SIZE}`;
+  return LOGO_OVERRIDES[d] || googleLogoUrl(d);
 }
 
 /** Which site's logo an emailed article should carry, or null for none. */
@@ -93,5 +114,15 @@ export function installLogoSharpness(doc = globalThis.document) {
     const box = img.getBoundingClientRect().width || img.clientWidth || 0;
     const dpr = globalThis.devicePixelRatio || 1;
     img.classList.toggle("logo-low-res", isLowResLogo(img.naturalWidth, box, dpr));
+  }, true);
+  // A logo override that fails: swap to Google's icon. This capture listener runs
+  // before the image's own onerror (which hides it), so show it again after that.
+  doc.addEventListener("error", (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== "IMG") return;
+    const next = logoFallbackUrl(img.getAttribute("src"));
+    if (!next) return;
+    img.src = next;
+    queueMicrotask(() => { img.style.display = ""; img.style.visibility = ""; img.hidden = false; });
   }, true);
 }

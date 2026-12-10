@@ -30,7 +30,7 @@ changes to the Listen page's audio (everything except streaming music) only.
 `publication-logo.js` picks every publication logo (Listen rows, the mini-player, News
 tiles and sidebar): the site's own icon at 256px (never the old 64px, which looked
 blocky), no hand-drawn NYT / Economist tiles, and an icon too small for its box is shown
-smaller and centred (`.logo-low-res`), not stretched. An emailed article gets its
+smaller and centred (`.logo-low-res`), not stretched. Google only has the Star Tribune at 24px, so it uses its App Store app icon (256px), falling back to Google's if that address dies (`LOGO_OVERRIDES`, 2026-12-10). An emailed article gets its
 **sender's** logo (`senderDomain`, saved by Move to Listen and the newsletter
 conversion; older ones are matched by the paper their author/title names); a personal
 mailbox gets an envelope. No 📰 emoji anywhere — articles without art get a plain icon.
