@@ -507,6 +507,25 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
         refreshMenus()
     }
 
+    // A show or film's own page — same rules as browser.js `isWatchTitlePage`.
+    static func isWatchTitlePage(_ url: URL?) -> Bool {
+        guard let url = url, let host = url.host?.lowercased() else { return false }
+        let path = url.path.lowercased()
+        func under(_ base: String) -> Bool { host == base || host.hasSuffix("." + base) }
+        if under("netflix.com") { return path.contains("/title/") }
+        if under("imdb.com") { return path.hasPrefix("/title/tt") }
+        if under("themoviedb.org") { return path.hasPrefix("/movie/") || path.hasPrefix("/tv/") }
+        if under("hulu.com") { return path.hasPrefix("/series/") || path.hasPrefix("/movie/") }
+        if under("max.com") || under("hbomax.com") { return path.contains("/shows/") || path.contains("/movies/") }
+        if under("disneyplus.com") { return path.contains("/series/") || path.contains("/movies/") || path.contains("/browse/entity") }
+        if under("tv.apple.com") { return path.contains("/show/") || path.contains("/movie/") }
+        if under("primevideo.com") { return path.contains("/detail/") }
+        if under("amazon.com") { return path.contains("/gp/video/detail/") }
+        if under("peacocktv.com") { return path.contains("/watch/asset/") || path.contains("/stream-tv/") || path.contains("/stream-movies/") }
+        if under("paramountplus.com") { return path.hasPrefix("/shows/") || path.hasPrefix("/movies/") }
+        return false
+    }
+
     // The Liv button's menu and the ⋯ menu, rebuilt for the page showing.
     private func refreshMenus() {
         var livItems: [UIMenuElement] = []
@@ -515,6 +534,10 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
         }
         livItems.append(UIAction(title: "Save article", image: UIImage(systemName: "newspaper")) { [weak self] _ in self?.send("saveArticle", done: "Saved to News") })
         livItems.append(UIAction(title: "Save recipe", image: UIImage(systemName: "fork.knife")) { [weak self] _ in self?.send("saveRecipe", done: "Sent to the Recipe Box") })
+        // Save to Watch (§9): on a show or film's own page (streaming services, IMDb, TMDB).
+        if LivBrowserViewController.isWatchTitlePage(webView?.url) {
+            livItems.append(UIAction(title: "Save to Watch", image: UIImage(systemName: "tv")) { [weak self] _ in self?.send("saveToWatch", done: "Sent to Watch") })
+        }
         livItem?.menu = UIMenu(title: "Liv", children: livItems)
 
         let page = webView?.url

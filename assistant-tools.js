@@ -667,6 +667,12 @@ const TOOL_META = {
   open_page: { access: "control" }, playback: { access: "control" }, set_timer: { access: "control" }, set_alarm: { access: "control" },
   // Home (HOME_DESIGN.md): reading the house, and changing it (home-ui.js asks first for unlock / garage / disarm).
   home_status: { access: "read" }, home_control: { access: "control" },
+  // Liv's own browser (step 6): iPhone only, behind Settings › Assistant › "Liv can use the browser".
+  browse_open: { access: "read", gate: "browser" }, browse_read: { access: "read", gate: "browser" },
+  browse_scroll: { access: "read", gate: "browser" }, browse_back: { access: "read", gate: "browser" },
+  browse_done: { access: "read", gate: "browser" },
+  browse_click: { access: "control", gate: "browser" }, browse_type: { access: "control", gate: "browser" },
+  browse_choose: { access: "control", gate: "browser" },
   // Removals — confirmation-first
   delete_task: { risk: "destructive" },
   delete_event: { risk: "destructive" },
@@ -693,8 +699,10 @@ export function assistantTool(name) {
 }
 
 // Normalise the opt-in flags. Mail and finance are OFF unless explicitly true.
-export function assistantAccess({ mail = false, finance = false } = {}) {
-  return { mail: mail === true, finance: finance === true };
+// browser = Liv's own browser (step 6): only on an iPhone app that has it and with
+// the person's switch on — the app and the gateway both pass it explicitly.
+export function assistantAccess({ mail = false, finance = false, browser = false } = {}) {
+  return { mail: mail === true, finance: finance === true, browser: browser === true };
 }
 
 // The tool specs to send to the API for this request: gated tools only when the

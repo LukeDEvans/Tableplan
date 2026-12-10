@@ -413,7 +413,8 @@ export function nativeLinkOut() {
 
 // Liv's own web browser (LivBrowser plugin, BROWSER_DESIGN.md; browser.js decides
 // what to open): open({ url, profile, private, searchEngine, tint, background, ink }),
-// clearProfile({ profile }), and addListener("browserAction", { action, url, title })
+// clearAccount({ account }), agent({ op, … }) — Liv acting in her own browser (step 6,
+// browser-agent.js) — and addListener("browserAction", { action, url, title })
 // for the browser's Liv button. null in a browser or an app build from before the
 // plugin → links keep opening the way they did.
 let _livBrowser;

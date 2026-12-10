@@ -44,7 +44,8 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "readPage", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readerPrefs", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "syncKey", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "askReply", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "askReply", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "agent", returnType: CAPPluginReturnPromise)
     ]
 
     private var routingEnabled = false
@@ -138,6 +139,56 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
             self.browser = vc
             top.present(vc, animated: true) { vc.show(url, account: account, isPrivate: isPrivate) }
             call.resolve()
+        }
+    }
+
+    // MARK: Liv acting in her own browser (BROWSER_DESIGN §12, step 6; LivBrowserAgent.swift)
+    // agent({ op, account, … }): open (url, tint/background/ink), read, scroll (direction),
+    // back, describe (ref), click (ref, label), type (ref, label, text, submit), choose
+    // (ref, option), confirm (message), close. Resolves { page } / { item, url } /
+    // { ok } / { error } / { error, stopped: true }.
+    @objc func agent(_ call: CAPPluginCall) {
+        let op = call.getString("op") ?? ""
+        let account = call.getString("account") ?? ""
+        guard LivBrowserStore.isValidAccount(account) else { call.reject("No signed-in account", "INVALID"); return }
+        let ref = call.getString("ref") ?? ""
+        let refOK = ref.range(of: "^e[0-9]{1,4}$", options: .regularExpression) != nil
+        DispatchQueue.main.async {
+            let session = LivAgentSession.shared
+            if op == "close" { session.close(); call.resolve(["ok": true]); return }
+            if session.isStopped { call.resolve(["error": "stopped", "stopped": true]); return }
+            if op == "open" {
+                guard let url = URL(string: call.getString("url") ?? ""), let sc = url.scheme?.lowercased(), sc == "https" || sc == "http" else {
+                    call.resolve(["error": "Only web addresses."]); return
+                }
+                let theme = LivBrowserTheme(tint: UIColor(livCSS: call.getString("tint")),
+                                            background: UIColor(livCSS: call.getString("background")),
+                                            ink: UIColor(livCSS: call.getString("ink")))
+                session.screen(account: account, theme: theme, over: self.bridge?.viewController) { screen in
+                    guard let screen = screen else { call.resolve(["error": "Couldn't show Liv's browser."]); return }
+                    screen.open(url) { call.resolve($0) }
+                }
+                return
+            }
+            guard let screen = session.screen, screen.account == account, screen.presentingViewController != nil else {
+                call.resolve(["error": "Liv's browser isn't open — browse_open a page first."]); return
+            }
+            switch op {
+            case "read": screen.read { call.resolve($0) }
+            case "scroll": screen.scroll(up: call.getString("direction") == "up") { call.resolve($0) }
+            case "back": screen.back { call.resolve($0) }
+            case "confirm":
+                screen.confirm(String((call.getString("message") ?? "").prefix(300))) { call.resolve(["ok": $0]) }
+            case "describe", "click", "type", "choose":
+                guard refOK else { call.resolve(["error": "Give an item number like e12."]); return }
+                let label = String((call.getString("label") ?? "").prefix(80))
+                if op == "describe" { screen.describe(ref: ref) { call.resolve($0) } }
+                else if op == "click" { screen.click(ref: ref, label: label) { call.resolve($0) } }
+                else if op == "type" {
+                    screen.type(ref: ref, label: label, text: String((call.getString("text") ?? "").prefix(500)), submit: call.getBool("submit") ?? false) { call.resolve($0) }
+                } else { screen.choose(ref: ref, option: String((call.getString("option") ?? "").prefix(120))) { call.resolve($0) } }
+            default: call.resolve(["error": "Unknown action."])
+            }
         }
     }
 

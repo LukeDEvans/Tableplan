@@ -51,7 +51,7 @@ export function shareKeyUsable(row, nowMs = Date.now()) {
 
 // The share sheet never reaches Finance, Mail or Health, whatever the switches say.
 export function shareAccess(access = {}) {
-  return { ...access, finance: false, mail: false, health: false };
+  return { ...access, finance: false, mail: false, health: false, browser: false };
 }
 
 // Added to the conversation's first turn on the server: how the share sheet works.

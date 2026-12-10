@@ -8,6 +8,8 @@
 // app.js applies them through the page openers, the playback controls and the
 // Clock (AlarmKit on the iPhone).
 
+import { BROWSE_TOOLS } from "./browser-agent.js";
+
 export const PAGES = Object.freeze({
   home: "Home", calendar: "Calendar", tasks: "Tasks", meal_plan: "Meal Plan", recipes: "Recipes",
   shop: "Shop", finance: "Finance", news: "News", scores: "Scores", weather: "Weather",
@@ -71,6 +73,8 @@ export const DEVICE_TOOLS = Object.freeze([
       time: { type: "string", pattern: "^([01]?\\d|2[0-3]):[0-5]\\d$" }, label: { type: "string" },
       weekdays: { type: "array", items: { type: "integer", minimum: 0, maximum: 6 } } }, required: ["time"] },
   },
+  // Liv using her own browser on the phone (BROWSER_DESIGN §12, step 6; browser-agent.js).
+  ...BROWSE_TOOLS,
 ]);
 
 export function pageFor(words) {
