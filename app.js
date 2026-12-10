@@ -19652,6 +19652,7 @@ function bindUtilitiesMenuButton() {
       },
       // Scan opens the scanner straight away (Luke, 2026-11-20); with no document
       // camera (the laptop, the web) it opens the photo picker instead.
+      home: () => openUtilitySheetFor("home"),
       browse: () => (nativeBrowser() ? openLivBrowserPage("") : openBrowserListsSheet()),
       scan: () => (nativeDocumentScanner() ? openScanCamera() : elements.receiptScannerPhotoInput.click()),
       camera: () => openLiveCamera(),
@@ -19937,10 +19938,37 @@ async function openUtilitySheetFor(id) {
     else if (id === "clock") (await import("./clock-ui.js")).openClock(clockDeps());
     else if (id === "wallet") (await import("./wallet-ui.js")).openWallet(walletDeps());
     else if (id === "shazam") (await import("./shazam-ui.js")).openShazam(shazamDeps());
+    else if (id === "home") (await import("./home-ui.js")).openHome(homeDeps());
   } catch (e) {
     console.error(`[utilities] ${id}:`, e);
     showMailToast(`Couldn't open ${id}: ${e?.message || "unknown error"}`);
   }
+}
+
+// ── Home (HOME_DESIGN.md; home-assistant.js, home-ui.js) ─────────────────────────
+// The Home Assistant address and token live on this device only, per Liv account,
+// encrypted in the "liv-home" store (the Keychain key on the iPhone, as messaging's
+// store is). Nothing about the house goes into synced state or through Netlify.
+let homeStorePromise = null;
+function homeStore() {
+  homeStorePromise ||= (async () => {
+    const { createKeystore, idbBackend } = await import("./messaging/keystore.js");
+    const keys = nativeMessagingKeys();
+    const getRawWrapKey = keys ? async () => { const { key } = await keys.wrapKey(); return Uint8Array.from(atob(key), (c) => c.charCodeAt(0)); } : async () => null;
+    return createKeystore(await idbBackend({ dbName: "liv-home", getRawWrapKey }));
+  })().catch((e) => { homeStorePromise = null; throw e; });
+  return homeStorePromise;
+}
+function homeConfigKey() {
+  return `ha:${authSession?.user?.id || (localDevMode ? "local" : "signed-out")}`;
+}
+function homeDeps() {
+  return {
+    loadConfig: async () => { const v = await (await homeStore()).get(homeConfigKey()); return v?.url && v?.token ? v : null; },
+    saveConfig: async ({ url, token }) => (await homeStore()).set(homeConfigKey(), { url, token, savedAt: new Date().toISOString() }),
+    clearConfig: async () => (await homeStore()).remove(homeConfigKey()),
+    showToast: showMailToast,
+  };
 }
 
 // ── Clock (design §6) ──────────────────────────────────────────────────────────
@@ -47301,7 +47329,13 @@ async function sendChatMessage(text, { spoken = false } = {}) {
 
   // Quick commands (decision #35): exact simple ones run here, instantly and free —
   // offline and after the cap too. Anything else goes to Liv as usual.
-  const quick = chatAttachments.length ? null : parseQuickCommand(text);
+  let quick = chatAttachments.length ? null : parseQuickCommand(text);
+  // "Turn off dark mode" isn't a light: a home command runs here only when it names
+  // something in the house (HOME_DESIGN.md); otherwise Liv takes it.
+  if (quick?.tool === "home_control") {
+    const { homeCommandMatches } = await import("./home-ui.js");
+    if (!(await homeCommandMatches(quick.input, homeDeps()).catch(() => false))) quick = null;
+  }
   if (quick) {
     appendChatBubble("user", text);
     setChatLoading(true);
@@ -47953,6 +47987,7 @@ function describeAssistantRead(name, input) {
     case "list_jobs": return "Looked at your standing jobs";
     case "search": return `Searched Liv for "${input.query}"`;
     case "get_weather": return "Checked the weather";
+    case "home_status": return "Checked the house";
     case "query_transactions": return "Looked at transactions";
     case "search_mail": return `Searched mail: ${input.query}`;
     case "read_mail_thread": return "Read an email conversation";
@@ -48536,6 +48571,13 @@ async function executeChatTool(name, input) {
         } catch (e) { return `Couldn't set the alarm: ${e?.message || "error"}.`; }
         const h12 = hour % 12 || 12;
         return `Alarm set for ${h12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}.`;
+      }
+
+      // ── Home (HOME_DESIGN.md): unlocking, opening a garage/gate and disarming ask first ──
+      case "home_status":
+      case "home_control": {
+        const { runHomeTool } = await import("./home-ui.js");
+        return runHomeTool(name, input, { ...homeDeps(), confirm: async (q) => (await confirmAssistantAction(q))?.ok === true });
       }
 
       // ── Memory (step 4; assistant-memory.js) ──

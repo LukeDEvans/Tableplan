@@ -27695,6 +27695,101 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .workout-log-health { color: var(--muted); font-size: 0.78rem; }
 
 
+/* ══ Home (HOME_DESIGN.md) — the Home Assistant sheet in the tools panel ══════ */
+.home-sheet .utility-sheet-body { padding: 0 0 16px; position: relative; }
+.home-loading, .home-empty { color: var(--muted); text-align: center; padding: 36px 12px; }
+.home-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin: 12px 10px 0; padding: 9px 12px; border-radius: 12px;
+  background: var(--accent-soft); color: var(--ink); font-size: 0.92rem;
+}
+.home-status { margin: 10px 10px 0; padding: 8px 12px; border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 0.92rem; }
+.home-status[hidden] { display: none; }
+.home-link { border: 0; background: none; padding: 0; color: var(--accent-dark); font-weight: 750; text-decoration: underline; cursor: pointer; font: inherit; }
+.home-rooms {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none;
+  padding: 0 10px; background: var(--window-bg); border-bottom: 1.5px solid var(--line);
+}
+.home-rooms::-webkit-scrollbar { display: none; }
+.home-room-tab {
+  flex: 0 0 auto; padding: 12px 12px 10px; border: 0; background: none; color: var(--muted);
+  font: inherit; font-weight: 750; border-bottom: 3px solid transparent; cursor: pointer;
+}
+.home-room-tab.is-active { color: var(--ink); border-bottom-color: var(--accent); }
+.home-rooms-body { padding: 4px 10px 0; }
+.home-room { padding-top: 12px; }
+.home-room-name { font-size: 0.95rem; margin: 2px 2px 8px; color: var(--ink); }
+.home-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.home-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
+  border: 1.5px solid var(--line); color: var(--ink); font-size: 0.85rem; max-width: 100%;
+}
+.home-chip span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-chip b { font-weight: 750; }
+.home-chip svg { flex: 0 0 auto; color: var(--muted); }
+.home-chip.is-on { border-color: var(--accent); }
+.home-chip.is-alert { border-color: var(--tomato); background: var(--tomato-soft); }
+.home-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.home-tile {
+  position: relative; display: grid; align-content: start; justify-items: start; gap: 2px;
+  min-height: 96px; padding: 10px; border-radius: 16px; text-align: left;
+  border: 1.5px solid var(--line); background: var(--surface); color: var(--ink);
+  font: inherit; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  touch-action: manipulation; transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+}
+.home-tile-icon { color: var(--muted); margin-bottom: 6px; display: inline-flex; }
+.home-tile-name { font-weight: 750; font-size: 0.92rem; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; max-width: 100%; }
+.home-tile-detail { font-size: 0.82rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.home-tile.is-on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.home-tile.is-on .home-tile-icon, .home-tile.is-on .home-tile-detail { color: var(--on-accent); }
+.home-tile.is-lock.is-on, .home-tile.is-garage.is-on { background: var(--sun-pale); border-color: var(--sun); color: var(--ink); }
+.home-tile.is-lock.is-on .home-tile-icon, .home-tile.is-lock.is-on .home-tile-detail,
+.home-tile.is-garage.is-on .home-tile-icon, .home-tile.is-garage.is-on .home-tile-detail { color: var(--ink); }
+.home-tile.is-alert { background: var(--tomato-soft); border-color: var(--tomato); color: var(--ink); }
+.home-tile.is-busy { opacity: 0.6; }
+.home-tile.is-unavailable { opacity: 0.45; cursor: default; }
+.home-tile-more { position: absolute; top: 10px; right: 10px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.45; }
+.home-panel, .home-confirm {
+  position: fixed; inset: 0; z-index: 5; display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(0, 0, 0, 0.35); padding: 0 10px calc(10px + env(safe-area-inset-bottom));
+}
+.home-panel-card, .home-confirm-card {
+  width: min(420px, 100%); background: var(--window-bg); color: var(--ink);
+  border: 2px solid var(--window-border); border-radius: 18px; padding: 14px 16px 16px;
+}
+.home-panel-card header { display: flex; align-items: center; gap: 8px; }
+.home-panel-card header h3 { flex: 1; font-size: 1.05rem; margin: 0; }
+.home-panel-card header .home-tile-icon { margin: 0; }
+.home-panel-state, .home-panel-sub { color: var(--muted); margin: 2px 0 0; }
+.home-panel-value { font-size: 2.4rem; font-weight: 800; text-align: center; margin: 12px 0 4px; }
+.home-slider { width: 100%; accent-color: var(--accent); height: 32px; }
+.home-panel-row, .home-panel-modes { display: flex; gap: 8px; margin-top: 12px; }
+.home-panel-row button, .home-panel-modes button, .home-confirm-actions button {
+  flex: 1; min-height: 44px; border-radius: 12px; border: 1.5px solid var(--line);
+  background: var(--surface); color: var(--ink); font: inherit; font-weight: 750; font-size: 1.05rem; cursor: pointer;
+}
+.home-panel-modes button { font-size: 0.9rem; min-height: 38px; }
+.home-panel-modes button.is-active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.home-confirm { align-items: center; }
+.home-confirm-card p { font-weight: 750; font-size: 1.05rem; margin: 2px 0 14px; }
+.home-confirm-actions { display: flex; gap: 8px; }
+.home-confirm-yes { background: var(--accent) !important; border-color: var(--accent) !important; color: var(--on-accent) !important; }
+.home-setup { display: grid; gap: 12px; padding: 14px 10px; }
+.home-setup h3 { margin: 0; }
+.home-info { position: static; }
+.home-info p { margin: 0 0 6px; }
+.home-field { display: grid; gap: 4px; font-weight: 700; }
+.home-field input { width: 100%; min-width: 0; }
+.home-setup-error { color: var(--tomato); margin: 0; }
+.home-setup-error[hidden] { display: none; }
+.home-setup-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.home-btn, .home-btn-quiet { min-height: 42px; padding: 0 16px; border-radius: 12px; font: inherit; font-weight: 750; cursor: pointer; }
+.home-btn { border: 0; background: var(--accent); color: var(--on-accent); }
+.home-btn:disabled { opacity: 0.6; }
+.home-btn-quiet { border: 1.5px solid var(--line); background: transparent; color: var(--ink); }
+/* ══ end Home ══ */
+
 /* ══ Bottom-up layout (Luke, 2026-11-29; a permanent choice 2026-11-30) ══════
    Settings › Display › Layout › Bottom-up. On a phone, the page header
    (settings, page name, tools, and any row a page adds under it, like Meal

@@ -665,6 +665,8 @@ const TOOL_META = {
   create_job: { access: "log", risk: "destructive" }, list_jobs: { access: "read" },
   update_job: { access: "log" }, delete_job: { access: "log", risk: "destructive" },
   open_page: { access: "control" }, playback: { access: "control" }, set_timer: { access: "control" }, set_alarm: { access: "control" },
+  // Home (HOME_DESIGN.md): reading the house, and changing it (home-ui.js asks first for unlock / garage / disarm).
+  home_status: { access: "read" }, home_control: { access: "control" },
   // Removals — confirmation-first
   delete_task: { risk: "destructive" },
   delete_event: { risk: "destructive" },

@@ -47,7 +47,8 @@ describe("app-control tools", () => {
   it("are device tools Liv can call, offered once", () => {
     for (const t of DEVICE_TOOLS) {
       expect(classifyTool(t.name, {})).toBe("device");
-      expect(ASSISTANT_TOOLS.find((x) => x.name === t.name).access).toBe("control");
+      // home_status only reads the house (HOME_DESIGN.md); every other one acts.
+      expect(ASSISTANT_TOOLS.find((x) => x.name === t.name).access).toBe(t.name === "home_status" ? "read" : "control");
     }
     const names = agentToolSpecs({}).map((t) => t.name);
     expect(names.filter((n) => n === "set_timer")).toHaveLength(1);
