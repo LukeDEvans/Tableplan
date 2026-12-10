@@ -963,6 +963,13 @@ export async function mountDocumentPage(root, deps) {
       }
       return safe.loginsFor(pageUrl, scopes);
     },
+    async browserSyncKey(scope) {
+      if (!safe) {
+        safeLoading ||= import("./ui.js").then((m) => m.mountDocuments(safeBox(), { ...deps, everyday: library }));
+        safe = await safeLoading;
+      }
+      return safe.browserSyncKey(scope);
+    },
     // Opens the Safe directly (#documents/safe).
     openSafe: () => openSafe(),
     // Opens the Safe and keeps these files there once it's unlocked (Taxes: past returns).

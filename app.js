@@ -111,9 +111,10 @@ import { captureBefore, captureAfter, canUndo, buildUndo } from './assistant-und
 import { computeSuggestions, pruneDismissed } from './assistant-suggestions.js';
 import { buildIndex as buildSearchIndex, toSearchDocsForViews, search as searchIndexQuery } from './search-index.js';
 import { searchParts, searchResultsHtml } from './liv-search.js';
-import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet } from './utilities-ui.js';
+import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet, openUtilitySheet } from './utilities-ui.js';
 import { openInLivBrowser, cleanBrowserAction } from './browser.js';
 import { createBrowserReaders, WATCH_READERS } from './browser-readers.js';
+import { createBrowserSync, openLibrary } from './browser-sync.js';
 import { SCAN_DESTINATIONS, suggestDestination, recognizedText, scanDocumentName } from './scan-route.js';
 import { recognizeTaxForm, isFiledReturn, taxDocumentName, taxDocumentTags, taxFolderName } from './taxes/tax-forms.js';
 import { normalizeCards, walletApps } from './wallet-model.js';
@@ -19627,7 +19628,7 @@ function updateTopLeftNavigation() {
 // hold → talk to Liv. Items the device can't do are left off (decision 11).
 // (`utilitiesMenu` is declared near the top: bindEvents runs at module load.)
 function utilityCapabilities() {
-  return { browser: Boolean(nativeBrowser()), scanCamera: Boolean(nativeDocumentScanner()), camera: Boolean(nativeCamera()), shazam: Boolean(nativeSongRecognizer()) };
+  return { browser: Boolean(nativeBrowser()) || (!isNativeApp() && Boolean(authSession?.user?.id) && isPageEnabled("documents")), scanCamera: Boolean(nativeDocumentScanner()), camera: Boolean(nativeCamera()), shazam: Boolean(nativeSongRecognizer()) };
 }
 function bindUtilitiesMenuButton() {
   utilitiesMenu = bindUtilitiesMenu({
@@ -19651,7 +19652,7 @@ function bindUtilitiesMenuButton() {
       },
       // Scan opens the scanner straight away (Luke, 2026-11-20); with no document
       // camera (the laptop, the web) it opens the photo picker instead.
-      browse: () => openLivBrowserPage(""),
+      browse: () => (nativeBrowser() ? openLivBrowserPage("") : openBrowserListsSheet()),
       scan: () => (nativeDocumentScanner() ? openScanCamera() : elements.receiptScannerPhotoInput.click()),
       camera: () => openLiveCamera(),
       shazam: () => openUtilitySheetFor("shazam"),
@@ -19693,6 +19694,7 @@ function livBrowserAccount() {
   return authSession?.user?.id || (localDevMode ? "local" : "");
 }
 function openLivBrowserPage(url = "") {
+  browserSync()?.pull().catch(() => {}); // other devices' bookmarks and history (at most every 15 min)
   return openInLivBrowser(url, { browser: nativeBrowser(), account: livBrowserAccount(), theme: livBrowserTheme() });
 }
 function handleLivBrowserAction(data) {
@@ -19711,20 +19713,92 @@ function handleLivBrowserAction(data) {
 }
 // The Safe's logins for a page, from Personal and the household (the Document page's
 // Safe, opened for this alone).
-async function livBrowserLoginsFor(url) {
-  if (!authSession?.user?.id || !/^https?:\/\//i.test(url)) return [];
+async function documentsUiMounted() {
   if (!documentsUi) {
     if (!groupMembers.length) await loadGroupMembers();
     const root = document.getElementById("documentsRoot");
     documentsUiLoading ||= import("./documents/page.js").then((m) => m.mountDocumentPage(root, documentsDeps()));
     documentsUi = await documentsUiLoading;
   }
+  return documentsUi;
+}
+async function livBrowserLoginsFor(url) {
+  if (!authSession?.user?.id || !/^https?:\/\//i.test(url)) return [];
+  await documentsUiMounted();
   const scopes = [currentViewList().includes("personal") ? `u-${authSession.user.id}` : null, userGroup?.id || null];
   return documentsUi.loginsFor(url, scopes);
 }
 // Reading Luke's lists in through the browser (BROWSER_DESIGN §9.1–9.2; browser-readers.js):
 // streaming lists into the Watch list showing when Watch opens, Amazon orders into
 // Finance when Finance opens — each at most every few hours, only while Liv is open.
+// Encrypted sync of the browser's bookmarks, history and tabs (BROWSER_DESIGN §10;
+// browser-sync.js; table live_browser_sync — ciphertext only). The key comes from the
+// Personal Safe once per device. Laptop: the Browse tile lists what's synced.
+const browserSodium = async () => { const m = await import("./messaging/crypto/sodium.js"); await m.loadSodium(); return m.sodium(); };
+function browserDeviceId() {
+  let id = "";
+  try { id = localStorage.getItem("livBrowserDeviceId") || ""; } catch { /* private mode */ }
+  if (!/^[0-9a-f-]{36}$/.test(id)) {
+    id = crypto.randomUUID();
+    try { localStorage.setItem("livBrowserDeviceId", id); } catch { /* full */ }
+  }
+  return id;
+}
+const browserSyncRows = {
+  async list(since) {
+    const url = `${supabaseBaseUrl()}/rest/v1/live_browser_sync?select=device_id,kv,blob,updated_at&updated_at=gt.${encodeURIComponent(since)}&order=updated_at.asc&limit=20`;
+    const r = await fetch(url, { headers: supabaseHeaders() });
+    if (!r.ok) throw new Error(`sync list ${r.status}`);
+    return r.json();
+  },
+  async put(row) {
+    const r = await fetch(`${supabaseBaseUrl()}/rest/v1/live_browser_sync`, {
+      method: "POST",
+      headers: { ...supabaseHeaders(), Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({ ...row, updated_at: new Date().toISOString() }),
+    });
+    if (!r.ok) throw new Error(`sync put ${r.status}`);
+  },
+};
+const browserSyncKeyFromSafe = async () => (await documentsUiMounted()).browserSyncKey(`u-${authSession.user.id}`);
+let livBrowserSync = null;
+function browserSync() {
+  const browser = nativeBrowser();
+  if (!browser || !authSession?.user?.id) return null;
+  livBrowserSync ||= createBrowserSync({
+    browser, account: () => livBrowserAccount(), deviceId: browserDeviceId, sodium: browserSodium,
+    deriveKey: browserSyncKeyFromSafe, rows: browserSyncRows, storage: window.localStorage,
+  });
+  return livBrowserSync;
+}
+// Laptop / web: the Browse tile lists bookmarks, recent pages and phone tabs from every
+// device's synced row (decrypted here with a key from the Personal Safe, kept in memory).
+let browserListsKey = null;
+async function openBrowserListsSheet() {
+  const sheet = openUtilitySheet({ title: "Browse", className: "browser-lists-sheet" });
+  const body = sheet.body;
+  body.innerHTML = `<p class="msg-muted">Opening your Safe for the sync key…</p>`;
+  try {
+    const sodium = await browserSodium();
+    if (!browserListsKey) {
+      const d = await browserSyncKeyFromSafe();
+      browserListsKey = sodium.from_base64(d.key, sodium.base64_variants.ORIGINAL);
+    }
+    const rows = await browserSyncRows.list("1970-01-01T00:00:00Z");
+    const libs = [];
+    for (const r of rows) { try { libs.push(openLibrary(sodium, browserListsKey, r.blob, { userId: authSession.user.id, deviceId: r.device_id })); } catch { /* another key */ } }
+    if (!libs.length) { body.innerHTML = `<p class="msg-muted">Nothing synced yet. On your iPhone, open Browse and choose ⋯ › Sync bookmarks &amp; history.</p>`; return; }
+    const seen = new Set();
+    const uniq = (list) => list.filter((x) => x?.url && /^https?:\/\//i.test(x.url) && !seen.has(x.url) && seen.add(x.url));
+    const marks = uniq(libs.flatMap((l) => (l.bookmarks || []).filter((b) => !b.deleted)).sort((a, b) => b.updated - a.updated));
+    const tabs = uniq(libs.flatMap((l) => l.tabs || []));
+    const recent = uniq(libs.flatMap((l) => l.history || []).sort((a, b) => b.at - a.at)).slice(0, 40);
+    const list = (title, items) => items.length ? `<h3 class="browser-lists-head">${escapeHtml(title)}</h3><ul class="browser-lists">${items.map((x) => `<li><a href="${escapeHtml(x.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(x.title || x.url)}</a></li>`).join("")}</ul>` : "";
+    body.innerHTML = list("Open on your phone", tabs) + list("Bookmarks", marks) + list("Recently visited", recent);
+  } catch (e) {
+    body.innerHTML = `<p class="msg-error">${escapeHtml(e?.code === "CANCELLED" ? "The Safe stayed locked." : (e?.message || "Couldn't open your synced browser lists."))}</p>`;
+  }
+}
 let livBrowserReaders = null;
 function browserReaders() {
   const browser = nativeBrowser();
@@ -19796,6 +19870,16 @@ function bindLivBrowser() {
   try {
     browser.addListener("browserLink", (d) => { if (d?.url) openLivBrowserPage(String(d.url)); });
     browser.addListener("browserAction", handleLivBrowserAction);
+    browser.addListener("browserLibraryChanged", () => { browserSync()?.push().catch(() => {}); });
+    browser.addListener("browserSyncSetup", async () => {
+      try {
+        await browserSync()?.setUp();
+        showMailToast("Bookmarks and history now sync, encrypted");
+      } catch (e) {
+        const cancelled = e?.code === "CANCELLED" || /cancel/i.test(e?.message || "");
+        if (!cancelled) showMailToast(/LOCKED|doesn't hold/i.test(e?.message || "") ? "Open your Personal Safe once on this phone, then try again." : (e?.message || "Sync couldn't start."));
+      }
+    });
     // "Fill password from Safe" in the browser's ⋯ menu (BROWSER_DESIGN §7): the Safe
     // opens (Face ID), its logins for the page's site go back to the browser, which
     // fills them only if the same page is still showing.
