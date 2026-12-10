@@ -323,6 +323,9 @@ export async function mountDocuments(root, deps) {
       if (reason === "after-recovery") b.push({ warn: true, html: `This phone replaced a lost one. If you still have your old recovery code, use it first to bring back Personal Documents; then make a new code. <button type="button" class="link-btn" data-act="new-code">Make a new code</button>` });
       else if (reason) b.push({ warn: true, html: `A device was removed. Make a new recovery code; the old one no longer works. <button type="button" class="link-btn" data-act="new-code">Make a new code</button>` });
       else if (ui.kind === "personal" && !(await server.recoveryKey(userId).catch(() => ({})))) b.push({ warn: true, html: `Make your recovery code: it's the only way back into Personal Documents if this phone is lost. <button type="button" class="link-btn" data-act="new-code">Make it now</button>` });
+      // PQ_MIGRATION_DESIGN.md: a code printed before hybrid keys still works, but the
+      // keys sealed to it after a rotation use X25519 alone until a new one is printed.
+      else if (ui.kind === "personal" && (await vaults.needsPqCode().catch(() => false))) b.push({ warn: false, html: `Print a new recovery code to give it the newer, quantum-resistant protection. Your current code keeps working until you do. <button type="button" class="link-btn" data-act="new-code">Make a new code</button>` });
       const stale = await staleDevices(scope);
       if (my !== gen) return;
       ui.staleDevices = stale;

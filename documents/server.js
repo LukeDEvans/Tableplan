@@ -28,6 +28,7 @@ const inList = (ids) => `(${ids.map((x) => uuid(x, "id")).join(",")})`;
 const enc = encodeURIComponent;
 
 const GRANT_COLS = "vault_id,key_version,device_id,sealed,granter_user_id,granter_device_id,granter_sig";
+const PQ_GRANT_COLS = "id,vault_id,key_version,device_id,sealed,granter_user_id,granter_device_id,granter_sig";
 const FILE_KEY_COLS = "id,wrapped_key,key_version";
 const LOGIN_COLS = "id,key_version,enc,created_by,updated_at,deleted_at";
 
@@ -63,6 +64,23 @@ export function createDocumentsServer(transport) {
       device_id: uuid(row.device_id, "device"), user_id: uuid(row.user_id, "user"), box_pub: row.box_pub, box_sig: row.box_sig,
     }]),
 
+    // ---- device hybrid (post-quantum) keys (PQ_MIGRATION_DESIGN.md) -------------------------------
+    kems: (userIds) => userIds.length
+      ? transport.select("doc_device_kems", `user_id=in.${inList(userIds)}&select=device_id,user_id,kem_pub,kem_sig`)
+      : Promise.resolve([]),
+    removeKem: (deviceId) => transport.remove("doc_device_kems", `device_id=eq.${uuid(deviceId, "device")}`),
+    addKem: (row) => transport.insert("doc_device_kems", [{
+      device_id: uuid(row.device_id, "device"), user_id: uuid(row.user_id, "user"), kem_pub: row.kem_pub, kem_sig: row.kem_sig,
+    }]),
+    myPqGrants: (vaultId, v, deviceId) => transport.select("doc_vault_pq_grants",
+      `vault_id=eq.${uuid(vaultId, "vault")}&key_version=eq.${version(v)}&device_id=eq.${uuid(deviceId, "device")}&select=${PQ_GRANT_COLS}&limit=50`),
+    pqGrantsAt: (vaultId, v) => transport.select("doc_vault_pq_grants", `vault_id=eq.${uuid(vaultId, "vault")}&key_version=eq.${version(v)}&select=${PQ_GRANT_COLS}&limit=500`),
+    addPqGrants: (rows) => rows.length ? transport.insert("doc_vault_pq_grants", rows) : Promise.resolve(null),
+    // This device's classic (X25519-only) grants in a vault, removed once it holds a
+    // hybrid grant at its version, so new copies stop sitting on the server.
+    removeClassicGrants: (vaultId, deviceId) => transport.remove("doc_vault_grants",
+      `vault_id=eq.${uuid(vaultId, "vault")}&device_id=eq.${uuid(deviceId, "device")}`),
+
     // ---- grants -------------------------------------------------------------------------------
     // Every row for this device at this version: anyone with write access can add rows,
     // so the device tries each and uses the one that verifies.
@@ -92,6 +110,21 @@ export function createDocumentsServer(transport) {
       const keep = new Set(keepIds.map(Number));
       for (const r of rows) if (!keep.has(Number(r.id))) await transport.remove("doc_recovery_wraps", `id=eq.${Number(r.id)}`);
     },
+
+    // Hybrid recovery key and the vault keys sealed to it (PQ_MIGRATION_DESIGN.md).
+    recoveryKem: async (userId) => (await transport.select("doc_recovery_kems", `user_id=eq.${uuid(userId, "user")}&select=user_id,generation,kem_pub,sig`))[0] || null,
+    addRecoveryKem: (row) => transport.insert("doc_recovery_kems", [{ user_id: uuid(row.user_id, "user"), generation: version(row.generation), kem_pub: row.kem_pub, sig: row.sig }]),
+    replaceRecoveryKem: (userId, patch) => transport.update("doc_recovery_kems", `user_id=eq.${uuid(userId, "user")}`,
+      { generation: version(patch.generation), kem_pub: patch.kem_pub, sig: patch.sig }),
+    recoveryPqWraps: (userId) => transport.select("doc_recovery_pq_wraps", `user_id=eq.${uuid(userId, "user")}&select=id,vault_id,key_version,wrapped&limit=500`),
+    addRecoveryPqWrap: (row) => transport.insert("doc_recovery_pq_wraps", [{
+      user_id: uuid(row.user_id, "user"), vault_id: uuid(row.vault_id, "vault"), key_version: version(row.key_version), wrapped: row.wrapped,
+    }]),
+    // After a new code: the hybrid wraps for this vault were made to the old key.
+    removeRecoveryPqWraps: (userId, vaultId) => transport.remove("doc_recovery_pq_wraps", `user_id=eq.${uuid(userId, "user")}&vault_id=eq.${uuid(vaultId, "vault")}`),
+    // Classic sealed wraps for this vault (after a hybrid one covers the same version).
+    removeClassicSealedWraps: (userId, vaultId) => transport.remove("doc_recovery_wraps",
+      `user_id=eq.${uuid(userId, "user")}&vault_id=eq.${uuid(vaultId, "vault")}&kind=eq.sealed`),
 
     // Every device of this person, removed ones included (messaging's table).
     myDeviceIds: async (userId) => (await transport.select("msg_devices", `user_id=eq.${uuid(userId, "user")}&select=device_id`)).map((r) => r.device_id),

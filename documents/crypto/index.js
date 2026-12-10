@@ -14,13 +14,17 @@ export {
 
 export { encryptBlob, decryptBlob, readBlobHeader, PARTS, MAX_PLAINTEXT } from "./file.js";
 export { parseMeta, encryptMeta, decryptMeta, encryptText, decryptText, cleanName, MIME_TYPES, LIMITS as META_LIMITS } from "./meta.js";
-export { generateBoxKey, signBoxKey, verifyBoxKey, createGrant, openGrant, verifyGrantSignature } from "./grants.js";
+export {
+  generateBoxKey, signBoxKey, verifyBoxKey, createGrant, openGrant, verifyGrantSignature,
+  signKemKey, verifyKemKey, createPqGrant, openPqGrant, verifyPqGrantSignature,
+} from "./grants.js";
+export { generateKemKey, kemPubFromSeed, pqSeal, pqOpen, isKemPub, KEM_PUB_BYTES } from "./pq.js";
 export {
   generateRecoveryCode, parseRecoveryCode, formatRecoveryCode, deriveRecoveryKeys,
-  wrapAnchor, sealToRecovery, restoreVaultKey,
+  wrapAnchor, sealToRecovery, sealToRecoveryPq, restoreVaultKey,
 } from "./recovery.js";
 export { newRecoveryParams, encodeRecoveryParams, decodeRecoveryParams, DEFAULT_PARAMS as RECOVERY_DEFAULT_PARAMS } from "./recovery-params.js";
 export {
   deriveLoginsKey, encryptLogin, decryptLogin, parseLogin, cleanSite, encryptBackup, decryptBackup, LOGIN_LIMITS, LOGIN_KINDS,
 } from "./logins.js";
-export { signVaultSettled, verifyVaultSettled, signRecoveryPub, verifyRecoveryPub } from "./statements.js";
+export { signVaultSettled, verifyVaultSettled, signRecoveryPub, verifyRecoveryPub, signRecoveryKem, verifyRecoveryKem } from "./statements.js";
