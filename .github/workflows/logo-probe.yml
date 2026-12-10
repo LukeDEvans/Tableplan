@@ -6,24 +6,26 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Probe Star Tribune icons
+      - name: App Store artwork for Star Tribune
         run: |
           mkdir -p out
-          UA="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
-          for d in startribune.com nytimes.com economist.com; do
-            echo "=== $d"
-            curl -sL -A "$UA" -m 20 "https://www.$d/" -o "out/$d.html" || true
-            grep -oiE '<link[^>]*(icon|apple-touch)[^>]*>' "out/$d.html" | head -20
-            urls=$(grep -oiE '<link[^>]*(icon|apple-touch)[^>]*>' "out/$d.html" | grep -oiE 'href="[^"]+"' | sed -E 's/href="//;s/"$//')
-            urls="$urls https://www.$d/apple-touch-icon.png https://www.google.com/s2/favicons?domain=$d&sz=256"
-            i=0
-            for u in $urls; do
-              case "$u" in //*) u="https:$u";; /*) u="https://www.$d$u";; esac
-              i=$((i+1)); f="out/$d-$i"
-              code=$(curl -sL -A "$UA" -m 20 -o "$f" -w "%{http_code}" "$u" || echo ERR)
-              echo "[$i] $code $(file -b "$f" | cut -c1-80)  $u"
-            done
-          done
+          curl -s -m 20 "https://itunes.apple.com/search?term=star+tribune&entity=software&country=us&limit=5" -o out/search.json
+          python3 -c "
+          import json
+          d=json.load(open('out/search.json'))
+          for r in d.get('results',[]):
+              print(r.get('trackId'), '|', r.get('trackName'), '|', r.get('sellerName'), '|', r.get('artworkUrl512'))
+          "
+          url=$(python3 -c "
+          import json
+          d=json.load(open('out/search.json'))
+          r=[r for r in d['results'] if 'Star Tribune' in (r.get('sellerName') or '') or 'Star Tribune' in r.get('trackName','')][0]
+          print(r['artworkUrl512'])
+          ")
+          echo "artwork: $url"
+          curl -sL -m 20 "$url" -o out/strib-512.png
+          file out/strib-512.png
+          for s in 256 180; do curl -sL -m 20 "${url/512x512bb/${s}x${s}bb}" -o out/strib-$s.png; file out/strib-$s.png; done
       - uses: actions/upload-artifact@v4
         with:
           name: icons
