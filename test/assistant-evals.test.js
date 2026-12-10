@@ -3,7 +3,7 @@ import { EVAL_CASES, EVAL_SAFETY, EVAL_WORKFLOWS, EVAL_ITEMS, EVAL_TOTAL, EVAL_W
 import { agentToolSpecs, classifyTool } from "../assistant-tool-layer.js";
 
 const offered = (access = {}) => new Set(agentToolSpecs(access).map((t) => t.name));
-const ALL_ON = { finance: true, mail: true, health: true };
+const ALL_ON = { finance: true, mail: true, health: true, browser: true };
 
 describe("the eval set (step 11)", () => {
   it("has about 100 requests, safety checks and the four workflows, with unique ids", () => {

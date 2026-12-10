@@ -112,8 +112,9 @@ import { computeSuggestions, pruneDismissed } from './assistant-suggestions.js';
 import { buildIndex as buildSearchIndex, toSearchDocsForViews, search as searchIndexQuery } from './search-index.js';
 import { searchParts, searchResultsHtml } from './liv-search.js';
 import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet, openUtilitySheet } from './utilities-ui.js';
-import { openInLivBrowser, cleanBrowserAction, pageReadAllowed, askReplyText } from './browser.js';
-import { createBrowserReaders, WATCH_READERS } from './browser-readers.js';
+import { createBrowseRunner } from './browser-agent.js';
+import { openInLivBrowser, cleanBrowserAction, watchTitleFromPage, pageReadAllowed, askReplyText } from './browser.js';
+import { createBrowserReaders, WATCH_READERS, pickTmdbMatch } from './browser-readers.js';
 import { createBrowserSync, openLibrary } from './browser-sync.js';
 import { SCAN_DESTINATIONS, suggestDestination, recognizedText, scanDocumentName } from './scan-route.js';
 import { recognizeTaxForm, isFiledReturn, taxDocumentName, taxDocumentTags, taxFolderName } from './taxes/tax-forms.js';
@@ -19710,7 +19711,25 @@ function handleLivBrowserAction(data) {
     }
   } else if (act.action === "saveRecipe") {
     openImportDialog(act.url, true);
+  } else if (act.action === "saveToWatch") {
+    saveWatchFromBrowserPage(act).catch(() => showMailToast("Couldn't reach Watch's search just now."));
   }
+}
+// Save to Watch from a show or film's page (BROWSER_DESIGN §9): its name from the page
+// title, matched on TMDB; a TMDB page's own id is used when there is one. Unclear
+// matches aren't guessed — Liv says so.
+async function saveWatchFromBrowserPage({ url, title }) {
+  const want = watchTitleFromPage(title, url);
+  if (!want.title) { showMailToast("Couldn't tell which show this page is."); return; }
+  const r = await fetch(tmdbSearchUrl(want.title), { headers: { Authorization: `Bearer ${authSession?.access_token || ""}` } });
+  if (!r.ok) throw new Error("search failed");
+  const results = (await r.json()).results || [];
+  const match = (want.tmdbId && results.find((x) => Number(x?.tmdbId) === want.tmdbId)) || pickTmdbMatch(want.title, results);
+  if (!match) { showMailToast(`Couldn't be sure which "${want.title}" this is — add it from Watch's search.`); return; }
+  if (videoInWatchlist(match.tmdbId)) { showMailToast(`"${match.title}" is already in Watch.`); return; }
+  addWatchItemFromTmdb(match);
+  if (activeAppArea === "watch") renderWatchTab();
+  showMailToast(`Added "${match.title}" to Watch.`);
 }
 // The Safe's logins for a page, from Personal and the household (the Document page's
 // Safe, opened for this alone).
@@ -19864,6 +19883,20 @@ function bindBrowserReadersSettings(container) {
     const input = document.getElementById("discoverSearchInput");
     if (input) { input.value = title; runDiscoverSearch(title); }
   }));
+}
+// Liv acting in her own browser (step 6). Her screen shows each step with a Stop
+// button; anything that submits, buys, sends or deletes gets a native Approve there
+// (the chat's card is the fallback when her screen isn't up).
+let livBrowseRunnerInst = null;
+function livBrowseRunner() {
+  livBrowseRunnerInst ||= createBrowseRunner({
+    browser: nativeBrowser(),
+    account: () => livBrowserAccount(),
+    places: PLACES,
+    confirm: async (q) => (await confirmAssistantAction(q))?.ok === true,
+    theme: () => livBrowserTheme() || {},
+  });
+  return livBrowseRunnerInst;
 }
 function bindLivBrowser() {
   const browser = nativeBrowser();
@@ -22548,6 +22581,10 @@ function renderContextSettingsDialog(kind) {
           </div>
           <input type="checkbox" class="live-toggle" id="assistantHealthToggle" aria-label="Assistant can read Exercise health data" ${healthAccessOn ? "checked" : ""} />
         </div>
+        ${nativeBrowser() ? `<div class="ai-settings-row" style="border-top:1px solid var(--border-subtle,#e5e7eb);margin-top:12px;padding-top:12px">
+          <div>${infoRowText("assistantBrowserInfo", "Liv can use the browser", "Lets Liv open pages in her own browser on this iPhone to do things for you — look something up, fill in a form, add to a cart. You see every step and can stop her; she asks before anything that submits, buys, books, sends or deletes, never types passwords or card numbers, and never uses bank, card, bill or tax sites. Her browser has none of your sign-ins.")}</div>
+          <input type="checkbox" class="live-toggle" id="assistantBrowserToggle" aria-label="Liv can use the browser" ${state.aiSettings?.assistantBrowserAct !== false ? "checked" : ""} />
+        </div>` : ""}
         <p class="muted-label" style="margin:10px 0 0;font-size:0.78rem">Email access: ${mailAccessOn ? "on" : "off"} — change it in Mail → gear → Automation.</p>
       </div>
       ${isAppOwner() ? `<div class="ai-settings-section liv-improve-section">
@@ -22572,6 +22609,12 @@ function renderContextSettingsDialog(kind) {
       if (!state.aiSettings) state.aiSettings = {};
       state.aiSettings.assistantHealthRead = e.target.checked;
       persist();
+    });
+    document.getElementById("assistantBrowserToggle")?.addEventListener("change", (e) => {
+      if (!state.aiSettings) state.aiSettings = {};
+      state.aiSettings.assistantBrowserAct = e.target.checked;
+      persist();
+      if (!e.target.checked) nativeBrowser()?.agent?.({ op: "close", account: livBrowserAccount() }).catch(() => {});
     });
     return;
   }
@@ -47424,7 +47467,7 @@ async function fetchAssistantTurn(messages, signal, turn = "") {
   const token = authSession?.access_token || "";
   // Agent mode (AI_ASSISTANT_DESIGN.md step 2): the gateway runs Liv's tools on the
   // server through liv-mcp. On for the app owner first while it beds in.
-  const body = JSON.stringify({ messages: pruneOldImages(pruneContextBlocks(messages)), ...livSettings.requestPrefs(), ...(livTurnSpoken ? { spoken: true } : {}), ...(isAppOwner() ? { agent: true, ...(turn ? { turn } : {}) } : {}) });
+  const body = JSON.stringify({ messages: pruneOldImages(pruneContextBlocks(messages)), ...livSettings.requestPrefs(), ...(livTurnSpoken ? { spoken: true } : {}), ...(assistantAccessFlags().browser ? { device: { browser: true } } : {}), ...(isAppOwner() ? { agent: true, ...(turn ? { turn } : {}) } : {}) });
   try {
     const res = await fetch(`${supabaseBaseUrl()}/functions/v1/liv-assistant`, {
       method: "POST",
@@ -48002,6 +48045,8 @@ function assistantAccessFlags() {
     mail: state.mailAiSettings?.assistantMailRead === true,
     finance: state.aiSettings?.assistantFinanceRead === true,
     health: state.aiSettings?.assistantHealthRead === true,
+    // Liv's own browser (BROWSER_DESIGN §12, step 6): the iPhone app, switch on unless turned off.
+    browser: Boolean(nativeBrowser()) && state.aiSettings?.assistantBrowserAct !== false,
   };
 }
 
@@ -48016,6 +48061,10 @@ function describeAssistantRead(name, input) {
     case "search": return `Searched Liv for "${input.query}"`;
     case "get_weather": return "Checked the weather";
     case "home_status": return "Checked the house";
+    case "browse_open": return `Opened ${String(input.url || "").replace(/^https?:\/\//, "").slice(0, 60)} in Liv's browser`;
+    case "browse_read": case "browse_scroll": return "Read the page";
+    case "browse_back": return "Went back a page";
+    case "browse_done": return "Closed Liv's browser";
     case "query_transactions": return "Looked at transactions";
     case "search_mail": return `Searched mail: ${input.query}`;
     case "read_mail_thread": return "Read an email conversation";
@@ -48600,6 +48649,11 @@ async function executeChatTool(name, input) {
         const h12 = hour % 12 || 12;
         return `Alarm set for ${h12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}.`;
       }
+
+      // ── Liv's own browser (BROWSER_DESIGN §12, step 6; browser-agent.js) ──
+      case "browse_open": case "browse_read": case "browse_click": case "browse_type":
+      case "browse_choose": case "browse_scroll": case "browse_back": case "browse_done":
+        return livBrowseRunner().run(name, input);
 
       // ── Home (HOME_DESIGN.md): unlocking, opening a garage/gate and disarming ask first ──
       case "home_status":
@@ -53970,7 +54024,7 @@ function buildChatOverviewContext() {
   const food = foodRestrictionsContext(state.memberDiets, normalizeMealPlanConfig(state.mealPlanConfig).members);
   if (food) lines.push(food);
   const access = assistantAccessFlags();
-  lines.push(`ACCESS: email ${access.mail ? "on (search_mail / read_mail_thread)" : "off"}; finance ${access.finance ? "on (query_transactions)" : "off"}`);
+  lines.push(`ACCESS: email ${access.mail ? "on (search_mail / read_mail_thread)" : "off"}; finance ${access.finance ? "on (query_transactions)" : "off"}; Liv's browser ${access.browser ? "on (browse_open … browse_done)" : "off"}`);
   return lines.join("\n");
 }
 

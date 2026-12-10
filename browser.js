@@ -92,8 +92,48 @@ export function shouldOpenInBrowser({ href = "", download = false, linkOut = fal
 
 // What the browser's Liv button can send back (BROWSER_DESIGN §9). Each carries
 // { url, title } of the page as WebKit reports it — never the page's own script.
-// Phase 1: article and recipe. Save to Watch comes with the streaming readers (§9.1).
-export const BROWSER_ACTIONS = Object.freeze(["saveArticle", "saveRecipe"]);
+// Article, recipe, and Save to Watch on a show or film's own page.
+export const BROWSER_ACTIONS = Object.freeze(["saveArticle", "saveRecipe", "saveToWatch"]);
+
+// Save to Watch (§9): a show or film's own page. Same rules as
+// LivBrowserViewController.isWatchTitlePage (test/browser.test.js keeps them in step).
+export const WATCH_TITLE_PAGES = Object.freeze([
+  ["netflix.com", (p) => p.includes("/title/")],
+  ["imdb.com", (p) => p.startsWith("/title/tt")],
+  ["themoviedb.org", (p) => p.startsWith("/movie/") || p.startsWith("/tv/")],
+  ["hulu.com", (p) => p.startsWith("/series/") || p.startsWith("/movie/")],
+  ["max.com", (p) => p.includes("/shows/") || p.includes("/movies/")],
+  ["hbomax.com", (p) => p.includes("/shows/") || p.includes("/movies/")],
+  ["disneyplus.com", (p) => p.includes("/series/") || p.includes("/movies/") || p.includes("/browse/entity")],
+  ["tv.apple.com", (p) => p.includes("/show/") || p.includes("/movie/")],
+  ["primevideo.com", (p) => p.includes("/detail/")],
+  ["amazon.com", (p) => p.includes("/gp/video/detail/")],
+  ["peacocktv.com", (p) => p.includes("/watch/asset/") || p.includes("/stream-tv/") || p.includes("/stream-movies/")],
+  ["paramountplus.com", (p) => p.startsWith("/shows/") || p.startsWith("/movies/")],
+]);
+export function isWatchTitlePage(raw) {
+  let u;
+  try { u = new URL(String(raw || "")); } catch { return false; }
+  const host = u.hostname.toLowerCase();
+  const path = u.pathname.toLowerCase();
+  const hit = WATCH_TITLE_PAGES.find(([base]) => host === base || host.endsWith(`.${base}`));
+  return Boolean(hit && hit[1](path));
+}
+
+// The show or film's name from its page title: "Severance | Netflix" → "Severance",
+// "The Bear (TV Series 2022– ) - IMDb" → "The Bear", "Watch Andor | Disney+" → "Andor".
+// A TMDB page's own id comes back too, so the exact title can be picked.
+export function watchTitleFromPage(title, url = "") {
+  let t = String(title || "").replace(/\s+/g, " ").trim();
+  t = t.replace(/\s*[|\-–—]\s*(netflix|imdb|the movie database \(tmdb\)|tmdb|hulu|max|hbo max|disney\+|apple tv\+?|prime video|amazon\.com|peacock|paramount\+)\s*$/i, "");
+  t = t.replace(/^(watch|stream)\s+/i, "").replace(/\s+(online|on netflix|streaming)$/i, "");
+  t = t.replace(/\s*\((tv (mini )?series|tv movie|movie|film)?\s*\d{4}[^)]*\)\s*$/i, "").replace(/\s*\(\d{4}\)\s*$/, "");
+  t = t.replace(/\s*[|:]\s*(official site|watch now).*$/i, "").trim();
+  let tmdbId = null;
+  const m = /themoviedb\.org\/(movie|tv)\/(\d+)/i.exec(String(url || ""));
+  if (m) tmdbId = Number(m[2]);
+  return { title: t, tmdbId };
+}
 
 export function cleanBrowserAction(data) {
   const action = String(data?.action || "");

@@ -45,11 +45,21 @@ describe("parsing helpers", () => {
 
 describe("app-control tools", () => {
   it("are device tools Liv can call, offered once", () => {
+    const browseReads = ["browse_open", "browse_read", "browse_scroll", "browse_back", "browse_done"];
     for (const t of DEVICE_TOOLS) {
+      if (t.name.startsWith("browse_")) {
+        // Liv's own browser (step 6): only with the browser switch (iPhone + Settings).
+        expect(classifyTool(t.name, {})).toBe("unknown");
+        expect(classifyTool(t.name, {}, { browser: true })).toBe("device");
+        expect(ASSISTANT_TOOLS.find((x) => x.name === t.name).access).toBe(browseReads.includes(t.name) ? "read" : "control");
+        continue;
+      }
       expect(classifyTool(t.name, {})).toBe("device");
       // home_status only reads the house (HOME_DESIGN.md); every other one acts.
       expect(ASSISTANT_TOOLS.find((x) => x.name === t.name).access).toBe(t.name === "home_status" ? "read" : "control");
     }
+    expect(agentToolSpecs({}).some((t) => t.name.startsWith("browse_"))).toBe(false);
+    expect(agentToolSpecs({ browser: true }).filter((t) => t.name.startsWith("browse_"))).toHaveLength(8);
     const names = agentToolSpecs({}).map((t) => t.name);
     expect(names.filter((n) => n === "set_timer")).toHaveLength(1);
   });

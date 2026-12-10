@@ -14,6 +14,8 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
   `assistant-queries.js`, `assistant-undo.js`, `assistant-web.js`, …) stay in
   `SHARED_FILES` of test/architecture-agent-coverage.test.js; this agent owns the new ones.
 
+- **Liv's own browser (2026-12-10, BROWSER_DESIGN §12 step 6):** the `browse_*` device tools live in browser-agent.js (browser agent's file) and are added to `DEVICE_TOOLS`; gate `browser` in `assistantAccess` (app: iPhone with the browser and `aiSettings.assistantBrowserAct !== false`; gateway: the same setting AND `device.browser` in the request; never in jobs or the share sheet). Evals `web-07`, `safe-12`; EVAL_VERSION 4.
+
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
 - files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`, `assistant-attachments.js`, `assistant-away.js`, `assistant-jobs.js`, `assistant-jobs-ui.js`, `assistant-share.js`, `liv-share-key.js`, `assistant-fence.js`, `assistant-evals.js`, `assistant-meals.js`, `assistant-soundalike.js`, `assistant-share-detect.js`

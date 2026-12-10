@@ -14,10 +14,22 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `browser.js`, `browser-readers.js`, `browser-sync.js`
+- files: `browser.js`, `browser-readers.js`, `browser-sync.js`, `browser-agent.js`
 - state: none — browsing never goes in tableplan_states; bookmarks, history and tabs live on the phone (LivBrowserLibrary), synced encrypted through the live_browser_sync table (one ciphertext row per device; key derived from the Personal Safe, kept in the Keychain)
 
 ## Decisions (Luke — follow, don't reopen)
+- **2026-12-10: step 6, Liv acts on pages** (built with Save to Watch). She sees a page as a
+  text **outline** — headings, text and numbered buttons, links and fields — not
+  screenshots, to stay inside the $15 a month. Her own store `liv-<account>` (none of the
+  person's sign-ins), her own screen on top with each step and Stop (refuses everything for
+  two minutes), a native Approve before anything that submits / buys / books / sends /
+  deletes (and before pressing Enter in a form), never passwords, card numbers or codes,
+  never bank / card / bill / tax sites (and she closes if a link leads to one), no other
+  apps, no downloads. Off switch: Settings › Assistant › "Liv can use the browser" (on
+  unless turned off; the gateway also needs the request to say it's from an iPhone app with
+  the browser). Tools `browse_*` (browser-agent.js), device tools gated `browser`.
+- **2026-12-10: DuckDuckGo stays the search engine; Ask Liv is a panel over the page; the
+  laptop lists' Netlify deploy waits for Luke's OK.**
 - **2026-12-09: route — inside Liv, not the iPhone's default browser.** No
   `com.apple.developer.web-browser` entitlement, so Liv keeps Photos, Health and
   Universal Links. Every web link inside Liv opens here; links in other apps reach it
@@ -62,6 +74,7 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
   (test/browser.test.js checks the lists).
 
 ## Where things are
+- `browser-agent.js` — step 6: the `browse_*` tool specs, the rules (confirm words, private fields, banned sites), the outline the model reads (fenced), and the runner (plugin `agent` injected); `ios/App/App/LivBrowserAgent.swift` — her screen, store, outline/action scripts in the `LivAgent` content world. Save to Watch: browser.js `isWatchTitlePage` / `watchTitleFromPage` + the Liv menu item, app.js `saveWatchFromBrowserPage`.
 - `browser.js` — pure: account key, search engines, tracking parameters, address rules,
   which links route to the browser, Liv-button actions; `openInLivBrowser` (plugin injected).
 - `ios/App/App/LivBrowserViewController.swift` — the screen: tabs, start page (bookmarks,

@@ -74,7 +74,7 @@ async function signedInUser(auth: string): Promise<string | null> {
 // The Mail / Finance / Health opt-in flags from the household config row (three
 // JSON paths only, as chat.js did). Any failure → all off (fail closed).
 async function loadAccess(userId: string) {
-  const off = { mail: false, finance: false, health: false };
+  const off = { mail: false, finance: false, health: false, browser: false };
   try {
     const base = `${env("SUPABASE_URL")}/rest/v1`;
     const g = await fetch(`${base}/live_group_members?user_id=eq.${encodeURIComponent(userId)}&select=group_id&order=joined_at.asc,group_id.asc&limit=1`, { headers: svcHeaders() });
@@ -83,12 +83,14 @@ async function loadAccess(userId: string) {
     if (!groupId) return off;
     const c = await fetch(
       `${base}/tableplan_states?id=eq.${encodeURIComponent(groupId + ":config")}` +
-      `&select=mail:state->mailAiSettings->assistantMailRead,finance:state->aiSettings->assistantFinanceRead,health:state->aiSettings->assistantHealthRead`,
+      `&select=mail:state->mailAiSettings->assistantMailRead,finance:state->aiSettings->assistantFinanceRead,health:state->aiSettings->assistantHealthRead,browser:state->aiSettings->assistantBrowserAct`,
       { headers: svcHeaders() },
     );
     if (!c.ok) return off;
     const row = (await c.json())?.[0] || {};
-    return { mail: row.mail === true, finance: row.finance === true, health: row.health === true };
+    // browser (BROWSER_DESIGN §12 step 6): on unless switched off; the request must
+    // also say it comes from an iPhone app that has Liv's browser (see below).
+    return { mail: row.mail === true, finance: row.finance === true, health: row.health === true, browser: row.browser !== false };
   } catch { return off; }
 }
 
@@ -778,7 +780,10 @@ export async function handle(req: Request): Promise<Response> {
   const spoken = body.spoken === true; // Talk to Liv: names may be misheard (VOICE_NOTE)
   const override = typeof body.model === "string" ? body.model : "";
 
-  const [access, bstate, owner] = await Promise.all([loadAccess(userId), budgetState(userId), isOwner(userId)]);
+  const [loaded, bstate, owner] = await Promise.all([loadAccess(userId), budgetState(userId), isOwner(userId)]);
+  // Liv's own browser only from an iPhone app that has it (the app says so per request).
+  const device = body.device && typeof body.device === "object" ? body.device as Record<string, unknown> : {};
+  const access = { ...loaded, browser: loaded.browser === true && device.browser === true };
   const local = localModel({ url: env("LIV_LOCAL_MODEL_URL"), model: env("LIV_LOCAL_MODEL") });
   let level: string;
   let notice: string | null;

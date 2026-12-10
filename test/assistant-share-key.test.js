@@ -66,8 +66,8 @@ describe("share key checks on the server side", () => {
     expect(shareKeyUsable({ created_at: "2026-12-01T00:00:00Z", revoked_at: "2026-12-02T00:00:00Z" }, now)).toBe(false);
     expect(shareKeyUsable({ created_at: "2025-01-01T00:00:00Z" }, now)).toBe(false);
   });
-  it("is chat-only: Finance, Mail and Health stay off", () => {
-    expect(shareAccess({ finance: true, mail: true, health: true, other: 1 })).toEqual({ finance: false, mail: false, health: false, other: 1 });
+  it("is chat-only: Finance, Mail, Health and Liv's browser stay off", () => {
+    expect(shareAccess({ finance: true, mail: true, health: true, browser: true, other: 1 })).toEqual({ finance: false, mail: false, health: false, browser: false, other: 1 });
   });
   it("keeps the person's words for the thread, photos as a note", () => {
     expect(shareTurnPrompt([{ role: "user", content: [{ type: "text", text: "Save this recipe" }, { type: "image", source: {} }] }])).toBe("(From the share sheet) Save this recipe\n\n(A photo was shared.)");
