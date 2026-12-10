@@ -15,6 +15,23 @@ struct LivBookmark: Codable, Equatable {
     var title: String
     var updated: Double
     var deleted: Bool?
+    // The folder it's in (LivBookmarkFolder.id); nil = not in a folder.
+    var folder: String?
+}
+
+// Bookmark folders (Luke, 2026-12-10): no permanent shared folder, but a new folder can
+// be shared with the household when it's made. A shared folder's bookmarks travel
+// through the household's channel (browser-sync.js createSharedSync), sealed with a key
+// from the Household Safe; everyone in the household sees and edits them.
+struct LivBookmarkFolder: Codable, Equatable {
+    var id: String
+    var name: String
+    var updated: Double
+    var deleted: Bool?
+    // "household" = shared with the household; nil = this person's own.
+    var shared: String?
+    // Who made it (a household member's name, for shared folders from someone else).
+    var owner: String?
 }
 
 struct LivVisit: Codable, Equatable {
@@ -37,6 +54,8 @@ struct LivBrowserData: Codable {
     var currentTab: String?
     // History cleared at this time: older visits from other devices stay away (step 4).
     var historyClearedAt: Double?
+    // Optional so a library saved before folders still reads (a missing key isn't an error).
+    var folders: [LivBookmarkFolder]?
 }
 
 final class LivBrowserLibrary {
@@ -101,6 +120,13 @@ final class LivBrowserLibrary {
         liveBookmarks.first { $0.url == url }
     }
 
+    func addBookmark(url: String, title: String, folder folderId: String?) {
+        addBookmark(url: url, title: title)
+        if let id = folderId, let b = data.bookmarks.first(where: { $0.url == url && $0.deleted != true && $0.folder == nil }) {
+            moveBookmark(id: b.id, to: id)
+        }
+    }
+
     func addBookmark(url: String, title: String) {
         if let i = data.bookmarks.firstIndex(where: { $0.url == url }) {
             data.bookmarks[i].deleted = nil
@@ -119,6 +145,121 @@ final class LivBrowserLibrary {
         data.bookmarks[i].updated = LivBrowserLibrary.now()
         changed()
     }
+
+    // MARK: Folders
+
+    var liveFolders: [LivBookmarkFolder] { (data.folders ?? []).filter { $0.deleted != true }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending } }
+
+    func folder(_ id: String?) -> LivBookmarkFolder? {
+        guard let id = id else { return nil }
+        return (data.folders ?? []).first { $0.id == id && $0.deleted != true }
+    }
+
+    // Bookmarks in a folder (nil = those in no live folder).
+    func bookmarks(in folderId: String?) -> [LivBookmark] {
+        liveBookmarks.filter { b in folderId == nil ? folder(b.folder) == nil : b.folder == folderId }
+    }
+
+    @discardableResult
+    func addFolder(name: String, shared: Bool) -> String {
+        let id = UUID().uuidString
+        var list = data.folders ?? []
+        list.append(LivBookmarkFolder(id: id, name: String(name.prefix(60)), updated: LivBrowserLibrary.now(), deleted: nil, shared: shared ? "household" : nil, owner: nil))
+        data.folders = list
+        changed()
+        return id
+    }
+
+    func renameFolder(id: String, name: String) {
+        guard var list = data.folders, let i = list.firstIndex(where: { $0.id == id }) else { return }
+        list[i].name = String(name.prefix(60))
+        list[i].updated = LivBrowserLibrary.now()
+        data.folders = list
+        changed()
+    }
+
+    // Deleting a folder removes its bookmarks too (tombstones, so syncs don't bring them back).
+    func deleteFolder(id: String) {
+        guard var list = data.folders, let i = list.firstIndex(where: { $0.id == id }) else { return }
+        let t = LivBrowserLibrary.now()
+        list[i].deleted = true
+        list[i].updated = t
+        data.folders = list
+        for j in data.bookmarks.indices where data.bookmarks[j].folder == id && data.bookmarks[j].deleted != true {
+            data.bookmarks[j].deleted = true
+            data.bookmarks[j].updated = t
+        }
+        changed()
+    }
+
+    // Moving into or out of a shared folder makes a fresh copy, so the bookmark leaves
+    // (or joins) the household's list cleanly rather than changing under everyone.
+    func moveBookmark(id: String, to folderId: String?) {
+        guard let i = data.bookmarks.firstIndex(where: { $0.id == id }) else { return }
+        let t = LivBrowserLibrary.now()
+        let fromShared = folder(data.bookmarks[i].folder)?.shared != nil
+        let toShared = folder(folderId)?.shared != nil
+        if fromShared || toShared {
+            var copy = data.bookmarks[i]
+            data.bookmarks[i].deleted = true
+            data.bookmarks[i].updated = t
+            copy.id = UUID().uuidString
+            copy.folder = folderId
+            copy.updated = t
+            data.bookmarks.insert(copy, at: 0)
+        } else {
+            data.bookmarks[i].folder = folderId
+            data.bookmarks[i].updated = t
+        }
+        changed()
+    }
+
+    // MARK: Shared folders (the household's channel)
+
+    // Each shared folder with its bookmarks (tombstones included) — what Liv's JS seals and sends.
+    func exportSharedJSON() -> String {
+        let shared = (data.folders ?? []).filter { $0.shared != nil }
+        let out: [[String: Any]] = shared.compactMap { f in
+            guard let fd = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(f)) else { return nil }
+            let marks = data.bookmarks.filter { $0.folder == f.id }.compactMap { try? JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
+            return ["folder": fd, "bookmarks": marks]
+        }
+        guard let raw = try? JSONSerialization.data(withJSONObject: out) else { return "[]" }
+        return String(data: raw, encoding: .utf8) ?? "[]"
+    }
+
+    struct SharedFolderCopy: Codable { var folder: LivBookmarkFolder; var bookmarks: [LivBookmark] }
+
+    // A shared folder from the household (someone else's edit, or this person's from
+    // another phone): newest edit wins for the folder and for each bookmark.
+    func mergeShared(json: String, owner: String?) {
+        guard let raw = json.data(using: .utf8), let copy = try? JSONDecoder().decode(SharedFolderCopy.self, from: raw) else { return }
+        var incoming = copy.folder
+        incoming.shared = "household"
+        var list = data.folders ?? []
+        if let i = list.firstIndex(where: { $0.id == incoming.id }) {
+            if incoming.updated > list[i].updated {
+                incoming.owner = list[i].owner ?? owner
+                list[i] = incoming
+            }
+        } else {
+            incoming.owner = owner
+            list.append(incoming)
+        }
+        data.folders = list
+        for var b in copy.bookmarks {
+            b.folder = incoming.id
+            if let i = data.bookmarks.firstIndex(where: { $0.id == b.id }) {
+                if b.updated > data.bookmarks[i].updated { data.bookmarks[i] = b }
+            } else {
+                data.bookmarks.append(b)
+            }
+        }
+        saveNow()
+        onChangeQuiet?()
+    }
+    // Told after a merge from the household (redraws without sending it back out).
+    var onChangeQuiet: (() -> Void)?
 
     // MARK: History
 
@@ -177,10 +318,19 @@ final class LivBrowserLibrary {
         var byId: [String: LivBookmark] = [:]
         for b in data.bookmarks { byId[b.id] = b }
         for b in other.bookmarks { if let mine = byId[b.id], mine.updated >= b.updated { continue }; byId[b.id] = b }
-        // The same address bookmarked on two devices: keep one (the newer).
+        // The same address bookmarked on two devices (in the same folder): keep one (the newer).
         var byUrl: [String: LivBookmark] = [:]
-        for b in byId.values { if let have = byUrl[b.url], have.updated >= b.updated { continue }; byUrl[b.url] = b }
+        for b in byId.values {
+            let key = "\(b.folder ?? "")|\(b.url)"
+            if let have = byUrl[key], have.updated >= b.updated { continue }
+            byUrl[key] = b
+        }
         let mergedBookmarks = byUrl.values.sorted { $0.updated > $1.updated }
+        // Folders: newest edit wins (tombstones kept).
+        var folderById: [String: LivBookmarkFolder] = [:]
+        for f in data.folders ?? [] { folderById[f.id] = f }
+        for f in other.folders ?? [] { if let mine = folderById[f.id], mine.updated >= f.updated { continue }; folderById[f.id] = f }
+        data.folders = folderById.isEmpty ? data.folders : Array(folderById.values)
         let cleared = max(data.historyClearedAt ?? 0, other.historyClearedAt ?? 0)
         var seen = Set<String>()
         var hist: [LivVisit] = []
@@ -205,12 +355,15 @@ final class LivBrowserListController: UITableViewController, UISearchResultsUpda
     private let library: LivBrowserLibrary
     private let onOpen: (URL) -> Void
     private var mode: Mode
+    // Inside a folder (bookmarks only); nil = the top of the bookmarks list.
+    private let folderId: String?
     private var query = ""
     private let segment = UISegmentedControl(items: ["Bookmarks", "History"])
 
-    init(library: LivBrowserLibrary, mode: Mode, onOpen: @escaping (URL) -> Void) {
+    init(library: LivBrowserLibrary, mode: Mode, folderId: String? = nil, onOpen: @escaping (URL) -> Void) {
         self.library = library
-        self.mode = mode
+        self.mode = folderId == nil ? mode : .bookmarks
+        self.folderId = folderId
         self.onOpen = onOpen
         super.init(style: .insetGrouped)
     }
@@ -218,24 +371,40 @@ final class LivBrowserListController: UITableViewController, UISearchResultsUpda
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        segment.selectedSegmentIndex = mode.rawValue
-        segment.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
-        navigationItem.titleView = segment
+        if let f = library.folder(folderId) {
+            navigationItem.title = f.name
+        } else {
+            segment.selectedSegmentIndex = mode.rawValue
+            segment.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
+            navigationItem.titleView = segment
+            let search = UISearchController(searchResultsController: nil)
+            search.searchResultsUpdater = self
+            search.obscuresBackgroundDuringPresentation = false
+            navigationItem.searchController = search
+            navigationItem.hidesSearchBarWhenScrolling = false
+        }
         navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(done))
-        let search = UISearchController(searchResultsController: nil)
-        search.searchResultsUpdater = self
-        search.obscuresBackgroundDuringPresentation = false
-        navigationItem.searchController = search
-        navigationItem.hidesSearchBarWhenScrolling = false
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
         updateToolbar()
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        updateToolbar()
+        tableView.reloadData()
+    }
+
+    private var atTop: Bool { folderId == nil && mode == .bookmarks && query.isEmpty }
+
     private func updateToolbar() {
+        let flex = UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
         if mode == .history {
             let clear = UIBarButtonItem(title: "Clear history", style: .plain, target: self, action: #selector(clearHistory))
             clear.tintColor = .systemRed
-            toolbarItems = [UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil), clear]
+            toolbarItems = [flex, clear]
+            navigationController?.setToolbarHidden(false, animated: false)
+        } else if folderId == nil {
+            toolbarItems = [flex, UIBarButtonItem(title: "New folder", image: UIImage(systemName: "folder.badge.plus"), primaryAction: UIAction { [weak self] _ in self?.newFolder() })]
             navigationController?.setToolbarHidden(false, animated: false)
         } else {
             toolbarItems = []
@@ -261,6 +430,22 @@ final class LivBrowserListController: UITableViewController, UISearchResultsUpda
         present(a, animated: true)
     }
 
+    // New folder (Luke, 2026-12-10): when it's made, it can be shared with the household.
+    private func newFolder() {
+        let a = UIAlertController(title: "New folder", message: nil, preferredStyle: .alert)
+        a.addTextField { $0.placeholder = "Name"; $0.autocapitalizationType = .sentences }
+        let make: (Bool) -> Void = { [weak self, weak a] shared in
+            let name = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespaces)
+            guard let self = self, !name.isEmpty else { return }
+            self.library.addFolder(name: name, shared: shared)
+            self.tableView.reloadData()
+        }
+        a.addAction(UIAlertAction(title: "Create", style: .default) { _ in make(false) })
+        a.addAction(UIAlertAction(title: "Create, shared with household", style: .default) { _ in make(true) })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(a, animated: true)
+    }
+
     func updateSearchResults(for searchController: UISearchController) {
         query = (searchController.searchBar.text ?? "").trimmingCharacters(in: .whitespaces).lowercased()
         tableView.reloadData()
@@ -270,22 +455,59 @@ final class LivBrowserListController: UITableViewController, UISearchResultsUpda
         query.isEmpty || url.lowercased().contains(query) || title.lowercased().contains(query)
     }
 
-    private var bookmarks: [LivBookmark] { library.liveBookmarks.filter { matches($0.url, $0.title) } }
+    private var folders: [LivBookmarkFolder] { atTop ? library.liveFolders : [] }
+    private var bookmarks: [LivBookmark] {
+        if !query.isEmpty { return library.liveBookmarks.filter { matches($0.url, $0.title) } }
+        return library.bookmarks(in: folderId)
+    }
     private var visits: [LivVisit] { Array(library.data.history.filter { matches($0.url, $0.title) }.prefix(500)) }
 
+    // Sections: at the top of Bookmarks, folders then bookmarks; otherwise one list.
+    private func isFolderSection(_ section: Int) -> Bool { atTop && section == 0 }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { atTop ? 2 : 1 }
+
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        mode == .bookmarks ? bookmarks.count : visits.count
+        if mode == .history { return visits.count }
+        return isFolderSection(section) ? folders.count : bookmarks.count
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        guard atTop else { return nil }
+        return section == 0 ? (folders.isEmpty ? nil : "Folders") : (bookmarks.isEmpty ? nil : "Bookmarks")
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        if mode == .bookmarks && bookmarks.isEmpty { return query.isEmpty ? "No bookmarks yet. Add one from the ⋯ menu on a page." : "No matching bookmarks." }
-        if mode == .history && visits.isEmpty { return query.isEmpty ? "No history." : "No matching pages." }
+        if mode == .history { return visits.isEmpty ? (query.isEmpty ? "No history." : "No matching pages.") : nil }
+        if isFolderSection(section) { return nil }
+        if bookmarks.isEmpty {
+            if !query.isEmpty { return "No matching bookmarks." }
+            if let f = library.folder(folderId) {
+                return f.shared != nil ? "Nothing here yet. Bookmarks moved here are shared with your household." : "Nothing in this folder yet. Swipe a bookmark and tap Move."
+            }
+            return folders.isEmpty ? "No bookmarks yet. Add one from the ⋯ menu on a page." : nil
+        }
+        if let f = library.folder(folderId), f.shared != nil {
+            return f.owner.map { "Shared with your household · made by \($0)" } ?? "Shared with your household."
+        }
         return nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
         var c = cell.defaultContentConfiguration()
+        if mode == .bookmarks && isFolderSection(indexPath.section) {
+            let f = folders[indexPath.row]
+            c.text = f.name
+            let count = library.bookmarks(in: f.id).count
+            c.secondaryText = f.shared != nil ? "Shared with household · \(count)" : "\(count)"
+            c.secondaryTextProperties.color = .secondaryLabel
+            c.image = UIImage(systemName: f.shared != nil ? "folder.badge.person.crop" : "folder")
+            cell.contentConfiguration = c
+            cell.accessoryType = .disclosureIndicator
+            return cell
+        }
+        cell.accessoryType = .none
         let (title, url, at): (String, String, Double?) = mode == .bookmarks
             ? (bookmarks[indexPath.row].title, bookmarks[indexPath.row].url, nil)
             : (visits[indexPath.row].title, visits[indexPath.row].url, visits[indexPath.row].at)
@@ -304,12 +526,29 @@ final class LivBrowserListController: UITableViewController, UISearchResultsUpda
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        if mode == .bookmarks && isFolderSection(indexPath.section) {
+            let f = folders[indexPath.row]
+            navigationController?.pushViewController(LivBrowserListController(library: library, mode: .bookmarks, folderId: f.id, onOpen: onOpen), animated: true)
+            return
+        }
         let raw = mode == .bookmarks ? bookmarks[indexPath.row].url : visits[indexPath.row].url
         guard let url = URL(string: raw) else { return }
         dismiss(animated: true) { [onOpen] in onOpen(url) }
     }
 
     override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        if mode == .bookmarks && isFolderSection(indexPath.section) {
+            let f = folders[indexPath.row]
+            let delete = UIContextualAction(style: .destructive, title: "Delete") { [weak self] _, _, done in
+                self?.confirmDeleteFolder(f)
+                done(false)
+            }
+            let rename = UIContextualAction(style: .normal, title: "Rename") { [weak self] _, _, done in
+                self?.rename(f)
+                done(true)
+            }
+            return UISwipeActionsConfiguration(actions: [delete, rename])
+        }
         let remove = UIContextualAction(style: .destructive, title: "Remove") { [weak self] _, _, done in
             guard let self = self else { done(false); return }
             if self.mode == .bookmarks { self.library.removeBookmark(id: self.bookmarks[indexPath.row].id) }
@@ -317,7 +556,62 @@ final class LivBrowserListController: UITableViewController, UISearchResultsUpda
             self.tableView.reloadData()
             done(true)
         }
-        return UISwipeActionsConfiguration(actions: [remove])
+        guard mode == .bookmarks else { return UISwipeActionsConfiguration(actions: [remove]) }
+        let mark = bookmarks[indexPath.row]
+        let move = UIContextualAction(style: .normal, title: "Move") { [weak self] _, view, done in
+            self?.chooseFolder(for: mark, from: view)
+            done(true)
+        }
+        move.backgroundColor = .systemBlue
+        return UISwipeActionsConfiguration(actions: [remove, move])
+    }
+
+    private func chooseFolder(for mark: LivBookmark, from view: UIView) {
+        let a = UIAlertController(title: "Move to", message: nil, preferredStyle: .actionSheet)
+        if mark.folder != nil, library.folder(mark.folder) != nil {
+            a.addAction(UIAlertAction(title: "No folder", style: .default) { [weak self] _ in
+                self?.library.moveBookmark(id: mark.id, to: nil)
+                self?.tableView.reloadData()
+            })
+        }
+        for f in library.liveFolders where f.id != mark.folder {
+            a.addAction(UIAlertAction(title: f.shared != nil ? "\(f.name) (shared)" : f.name, style: .default) { [weak self] _ in
+                self?.library.moveBookmark(id: mark.id, to: f.id)
+                self?.tableView.reloadData()
+            })
+        }
+        if a.actions.isEmpty {
+            a.message = "Make a folder first (New folder, at the bottom of Bookmarks)."
+        }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.popoverPresentationController?.sourceView = view
+        present(a, animated: true)
+    }
+
+    private func rename(_ f: LivBookmarkFolder) {
+        let a = UIAlertController(title: "Rename folder", message: nil, preferredStyle: .alert)
+        a.addTextField { $0.text = f.name }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Rename", style: .default) { [weak self, weak a] _ in
+            let name = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { return }
+            self?.library.renameFolder(id: f.id, name: name)
+            self?.tableView.reloadData()
+        })
+        present(a, animated: true)
+    }
+
+    private func confirmDeleteFolder(_ f: LivBookmarkFolder) {
+        let message = f.shared != nil
+            ? "\"\(f.name)\" and its bookmarks are removed for everyone in your household."
+            : "\"\(f.name)\" and its bookmarks are removed."
+        let a = UIAlertController(title: "Delete folder?", message: message, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
+            self?.library.deleteFolder(id: f.id)
+            self?.tableView.reloadData()
+        })
+        present(a, animated: true)
     }
 }
 

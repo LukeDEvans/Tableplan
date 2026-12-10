@@ -36,8 +36,41 @@ public class ArticleReaderPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "login", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "extract", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "logout", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "cookieNames", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "cookieNames", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "useBrowserAccount", returnType: CAPPluginReturnPromise)
     ]
+
+    // News uses the browser's sign-ins (Luke, 2026-12-10; BROWSER_DESIGN open question 5):
+    // once the app names the signed-in Liv account, the reader, its sign-in sheet and the
+    // "is this paper signed in" check all use that account's browser store, so signing in
+    // to a paper once — in News or in Liv's browser — works in both. The first time, the
+    // papers' cookies already in the app's default store are copied across.
+    static var browserAccount: String?
+    static func store() -> WKWebsiteDataStore {
+        if let a = browserAccount, LivBrowserStore.isValidAccount(a) { return LivBrowserStore.dataStore(account: a) }
+        return .default()
+    }
+
+    @objc func useBrowserAccount(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        guard LivBrowserStore.isValidAccount(account) else { call.reject("Unknown account", "INVALID"); return }
+        DispatchQueue.main.async {
+            ArticleReaderPlugin.browserAccount = account
+            let flag = "articleReader.copiedToBrowser.\(account)"
+            guard !UserDefaults.standard.bool(forKey: flag) else { call.resolve(["copied": 0]); return }
+            let target = LivBrowserStore.dataStore(account: account).httpCookieStore
+            WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
+                let now = Date()
+                let keep = cookies.filter { !($0.expiresDate.map { $0 < now } ?? false) }
+                let group = DispatchGroup()
+                for c in keep { group.enter(); target.setCookie(c) { group.leave() } }
+                group.notify(queue: .main) {
+                    UserDefaults.standard.set(true, forKey: flag)
+                    call.resolve(["copied": keep.count])
+                }
+            }
+        }
+    }
 
     // Running extractions, kept alive until they finish.
     private var jobs: [UUID: ArticleExtractJob] = [:]
@@ -103,7 +136,7 @@ public class ArticleReaderPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         DispatchQueue.main.async {
-            let store = WKWebsiteDataStore.default()
+            let store = ArticleReaderPlugin.store()
             let types = WKWebsiteDataStore.allWebsiteDataTypes()
             store.fetchDataRecords(ofTypes: types) { records in
                 let matching = records.filter {
@@ -123,7 +156,7 @@ public class ArticleReaderPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         DispatchQueue.main.async {
-            WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
+            ArticleReaderPlugin.store().httpCookieStore.getAllCookies { cookies in
                 let now = Date()
                 var names = Set<String>()
                 for cookie in cookies {
@@ -169,7 +202,7 @@ final class ArticleExtractJob: NSObject, WKNavigationDelegate {
 
     func start(url: URL, in host: UIView, timeout: TimeInterval) {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default() // shares the login sheet's cookies
+        config.websiteDataStore = ArticleReaderPlugin.store() // shares the login sheet's cookies (the browser's, once set)
         config.mediaTypesRequiringUserActionForPlayback = .all
         config.allowsInlineMediaPlayback = false
         config.applicationNameForUserAgent = ArticleWebIdentity.applicationName
@@ -296,7 +329,7 @@ final class ArticleLoginViewController: UIViewController, WKNavigationDelegate, 
         ]
 
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
+        config.websiteDataStore = ArticleReaderPlugin.store()
         // A provider's popup may open a moment after the tap (after the page asks
         // its own server for the sign-in request), not directly inside it.
         config.preferences.javaScriptCanOpenWindowsAutomatically = true

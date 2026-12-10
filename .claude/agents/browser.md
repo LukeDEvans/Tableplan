@@ -18,6 +18,17 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
 - state: none — browsing never goes in tableplan_states; bookmarks, history and tabs live on the phone (LivBrowserLibrary), synced encrypted through the live_browser_sync table (one ciphertext row per device; key derived from the Personal Safe, kept in the Keychain)
 
 ## Decisions (Luke — follow, don't reopen)
+- **2026-12-10: bookmark folders.** No permanent shared folder; a new folder can be made
+  "shared with household" (New folder › Create, shared with household). Shared folders
+  travel through `live_browser_shared` (one sealed blob per folder per household; members
+  only; MFA policy), key from the Household Safe (`documents/ui.js browserSharedKey`,
+  label `LiveDocs/browser-shared/v1`), kept in the Keychain slot `hh-<account>`. Sharing
+  with one person outside the household waits for Messages' person-to-person keys.
+- **2026-12-10: News uses the browser's sign-ins.** ArticleReaderPlugin reads, signs in and
+  checks papers in the account's browser store (`useBrowserAccount`; the default store's
+  cookies copied across once); app.js calls it only through `newsArticleReader()`.
+- **2026-12-10: no Face ID to open the browser.** Network privacy (encrypted DNS, a VPN to
+  the home server, Tor) discussed, not decided.
 - **2026-12-10: step 6, Liv acts on pages** (built with Save to Watch). She sees a page as a
   text **outline** — headings, text and numbered buttons, links and fields — not
   screenshots, to stay inside the $15 a month. Her own store `liv-<account>` (none of the
