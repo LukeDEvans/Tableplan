@@ -109,6 +109,25 @@ that only fetches its file after a tap (BeyondWords and similar often do) won't 
 only its settings, and many give the file only through the vendor's API. Watch which sites Luke listens to
 and add a vendor lookup where it's worth it.
 
+## 8. Fix: Listen stalling between items (Luke, 2026-12-10)
+
+"The listen queue seems to be struggling to consistently play the next piece of audio after an article
+(maybe podcast too) finishes." Two causes, the first from §7:
+
+1. **Fetching an article's text waited for the page's audio search** (up to 16 s) on any site other than
+   the three papers. When Listen reached an article whose text wasn't loaded yet, the app had to fetch it
+   before playing; with the screen locked, iOS can suspend the app once nothing is playing, so that wait
+   could stall and the next item never started. Now `fetchArticleBodyLive` returns the server's text at
+   once and attaches the page's narration whenever it arrives; the page isn't loaded at all while the app
+   is in the background.
+2. **The phone's own queue stops in front of an article with no text yet** (`queueNativeUpcoming`), so the
+   hand-off to it — and to everything after it, podcasts included — depended on the app being awake. Now
+   such an article is fetched ahead of time while the current item plays (`prefetchQueuedArticle`, one at
+   a time, no retry of a failure in that session), and the upcoming list is rebuilt so it plays on natively.
+
+Checks: `test/media-listen-handoff.test.js` (7, real app.js functions). Against the code before the fix,
+the first test times out (the fetch waited on the page) and the rest fail. Not verified on the phone.
+
 ## 5. Checks
 
 - `test/media-article-native-reader.test.js` (+5): the picker (own host first, podcast hosts / http / junk

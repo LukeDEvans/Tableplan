@@ -43604,7 +43604,9 @@ function fetchArticleBodyLive(article) {
     // Any other site, in the iPhone app: load its page on the phone too, alongside
     // the server's fetch, to find the publisher's own narration (and its text, when
     // that's longer). ECONOMIST_AUDIO_DESIGN.md §7. Bounded: 15 s, never blocks the text.
-    const otherReader = !paper && /^https?:\/\//i.test(article.url || "") ? newsArticleReader() : null;
+    // Never while the app is in the background (a hidden page load there can stall,
+    // and nothing is waiting on it); never holds up the text (see below).
+    const otherReader = !paper && /^https?:\/\//i.test(article.url || "") && document.visibilityState !== "hidden" ? newsArticleReader() : null;
     const otherPage = otherReader
       ? Promise.race([
           otherReader.extract({ url: article.url, script: ARTICLE_DOM_EXTRACTOR_SOURCE, minChars: 0, timeoutMs: 15000 }).catch(() => null),
@@ -43627,7 +43629,15 @@ function fetchArticleBodyLive(article) {
     }
     let serverRes = null;
     try { serverRes = await callNetlifyFunction("fetch-article", { url: article.url, publication: article.publication }); } catch { serverRes = null; }
-    if (otherPage) {
+    if (otherPage && serverRes?.text) {
+      // The text is here: hand it back now and let the page's narration, if it has
+      // one, attach to the article when it arrives. Waiting held up Listen moving on
+      // to the next item (Luke, 2026-12-10).
+      otherPage.then((raw) => {
+        const audioUrl = parseNativeAudio(raw);
+        if (audioUrl && !article.narrationUrl) { article.narrationUrl = audioUrl; persist(); }
+      }).catch(() => {});
+    } else if (otherPage) { // no text from the server: the page's own text is needed
       const raw = await otherPage;
       const audioUrl = parseNativeAudio(raw);
       const page = parseNativeExtractResult(raw);
@@ -45300,6 +45310,7 @@ async function queueNativeUpcoming(session) {
       const a = next.article;
       const text = await nativeLookaheadText(a);
       if (!live()) return;
+      if (!text) { prefetchQueuedArticle(session, a); break; } // in the phone's queue once its text is here
       const narration = text ? articleNarrationItem(a, text) : null;
       if (narration) { // the paper's own reading
         prepared.set(a.id, narration.prepared);
@@ -45329,6 +45340,25 @@ async function queueNativeUpcoming(session) {
     if (!live()) return;
   }
   if (!items.length) { try { await tts.setUpcoming({ items: [] }); } catch { /* best-effort */ } }
+}
+
+// An upcoming article in Listen with no text yet: the phone's own queue stops in
+// front of it, so when the item before it ends, the app has to fetch it first —
+// and with the screen locked iOS can suspend the app before that finishes, so the
+// queue stalls (Luke, 2026-12-10). Fetch it now, while something is still playing,
+// then rebuild the upcoming list so it (and what follows) plays on natively. One
+// at a time per session; an article that fails isn't retried in that session.
+function prefetchQueuedArticle(session, article) {
+  if (!article?.id || session.prefetching) return;
+  session.prefetchFailed ||= new Set();
+  if (session.prefetchFailed.has(article.id)) return;
+  session.prefetching = article.id;
+  ensureArticleText(article.id).then((r) => {
+    if (!r?.ok) session.prefetchFailed.add(article.id);
+  }).catch(() => session.prefetchFailed.add(article.id)).finally(() => {
+    session.prefetching = null;
+    if (session.genId === listenGenId && !session.prefetchFailed.has(article.id)) queueNativeUpcoming(session);
+  });
 }
 
 // Finished natively → same bookkeeping as the web engine: an article is marked
