@@ -20,10 +20,11 @@
 //
 // Pure apart from the injected `db` and `newId`: no fetch, no clock reads.
 
+import { migrateMealPlans, migrateDayPlans, migrateTaskList, migrateDayIdList, migratePublishedWeeks, weekKeyForDateKey, dayIdForDateKey } from "../../../week-shape.js";
 import { normalizePlanEvents } from "../../../calendar/model.js";
 import { normalizeJob, nextRunAt, scheduleText, JOB_LIMITS, JOB_STATUS_WORDS } from "../../../assistant-jobs.js";
 import { scopeForView, rowIdForScope, VIEW_LABELS, VIEW_TOGGLE_SECTIONS, availableViews } from "../../../views.js";
-import { addTombstone } from "../../../state-sync.js";
+import { addTombstone, tombstoneIdsFor } from "../../../state-sync.js";
 import { stampGroceryAdd, stampGroceryRemove, groceryKey } from "../../../grocery-list-stamps.js";
 import { resetBoughtMarks } from "../../../grocery-bought.js";
 import { addDaysKey, weekdayLabel } from "../../../assistant-queries.js";
@@ -36,9 +37,10 @@ import * as Review from "../../../recipe-review-queue.js";
 const TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
 const MAX_TOMBSTONES_PER_KEY = 200; // app.js MAX_TOMBSTONES_PER_KEY
 
+// The planner week runs Saturday–Friday (week-shape.js; app.js prepDays), keyed by its Saturday.
 const PREP_DAYS = [
-  ["friday-start", 0], ["saturday", 1], ["sunday", 2], ["monday", 3],
-  ["tuesday", 4], ["wednesday", 5], ["thursday", 6], ["friday-finish", 7],
+  ["saturday", 0], ["sunday", 1], ["monday", 2], ["tuesday", 3],
+  ["wednesday", 4], ["thursday", 5], ["friday", 6],
 ];
 const MEAL_MEMBERS = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner" };
 // What people call each other → how the planner names them ("MJ" is Marijane).
@@ -51,20 +53,38 @@ const clean = (v, max = 300) => String(v ?? "").replace(/\s+/g, " ").trim().slic
 const norm = (v) => clean(v).toLowerCase();
 
 function weekdayOf(key) { const [y, m, d] = key.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); }
-// The meal-plan / task week starts on Friday (tools.js prepWeekKey).
-function prepWeekKey(dateKey) { const day = weekdayOf(dateKey); return addDaysKey(dateKey, day >= 5 ? 5 - day : -(day + 2)); }
+// The meal-plan / task week (tools.js prepWeekKey): the Saturday on or before.
+function prepWeekKey(dateKey) { return weekKeyForDateKey(dateKey); }
 function dayIdFor(dateKey) {
-  const week = prepWeekKey(dateKey);
-  const hit = PREP_DAYS.find(([, off]) => addDaysKey(week, off) === dateKey);
-  return { week, dayId: hit ? hit[0] : null };
+  return { week: weekKeyForDateKey(dateKey), dayId: dayIdForDateKey(dateKey) || null };
+}
+function mealDayFor(dateKey) {
+  return dayIdFor(dateKey);
 }
 
-// The meal plan's Friday is split across two weeks (app.js prepDays): the new week's
-// "friday-start" holds only dinner; Friday breakfast and lunch are the previous
-// week's "friday-finish".
-function mealDayFor(dateKey, meal) {
-  if (weekdayOf(dateKey) === 5 && norm(meal) !== "dinner") return { week: addDaysKey(dateKey, -7), dayId: "friday-finish" };
-  return dayIdFor(dateKey);
+// Rows saved before the Saturday–Friday week (2026-12-11): move their old Friday
+// weeks first, as the app does on load (app.js migrateLegacyWeeks), so a write here
+// lands in the same week the app shows. Only fills gaps; old weeks are dropped.
+export function migrateStateWeeks(state, owner = null) {
+  if (!state || typeof state !== "object") return state;
+  if (state.plans && typeof state.plans === "object") state.plans = migrateMealPlans(state.plans).plans;
+  if (state.publishedWeeks && typeof state.publishedWeeks === "object" && !Array.isArray(state.publishedWeeks)) state.publishedWeeks = migratePublishedWeeks(state.publishedWeeks);
+  if (state.doPlans && typeof state.doPlans === "object") state.doPlans = migrateDayPlans(state.doPlans, { tombstoned: tombstoneIdsFor(state.tombstones, "doPlanTasks", owner) }).plans;
+  if (state.playPlans && typeof state.playPlans === "object") state.playPlans = migrateDayPlans(state.playPlans, { tombstoned: tombstoneIdsFor(state.tombstones, "playPlanTasks", owner) }).plans;
+  for (const key of ["doBacklog", "playBacklog"]) if (Array.isArray(state[key])) state[key] = migrateTaskList(state[key]);
+  for (const key of ["recurringTasks", "autoGenerateRules", "playAutoRules"]) {
+    if (Array.isArray(state[key])) state[key] = state[key].map((r) => (r && Array.isArray(r.dayIds) ? { ...r, dayIds: migrateDayIdList(r.dayIds) } : r));
+  }
+  return state;
+}
+
+// A db whose writes move old weeks first.
+function weekSafeDb(db) {
+  if (!db || typeof db.update !== "function" || db.__weekSafe) return db;
+  return Object.assign(Object.create(db), {
+    __weekSafe: true,
+    update: (id, mutate) => db.update(id, (state) => mutate(migrateStateWeeks(state, String(id).slice(0, String(id).lastIndexOf(":")) || null))),
+  });
 }
 
 function viewsFor(ctx) { return availableViews({ isAdmin: ctx.role === "admin" }).filter((v) => v !== "business" || ctx.spaceId); }
@@ -189,9 +209,7 @@ async function addTask(db, ctx, args, { newId, now, today }) {
   const task = { id: newId("task"), title, done: false, createdAt: now.toISOString() };
   if (args.date && args.date !== "backlog") {
     if (!DATE_RE.test(args.date)) return { text: "date is YYYY-MM-DD, or \"backlog\"." };
-    const { week, dayId } = dayIdFor(args.date);
-    const day = dayId === "friday-finish" ? "friday-start" : dayId;
-    const wk = dayId === "friday-finish" ? addDaysKey(week, 7) : week;
+    const { week: wk, dayId: day } = dayIdFor(args.date);
     await db.update(ref.id, (state) => {
       if (!state.doPlans || typeof state.doPlans !== "object") state.doPlans = {};
       const w = state.doPlans[wk] && typeof state.doPlans[wk] === "object" ? state.doPlans[wk] : (state.doPlans[wk] = {});
@@ -340,7 +358,7 @@ async function setMeal(db, ctx, args, _env, clear = false) {
       value = `grocery-item::${encodeURIComponent(clean(args.text, 120))}::1`; label = clean(args.text, 120);
     } else return { text: "Give a recipe (name from the recipe box), text, or special: out / leftovers." };
   }
-  const { week, dayId } = mealDayFor(args.date, args.meal);
+  const { week, dayId } = mealDayFor(args.date);
   const ref = { id: `${ctx.groupId}:eat` };
   const ckey = `Combined ${meal}`;
   let before = {}; let beforeCombined; let whoText = ""; let err = "";
@@ -615,10 +633,10 @@ async function updateTask(db, ctx, args, { newId, today }) {
   if (args.date) {
     if (!DATE_RE.test(args.date)) return { text: "date is YYYY-MM-DD." };
     const { week, dayId } = dayIdFor(args.date);
-    target = dayId === "friday-finish" ? [addDaysKey(week, 7), "friday-start"] : [week, dayId];
+    target = [week, dayId];
   } else if (args.day_id) {
     if (args.day_id === "backlog") target = "backlog";
-    else if (PREP_DAY_IDS.includes(args.day_id)) target = [prepWeekKey(today), args.day_id];
+    else if (PREP_DAY_IDS.includes(migrateDayIdList([args.day_id])[0])) target = [prepWeekKey(today), migrateDayIdList([args.day_id])[0]];
     else return { text: `day_id is one of ${PREP_DAY_IDS.join(", ")} or backlog.` };
   }
   const ref = rowRef(ctx, view, "do");
@@ -1251,7 +1269,8 @@ async function deleteJob(db, ctx, args) {
   return row ? `Deleted the job "${row.title}".` : "No job with that id.";
 }
 
-export async function runWriteTool(name, db, ctx, args, env) {
+export async function runWriteTool(name, dbIn, ctx, args, env) {
+  const db = weekSafeDb(dbIn);
   if (name === "list_recent_changes") {
     const rows = await db.changes(Math.min(30, Math.max(1, Number(args.limit) || 10)));
     if (!rows?.length) return "No changes made through this connector yet.";

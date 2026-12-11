@@ -25,7 +25,7 @@ export const GUIDE = Object.freeze([
   { id: "calendar", keys: ["calendar", "event", "events", "month", "week", "agenda", "reminder", "google", "amion", "mj work"],
     text: "Calendar is in every view. Month view on the phone shows dots per day with the chosen day's events; swipe to change month. Tasks live inside the Calendar. Calendars can be combined from several outside links (e.g. MJ Work from AMiON) under their Sources list. Reminders come from Liv, only to the person who asked for one." },
   { id: "meal-plan", keys: ["meal plan", "meals", "dinner", "lunch", "breakfast", "recipe", "recipes", "cook"],
-    text: "Meal Plan is in Household. The week starts with Friday dinner (shopping is Friday afternoon). Events from calendars ticked “Show on Meal Plan” appear on the meals they cover. Recipes live in the recipe box; a recently deleted recipe stays 30 days." },
+    text: "Meal Plan is in Household. The week runs Saturday to Friday, with breakfast, lunch and dinner every day (shopping is Friday afternoon, for the week ahead). Events from calendars ticked “Show on Meal Plan” appear on the meals they cover. Recipes live in the recipe box; a recently deleted recipe stays 30 days." },
   { id: "shop", keys: ["shop", "shopping", "grocery", "groceries", "list", "checklist", "pantry", "inventory", "receipt", "shipt"],
     text: "Shop is in Household: Checklist · Shop · Inventory. The shopping list builds from the meal plan plus items you add. Receipts are scanned with Scan (it asks Household, Personal or Business). Liv adds to the shopping list only after you OK it." },
   { id: "finance", keys: ["finance", "money", "transactions", "budget", "accounts", "receipts", "bank", "simplefin", "taxes", "return", "refund"],

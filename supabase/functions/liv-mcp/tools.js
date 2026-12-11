@@ -19,6 +19,7 @@
 //     reads Liv's own events. Duet reads Google through its own Google connector.
 
 import { normalizePlanEvents } from "../../../calendar/model.js";
+import { weekKeyForDateKey, migrateMealPlans, migrateDayPlans, migratePublishedWeeks, isLegacyWeekKey } from "../../../week-shape.js";
 import { eventInstancesInRange } from "../../../calendar/projection.js";
 import { normalizeDateRange, formatCalendarRange, formatTaskList, addDaysKey, weekdayLabel } from "../../../assistant-queries.js";
 import { availableViews, scopeForView, rowIdForScope, VIEW_LABELS } from "../../../views.js";
@@ -60,30 +61,36 @@ export function localDateKey(now, timeZone = TIME_ZONE) {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-function weekdayOf(key) {
-  const [y, m, d] = key.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-}
 
-// The meal plan's week starts on Friday (app.js startOfPrepWindow).
+// The planner week runs Saturday–Friday (week-shape.js, 2026-12-11; app.js
+// startOfPrepWindow): keyed by its Saturday.
 export function prepWeekKey(dateKey) {
-  const day = weekdayOf(dateKey);
-  const diff = day >= 5 ? 5 - day : -(day + 2);
-  return addDaysKey(dateKey, diff);
+  return weekKeyForDateKey(dateKey);
 }
 
-// app.js prepDays / doPrepDays: the planner's days, as offsets from the Friday.
+// app.js prepDays / doPrepDays: the planner's days, as offsets from the Saturday.
 const PREP_DAYS = [
-  { id: "friday-start", name: "Friday", offset: 0 },
-  { id: "saturday", name: "Saturday", offset: 1 },
-  { id: "sunday", name: "Sunday", offset: 2 },
-  { id: "monday", name: "Monday", offset: 3 },
-  { id: "tuesday", name: "Tuesday", offset: 4 },
-  { id: "wednesday", name: "Wednesday", offset: 5 },
-  { id: "thursday", name: "Thursday", offset: 6 },
-  { id: "friday-finish", name: "Friday", offset: 7 },
+  { id: "saturday", name: "Saturday", offset: 0 },
+  { id: "sunday", name: "Sunday", offset: 1 },
+  { id: "monday", name: "Monday", offset: 2 },
+  { id: "tuesday", name: "Tuesday", offset: 3 },
+  { id: "wednesday", name: "Wednesday", offset: 4 },
+  { id: "thursday", name: "Thursday", offset: 5 },
+  { id: "friday", name: "Friday", offset: 6 },
 ];
-const DO_DAYS = PREP_DAYS.filter((d) => d.id !== "friday-finish");
+const DO_DAYS = PREP_DAYS;
+
+// A row read before any device has moved its old Friday weeks (app.js
+// migrateLegacyWeeks): the Saturday week `week` plus the two old weeks that held
+// its days (the Friday before it, and its own Friday's dinner) → the week as the
+// app will show it. Read-only; the row is moved by the app or the next write.
+const LEGACY_SOURCES = (week) => [addDaysKey(week, -1), addDaysKey(week, 6)].filter(isLegacyWeekKey);
+function weekWithLegacy(read, prefix, week, migrate) {
+  const plans = {};
+  if (read[`${prefix}.${week}`]) plans[week] = read[`${prefix}.${week}`];
+  for (const k of LEGACY_SOURCES(week)) if (read[`${prefix}.${k}`]) plans[k] = read[`${prefix}.${k}`];
+  return migrate(plans)[week] || null;
+}
 
 // ── Who the key acts for ─────────────────────────────────────────────────────
 // ctx = { userId, groupId, role, spaceId } — looked up once per request.
@@ -158,8 +165,11 @@ function recipeIdsIn(slots) {
 async function mealWeek(db, ctx, dateKey) {
   if (!viewsFor(ctx).includes("household")) return null;
   const week = prepWeekKey(dateKey);
-  const row = await db.row(`${ctx.groupId}:eat`, [`plans.${week}`, `publishedWeeks.${week}`]);
-  const record = row?.[`plans.${week}`] || row?.[`publishedWeeks.${week}`] || null;
+  const keys = [week, ...LEGACY_SOURCES(week)];
+  const row = (await db.row(`${ctx.groupId}:eat`, keys.flatMap((k) => [`plans.${k}`, `publishedWeeks.${k}`]))) || {};
+  const record = weekWithLegacy(row, "plans", week, (p) => migrateMealPlans(p).plans)
+    || weekWithLegacy(row, "publishedWeeks", week, (p) => migratePublishedWeeks(p))
+    || null;
   const slots = record?.slots || {};
   const recipes = await loadRecipes(db, recipeIdsIn(slots));
   return { week, slots, combined: record?.combinedMealSections || {}, mealNotes: record?.mealNotes || {}, notes: String(record?.notes || "").trim(), recipesById: new Map(recipes.map((r) => [String(r.id), r])) };
@@ -172,8 +182,8 @@ function dayIdsFor(weekKey, dateKey) {
 async function taskLists(db, ctx, view, dateKey) {
   const ref = rowFor(ctx, view, "do");
   const week = prepWeekKey(dateKey);
-  const row = await readRow(db, ref, [`doPlans.${week}`, "doBacklog"]);
-  const plan = row?.[`doPlans.${week}`] || {};
+  const row = (await readRow(db, ref, [`doPlans.${week}`, ...LEGACY_SOURCES(week).map((k) => `doPlans.${k}`), "doBacklog"])) || {};
+  const plan = weekWithLegacy(row, "doPlans", week, (p) => migrateDayPlans(p).plans) || {};
   const days = DO_DAYS.map((d) => ({ name: d.name, date: addDaysKey(week, d.offset), tasks: Array.isArray(plan[d.id]) ? plan[d.id] : [] }));
   const backlog = live(row?.doBacklog, row, "doBacklog").filter((t) => !t.done || !t.weekKey || t.weekKey === week);
   return { days, backlog };

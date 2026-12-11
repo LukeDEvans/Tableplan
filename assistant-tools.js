@@ -33,7 +33,7 @@ const BASE_TOOLS = [
         title: { type: "string", description: "Task title" },
         day_id: {
           type: "string",
-          description: "Day ID: friday-start, saturday, sunday, monday, tuesday, wednesday, thursday, or backlog",
+          description: "Day ID: saturday, sunday, monday, tuesday, wednesday, thursday, friday (the week runs Saturday–Friday), or backlog",
           default: "backlog"
         }
       },
@@ -82,7 +82,7 @@ const BASE_TOOLS = [
         recipe_name: { type: "string", description: "Recipe or meal name" },
         day_id: {
           type: "string",
-          description: "Day ID: friday-start, saturday, sunday, monday, tuesday, wednesday, or thursday"
+          description: "Day ID: saturday, sunday, monday, tuesday, wednesday, thursday, or friday (the week runs Saturday–Friday)"
         },
         meal_type: { type: "string", enum: ["breakfast", "lunch", "dinner"] }
       },
@@ -220,7 +220,7 @@ const BASE_TOOLS = [
       properties: {
         title: { type: "string", description: "Current task title to find (partial match)" },
         new_title: { type: "string", description: "New title (omit to keep current)" },
-        day_id: { type: "string", description: "Move to this day: friday-start, saturday, sunday, monday, tuesday, wednesday, thursday, or backlog (omit to keep current day)" },
+        day_id: { type: "string", description: "Move to this day: saturday, sunday, monday, tuesday, wednesday, thursday, friday, or backlog (omit to keep current day)" },
         done: { type: "boolean", description: "Set done status (omit to leave unchanged)" }
       },
       required: ["title"]

@@ -107,7 +107,10 @@ describe("text handling", () => {
 describe("sources", () => {
   const data = {
     recipes: [{ id: "r1", name: "Lentil soup", tags: ["soup"], ingredients: [{ item: "red lentils" }, { item: "lemon" }] }],
-    doPlans: { "2026-11-13": { tuesday: [{ id: "t1", title: "Call plumber" }], "friday-start": [{ id: "t0", title: "Groceries run", done: true }] } },
+    doPlans: {
+      "2026-11-13": { tuesday: [{ id: "t1", title: "Call plumber" }], "friday-start": [{ id: "t0", title: "Groceries run", done: true }] },
+      "2026-11-21": { saturday: [{ id: "t2", title: "Rake leaves" }], friday: [{ id: "t3", title: "Shop" }] },
+    },
     doBacklog: [{ id: "b1", title: "Fix gate" }],
     planEvents: [{ id: "e1", title: "Sophia swim", date: "2026-11-17", location: { name: "Gopher Swim School" } }],
     trips: [{ id: "tr1", name: "Duluth weekend", destination: "Duluth, MN", startDate: "2026-11-27" }],
@@ -122,8 +125,10 @@ describe("sources", () => {
     for (const t of ["recipe", "task", "event", "trip", "watch", "podcast", "shop", "contact"]) expect(types.has(t)).toBe(true);
     expect(SOURCE_TYPES).toContain("trip_idea");
   });
-  it("dates planner tasks by their day in the Friday-start week", () => {
+  it("dates planner tasks by their day — Saturday–Friday weeks, and old Friday-start ones", () => {
     const docs = toSearchDocs(data, { types: ["task"] });
+    expect(docs.find((d) => d.id === "t2").date).toBe("2026-11-21");
+    expect(docs.find((d) => d.id === "t3").date).toBe("2026-11-27");
     expect(docs.find((d) => d.id === "t1").date).toBe("2026-11-17");
     expect(docs.find((d) => d.id === "t0")).toMatchObject({ date: "2026-11-13", detail: "done" });
     expect(docs.find((d) => d.id === "b1")).toMatchObject({ date: null, detail: "backlog" });

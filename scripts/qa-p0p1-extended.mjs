@@ -237,7 +237,7 @@ try {
   {
     const P = await newDevContext(browser);
     const r = await P.page.evaluate(() => {
-      const cloud = { id: "cloud-1", dayIds: ["friday-start"], meal: "Luke Dinner", index: 0, action: "skip" };
+      const cloud = { id: "cloud-1", dayIds: ["friday"], meal: "Luke Dinner", index: 0, action: "skip" };
       const regen = { ...cloud, id: "regen-1" };            // same signature, NEW id (the reissue)
       const different = { ...cloud, id: "regen-2", action: "prep" }; // different action → different signature
       return {

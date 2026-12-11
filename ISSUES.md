@@ -14,6 +14,9 @@ security), **P1** (real bug / silent behavior change), **P2** (test gap / scope 
 
 ---
 
+- [ ] **[P2] During the switch to the Saturday–Friday week, an app still running the old code writes into weeks nobody shows** (meal-plan / calendar / health · week-shape.js, app.js migrateLegacyWeeks · 2026-12-11)
+      Old code (the web before its deploy, a phone without the new TestFlight build) keeps reading and writing the old Friday-keyed weeks. New code moves those weeks on every load and merge, but it only fills empty spots, so an old client's change to an already-planned meal, or its deletion, doesn't carry over; old clients also show stale weeks. Mitigation: merge, deploy the web, and update both phones together (the PR is held for that). Verdict: INFERRED from the merge rules (mergePlanWeeks: data beats empty; key union).
+
 - [ ] **[P2] Meal Plan's auto-fill engine and its rules window are now unreachable from the planner** (meal-plan · mealplan-ui.js autoGenerateMealPlan / autoGeneratePlannerDay / autoGenerateMealSection, Settings › Auto-fill rules · 2026-12-11)
       Luke removed every Auto-fill button (each meal's, the week's button + dialog, Auto-fill day/week in the day-tab menus) because Liv the assistant should fill the plan. The engine and Settings › Auto-fill rules are still there, but nothing runs them, and Liv's tools (`set_meal`, `get_meal_plan`) don't read the rules. → Ask Luke: give Liv a tool that runs the rules ("fill next week from my rules"), or retire the rules window and the engine (mothball them). Verdict: OBSERVED.
 

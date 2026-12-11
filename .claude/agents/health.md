@@ -22,6 +22,17 @@ changes to the Health / Nutrition / Exercise domain only.
   The disclaimer sits behind an (i). QA: `node scripts/qa-health-page.mjs`.
 
 ## Read first
+- **The week runs Saturday–Friday (Luke, 2026-12-11)** — Meal Plan, Tasks and Exercise alike:
+  seven days, every one with breakfast, lunch and dinner, keyed by the Saturday; day ids are
+  weekday names (`saturday` … `friday`). `week-shape.js` (pure, tested) holds the days, the
+  week start (`weekStartFor` behind app.js `startOfPrepWindow`) and the **move from the old
+  week** (Friday dinner → next Friday lunch, keyed by the first Friday, days `friday-start` …
+  `friday-finish`): app.js `migrateLegacyWeeks` runs it in `normalizeState` and at the end of
+  `mergeStates`, so a stale copy from a device that hasn't caught up only fills gaps; it
+  never overwrites, and old Friday-keyed weeks are dropped. liv-mcp reads old weeks too and
+  moves a row's old weeks before any write. Recurring tasks' and auto-fill rules' day lists
+  map `friday-start`/`friday-finish` → `friday`. QA: `node scripts/qa-week-saturday.mjs`.
+
 - Root **CLAUDE.md** and **ARCHITECTURE.md** (§4 boundaries, §5 data, §19 shared
   infra). Use existing conventions; don't invent new patterns.
 - Follow the DEVELOPMENT.md flow: investigate → plan → implement → verify. "Tests
