@@ -35,6 +35,9 @@ Stored or external names that still say Eat / Tableplan / Live. Code-only names 
 - [ ] **[P1] Liv's memory facts are sealed to an X25519 key only** (assistant · assistant-memory-crypto.js sealFact · 2026-12-09)
       Same exposure as the Safe's old grants, for Personal facts. Step 3 of PQ_MIGRATION_DESIGN.md: seal to an X-Wing key (reuse documents/crypto/pq.js). Verdict: KNOWN GAP.
 
+- [ ] **[P3] Build-time `tar` / `undici` advisories via node-gyp** (deps · opensheetmusicdisplay → gl → node-gyp 12 · 2026-12-11)
+      `npm audit --omit=dev` flags tar ≤8.0.1 (archive extraction escapes) and undici ≤6.29 (DoS, TLS option drop). Both are used only by node-gyp when `gl` builds at install time; neither ships in the app bundle or the functions. The fix needs node-gyp 13 / tar 8 (a major bump under `gl` 9.0.0-rc), so it isn't a plain update. The weekly security watch (SECURITY_INVENTORY.md) re-checks it; close it when `opensheetmusicdisplay` / `gl` move on, or add an `overrides` entry after testing a fresh install. Verdict: ACCEPTED RISK (low).
+
 ## P0
 - [ ] **[P3] Two copies of the SSRF IP/host rules** (assistant · assistant-web.js vs netlify/functions/_import-url.js · 2026-12-05) — liv-web (Deno, ESM) can't require the CommonJS Netlify helper, so assistant-web.js carries an ESM twin (it also blocks documentation ranges, NAT64, `::ffff:7f00:1` and decimal/hex hostnames, which the Netlify one doesn't). → When the Netlify import functions move or go ESM, have them import assistant-web.js's guard.
 - [ ] **[P3] assistant-connectors-ui test failed once in CI, passes locally** (tests · test/assistant-connectors-ui.test.js "makes a key…" · 2026-12-02) — `TypeError: Cannot read properties of undefined (reading 'init')` on PR #357's first run (a change that doesn't touch it); passed 3/3 locally and on the CI re-run. Looks like a lazy libsodium load racing the test under CI load. → Await the sodium ready promise in the test (or the panel) before minting.
