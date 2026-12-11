@@ -14565,6 +14565,11 @@ body[data-theme="dark"] .watch-provider-link:hover {
   cursor: pointer;
 }
 .reading-library-btn:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); }
+/* Books › Libby / Audible: the "From Libby / From Audible" bar (AUDIOBOOKS_DESIGN.md §7) */
+.book-connect { padding: 8px 10px 0; }
+.book-connect .info-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.book-connect-title { font-weight: 600; font-size: 0.9rem; color: var(--ink); }
+.book-connect .info-head .reading-library-btn { margin-left: auto; }
 /* Books › Audiobooks: files on the phone (AUDIOBOOKS_DESIGN.md §4) */
 .audiobook-progress { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); border-radius: 0 2px 2px 0; }
 .audiobook-add-card { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }

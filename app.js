@@ -114,6 +114,7 @@ import { searchParts, searchResultsHtml } from './liv-search.js';
 import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet, openUtilitySheet } from './utilities-ui.js';
 import { createBrowseRunner } from './browser-agent.js';
 import { bookHandoff, bookOpenLabel } from './book-links.js';
+import { parseBookLink, titleFromShare, normalizeBookSources, handoffFields, isLibbyTimelineUrl, parseLibbyTimeline, parseAudibleLibraryCsv, upsertBook, bookOnService } from './book-sources.js';
 import { normalizeAudiobook, audiobookEpisode, findAudiobookEpisode, nextAudiobookEpisodes, audiobookResume, audiobookFraction, audiobookEpisodeId, formatHours } from './audiobooks.js';
 import { openInLivBrowser, cleanBrowserAction, watchTitleFromPage, pageReadAllowed, askReplyText } from './browser.js';
 import { createBrowserReaders, WATCH_READERS, pickTmdbMatch } from './browser-readers.js';
@@ -2802,6 +2803,10 @@ function bindEvents() {
   bindUtilitiesMenuButton();
   bindLivBrowser();
   if (nativeAudiobooks()) loadAudiobookLibrary(); // so a book left in the mini-player can resume
+  if (nativeAudiobooks()) {
+    takeSharedBooks();
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) takeSharedBooks(); });
+  }
   [elements.receiptScannerCameraInput, elements.receiptScannerPhotoInput].forEach((input) => input.addEventListener("change", () => {
     const files = [...(input.files || [])];
     input.value = ""; // same photo can be picked again
@@ -7135,6 +7140,8 @@ function normalizeReadingItems(items) {
     rating: item?.rating != null ? Number(item.rating) : null,
     readNotes: item?.readNotes || null,
     categories: Array.isArray(item?.categories) ? item.categories.filter((id) => typeof id === "string") : [],
+    // Where the book lives in Libby / Audible (book-sources.js; AUDIOBOOKS_DESIGN.md §7).
+    ...(Array.isArray(item?.sources) && item.sources.length ? { sources: normalizeBookSources(item.sources) } : {}),
     createdAt: item?.createdAt || new Date().toISOString()
   })).filter((item) => item.title);
 }
@@ -44062,7 +44069,7 @@ function hclCatalogUrl(title, authors) {
 // "Open in Libby" / "Open in Audible" on a book (AUDIOBOOKS_DESIGN.md §2):
 // the service's app first, through the same hand-off as Watch (book-links.js).
 function bookOpenButton(service, item, cls = "reading-library-btn") {
-  const spec = bookHandoff(service, item, { libraryKey: getLibraryKey() });
+  const spec = bookHandoff(service, handoffFields(item), { libraryKey: getLibraryKey() });
   if (!spec) return "";
   const icon = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>`;
   const label = bookOpenLabel(service);
@@ -46243,6 +46250,144 @@ async function removeAudiobook(book) {
   if (activeBookTab === "files") renderBooksView();
 }
 
+// ── Libby / Audible: share a book in, or import the service's own export ─────
+// AUDIOBOOKS_DESIGN.md §7 (Luke, 2026-12-11). Liv never signs in to either
+// service or reads their pages; books come in only from what Luke shares to Liv
+// or the files the services export for him.
+function bookConnectBarHtml(service) {
+  const libby = service === "libby";
+  const text = libby
+    ? "Two ways to bring Libby books in. Share: in Libby, open a book, tap the share button and choose Liv, then Add to Books. Import: in Libby, tap Shelf › Timeline › Actions › Export Timeline › Data, copy the link, then tap Import here and paste it. The timeline lists loans you've returned, so they come in as finished."
+    : "Two ways to bring Audible books in. Share: in Audible, open a book, tap the share button and choose Liv, then Add to Books. Import: request your account data from Audible (it takes a few days), then tap Import here and choose the library file (CSV, or the ZIP it came in).";
+  return `<div class="book-connect" data-info-scope>
+      ${infoHeading({ tag: "span", cls: "book-connect-title", title: libby ? "From Libby" : "From Audible", id: `bookConnectInfo-${service}`, text,
+        after: `<button type="button" class="reading-library-btn" data-book-import="${service}">${libby ? "Import timeline" : "Import library file"}</button>` })}
+    </div>`;
+}
+
+function addBooksToReading(incoming) {
+  let items = readingItemsList();
+  let added = 0;
+  let updated = 0;
+  let last = null;
+  for (const b of incoming) {
+    const r = upsertBook(items, b, { createId });
+    if (!r.item) continue;
+    items = r.items;
+    last = r.item;
+    if (r.added) added++; else updated++;
+  }
+  state.readingItems = items;
+  if (added || updated) persist();
+  return { added, updated, last };
+}
+
+async function importBooksFrom(service) {
+  if (service === "libby") return importLibbyTimeline();
+  if (service === "audible") return importAudibleLibraryFile();
+}
+
+async function importLibbyTimeline() {
+  const raw = window.prompt("Paste the link from Libby › Timeline › Actions › Export Timeline › Data:");
+  if (raw == null) return;
+  const url = String(raw).trim();
+  if (!isLibbyTimelineUrl(url)) { showMailToast("That isn't a Libby timeline link (it ends in .json)"); return; }
+  let json;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    json = await res.json();
+  } catch (e) {
+    showMailToast(nativeAudiobooks() ? "Couldn't read that timeline link" : "Couldn't read it here — try importing on the iPhone");
+    return;
+  }
+  const rows = parseLibbyTimeline(json);
+  if (!rows.length) { showMailToast("No books in that timeline"); return; }
+  const { added, updated } = addBooksToReading(rows.map((r) => ({
+    title: r.title,
+    author: r.author,
+    cover: r.cover,
+    format: r.format,
+    // The timeline holds returned loans and holds, not what's out now.
+    status: /hold/i.test(r.lastActivity) ? "want" : "read",
+    readDate: r.lastAt ? r.lastAt.slice(0, 10) : null,
+    source: { service: "libby", id: r.libbyId, url: r.url, at: r.lastAt },
+  })));
+  showMailToast(`Libby: ${added} added${updated ? `, ${updated} updated` : ""}`);
+  renderBooksView();
+}
+
+function importAudibleLibraryFile() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".csv,.zip,text/csv,application/zip";
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    let best = [];
+    try {
+      if (/\.zip$/i.test(file.name) || file.type === "application/zip") {
+        const { unzipSync, strFromU8 } = await import("fflate");
+        const files = unzipSync(new Uint8Array(await file.arrayBuffer()), { filter: (f) => /\.csv$/i.test(f.name) && f.originalSize < 20e6 });
+        for (const [name, bytes] of Object.entries(files)) {
+          const rows = parseAudibleLibraryCsv(strFromU8(bytes));
+          // Prefer a file that looks like the library, then the one with most books.
+          const score = rows.length + (/audible|library/i.test(name) ? 1e6 : 0);
+          if (rows.length && score > (best.score || 0)) best = Object.assign(rows, { score });
+        }
+      } else {
+        best = parseAudibleLibraryCsv(await file.text());
+      }
+    } catch (e) {
+      showMailToast("Couldn't read that file");
+      return;
+    }
+    if (!best.length) { showMailToast("No books found — choose the library CSV from your Audible data"); return; }
+    const { added, updated } = addBooksToReading(best.map((r) => ({
+      title: r.title,
+      author: r.author,
+      format: "audiobook",
+      status: r.finished ? "read" : "want",
+      source: { service: "audible", id: r.asin, url: r.asin ? `https://www.audible.com/pd/${r.asin}` : "" },
+    })));
+    showMailToast(`Audible: ${added} added${updated ? `, ${updated} updated` : ""}`);
+    renderBooksView();
+  });
+  input.click();
+}
+
+// Books shared from Libby or Audible through the share sheet ("Add to Books").
+let takingSharedBooks = false;
+async function takeSharedBooks() {
+  const plugin = nativeAudiobooks();
+  if (!plugin || typeof plugin.takeSharedBooks !== "function" || takingSharedBooks) return;
+  takingSharedBooks = true;
+  try {
+    const { items } = await plugin.takeSharedBooks();
+    const books = (items || []).map((x) => {
+      const link = parseBookLink(x.link);
+      if (!link) return null;
+      let { title, author } = titleFromShare(x.text, x.title);
+      // Audible's links carry the title as a slug: /pd/Project-Hail-Mary-Audiobook/B08…
+      if (!title && link.service === "audible") {
+        const slug = new URL(link.url).pathname.split("/").filter(Boolean).find((p) => /[a-z]-[a-z]/i.test(p));
+        if (slug) title = slug.replace(/-(Audiobook|Podcast)$/i, "").replace(/-/g, " ");
+      }
+      if (!title) title = link.service === "libby" ? "Book from Libby" : "Book from Audible";
+      return { title, author, format: "audiobook", status: "reading",
+        source: { ...link, at: new Date(Number(x.at) * 1000 || Date.now()).toISOString() } };
+    }).filter(Boolean);
+    if (!books.length) return;
+    const { added, last } = addBooksToReading(books);
+    showMailToast(books.length === 1 ? `${added ? "Added" : "Updated"} ${last?.title || "the book"} in Books` : `${books.length} books from the share sheet are in Books`);
+    if (activeAppArea === "media") renderBooksView();
+  } catch (e) {
+    console.warn("shared books:", e?.message);
+  } finally {
+    takingSharedBooks = false;
+  }
+}
+
 function renderBookFormatPanel(gridEl, { format, categoryId, label }) {
   // Wishlist format = want-to-read across every format; a categoryId filters to
   // that custom wishlist; libby shows all; the rest filter by format.
@@ -46251,7 +46396,9 @@ function renderBookFormatPanel(gridEl, { format, categoryId, label }) {
     : format === "wishlist"
     ? (i) => i.status === "want"
     : format === "libby"
-    ? () => true
+    ? (i) => bookOnService(i, "libby")
+    : format === "audiobook"
+    ? (i) => bookOnService(i, "audible")
     : (i) => i.format === format;
 
   const allItems = readingItemsList().filter(filterFn);
@@ -46271,12 +46418,18 @@ function renderBookFormatPanel(gridEl, { format, categoryId, label }) {
       <div class="watch-item-list watch-grid listen-grid">${items.map(item => readingCardTemplate(item)).join("")}</div>
     </div>`;
 
+  const service = !categoryId && format === "libby" ? "libby" : !categoryId && format === "audiobook" ? "audible" : null;
   const emptyHint = categoryId
     ? `<p>No books in this wishlist yet.</p><p>Open this tab, then find a book with <strong>Search Listen</strong> at the top and add it.</p>`
+    : service === "libby"
+    ? `<p>No Libby books yet.</p><p>In Libby, share a book and pick <strong>Liv › Add to Books</strong>, or import your Libby timeline.</p>`
+    : service === "audible"
+    ? `<p>No Audible books yet.</p><p>In Audible, share a book and pick <strong>Liv › Add to Books</strong>, or import your Audible library file.</p>`
     : `<p>No ${escapeHtml(label || "books")} tracked yet.</p><p>Find a book with <strong>Search Listen</strong> at the top and add it.</p>`;
   gridEl.innerHTML = `
     <section class="day-column planner-day-panel do-backlog-panel watch-list-panel" aria-label="${escapeHtml(label || "Books")}">
       <div class="do-board">
+        ${service ? bookConnectBarHtml(service) : ""}
         <div class="watch-sections">
           ${reading.length === 0 && want.length === 0 && finished.length === 0
             ? `<div class="article-empty">${emptyHint}</div>`
@@ -46287,6 +46440,7 @@ function renderBookFormatPanel(gridEl, { format, categoryId, label }) {
     </section>`;
 
   bindReadingControls(gridEl);
+  gridEl.querySelector("[data-book-import]")?.addEventListener("click", (e) => importBooksFrom(e.currentTarget.dataset.bookImport));
   const detail = gridEl.querySelector("[data-reading-detail]");
   placeGridPanelPointer(gridEl, "books", detail,
     detail ? gridEl.querySelector(`[data-reading-item="${CSS.escape(detail.dataset.readingDetail)}"]`) : null,

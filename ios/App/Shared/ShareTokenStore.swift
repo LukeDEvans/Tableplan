@@ -21,6 +21,10 @@ enum ShareTokenStore {
     /// "Open in Liv" from the share sheet (BROWSER_DESIGN.md): "<unix seconds>\n<address>",
     /// read and removed by LivBrowserPlugin the next time Liv comes to the front.
     static let browserOpenAccount = "liv-browser-open"
+    /// "Add to Books" from the share sheet for a Libby or Audible link (AUDIOBOOKS_DESIGN.md §7):
+    /// lines of "<unix seconds>\t<link>\t<shared text or page title>", newest last, at most 20;
+    /// read and removed by LivAudiobooksPlugin.takeSharedBooks when Liv comes to the front.
+    static let bookAddAccount = "liv-book-add"
 
     private static func baseQuery(_ account: String) -> [String: Any] {
         [

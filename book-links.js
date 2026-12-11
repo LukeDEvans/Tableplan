@@ -24,6 +24,14 @@ const cleanKey = (k) => (/^[a-z0-9-]{2,40}$/i.test(String(k || "")) ? String(k).
 const query = (title, authors) => [String(title || "").trim(), ...(Array.isArray(authors) ? authors : []).slice(0, 1)]
   .filter(Boolean).join(" ");
 
+// An https link on an allowed host, else "".
+function httpsOn(raw, hostRe) {
+  try {
+    const u = new URL(String(raw || ""));
+    return u.protocol === "https:" && hostRe.test(u.hostname) ? u.href : "";
+  } catch { return ""; }
+}
+
 export function audibleTitleUrl(asin) {
   const a = String(asin || "").trim().toUpperCase();
   return ASIN.test(a) ? `https://www.audible.com/pd/${a}` : "";
@@ -36,7 +44,8 @@ export function audibleSearchUrl(title, authors) {
 
 export function libbyTitleUrl(libraryKey, titleId) {
   const id = String(titleId || "").trim();
-  return LIBBY_ID.test(id) ? `https://libbyapp.com/library/${cleanKey(libraryKey)}/everything/page-1/${id}` : "";
+  // Libby's own share links have this form (share.libbyapp.com/title/<id>).
+  return LIBBY_ID.test(id) ? `https://share.libbyapp.com/title/${id}` : "";
 }
 
 // Libby's search takes the title only: the author in the query often finds nothing.
@@ -56,7 +65,8 @@ export function bookHandoff(service, book = {}, { libraryKey } = {}) {
   if (!t) return null;
   const title = String(book.title || "").trim();
   if (service === "audible") {
-    const exact = audibleTitleUrl(book.audibleAsin);
+    // An ASIN, else the exact link a share handed over (e.g. an adbl.co short link).
+    const exact = audibleTitleUrl(book.audibleAsin) || httpsOn(book.audibleUrl, /^(www\.)?(audible\.[a-z.]{2,8}|adbl\.co)$/i);
     const search = audibleSearchUrl(title, book.authors);
     const url = exact || search;
     return {
@@ -70,7 +80,7 @@ export function bookHandoff(service, book = {}, { libraryKey } = {}) {
     };
   }
   if (service === "libby") {
-    const exact = libbyTitleUrl(libraryKey, book.libbyId);
+    const exact = libbyTitleUrl(libraryKey, book.libbyId) || httpsOn(book.libbyUrl, /(^|\.)libbyapp\.com$/i);
     const url = exact || libbySearchUrl(libraryKey, title);
     return {
       // Libby's app claims libbyapp.com pages; when it isn't installed the
