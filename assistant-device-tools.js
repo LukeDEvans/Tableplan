@@ -14,7 +14,7 @@ export const PAGES = Object.freeze({
   home: "Home", calendar: "Calendar", tasks: "Tasks", meal_plan: "Meal Plan", recipes: "Recipes",
   shop: "Shop", finance: "Finance", news: "News", scores: "Scores", weather: "Weather",
   watch: "Watch", listen: "Listen", explore: "Explore", document: "Document", photos: "Photos",
-  mail: "Mail", contacts: "Contacts", exercise: "Exercise", leisure: "Leisure",
+  mail: "Mail", contacts: "Contacts", exercise: "Health", leisure: "Leisure",
 });
 
 const PAGE_WORDS = {
@@ -23,7 +23,7 @@ const PAGE_WORDS = {
   finance: ["finance", "money", "transactions", "budget", "receipts"], news: ["news", "articles", "the paper"], scores: ["scores", "sports"],
   weather: ["weather", "forecast"], watch: ["watch", "watchlist", "watch list", "movies", "tv"], listen: ["listen", "podcasts", "music", "radio", "audiobooks"],
   explore: ["explore", "trips", "travel"], document: ["document", "documents", "files", "safe"], photos: ["photos", "pictures"],
-  mail: ["mail", "email", "inbox"], contacts: ["contacts", "people"], exercise: ["exercise", "workouts"], leisure: ["leisure", "dutch", "hobbies"],
+  mail: ["mail", "email", "inbox"], contacts: ["contacts", "people"], exercise: ["health", "exercise", "workouts", "nutrition", "daily dozen", "food log"], leisure: ["leisure", "dutch", "hobbies"],
 };
 
 // Home (HOME_DESIGN.md): Home Assistant, reached from the phone. The actions are
