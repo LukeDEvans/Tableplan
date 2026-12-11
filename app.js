@@ -15,7 +15,7 @@ import * as LiveDailyDozen from './daily-dozen.js';
 import * as LiveFoodHealth from './food-health.js';
 import * as LiveFoodHealthChecklists from './food-health-checklists.js';
 import * as LiveMealPlanServings from './meal-plan-servings.js';
-import { isFridayBeforeLastMeal } from './meal-plan-time.js';
+import { WEEK_DAYS, weekStartFor, migrateDayIdList, migrateMealPlans, migrateDayPlans, migrateTaskList, migratePublishedWeeks } from './week-shape.js';
 import { categoriesFor, categoryById, resolveGenreId, filterSavedLibrary, filterTracks, textMatches, entityText, greetingFor } from './music-discover.js';
 import { pickBestMusicResult, mergeArtistSongs } from './music-search-best.js';
 import { rankListenSearch, nameScore, foldName, looksLikeFeedUrl } from './listen-search-rank.js';
@@ -308,17 +308,11 @@ const pageVisibilityDefaults = {
   contacts: true,
   explore: true
 };
-const prepDays = [
-  { id: "friday-start", name: "Friday", offset: 0, meals: [...dinnerMeals] },
-  { id: "saturday", name: "Saturday", offset: 1, meals: fullDayMeals },
-  { id: "sunday", name: "Sunday", offset: 2, meals: fullDayMeals },
-  { id: "monday", name: "Monday", offset: 3, meals: fullDayMeals },
-  { id: "tuesday", name: "Tuesday", offset: 4, meals: fullDayMeals },
-  { id: "wednesday", name: "Wednesday", offset: 5, meals: fullDayMeals },
-  { id: "thursday", name: "Thursday", offset: 6, meals: fullDayMeals },
-  { id: "friday-finish", name: "Friday", offset: 7, meals: [...breakfastMeals, ...lunchMeals] }
-];
-const doPrepDays = prepDays.filter((d) => d.id !== "friday-finish");
+// The planning week (Luke, 2026-12-11): Saturday–Friday, every day with breakfast,
+// lunch and dinner — for the Meal Plan, Tasks and Exercise alike (week-shape.js,
+// which also moves weeks saved in the old Friday-dinner-to-Friday-lunch shape).
+const prepDays = WEEK_DAYS.map((day) => ({ ...day, meals: fullDayMeals }));
+const doPrepDays = prepDays;
 
 const seedRecipes = [
   {
@@ -4563,6 +4557,8 @@ function setupDiagnostics() {
       if (data) { healthQa = { rows: data.rows || [], days: data.days || [] }; healthState = { at: 0, rows: [], days: [], loading: null, error: "" }; }
       return { qa: healthQa, workouts: normalizeWorkouts(state.workouts), playPlans: state.playPlans };
     },
+    // The planner weeks as stored (scripts/qa-week-saturday.mjs). Local dev only.
+    weeksForQa: () => (localDevMode ? JSON.parse(JSON.stringify({ plans: state.plans, doPlans: state.doPlans, recurringTasks: state.recurringTasks, currentWeek: weekKey() })) : null),
     seedWorkoutsForQa: (workouts, playPlans) => { if (!localDevMode) return null; state.workouts = normalizeWorkouts(workouts); if (playPlans) state.playPlans = playPlans; persist(); return true; },
     openExerciseForQa: () => { if (!localDevMode) return null; showPlayApp(); return true; },
     healthInboxForQa: () => { if (!localDevMode) return null; openHealthInbox(); return true; },
@@ -6257,7 +6253,33 @@ function defaultState() {
   };
 }
 
+// Weeks saved before the Saturday–Friday week (2026-12-11) → their dates in the new
+// weeks (week-shape.js). Runs on load and after every merge, so a copy synced from a
+// device that hasn't caught up only fills gaps; it never overwrites, and the old
+// Friday-keyed weeks are dropped. A no-op once nothing old is left.
+function migrateLegacyWeeks(src, dead = null) {
+  if (!src || typeof src !== "object") return src;
+  const out = { ...src };
+  try {
+    if (out.plans && typeof out.plans === "object") out.plans = migrateMealPlans(out.plans).plans;
+    if (out.publishedWeeks && typeof out.publishedWeeks === "object" && !Array.isArray(out.publishedWeeks)) {
+      out.publishedWeeks = migratePublishedWeeks(out.publishedWeeks);
+    }
+    if (out.doPlans && typeof out.doPlans === "object") out.doPlans = migrateDayPlans(out.doPlans, { tombstoned: dead?.doPlanTasks }).plans;
+    if (out.playPlans && typeof out.playPlans === "object") out.playPlans = migrateDayPlans(out.playPlans, { tombstoned: dead?.playPlanTasks }).plans;
+    for (const key of ["doBacklog", "playBacklog"]) if (Array.isArray(out[key])) out[key] = migrateTaskList(out[key]);
+    for (const key of ["recurringTasks", "autoGenerateRules", "playAutoRules"]) {
+      if (Array.isArray(out[key])) out[key] = out[key].map((r) => (r && Array.isArray(r.dayIds) ? { ...r, dayIds: migrateDayIdList(r.dayIds) } : r));
+    }
+  } catch (error) {
+    console.warn("[weeks] couldn't move old weeks", error);
+    return src;
+  }
+  return out;
+}
+
 function normalizeState(parsed) {
+  parsed = migrateLegacyWeeks(parsed, parsed?.tombstones ? effectiveTombstones(parsed.tombstones, tombstoneOwner) : null);
   const mealPlanConfig = normalizeMealPlanConfig(parsed?.mealPlanConfig);
   recomputeMealPlanLayout(mealPlanConfig);
   const normalized = {
@@ -7639,7 +7661,7 @@ function normalizePublishedWeeks(value) {
       return [weekKeyValue, {
         weekKey: weekKeyValue,
         startDate: entry.startDate || weekKeyValue,
-        endDate: entry.endDate || dateKeyFromDate(addDays(dateFromWeekKey(weekKeyValue), 7)),
+        endDate: entry.endDate || dateKeyFromDate(addDays(dateFromWeekKey(weekKeyValue), 6)),
         rangeLabel: entry.rangeLabel || formatWeekRange(dateFromWeekKey(weekKeyValue)),
         publishedAt: entry.publishedAt || "",
         slots: entry.slots || entry.publishedSlots || {},
@@ -7660,7 +7682,7 @@ function syncPublishedWeekArchiveFromPlans(targetState = state) {
     targetState.publishedWeeks[key] = {
       weekKey: key,
       startDate: key,
-      endDate: dateKeyFromDate(addDays(start, 7)),
+      endDate: dateKeyFromDate(addDays(start, 6)),
       rangeLabel: formatWeekRange(start),
       publishedAt: "",
       slots: cloneMealSlots(week.publishedSlots),
@@ -8191,6 +8213,7 @@ function mergeStates(newer, older, { ownerOf = tombstoneOwner } = {}) {
   // ── Meal plans: deep slot-level merge ────────────────────────────────────
   merged.plans = mergePlanWeeks(newer.plans, older.plans);
 
+
   // ── Meal plan config: union members, prefer customized labels ─────────────
   merged.mealPlanConfig = mergeMealPlanConfig(newer.mealPlanConfig, older.mealPlanConfig);
   // Per-member diets/allergies: union, each member by its own updatedAt.
@@ -8242,7 +8265,9 @@ function mergeStates(newer, older, { ownerOf = tombstoneOwner } = {}) {
   // where two devices alternating syncs would each overwrite the other regardless of real change order.
   merged.stateUpdatedAt = [newer.stateUpdatedAt, older.stateUpdatedAt]
     .filter(Boolean).sort().at(-1) || new Date().toISOString();
-  return merged;
+  // Either side may still hold weeks in the old Friday shape (a device that hasn't
+  // caught up): move them into the Saturday weeks (week-shape.js).
+  return migrateLegacyWeeks(merged, dead);
 }
 
 function mergePlanWeeks(newer, older) {
@@ -9437,7 +9462,6 @@ function recomputeMealPlanLayout(config) {
   const secondType = cfg.mealTypes[1];
   const allKeys = cfg.mealTypes.flatMap(t => keysByType[t.id]);
   const lastKeys = lastType ? keysByType[lastType.id] : [];
-  const allButLastKeys = cfg.mealTypes.slice(0, -1).flatMap(t => keysByType[t.id]);
 
   breakfastMeals.length = 0;
   (firstType ? keysByType[firstType.id] : []).forEach(k => breakfastMeals.push(k));
@@ -9469,15 +9493,6 @@ function recomputeMealPlanLayout(config) {
   autoRuleMealKeys.length = 0;
   [...meals, ...Object.keys(combinedMealSections)].forEach(k => autoRuleMealKeys.push(k));
 
-  prepDays.forEach(day => {
-    if (day.id === "friday-start") {
-      day.meals.length = 0;
-      lastKeys.forEach(k => day.meals.push(k));
-    } else if (day.id === "friday-finish") {
-      day.meals.length = 0;
-      allButLastKeys.forEach(k => day.meals.push(k));
-    }
-  });
 }
 
 function defaultCollapsedSections() {
@@ -9641,7 +9656,7 @@ function render() {
   // Finance shows the viewed month here (set by setWeekToolsMode("finance")) and
   // is navigated by the ‹ › arrows — don't clobber it with a week range.
   if (!weekTools.classList.contains("today-mode") && !weekTools.classList.contains("plan-mode") && !weekTools.classList.contains("shop-mode") && !weekTools.classList.contains("finance-mode")) {
-    const weekRangeLabel = formatWeekRange(currentWeek, activeAppArea === "do" ? 6 : 7);
+    const weekRangeLabel = formatWeekRange(currentWeek);
     elements.weekLabel.textContent = weekRangeLabel;
     elements.weekLabel.setAttribute("aria-label", `Choose week. Current week is ${weekRangeLabel}`);
   }
@@ -9685,16 +9700,9 @@ function showEatApp(event) {
   closeAppMenu();
 }
 
-// Point the shared week cursor + planner day at today. On a Friday before
-// dinner, today's breakfast/lunch live on the previous prep window's closing
-// Friday (the new window's opening Friday holds only dinner).
+// Point the shared week cursor + planner day at today.
 function focusMealPlanOnToday() {
   const now = new Date();
-  if (isFridayBeforeLastMeal(mealColumnConfigs.map((column) => column.label), now)) {
-    currentWeek = startOfPrepWindow(addDays(now, -1));
-    activePlannerDayId = "friday-finish";
-    return;
-  }
   currentWeek = startOfPrepWindow(now);
   activePlannerDayId = plannerDayIdForDate(now);
 }
@@ -9741,8 +9749,7 @@ function setWeekToolsMode(mode) {
     elements.weekLabel.textContent = selectedGroceryWeek()?.label || "";
   } else {
     elements.weekLabel.removeAttribute("aria-label");
-    const endOffset = activeAppArea === "do" ? 6 : 7;
-    elements.weekLabel.textContent = formatWeekRange(currentWeek, endOffset);
+    elements.weekLabel.textContent = formatWeekRange(currentWeek);
   }
 }
 
@@ -18941,7 +18948,7 @@ function weekTimelineOptions() {
   const current = {
     weekKey: currentKey,
     startDate: currentKey,
-    endDate: dateKeyFromDate(addDays(currentDate, 7)),
+    endDate: dateKeyFromDate(addDays(currentDate, 6)),
     rangeLabel: formatWeekRange(currentDate)
   };
   const future = Array.from({ length: 52 }, (_item, index) => {
@@ -18950,7 +18957,7 @@ function weekTimelineOptions() {
     return {
       weekKey: key,
       startDate: key,
-      endDate: dateKeyFromDate(addDays(date, 7)),
+      endDate: dateKeyFromDate(addDays(date, 6)),
       rangeLabel: formatWeekRange(date)
     };
   });
@@ -18969,7 +18976,7 @@ function futureWeekOptions() {
     return {
       weekKey: key,
       startDate: key,
-      endDate: dateKeyFromDate(addDays(date, 7)),
+      endDate: dateKeyFromDate(addDays(date, 6)),
       rangeLabel: formatWeekRange(date)
     };
   });
@@ -26492,13 +26499,9 @@ function dateFromWeekKey(key) {
   return date;
 }
 
+// The Saturday that starts the week holding `date` (week-shape.js).
 function startOfPrepWindow(date) {
-  const copy = new Date(date);
-  copy.setHours(0, 0, 0, 0);
-  const day = copy.getDay();
-  const friday = 5;
-  const diff = day >= friday ? friday - day : -(day + 2);
-  return addDays(copy, diff);
+  return weekStartFor(date);
 }
 
 function addDays(date, amount) {
@@ -26507,7 +26510,7 @@ function addDays(date, amount) {
   return copy;
 }
 
-function formatWeekRange(start, endOffset = 7) {
+function formatWeekRange(start, endOffset = 6) {
   const end = addDays(start, endOffset);
   const startLabel = start.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const endLabel = end.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -33016,7 +33019,7 @@ function doDayRefForDate(dateKey) {
   if (isNaN(date)) return null;
   const weekStart = startOfPrepWindow(date);
   const offset = Math.round((date - weekStart) / 86400000);
-  const day = prepDays.find((d) => d.offset === offset && d.id !== "friday-finish");
+  const day = prepDays.find((d) => d.offset === offset);
   if (!day) return null;
   return { key: dateKeyFromDate(weekStart), dayId: day.id };
 }
@@ -48646,7 +48649,7 @@ async function executeChatTool(name, input) {
       case "add_task": {
         const title = String(input.title || "").trim();
         if (!title) return "No task title provided.";
-        const dayId = String(input.day_id || "backlog");
+        const dayId = migrateDayIdList([String(input.day_id || "backlog")])[0]; // an old "friday-start" means Friday
         const validDay = doPrepDays.find((d) => d.id === dayId);
         if (validDay) {
           rawDoTasksForDay(dayId, weekKey()).push({
@@ -48722,7 +48725,7 @@ async function executeChatTool(name, input) {
         // Report what actually happened (applyVoiceActions returns its messages).
         const [message] = applyVoiceActions([{
           action: "setMeal",
-          dayId: input.day_id,
+          dayId: migrateDayIdList([String(input.day_id || "")])[0],
           mealType: input.meal_type,
           recipeName: input.recipe_name
         }], "") || [];
@@ -48918,7 +48921,7 @@ async function executeChatTool(name, input) {
         if (input.new_title !== undefined) { found.title = String(input.new_title).trim(); changes.push("renamed"); }
         if (input.done !== undefined) { found.done = Boolean(input.done); changes.push(found.done ? "marked done" : "marked not done"); }
         // Move to different day
-        const targetDay = input.day_id !== undefined ? String(input.day_id).trim() : null;
+        const targetDay = input.day_id !== undefined ? migrateDayIdList([String(input.day_id).trim()])[0] : null;
         if (targetDay && targetDay !== foundDay) {
           const validDay = doPrepDays.find((d) => d.id === targetDay);
           const isBacklog = targetDay === "backlog";
@@ -54494,7 +54497,6 @@ function buildChatEatContext() {
   if (plan?.slots) {
     lines.push("THIS WEEK'S MEAL PLAN:");
     for (const day of prepDays) {
-      if (day.id === "friday-finish") continue;
       const daySlots = plan.slots[day.id];
       if (!daySlots) continue;
       const meals = Object.entries(daySlots)

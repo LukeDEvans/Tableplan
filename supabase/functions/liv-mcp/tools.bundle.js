@@ -170,6 +170,215 @@ function normalizePlanEvents(events) {
   })).filter((e) => e.date && e.title) : [];
 }
 
+// week-shape.js
+var WEEK_DAYS = Object.freeze([
+  { id: "saturday", name: "Saturday", offset: 0 },
+  { id: "sunday", name: "Sunday", offset: 1 },
+  { id: "monday", name: "Monday", offset: 2 },
+  { id: "tuesday", name: "Tuesday", offset: 3 },
+  { id: "wednesday", name: "Wednesday", offset: 4 },
+  { id: "thursday", name: "Thursday", offset: 5 },
+  { id: "friday", name: "Friday", offset: 6 }
+].map(Object.freeze));
+var DAY_ID_BY_WEEKDAY = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+var LEGACY_OFFSETS = Object.freeze({
+  "friday-start": 0,
+  saturday: 1,
+  sunday: 2,
+  monday: 3,
+  tuesday: 4,
+  wednesday: 5,
+  thursday: 6,
+  "friday-finish": 7
+});
+var KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+function keyToUtc(key) {
+  const m = KEY_RE.exec(String(key || ""));
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN;
+}
+function utcToKey(ms) {
+  const d = new Date(ms);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+function addDaysKey(key, n) {
+  const ms = keyToUtc(key);
+  return Number.isNaN(ms) ? "" : utcToKey(ms + n * 864e5);
+}
+function weekdayOfKey(key) {
+  const ms = keyToUtc(key);
+  return Number.isNaN(ms) ? -1 : new Date(ms).getUTCDay();
+}
+function weekKeyForDateKey(dateKey) {
+  const wd = weekdayOfKey(dateKey);
+  return wd < 0 ? "" : addDaysKey(dateKey, -((wd + 1) % 7));
+}
+function dayIdForDateKey(dateKey) {
+  const wd = weekdayOfKey(dateKey);
+  return wd < 0 ? "" : DAY_ID_BY_WEEKDAY[wd];
+}
+function isLegacyWeekKey(key) {
+  return weekdayOfKey(key) === 5;
+}
+function legacyDayToNew(legacyWeekKey, dayId) {
+  const off = LEGACY_OFFSETS[dayId];
+  if (off === void 0 || !isLegacyWeekKey(legacyWeekKey)) return null;
+  const dateKey = addDaysKey(legacyWeekKey, off);
+  return { weekKey: weekKeyForDateKey(dateKey), dayId: dayIdForDateKey(dateKey) };
+}
+function migrateDayIdList(ids) {
+  if (!Array.isArray(ids)) return ids;
+  return [...new Set(ids.map((id) => id === "friday-start" || id === "friday-finish" ? "friday" : id))];
+}
+var isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+var hasValue = (v) => v != null && v !== "" && v !== false && !(Array.isArray(v) && !v.length) && !(isObj(v) && !Object.keys(v).length);
+var MEAL_DAY_FIELDS = ["slots", "publishedSlots", "mealNotes", "combinedMealSections", "publishedCombinedMealSections"];
+function fillDayMap(target, field, dayId, source) {
+  if (!isObj(source)) return 0;
+  if (field === "publishedSlots" || field === "publishedCombinedMealSections") {
+    if (!isObj(target[field])) target[field] = {};
+  } else if (!isObj(target[field])) target[field] = {};
+  if (!isObj(target[field][dayId])) target[field][dayId] = {};
+  const day2 = target[field][dayId];
+  let moved = 0;
+  for (const [meal, value] of Object.entries(source)) {
+    if (!hasValue(value)) {
+      if (!(meal in day2)) day2[meal] = value;
+      continue;
+    }
+    if (hasValue(day2[meal])) continue;
+    day2[meal] = value;
+    moved += 1;
+  }
+  return moved;
+}
+function migrateMealPlans(plans) {
+  if (!isObj(plans)) return { plans, moved: 0 };
+  const legacyKeys = Object.keys(plans).filter(isLegacyWeekKey).sort();
+  if (!legacyKeys.length) return { plans, moved: 0 };
+  const out = {};
+  for (const [k, v] of Object.entries(plans)) if (!isLegacyWeekKey(k)) out[k] = structuredClone(v);
+  let moved = 0;
+  for (const oldKey of legacyKeys) {
+    const old = plans[oldKey];
+    if (!isObj(old)) continue;
+    const mainKey = addDaysKey(oldKey, 1);
+    const ensure = (key) => out[key] ||= {};
+    for (const field of MEAL_DAY_FIELDS) {
+      if (!isObj(old[field])) continue;
+      for (const [dayId, dayMap] of Object.entries(old[field])) {
+        const to = legacyDayToNew(oldKey, dayId);
+        if (!to) continue;
+        moved += fillDayMap(ensure(to.weekKey), field, to.dayId, dayMap);
+      }
+    }
+    const main = ensure(mainKey);
+    if (!main.notes && old.notes) main.notes = old.notes;
+    for (const list2 of ["manualGroceries", "skippedGroceryKeys"]) {
+      if (Array.isArray(old[list2]) && old[list2].length) main[list2] = [.../* @__PURE__ */ new Set([...Array.isArray(main[list2]) ? main[list2] : [], ...old[list2]])];
+    }
+    if (old.defaultMealEntriesApplied) main.defaultMealEntriesApplied = true;
+    if (main.mealPlanView === void 0 && old.mealPlanView) main.mealPlanView = old.mealPlanView;
+  }
+  return { plans: out, moved };
+}
+function migrateTaskForWeek(task) {
+  if (!isObj(task) || !task.weekKey || !isLegacyWeekKey(task.weekKey)) return task;
+  const next = { ...task };
+  if (task.sourceMealDay) {
+    const to = legacyDayToNew(task.weekKey, task.sourceMealDay);
+    if (to) {
+      next.weekKey = to.weekKey;
+      next.sourceMealDay = to.dayId;
+      return next;
+    }
+  }
+  next.weekKey = addDaysKey(task.weekKey, 1);
+  return next;
+}
+function migrateDayPlans(plans, { tombstoned = null } = {}) {
+  if (!isObj(plans)) return { plans, moved: 0 };
+  const legacyKeys = Object.keys(plans).filter(isLegacyWeekKey).sort();
+  if (!legacyKeys.length) return { plans, moved: 0 };
+  const dead = tombstoned ? new Set([...tombstoned].map(String)) : null;
+  const out = {};
+  for (const [k, v] of Object.entries(plans)) {
+    if (isLegacyWeekKey(k)) continue;
+    out[k] = structuredClone(v);
+  }
+  let moved = 0;
+  for (const oldKey of legacyKeys) {
+    const old = plans[oldKey];
+    if (!isObj(old)) continue;
+    for (const [dayId, tasks] of Object.entries(old)) {
+      if (!Array.isArray(tasks)) continue;
+      const to = legacyDayToNew(oldKey, dayId);
+      if (!to) continue;
+      const week = out[to.weekKey] ||= {};
+      const present = new Set(Object.values(week).filter(Array.isArray).flat().map((t) => String(t?.id)));
+      const list2 = Array.isArray(week[to.dayId]) ? week[to.dayId] : week[to.dayId] = [];
+      for (const task of tasks) {
+        if (!task || task.id == null) continue;
+        const id = String(task.id);
+        if (present.has(id) || dead && dead.has(id)) continue;
+        list2.push(migrateTaskForWeek(task));
+        present.add(id);
+        moved += 1;
+      }
+    }
+    if (isObj(old.__skippedRecurring)) {
+      for (const [dayId, ids] of Object.entries(old.__skippedRecurring)) {
+        const to = legacyDayToNew(oldKey, dayId);
+        if (!to || !Array.isArray(ids) || !ids.length) continue;
+        const week = out[to.weekKey] ||= {};
+        week.__skippedRecurring = isObj(week.__skippedRecurring) ? week.__skippedRecurring : {};
+        week.__skippedRecurring[to.dayId] = [.../* @__PURE__ */ new Set([...week.__skippedRecurring[to.dayId] || [], ...ids])];
+      }
+    }
+    if (old.__active) (out[addDaysKey(oldKey, 1)] ||= {}).__active = true;
+  }
+  for (const week of Object.values(out)) {
+    if (!isObj(week)) continue;
+    for (const [dayId, tasks] of Object.entries(week)) {
+      if (Array.isArray(tasks)) week[dayId] = tasks.map(migrateTaskForWeek);
+    }
+  }
+  return { plans: out, moved };
+}
+function migrateTaskList(tasks) {
+  return Array.isArray(tasks) ? tasks.map(migrateTaskForWeek) : tasks;
+}
+function migratePublishedWeeks(archive) {
+  if (!isObj(archive)) return archive;
+  const keys = Object.keys(archive);
+  if (!keys.some(isLegacyWeekKey)) return archive;
+  const out = {};
+  for (const k of keys) if (!isLegacyWeekKey(k)) out[k] = archive[k];
+  for (const k of keys.filter(isLegacyWeekKey).sort()) {
+    const snap = archive[k];
+    const newKey = addDaysKey(k, 1);
+    if (out[newKey] || !isObj(snap)) continue;
+    const remap = (dayMaps) => {
+      const res = {};
+      for (const [dayId, v] of Object.entries(isObj(dayMaps) ? dayMaps : {})) {
+        const to = legacyDayToNew(k, dayId);
+        if (!to || to.weekKey !== newKey) continue;
+        res[to.dayId] = { ...res[to.dayId] || {}, ...v };
+      }
+      return res;
+    };
+    out[newKey] = {
+      ...snap,
+      weekKey: newKey,
+      startDate: newKey,
+      endDate: addDaysKey(newKey, 6),
+      slots: remap(snap.slots),
+      combinedMealSections: remap(snap.combinedMealSections)
+    };
+    delete out[newKey].rangeLabel;
+  }
+  return out;
+}
+
 // calendar/projection.js
 function dateKeyFromDate2(date) {
   const year = date.getFullYear();
@@ -229,7 +438,7 @@ function dateOnly(key) {
 function daysBetween(a, b) {
   return Math.round((dateOnly(b) - dateOnly(a)) / 864e5);
 }
-function addDaysKey(key, n) {
+function addDaysKey2(key, n) {
   const d = dateOnly(key);
   d.setDate(d.getDate() + n);
   const y = d.getFullYear();
@@ -541,7 +750,9 @@ function flat(v) {
 var textOf = (rec, fields) => fields.map((f) => flat(rec?.[f])).filter(Boolean).join(" ");
 var list = (v) => Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : [];
 var isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
-var DO_DAY_OFFSETS = { "friday-start": 0, saturday: 1, sunday: 2, monday: 3, tuesday: 4, wednesday: 5, thursday: 6 };
+var DO_DAY_OFFSETS = { saturday: 0, sunday: 1, monday: 2, tuesday: 3, wednesday: 4, thursday: 5, friday: 6 };
+var LEGACY_DO_DAY_OFFSETS = { "friday-start": 0, saturday: 1, sunday: 2, monday: 3, tuesday: 4, wednesday: 5, thursday: 6 };
+var dayOffset = (week, dayId) => ((/* @__PURE__ */ new Date(`${week}T12:00:00Z`)).getUTCDay() === 5 ? LEGACY_DO_DAY_OFFSETS : DO_DAY_OFFSETS)[dayId];
 function addDays(key, n) {
   const d = /* @__PURE__ */ new Date(`${key}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -576,7 +787,7 @@ var SOURCES = [
       for (const [week, days] of Object.entries(plans)) {
         if (!isDate(week) || !days || typeof days !== "object") continue;
         for (const [dayId, tasks] of Object.entries(days)) {
-          const off = DO_DAY_OFFSETS[dayId];
+          const off = dayOffset(week, dayId);
           for (const t of list(tasks)) add(t, off == null ? week : addDays(week, off));
         }
       }
@@ -1148,14 +1359,13 @@ function removeFromQueue(state, ids) {
 var TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
 var MAX_TOMBSTONES_PER_KEY = 200;
 var PREP_DAYS = [
-  ["friday-start", 0],
-  ["saturday", 1],
-  ["sunday", 2],
-  ["monday", 3],
-  ["tuesday", 4],
-  ["wednesday", 5],
-  ["thursday", 6],
-  ["friday-finish", 7]
+  ["saturday", 0],
+  ["sunday", 1],
+  ["monday", 2],
+  ["tuesday", 3],
+  ["wednesday", 4],
+  ["thursday", 5],
+  ["friday", 6]
 ];
 var MEAL_MEMBERS = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner" };
 var PERSON_ALIASES = { mj: "marijane" };
@@ -1164,22 +1374,33 @@ var DATE_RE2 = /^\d{4}-\d{2}-\d{2}$/;
 var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 var clean2 = (v, max = 300) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 var norm = (v) => clean2(v).toLowerCase();
-function weekdayOf(key) {
-  const [y, m, d] = key.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-}
 function prepWeekKey(dateKey) {
-  const day2 = weekdayOf(dateKey);
-  return addDaysKey(dateKey, day2 >= 5 ? 5 - day2 : -(day2 + 2));
+  return weekKeyForDateKey(dateKey);
 }
 function dayIdFor(dateKey) {
-  const week = prepWeekKey(dateKey);
-  const hit = PREP_DAYS.find(([, off]) => addDaysKey(week, off) === dateKey);
-  return { week, dayId: hit ? hit[0] : null };
+  return { week: weekKeyForDateKey(dateKey), dayId: dayIdForDateKey(dateKey) || null };
 }
-function mealDayFor(dateKey, meal) {
-  if (weekdayOf(dateKey) === 5 && norm(meal) !== "dinner") return { week: addDaysKey(dateKey, -7), dayId: "friday-finish" };
+function mealDayFor(dateKey) {
   return dayIdFor(dateKey);
+}
+function migrateStateWeeks(state, owner = null) {
+  if (!state || typeof state !== "object") return state;
+  if (state.plans && typeof state.plans === "object") state.plans = migrateMealPlans(state.plans).plans;
+  if (state.publishedWeeks && typeof state.publishedWeeks === "object" && !Array.isArray(state.publishedWeeks)) state.publishedWeeks = migratePublishedWeeks(state.publishedWeeks);
+  if (state.doPlans && typeof state.doPlans === "object") state.doPlans = migrateDayPlans(state.doPlans, { tombstoned: tombstoneIdsFor(state.tombstones, "doPlanTasks", owner) }).plans;
+  if (state.playPlans && typeof state.playPlans === "object") state.playPlans = migrateDayPlans(state.playPlans, { tombstoned: tombstoneIdsFor(state.tombstones, "playPlanTasks", owner) }).plans;
+  for (const key of ["doBacklog", "playBacklog"]) if (Array.isArray(state[key])) state[key] = migrateTaskList(state[key]);
+  for (const key of ["recurringTasks", "autoGenerateRules", "playAutoRules"]) {
+    if (Array.isArray(state[key])) state[key] = state[key].map((r) => r && Array.isArray(r.dayIds) ? { ...r, dayIds: migrateDayIdList(r.dayIds) } : r);
+  }
+  return state;
+}
+function weekSafeDb(db) {
+  if (!db || typeof db.update !== "function" || db.__weekSafe) return db;
+  return Object.assign(Object.create(db), {
+    __weekSafe: true,
+    update: (id, mutate) => db.update(id, (state) => mutate(migrateStateWeeks(state, String(id).slice(0, String(id).lastIndexOf(":")) || null)))
+  });
 }
 function viewsFor(ctx) {
   return availableViews({ isAdmin: ctx.role === "admin" }).filter((v) => v !== "business" || ctx.spaceId);
@@ -1320,9 +1541,7 @@ async function addTask(db, ctx, args, { newId, now, today }) {
   const task = { id: newId("task"), title, done: false, createdAt: now.toISOString() };
   if (args.date && args.date !== "backlog") {
     if (!DATE_RE2.test(args.date)) return { text: 'date is YYYY-MM-DD, or "backlog".' };
-    const { week, dayId } = dayIdFor(args.date);
-    const day2 = dayId === "friday-finish" ? "friday-start" : dayId;
-    const wk = dayId === "friday-finish" ? addDaysKey(week, 7) : week;
+    const { week: wk, dayId: day2 } = dayIdFor(args.date);
     await db.update(ref.id, (state) => {
       if (!state.doPlans || typeof state.doPlans !== "object") state.doPlans = {};
       const w = state.doPlans[wk] && typeof state.doPlans[wk] === "object" ? state.doPlans[wk] : state.doPlans[wk] = {};
@@ -1476,7 +1695,7 @@ async function setMeal(db, ctx, args, _env, clear = false) {
       label = clean2(args.text, 120);
     } else return { text: "Give a recipe (name from the recipe box), text, or special: out / leftovers." };
   }
-  const { week, dayId } = mealDayFor(args.date, args.meal);
+  const { week, dayId } = mealDayFor(args.date);
   const ref = { id: `${ctx.groupId}:eat` };
   const ckey = `Combined ${meal}`;
   let before = {};
@@ -1826,10 +2045,10 @@ async function updateTask(db, ctx, args, { newId, today }) {
   if (args.date) {
     if (!DATE_RE2.test(args.date)) return { text: "date is YYYY-MM-DD." };
     const { week, dayId } = dayIdFor(args.date);
-    target = dayId === "friday-finish" ? [addDaysKey(week, 7), "friday-start"] : [week, dayId];
+    target = [week, dayId];
   } else if (args.day_id) {
     if (args.day_id === "backlog") target = "backlog";
-    else if (PREP_DAY_IDS.includes(args.day_id)) target = [prepWeekKey(today), args.day_id];
+    else if (PREP_DAY_IDS.includes(migrateDayIdList([args.day_id])[0])) target = [prepWeekKey(today), migrateDayIdList([args.day_id])[0]];
     else return { text: `day_id is one of ${PREP_DAY_IDS.join(", ")} or backlog.` };
   }
   const ref = rowRef(ctx, view, "do");
@@ -1873,7 +2092,7 @@ async function updateTask(db, ctx, args, { newId, today }) {
         w[target[1]] = [...Array.isArray(w[target[1]]) ? w[target[1]] : [], moved];
       }
       movedFrom = entry;
-      changes.push(target === "backlog" ? "moved to the backlog" : `moved to ${weekdayLabel(addDaysKey(target[0], PREP_DAYS.find(([id]) => id === target[1])[1]))}`);
+      changes.push(target === "backlog" ? "moved to the backlog" : `moved to ${weekdayLabel(addDaysKey2(target[0], PREP_DAYS.find(([id]) => id === target[1])[1]))}`);
       undo = { kind: "multi", steps: [
         target === "backlog" ? { kind: "remove", row: ref.id, key: "doBacklog", id: moved.id, owner: ref.owner } : { kind: "removeTask", row: ref.id, id: moved.id, owner: ref.owner },
         { kind: "restoreTask", row: ref.id, task: before, where: entry.where }
@@ -2688,7 +2907,8 @@ async function deleteJob(db, ctx, args) {
   const row = await db.deleteJob(id, ctx.userId);
   return row ? `Deleted the job "${row.title}".` : "No job with that id.";
 }
-async function runWriteTool(name, db, ctx, args, env) {
+async function runWriteTool(name, dbIn, ctx, args, env) {
+  const db = weekSafeDb(dbIn);
   if (name === "list_recent_changes") {
     const rows = await db.changes(Math.min(30, Math.max(1, Number(args.limit) || 10)));
     if (!rows?.length) return "No changes made through this connector yet.";
@@ -2798,7 +3018,7 @@ var GUIDE = Object.freeze([
   {
     id: "meal-plan",
     keys: ["meal plan", "meals", "dinner", "lunch", "breakfast", "recipe", "recipes", "cook"],
-    text: "Meal Plan is in Household. The week starts with Friday dinner (shopping is Friday afternoon). Events from calendars ticked \u201CShow on Meal Plan\u201D appear on the meals they cover. Recipes live in the recipe box; a recently deleted recipe stays 30 days."
+    text: "Meal Plan is in Household. The week runs Saturday to Friday, with breakfast, lunch and dinner every day (shopping is Friday afternoon, for the week ahead). Events from calendars ticked \u201CShow on Meal Plan\u201D appear on the meals they cover. Recipes live in the recipe box; a recently deleted recipe stays 30 days."
   },
   {
     id: "shop",
@@ -4490,9 +4710,9 @@ function healthText(days = [], workouts = [], { start, end, tz = "America/Chicag
 async function healthSummary(db, ctx, args, now) {
   const today = now.toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
   const end = DATE_RE3.test(args.end_date || "") ? args.end_date : today;
-  const start = DATE_RE3.test(args.start_date || "") ? args.start_date : addDaysKey(end, -6);
+  const start = DATE_RE3.test(args.start_date || "") ? args.start_date : addDaysKey2(end, -6);
   if (start > end) return "start_date is after end_date.";
-  if (addDaysKey(start, 92) < end) return "Ask for at most three months at a time.";
+  if (addDaysKey2(start, 92) < end) return "Ask for at most three months at a time.";
   const { days, workouts } = await db.appleHealth({ userId: ctx.userId, start, end });
   return healthText(days || [], workouts || [], { start, end });
 }
@@ -4574,7 +4794,7 @@ async function financeRows(db, ctx, { view = "household", now = /* @__PURE__ */ 
 }
 async function queryTransactions(db, ctx, args, now) {
   const today = now.toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
-  const r = normalizeDateRange(args.start_date || addDaysKey(today, -30), args.end_date || today, { maxDays: 400 });
+  const r = normalizeDateRange(args.start_date || addDaysKey2(today, -30), args.end_date || today, { maxDays: 400 });
   if (!r.ok) return r.error;
   const view = args.view === "personal" ? "personal" : "household";
   const got = await financeRows(db, ctx, { view, now });
@@ -4632,26 +4852,26 @@ function localDateKey(now, timeZone = TIME_ZONE) {
   const get = (t) => parts.find((p) => p.type === t)?.value;
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
-function weekdayOf2(key) {
-  const [y, m, d] = key.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-}
 function prepWeekKey2(dateKey) {
-  const day2 = weekdayOf2(dateKey);
-  const diff = day2 >= 5 ? 5 - day2 : -(day2 + 2);
-  return addDaysKey(dateKey, diff);
+  return weekKeyForDateKey(dateKey);
 }
 var PREP_DAYS2 = [
-  { id: "friday-start", name: "Friday", offset: 0 },
-  { id: "saturday", name: "Saturday", offset: 1 },
-  { id: "sunday", name: "Sunday", offset: 2 },
-  { id: "monday", name: "Monday", offset: 3 },
-  { id: "tuesday", name: "Tuesday", offset: 4 },
-  { id: "wednesday", name: "Wednesday", offset: 5 },
-  { id: "thursday", name: "Thursday", offset: 6 },
-  { id: "friday-finish", name: "Friday", offset: 7 }
+  { id: "saturday", name: "Saturday", offset: 0 },
+  { id: "sunday", name: "Sunday", offset: 1 },
+  { id: "monday", name: "Monday", offset: 2 },
+  { id: "tuesday", name: "Tuesday", offset: 3 },
+  { id: "wednesday", name: "Wednesday", offset: 4 },
+  { id: "thursday", name: "Thursday", offset: 5 },
+  { id: "friday", name: "Friday", offset: 6 }
 ];
-var DO_DAYS = PREP_DAYS2.filter((d) => d.id !== "friday-finish");
+var DO_DAYS = PREP_DAYS2;
+var LEGACY_SOURCES = (week) => [addDaysKey2(week, -1), addDaysKey2(week, 6)].filter(isLegacyWeekKey);
+function weekWithLegacy(read, prefix, week, migrate) {
+  const plans = {};
+  if (read[`${prefix}.${week}`]) plans[week] = read[`${prefix}.${week}`];
+  for (const k of LEGACY_SOURCES(week)) if (read[`${prefix}.${k}`]) plans[k] = read[`${prefix}.${k}`];
+  return migrate(plans)[week] || null;
+}
 function viewsFor2(ctx) {
   const views = availableViews({ isAdmin: ctx.role === "admin" });
   return views.filter((v) => v !== "business" || ctx.spaceId);
@@ -4717,21 +4937,22 @@ function recipeIdsIn(slots) {
 async function mealWeek(db, ctx, dateKey) {
   if (!viewsFor2(ctx).includes("household")) return null;
   const week = prepWeekKey2(dateKey);
-  const row = await db.row(`${ctx.groupId}:eat`, [`plans.${week}`, `publishedWeeks.${week}`]);
-  const record = row?.[`plans.${week}`] || row?.[`publishedWeeks.${week}`] || null;
+  const keys = [week, ...LEGACY_SOURCES(week)];
+  const row = await db.row(`${ctx.groupId}:eat`, keys.flatMap((k) => [`plans.${k}`, `publishedWeeks.${k}`])) || {};
+  const record = weekWithLegacy(row, "plans", week, (p) => migrateMealPlans(p).plans) || weekWithLegacy(row, "publishedWeeks", week, (p) => migratePublishedWeeks(p)) || null;
   const slots = record?.slots || {};
   const recipes = await loadRecipes(db, recipeIdsIn(slots));
   return { week, slots, combined: record?.combinedMealSections || {}, mealNotes: record?.mealNotes || {}, notes: String(record?.notes || "").trim(), recipesById: new Map(recipes.map((r) => [String(r.id), r])) };
 }
 function dayIdsFor(weekKey, dateKey) {
-  return PREP_DAYS2.filter((d) => addDaysKey(weekKey, d.offset) === dateKey).map((d) => d.id);
+  return PREP_DAYS2.filter((d) => addDaysKey2(weekKey, d.offset) === dateKey).map((d) => d.id);
 }
 async function taskLists(db, ctx, view, dateKey) {
   const ref = rowFor(ctx, view, "do");
   const week = prepWeekKey2(dateKey);
-  const row = await readRow(db, ref, [`doPlans.${week}`, "doBacklog"]);
-  const plan = row?.[`doPlans.${week}`] || {};
-  const days = DO_DAYS.map((d) => ({ name: d.name, date: addDaysKey(week, d.offset), tasks: Array.isArray(plan[d.id]) ? plan[d.id] : [] }));
+  const row = await readRow(db, ref, [`doPlans.${week}`, ...LEGACY_SOURCES(week).map((k) => `doPlans.${k}`), "doBacklog"]) || {};
+  const plan = weekWithLegacy(row, "doPlans", week, (p) => migrateDayPlans(p).plans) || {};
+  const days = DO_DAYS.map((d) => ({ name: d.name, date: addDaysKey2(week, d.offset), tasks: Array.isArray(plan[d.id]) ? plan[d.id] : [] }));
   const backlog = live(row?.doBacklog, row, "doBacklog").filter((t) => !t.done || !t.weekKey || t.weekKey === week);
   return { days, backlog };
 }
@@ -4997,7 +5218,7 @@ ${trips.map((t) => `  - ${t}`).join("\n")}`);
       const meals = formatDayMeals(mw.slots[d.id], mw.recipesById, mw.mealNotes?.[d.id], mw.combined?.[d.id]);
       if (!meals.length) continue;
       any = true;
-      const date = addDaysKey(mw.week, d.offset);
+      const date = addDaysKey2(mw.week, d.offset);
       lines.push(`
 ${weekdayLabel(date)} (${date}):`, ...meals.map((m) => `  ${m}`));
     }
@@ -5211,7 +5432,7 @@ ${lines.map((l) => `  - ${l}`).join("\n")}`;
 }
 async function tripsList(db, ctx, today, { includeCompleted = false, soonDays = null } = {}) {
   const row = await readRow(db, rowFor(ctx, "household", "travel"), ["trips"]);
-  const soon = soonDays == null ? null : addDaysKey(today, soonDays);
+  const soon = soonDays == null ? null : addDaysKey2(today, soonDays);
   return live(row?.trips, row, "trips").map((t) => ({ t, status: deriveStatus(t, today) })).filter(({ t, status }) => (includeCompleted || status !== "completed") && (soon == null || status === "traveling" || t.startDate && t.startDate >= today && t.startDate <= soon)).sort((a, b) => String(a.t.startDate || "9999").localeCompare(String(b.t.startDate || "9999"))).map(({ t, status }) => {
     const name = String(t.name || t.destination || "Trip").trim();
     const where = t.destination && t.destination !== name ? ` \u2014 ${t.destination}` : "";

@@ -330,10 +330,12 @@ describe("tools (Luke: all three views)", () => {
     expect((await call("get_calendar_range", { start_date: "11/17" })).text).toMatch(/Invalid start_date/);
     expect((await call("get_calendar_range", { start_date: "2026-01-01", end_date: "2026-12-31" })).text).toMatch(/Range too long/);
   });
-  it("get_meal_plan shows the Friday-to-Friday week", async () => {
+  it("get_meal_plan shows the Saturday–Friday week, even from a row still in the old Friday weeks", async () => {
+    // The fixture row is in the old shape (keyed 2026-11-13, a Friday): read as the
+    // Saturday week of 2026-11-14 that holds the same dates.
     const { text } = await call("get_meal_plan", { date: "2026-11-15" });
     expect(text).toContain("week of");
-    expect(text).toContain("2026-11-13");
+    expect(text).toContain("(2026-11-14)");
     expect(text).toContain("Notes: Busy week");
     expect(text).toContain("(2026-11-17)");
   });
@@ -422,11 +424,11 @@ describe("liv_health", () => {
 });
 
 describe("pure helpers", () => {
-  it("prepWeekKey finds the Friday that starts the meal-plan week", () => {
-    expect(prepWeekKey("2026-11-13")).toBe("2026-11-13"); // Fri
-    expect(prepWeekKey("2026-11-14")).toBe("2026-11-13"); // Sat
-    expect(prepWeekKey("2026-11-19")).toBe("2026-11-13"); // Thu
-    expect(prepWeekKey("2026-11-20")).toBe("2026-11-20"); // next Fri
+  it("prepWeekKey finds the Saturday that starts the planner week", () => {
+    expect(prepWeekKey("2026-11-13")).toBe("2026-11-07"); // Fri — the last day of its week
+    expect(prepWeekKey("2026-11-14")).toBe("2026-11-14"); // Sat
+    expect(prepWeekKey("2026-11-19")).toBe("2026-11-14"); // Thu
+    expect(prepWeekKey("2026-11-20")).toBe("2026-11-14"); // Fri
   });
   it("localDateKey uses Minneapolis time", () => {
     expect(localDateKey(new realDate("2026-11-18T03:00:00Z"))).toBe("2026-11-17");
@@ -526,10 +528,10 @@ describe("write tools (a key with the write scope)", () => {
 
   it("adds, completes and deletes tasks", async () => {
     expect((await call("add_task", { title: "Buy stamps", date: "2026-11-19" })).text).toMatch(/Thu, Nov 19/);
-    expect(db[`u-${LUKE}:do`].doPlans["2026-11-13"].thursday.map((t) => t.title)).toContain("Buy stamps");
+    expect(db[`u-${LUKE}:do`].doPlans["2026-11-14"].thursday.map((t) => t.title)).toContain("Buy stamps");
     expect((await call("add_task", { title: "Someday" })).text).toMatch(/backlog/);
     expect((await call("complete_task", { title: "call plumber" })).text).toMatch(/Marked done: "Call plumber"/);
-    expect(db[`u-${LUKE}:do`].doPlans["2026-11-13"].tuesday[0].done).toBe(true);
+    expect(db[`u-${LUKE}:do`].doPlans["2026-11-14"].tuesday[0].done).toBe(true);
     expect((await call("delete_task", { title: "Fix gate" })).text).toMatch(/Deleted task "Fix gate"/);
     expect(db[`${G}:config`].tombstones[`doBacklog@u-${LUKE}`]).toEqual(["b1"]);
   });
@@ -550,7 +552,7 @@ describe("write tools (a key with the write scope)", () => {
   it("plans a meal from the recipe box, as text, or out; clears one; undo restores", async () => {
     // Everyone: one shared ("Combined") meal, as the planner keeps it.
     expect((await call("set_meal", { date: "2026-11-18", meal: "dinner", recipe: "fish tacos" })).text).toMatch(/Dinner on Wed, Nov 18 for everyone: Fish Tacos/);
-    const wk = () => db[`${G}:eat`].plans["2026-11-13"];
+    const wk = () => db[`${G}:eat`].plans["2026-11-14"]; // the fixture's old 2026-11-13 week, moved on the first write
     expect(wk().slots.wednesday["Combined Dinner"]).toBe("r-tacos");
     expect(wk().combinedMealSections.wednesday["Combined Dinner"]).toEqual(["Marijane Dinner", "Luke Dinner", "Sophia Dinner"]);
     // One person leaves the shared dinner; the other two keep sharing it.
@@ -562,7 +564,7 @@ describe("write tools (a key with the write scope)", () => {
     await call("set_meal", { date: "2026-11-18", meal: "lunch", who: "Luke", special: "out", note: "Pho" });
     expect(wk().slots.wednesday["Luke Lunch"]).toBe("special-meal::out::Pho");
     await call("set_meal", { date: "2026-11-21", meal: "breakfast", who: "Sophia", text: "Pancakes" });
-    expect(db[`${G}:eat`].plans["2026-11-20"].slots.saturday["Sophia Breakfast"]).toBe("grocery-item::Pancakes::1");
+    expect(db[`${G}:eat`].plans["2026-11-21"].slots.saturday["Sophia Breakfast"]).toBe("grocery-item::Pancakes::1");
     await call("clear_meal", { date: "2026-11-17", meal: "breakfast" });
     expect(wk().slots.tuesday["Marijane Breakfast"]).toBe("");
     await call("undo_change", {});
@@ -582,6 +584,8 @@ describe("write tools (a key with the write scope)", () => {
   it("a misheard recipe name is offered by sound, never planned on a guess", async () => {
     const r = await call("set_meal", { date: "2026-11-18", meal: "dinner", recipe: "fish tackos" });
     expect(r.text).toMatch(/No recipe matching "fish tackos"\. Did you mean "Fish Tacos"\?/);
+    // Nothing written: the row is untouched (still in its old shape here).
+    expect(db[`${G}:eat`].plans["2026-11-14"]?.slots?.wednesday?.["Combined Dinner"]).toBeUndefined();
     expect(db[`${G}:eat`].plans["2026-11-13"].slots.wednesday?.["Combined Dinner"]).toBeUndefined();
   });
 
@@ -696,14 +700,14 @@ describe("Liv itself, signed in (Settings › Connected assistants)", () => {
 describe("write tools: review fixes (2026-11-17)", () => {
   beforeEach(() => { keys[KEY_ID].scopes = ["read", "write"]; });
 
-  it("Friday breakfast and lunch go on the previous week's Friday; dinner on the new week's", async () => {
-    // Fri 2026-11-20 starts the prep week 2026-11-20; its breakfast/lunch belong to week 2026-11-13.
+  it("a Friday is one whole day: the last of its Saturday–Friday week", async () => {
     await call("set_meal", { date: "2026-11-20", meal: "lunch", text: "Soup" });
     await call("set_meal", { date: "2026-11-20", meal: "dinner", text: "Pizza" });
     const eat = db[`${G}:eat`];
-    expect(eat.plans["2026-11-13"].slots["friday-finish"]["Combined Lunch"]).toBe("grocery-item::Soup::1");
-    expect(eat.plans["2026-11-20"].slots["friday-start"]["Combined Dinner"]).toBe("grocery-item::Pizza::1");
-    expect(eat.plans["2026-11-20"]?.slots?.["friday-start"]?.["Combined Lunch"]).toBeUndefined();
+    expect(eat.plans["2026-11-14"].slots.friday["Combined Lunch"]).toBe("grocery-item::Soup::1");
+    expect(eat.plans["2026-11-14"].slots.friday["Combined Dinner"]).toBe("grocery-item::Pizza::1");
+    // No old-shape weeks are left in the row after a write.
+    expect(Object.keys(eat.plans).filter((k) => new Date(`${k}T12:00:00Z`).getUTCDay() === 5)).toEqual([]);
   });
 
   it("undo with no id skips undos and undone changes; a second undo of the same change does nothing", async () => {
@@ -1016,17 +1020,17 @@ describe("step 3: the app-only writes, moved to the server (2026-12-06)", () => 
     expect((await call("update_task", { title: "Done thing", done: false })).text).toMatch(/marked not done/);
     let r = await call("update_task", { title: "Call the plumber", date: "2026-11-19" });
     expect(r.text).toMatch(/moved to Thu/);
-    const plans = db[`u-${LUKE}:do`].doPlans["2026-11-13"];
+    const plans = db[`u-${LUKE}:do`].doPlans["2026-11-14"];
     expect(plans.tuesday.map((t) => t.title)).toEqual(["Done thing"]);
     expect(plans.thursday[0].title).toBe("Call the plumber");
     expect(plans.thursday[0].id).not.toBe("t1");
     expect(db[`${G}:config`].tombstones.doPlanTasks).toBeTruthy();
     r = await call("update_task", { title: "Fix gate", day_id: "monday" });
     expect(db[`u-${LUKE}:do`].doBacklog).toHaveLength(0);
-    expect(db[`u-${LUKE}:do`].doPlans["2026-11-13"].monday[0].title).toBe("Fix gate");
+    expect(db[`u-${LUKE}:do`].doPlans["2026-11-14"].monday[0].title).toBe("Fix gate");
     r = await undo();
     expect(db[`u-${LUKE}:do`].doBacklog.map((t) => t.title)).toEqual(["Fix gate"]);
-    expect(db[`u-${LUKE}:do`].doPlans["2026-11-13"].monday).toHaveLength(0);
+    expect(db[`u-${LUKE}:do`].doPlans["2026-11-14"].monday).toHaveLength(0);
     expect((await call("update_task", { title: "Fix gate" })).text).toMatch(/Nothing to change/);
   });
 

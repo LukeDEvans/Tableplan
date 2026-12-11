@@ -72,7 +72,7 @@ try {
   await page.waitForSelector("#plannerGrid [data-meal-slot]", { state: "attached", timeout: 15000 });
   await page.waitForTimeout(600);
 
-  // Saturday has every meal (the week's first Friday has only dinner, its last only breakfast and lunch).
+  // The week's second day (every day has every meal since the Saturday–Friday week).
   await page.click("#plannerGrid [data-day-tab]:nth-child(2)");
   await page.waitForTimeout(400);
   // Start from an empty Saturday: day tab → right-click → Clear day (accept its confirm).

@@ -54,27 +54,25 @@ describe("activity guesses", () => {
 });
 
 describe("planned-week slots", () => {
-  it("maps weekdays into the Friday-start week", () => {
-    expect(planSlotsForDate("2026-11-24")).toEqual([{ weekKey: "2026-11-20", dayId: "tuesday" }]);
-    expect(planSlotsForDate("2026-11-26")).toEqual([{ weekKey: "2026-11-20", dayId: "thursday" }]);
+  it("maps dates into the Saturday–Friday week", () => {
+    expect(planSlotsForDate("2026-11-24")).toEqual([{ weekKey: "2026-11-21", dayId: "tuesday" }]);
+    expect(planSlotsForDate("2026-11-26")).toEqual([{ weekKey: "2026-11-21", dayId: "thursday" }]);
+    expect(planSlotsForDate("2026-11-21")).toEqual([{ weekKey: "2026-11-21", dayId: "saturday" }]);
   });
-  it("a Friday is this week's start and last week's finish", () => {
-    expect(planSlotsForDate("2026-11-20")).toEqual([
-      { weekKey: "2026-11-20", dayId: "friday-start" },
-      { weekKey: "2026-11-13", dayId: "friday-finish" },
-    ]);
+  it("a Friday is its week's last day", () => {
+    expect(planSlotsForDate("2026-11-20")).toEqual([{ weekKey: "2026-11-14", dayId: "friday" }]);
   });
 });
 
 describe("filing a Health workout", () => {
   it("ticks the planned task that day when its workout matches", () => {
-    const playPlans = { "2026-11-20": { "friday-start": [{ id: "t1", sourceWorkoutId: "w-run", done: false }] } };
+    const playPlans = { "2026-11-14": { friday: [{ id: "t1", sourceWorkoutId: "w-run", done: false }] } };
     expect(fileHealthWorkout(row(), { workouts: lib, playPlans })).toEqual({
-      action: "plan", workoutId: "w-run", weekKey: "2026-11-20", dayId: "friday-start", taskId: "t1", date: "2026-11-20",
+      action: "plan", workoutId: "w-run", weekKey: "2026-11-14", dayId: "friday", taskId: "t1", date: "2026-11-20",
     });
   });
   it("adds to the library workout when nothing is planned (or the plan is done)", () => {
-    const playPlans = { "2026-11-20": { "friday-start": [{ id: "t1", sourceWorkoutId: "w-run", done: true }] } };
+    const playPlans = { "2026-11-14": { friday: [{ id: "t1", sourceWorkoutId: "w-run", done: true }] } };
     expect(fileHealthWorkout(row(), { workouts: lib, playPlans })).toEqual({ action: "library", workoutId: "w-run", date: "2026-11-20" });
   });
   it("goes to the inbox when no workout takes the activity", () => {

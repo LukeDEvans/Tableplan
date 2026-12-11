@@ -39,8 +39,11 @@ const textOf = (rec, fields) => fields.map((f) => flat(rec?.[f])).filter(Boolean
 const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : []);
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
 
-// The planner week starts on Friday (the grocery day); these are its day ids.
-const DO_DAY_OFFSETS = { "friday-start": 0, saturday: 1, sunday: 2, monday: 3, tuesday: 4, wednesday: 5, thursday: 6 };
+// The planner week runs Saturday–Friday (week-shape.js, 2026-12-11); its day ids.
+// ("friday-start" is the old week's first day, kept so a not-yet-moved week still dates.)
+const DO_DAY_OFFSETS = { saturday: 0, sunday: 1, monday: 2, tuesday: 3, wednesday: 4, thursday: 5, friday: 6 };
+const LEGACY_DO_DAY_OFFSETS = { "friday-start": 0, saturday: 1, sunday: 2, monday: 3, tuesday: 4, wednesday: 5, thursday: 6 };
+const dayOffset = (week, dayId) => (new Date(`${week}T12:00:00Z`).getUTCDay() === 5 ? LEGACY_DO_DAY_OFFSETS : DO_DAY_OFFSETS)[dayId];
 export function addDays(key, n) {
   const d = new Date(`${key}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -68,7 +71,7 @@ export const SOURCES = [
       for (const [week, days] of Object.entries(plans)) {
         if (!isDate(week) || !days || typeof days !== "object") continue;
         for (const [dayId, tasks] of Object.entries(days)) {
-          const off = DO_DAY_OFFSETS[dayId];
+          const off = dayOffset(week, dayId);
           for (const t of list(tasks)) add(t, off == null ? week : addDays(week, off));
         }
       }

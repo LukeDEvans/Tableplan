@@ -110,20 +110,16 @@ function hhmm(date) {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-// The planned-week slots a date falls in. Weeks start on Friday (the meal plan's
-// week, Luke 2026-11-17); a Friday is both that week's "friday-start" and the
-// previous week's "friday-finish".
-const DAY_IDS = ["friday-start", "saturday", "sunday", "monday", "tuesday", "wednesday", "thursday"];
+// The planned-week slot a date falls in: weeks run Saturday–Friday (week-shape.js,
+// 2026-12-11), keyed by their Saturday; each day by its weekday name.
+const DAY_IDS = ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday"];
 export function planSlotsForDate(dateKey) {
   const [y, m, d] = String(dateKey).split("-").map(Number);
   if (!y || !m || !d) return [];
   const date = new Date(y, m - 1, d);
-  const dow = date.getDay();
-  const back = dow >= 5 ? dow - 5 : dow + 2;
+  const back = (date.getDay() + 1) % 7;
   const start = new Date(y, m - 1, d - back);
-  const slots = [{ weekKey: localDateKey(start), dayId: DAY_IDS[back] }];
-  if (back === 0) slots.push({ weekKey: localDateKey(new Date(y, m - 1, d - 7)), dayId: "friday-finish" });
-  return slots;
+  return [{ weekKey: localDateKey(start), dayId: DAY_IDS[back] }];
 }
 
 // Where a Health workout goes. `rows` of other workouts aren't needed: one at a time.

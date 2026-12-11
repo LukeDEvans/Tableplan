@@ -10,6 +10,17 @@ all your work is there. It is the **hub** of the eat/shop cluster (Decision #2 i
 complete). Make focused changes to Meal-plan only.
 
 ## Read first
+- **The week runs Saturday–Friday (Luke, 2026-12-11)** — Meal Plan, Tasks and Exercise alike:
+  seven days, every one with breakfast, lunch and dinner, keyed by the Saturday; day ids are
+  weekday names (`saturday` … `friday`). `week-shape.js` (pure, tested) holds the days, the
+  week start (`weekStartFor` behind app.js `startOfPrepWindow`) and the **move from the old
+  week** (Friday dinner → next Friday lunch, keyed by the first Friday, days `friday-start` …
+  `friday-finish`): app.js `migrateLegacyWeeks` runs it in `normalizeState` and at the end of
+  `mergeStates`, so a stale copy from a device that hasn't caught up only fills gaps; it
+  never overwrites, and old Friday-keyed weeks are dropped. liv-mcp reads old weeks too and
+  moves a row's old weeks before any write. Recurring tasks' and auto-fill rules' day lists
+  map `friday-start`/`friday-finish` → `friday`. QA: `node scripts/qa-week-saturday.mjs`.
+
 - Root **CLAUDE.md** (Decision #1/#2, Supabase cautions, shared-infra rules),
   **ARCHITECTURE.md** (§4 boundaries, §11 state, §19 shared infra), and
   **MEALPLAN_EXTRACTION.md** (the map: what's in the module, injected deps, seam accessors,

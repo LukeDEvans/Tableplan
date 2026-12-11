@@ -34,6 +34,7 @@ const SHARED_FILES = {
   "app.js": "the shared shell; each agent owns only its domain's sections",
   "server.js": "local dev server",
   "sw.js": "service worker",
+  "week-shape.js": "the Saturday–Friday planning week (and the move from the old Friday weeks) shared by Meal Plan, Tasks, Exercise and liv-mcp",
   "build-info.js": "app-wide build stamp + newer-build check (Settings version line)",
   "vite.config.mjs": "build config",
   "vitest.config.mjs": "test config",

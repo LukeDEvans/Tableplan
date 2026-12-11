@@ -40,9 +40,9 @@ const setup = await page.evaluate(() => {
   const key = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const at = (daysAgo, h) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); d.setHours(h, 5, 0, 0); return d; };
   const yesterday = at(1, 7);
-  // The Friday-start week holding yesterday, and its day id.
-  const ids = ["friday-start", "saturday", "sunday", "monday", "tuesday", "wednesday", "thursday"];
-  const back = yesterday.getDay() >= 5 ? yesterday.getDay() - 5 : yesterday.getDay() + 2;
+  // The Saturday–Friday week holding yesterday, and its day id (week-shape.js).
+  const ids = ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday"];
+  const back = (yesterday.getDay() + 1) % 7;
   const weekStart = new Date(yesterday); weekStart.setDate(weekStart.getDate() - back);
   const workouts = [
     { id: "w-run", title: "Morning Run", type: "timed", exerciseDetails: { type: "timed" }, logs: [{ id: "old", date: key(at(30, 7)), timedMinutes: "30", distanceWhole: "5", distanceDecimal: "00", distanceUnit: "km" }] },

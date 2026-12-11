@@ -4937,7 +4937,7 @@ function deleteGroceryItem(key) {
     const ws = dateFromWeekKey(planKey);
     if (isNaN(ws.getTime())) return;
     const wsISO = dateKeyFromDate(ws);
-    const weDate = new Date(ws); weDate.setDate(ws.getDate() + 7);
+    const weDate = new Date(ws); weDate.setDate(ws.getDate() + 6); // Saturday → Friday
     const weISO = dateKeyFromDate(weDate);
     if (weISO < groceryRangeStart || wsISO > groceryRangeEnd) return;
     weekPlan.skippedGroceryKeys = [...new Set([...(weekPlan.skippedGroceryKeys || []), key])];
@@ -5990,7 +5990,7 @@ function plannedSkippedGroceryKeys() {
     const ws = dateFromWeekKey(key);
     if (isNaN(ws.getTime())) return;
     const wsISO = dateKeyFromDate(ws);
-    const weDate = new Date(ws); weDate.setDate(ws.getDate() + 7);
+    const weDate = new Date(ws); weDate.setDate(ws.getDate() + 6); // Saturday → Friday
     const weISO = dateKeyFromDate(weDate);
     if (weISO < groceryRangeStart || wsISO > groceryRangeEnd) return;
     (weekPlan.skippedGroceryKeys || []).forEach((k) => skippedKeys.add(k));
