@@ -14,6 +14,9 @@ security), **P1** (real bug / silent behavior change), **P2** (test gap / scope 
 
 ---
 
+- [ ] **[P2] Meal Plan's auto-fill engine and its rules window are now unreachable from the planner** (meal-plan · mealplan-ui.js autoGenerateMealPlan / autoGeneratePlannerDay / autoGenerateMealSection, Settings › Auto-fill rules · 2026-12-11)
+      Luke removed every Auto-fill button (each meal's, the week's button + dialog, Auto-fill day/week in the day-tab menus) because Liv the assistant should fill the plan. The engine and Settings › Auto-fill rules are still there, but nothing runs them, and Liv's tools (`set_meal`, `get_meal_plan`) don't read the rules. → Ask Luke: give Liv a tool that runs the rules ("fill next week from my rules"), or retire the rules window and the engine (mothball them). Verdict: OBSERVED.
+
 ## Old-name holdouts (Liv rename — needs a plan + Luke's OK; see CLAUDE.md "Naming")
 
 Stored or external names that still say Eat / Tableplan / Live. Code-only names and UI text aren't listed: those get renamed in passing. Add one when you meet it; check it off once renamed.

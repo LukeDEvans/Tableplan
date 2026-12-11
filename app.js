@@ -1604,7 +1604,6 @@ const elements = {
   startPastWorkoutBtn: document.querySelector("#startPastWorkoutBtn"),
   menuMealPlanSettingsBtn: document.querySelector("#menuMealPlanSettingsBtn"),
   autoRulesDialog: document.querySelector("#autoRulesDialog"),
-  mealAutoFillDialog: document.querySelector("#mealAutoFillDialog"),
   autoRuleTrashTarget: document.querySelector("#autoRuleTrashTarget"),
   autoRuleList: document.querySelector("#autoRuleList"),
   autoRuleOptions: document.querySelector("#autoRuleOptions"),
@@ -3278,15 +3277,6 @@ function bindEvents() {
   document.querySelector("#addMealTypeBtn").addEventListener("click", addMealType);
   elements.closeAutoRulesBtn.addEventListener("click", closeAutoRulesDialog);
   elements.saveAutoRulesBtn.addEventListener("click", closeAutoRulesDialog);
-  document.querySelector("#closeMealAutoFillBtn").addEventListener("click", () => elements.mealAutoFillDialog.close());
-  document.querySelector("#mealAutoFillRulesBtn").addEventListener("click", () => {
-    elements.mealAutoFillDialog.close();
-    autoGenerateMealPlan();
-  });
-  document.querySelector("#mealAutoFillAiBtn").addEventListener("click", () => {
-    elements.mealAutoFillDialog.close();
-    autoGenerateMealPlan();
-  });
   elements.tagForm.addEventListener("submit", addRecipeTag);
   elements.closeTagsBtn.addEventListener("click", () => elements.tagsDialog.close());
   elements.doneTagsBtn.addEventListener("click", () => elements.tagsDialog.close());
