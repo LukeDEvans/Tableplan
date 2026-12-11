@@ -59,6 +59,10 @@ bottom of this file.
   note, `created_by` = 'claude') so the history stays complete, and verify with
   read-only queries (policies, `has_table_privilege`, row counts).
 
+## Security inventory (Luke, 2026-12-11)
+
+**[SECURITY_INVENTORY.md](SECURITY_INVENTORY.md)** lists every crypto primitive, security-relevant library, platform, service and secret location Liv depends on. A weekly scheduled **security watch** checks news and advisories against it. It posts a "needs you" card in Liv and logs an improvement when something applies, and it opens a fix PR by itself only for plain patch or minor library updates that fix a security advisory. **Any PR that adds or removes a primitive, a crypto or parsing library, a service, or a place secrets live updates the inventory in the same PR.**
+
 ## Architecture
 
 **Before making substantial architectural or cross-domain changes, read [ARCHITECTURE.md](ARCHITECTURE.md) and follow its conventions.** It is the governing architectural reference: system layers, module/data ownership, and the rules for state/sync, integrations, background jobs, AI tools, and adding new modules. When a project convention exists there, use it rather than inventing a new pattern.
