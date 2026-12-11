@@ -174,6 +174,7 @@ function snowRangeFromText(text) {
   if (m) return `${m[1]}–${m[2]} in`;
   m = t.match(/(?:snow|ice)\s+accumulation[^.]*?(less than (?:one|half an?) inch|around (?:one|\d+(?:\.\d+)?) inch(?:es)?)/i);
   if (m) return m[1].replace(/^./, (c) => c.toUpperCase());
+  if (/little or no (?:new )?(?:snow|ice) accumulation/i.test(t)) return "Little or none";
   return null;
 }
 

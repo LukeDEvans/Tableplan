@@ -608,12 +608,12 @@ function wxDayChart(det, tz) {
   const hiI = temps.indexOf(Math.max(...valid)), loI = temps.indexOf(Math.min(...valid));
   // High/low labels: larger, in ink, with a halo so they read over the line and bars.
   const anchor = (i) => (xs(i) < pad + 14 ? "start" : xs(i) > W - pad - 14 ? "end" : "middle");
-  const mark = (i, below) => (i < 0 ? "" : `<circle cx="${xs(i).toFixed(1)}" cy="${ys(temps[i]).toFixed(1)}" r="3.5" fill="var(--tomato)" stroke="var(--surface)" stroke-width="1.5"/><text class="wx-dd-temp" x="${xs(i).toFixed(1)}" y="${(ys(temps[i]) + (below ? 17 : -9)).toFixed(1)}" text-anchor="${anchor(i)}">${Math.round(temps[i])}°</text>`);
+  const mark = (i, below) => (i < 0 ? "" : `<circle cx="${xs(i).toFixed(1)}" cy="${ys(temps[i]).toFixed(1)}" r="3.5" fill="var(--tomato)" stroke="var(--surface)" stroke-width="1.5"/><text class="wx-t-temp" x="${xs(i).toFixed(1)}" y="${(ys(temps[i]) + (below ? 17 : -9)).toFixed(1)}" text-anchor="${anchor(i)}">${Math.round(temps[i])}°</text>`);
   const ticks = hrs.map((h, i) => {
     const hr = Number(new Date(h.time).toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" })) % 24;
     if (hr % 6) return "";
     const label = hr === 0 ? "12a" : hr === 12 ? "12p" : hr < 12 ? `${hr}a` : `${hr - 12}p`;
-    return `<text class="wx-dd-hour" x="${xs(i).toFixed(1)}" y="${H - 6}" text-anchor="${anchor(i)}">${label}</text>`;
+    return `<text class="wx-t-hour" x="${xs(i).toFixed(1)}" y="${H - 6}" text-anchor="${anchor(i)}">${label}</text>`;
   }).join("");
   return `
     <div class="wx-dd-chart">
@@ -671,23 +671,23 @@ function wxTrendCard(s, tz) {
   const temps = hrs.map((h) => h.temperatureF);
   if (temps.filter((v) => v != null).length < 3) return "";
   const P = hrs.map((h) => h.precipProbabilityPercent || 0);
-  const W = 320, H = 130, pad = 16, n = hrs.length;
+  const W = 320, H = 140, pad = 16, n = hrs.length;
   const xs = (i) => pad + (i * (W - 2 * pad)) / (n - 1);
   const valid = temps.filter((v) => v != null);
   const tmin = Math.min(...valid) - 3, tmax = Math.max(...valid) + 3;
-  const ys = (v) => H - 24 - ((v - tmin) / Math.max(1, tmax - tmin)) * (H - 44);
+  const ys = (v) => H - 24 - ((v - tmin) / Math.max(1, tmax - tmin)) * (H - 50);
   const bars = P.map((p, i) => { if (!p) return ""; const bh = (p / 100) * (H - 44); return `<rect x="${(xs(i) - 6).toFixed(1)}" y="${(H - 24 - bh).toFixed(1)}" width="12" height="${bh.toFixed(1)}" rx="2" fill="var(--window-border)" opacity="0.2"/>`; }).join("");
   const pts = temps.map((v, i) => (v == null ? null : `${xs(i).toFixed(1)},${ys(v).toFixed(1)}`)).filter(Boolean).join(" ");
   const area = `M${xs(0).toFixed(1)},${H - 24} ` + temps.map((v, i) => (v == null ? "" : `L${xs(i).toFixed(1)},${ys(v).toFixed(1)}`)).join(" ") + ` L${xs(n - 1).toFixed(1)},${H - 24} Z`;
-  const dots = temps.map((v, i) => (v == null ? "" : `<circle cx="${xs(i).toFixed(1)}" cy="${ys(v).toFixed(1)}" r="2.4" fill="var(--tomato)"/>`)).join("");
-  const labels = temps.map((v, i) => { if (v == null || i % 2) return ""; const hh = i === 0 ? "Now" : escapeHtml(wxHourLabel(hrs[i].startTime, tz).replace(/\s*(AM|PM)/i, "")); return `<text x="${xs(i).toFixed(1)}" y="${(ys(v) - 6).toFixed(1)}" text-anchor="middle">${Math.round(v)}°</text><text x="${xs(i).toFixed(1)}" y="${H - 8}" text-anchor="middle">${hh}</text>`; }).join("");
+  const dots = temps.map((v, i) => (v == null ? "" : `<circle cx="${xs(i).toFixed(1)}" cy="${ys(v).toFixed(1)}" r="2.8" fill="var(--tomato)" stroke="var(--surface)" stroke-width="1.2"/>`)).join("");
+  const labels = temps.map((v, i) => { if (v == null || i % 2) return ""; const hh = i === 0 ? "Now" : escapeHtml(wxHourLabel(hrs[i].startTime, tz).replace(/\s*(AM|PM)/i, "")); const anchor = i === 0 ? "start" : i === n - 1 ? "end" : "middle"; return `<text class="wx-t-temp" x="${xs(i).toFixed(1)}" y="${(ys(v) - 8).toFixed(1)}" text-anchor="${anchor}">${Math.round(v)}°</text><text class="wx-t-hour" x="${xs(i).toFixed(1)}" y="${H - 6}" text-anchor="${anchor}">${hh}</text>`; }).join("");
   const svg = `<svg class="wx-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Temperature and precipitation probability for the next 12 hours">
     <defs><linearGradient id="wxTrendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--tomato)" stop-opacity="0.26"/><stop offset="1" stop-color="var(--tomato)" stop-opacity="0"/></linearGradient></defs>
     ${bars}<path d="${area}" fill="url(#wxTrendFill)"/><polyline points="${pts}" fill="none" stroke="var(--tomato)" stroke-width="2.5" stroke-linejoin="round"/>${dots}${labels}</svg>`;
   return `
     <section class="wx-card">
       <div class="wx-card-hd"><h3>Temperature &amp; Precip · 12h</h3></div>
-      <div class="wx-chart-legend"><span class="wx-k"><span class="wx-sw" style="background:var(--tomato)"></span>Temp</span><span class="wx-k"><span class="wx-sw" style="background:var(--window-border)"></span>Precip %</span></div>
+      <div class="wx-chart-legend"><span class="wx-k"><span class="wx-sw" style="background:var(--tomato)"></span>Temp</span><span class="wx-k"><span class="wx-sw" style="background:var(--window-border);opacity:0.4;height:8px;width:8px"></span>Precip %</span></div>
       <div class="wx-chart-wrap">${svg}</div>
     </section>`;
 }
@@ -699,7 +699,7 @@ function wxRadarCard(s) {
   // NOAA's single-site loop image sits underneath until the first frame arrives, and
   // stays if the map can't load.
   const inner = `
-       ${site ? `<img src="https://radar.weather.gov/ridge/standard/${escapeHtml(site)}_loop.gif" alt="" loading="lazy" onerror="this.closest('.wx-radar-preview').classList.add('is-broken')">` : ""}
+       ${site ? `<img class="wx-radar-loopimg" src="https://radar.weather.gov/ridge/standard/${escapeHtml(site)}_loop.gif" alt="" loading="lazy" onerror="this.closest('.wx-radar-preview').classList.add('is-broken')">` : ""}
        <div class="wx-radar-mini-slot"></div>
        <span class="wx-radar-fallback">Open radar map</span>
        <span class="wx-radar-open" aria-hidden="true">⤢ Open full map</span>

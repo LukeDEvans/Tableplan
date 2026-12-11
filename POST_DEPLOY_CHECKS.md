@@ -20,15 +20,15 @@ git (this file before 2026-11-17).
 Shipped (web + Netlify functions; iPhone halves were already on TestFlight): Weather — radar loop and rain/snow amounts, readable chart numbers, alerts on the iPhone, forecast on Calendar and Explore, tap an hour, moving radar preview, wind chill guidance; Meal Plan "+" menu and hold to delete; security inventory + fast-xml-parser 5.12.1; Listen › Books (Libby/Audible connect, open-in links, LibriVox, audiobook files, sleep timer); Listen fixes (Star Tribune logo, sharp logos and sender logos, reliable next item, NYT and any site's own narration); Liv's browser steps 1–6 and bookmark folders; Home Assistant control; the Safe goes post-quantum; hold any email link; Meal Plan Events & Notes for every shared event; Calendar sidebar menus and colours; Recipe Box 4-across grid with photos and ranked search (#507). Service worker cache `liv-v64`. Migrations checked live before the deploy (documents-pq, browser-sync, browser-shared, weather-alerts — tables, RLS + MFA policies, functions, cron; all recorded).
 
 **Claude, server**
-- [ ] Weather: `/.netlify/functions/weather?lat=44.98&lon=-93.26` returns `days` (7) and `gridHourly`; `?action=radar-frames` returns 12 frames with clock times.
-- [ ] Weather alerts: `cron.job_run_details` for `weather-alerts` shows successful runs; `live_weather_alerts` has Luke's row after he opens Liv; a real push only when NWS issues a warning (or a manual run).
+- [x] Weather: `days` (7) and `gridHourly` (156) live, 0.9 s / 43 KB; `radar-frames` 12 frames with clock times, tiles load — 2026-12-11.
+- [x] Weather alerts: cron 35/35 succeeded in 6 h, all 200s; Luke's row in `live_weather_alerts`; none sent yet (no warning) — 2026-12-11. A real push still unproven until NWS issues one.
 - [ ] fast-xml-parser: News returns stories and a Dutch reader article opens (both parse XML feeds).
 - [ ] Browser sync: rows in `live_browser_sync` once Luke turns sync on — blob only, no readable URLs.
 - [ ] Safe PQ: `doc_device_kems` / `doc_vault_pq_grants` fill as devices visit; classic grants for those devices go to 0.
 - [ ] Liv assistant: the `liv-assistant` deploys ran; an agent turn from the laptop isn't offered `browse_*` tools; evals once for the current tier with safe-11 passing.
 
 **Claude, laptop** (Luke's Chrome)
-- [ ] Weather: open the radar map and watch it play with clock times; open a snowy/rainy day for amounts.
+- [x] Weather: full map plays with clock times; day amounts show; hour details open — 2026-12-11. Radar card blank → fixed in the audit PR.
 - [ ] Meal Plan: `node scripts/qa-meal-plan-hold.mjs` against dev; on the live planner, right-click menus and a long mouse press.
 - [ ] Listen search: LibriVox section shows (or says "LibriVox unavailable" if the laptop's browser can't reach it — CORS); logos crisp.
 - [ ] Calendar sidebar: tap a name opens Edit Calendar; right-click gives Show only this calendar.
