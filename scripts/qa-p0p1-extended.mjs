@@ -312,23 +312,27 @@ try {
     if (!diag.mealSlots) {
       rec("mp-add", "FAIL", `planner rendered NO meal slots headless — eatHidden=${diag.eatHidden}, gridVisible=${diag.gridVisible}, gridHtmlLen=${diag.gridHtmlLen}, slotCards=${diag.slotCards}, members=${JSON.stringify(diag.st?.members)}, mealKeys=${diag.st?.mealKeys?.length ?? "?"}. Pulled rather than pass vacuously.`);
     } else {
-      // --- mp-add: an empty slot's add affordance is the pick-group (recipe / ingredient
-      // / Out / Leftovers), NOT a text input. Click "Leftovers" (adds a special-meal
-      // entry directly, no recipe fixture needed) → setSpecialMealEntry → entry committed.
+      // --- mp-add: a meal's add affordance is its "+", which opens a chooser (Recipe /
+      // Ingredient / Out / Leftovers — 2026-12-11; the empty pick rows are gone). Pick
+      // "Leftovers" (adds a special-meal entry directly, no recipe fixture needed) →
+      // setSpecialMealEntry → entry committed.
       const before = boot.st.entryCount;
       const add = await M.page.evaluate(() => {
-        const btn = document.querySelector('#plannerGrid [data-special-meal-choice="leftovers"]');
+        const plus = document.querySelector('#plannerGrid [data-add-meal-entry]');
+        if (!plus) return { found: false };
+        plus.click();
+        const btn = document.querySelector('.meal-add-chooser [data-meal-add-choice="leftovers"]');
         if (!btn) return { found: false };
         btn.click();
-        return { found: true, day: btn.dataset.day, meal: btn.dataset.meal };
+        return { found: true, day: plus.dataset.day, meal: plus.dataset.meal };
       });
       await M.page.waitForTimeout(600);
       const afterAdd = await M.page.evaluate(() => window.__liveQA.mpState());
       if (!add.found) {
-        rec("mp-add", "FAIL", `no [data-special-meal-choice] add affordance in the rendered slots — pulled.`);
+        rec("mp-add", "FAIL", `no "+" → Leftovers add affordance in the rendered slots — pulled.`);
       } else {
         rec("mp-add", afterAdd.entryCount > before ? "PASS" : "FAIL",
-          `clicked "Leftovers" on a real empty planner slot (${add.day}/${add.meal}) → entryCount ${before} → ${afterAdd.entryCount} (setSpecialMealEntry).`);
+          `"+" → "Leftovers" on a real planner slot (${add.day}/${add.meal}) → entryCount ${before} → ${afterAdd.entryCount} (setSpecialMealEntry).`);
       }
 
       // Place a RECIPE-backed entry (seeded recipe "recipe-qa" with a distinctive
