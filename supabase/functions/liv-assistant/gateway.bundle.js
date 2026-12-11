@@ -587,7 +587,7 @@ var PAGES = Object.freeze({
   photos: "Photos",
   mail: "Mail",
   contacts: "Contacts",
-  exercise: "Exercise",
+  exercise: "Health",
   leisure: "Leisure"
 });
 var HOME_TOOL_ACTIONS = Object.freeze(["turn_on", "turn_off", "toggle", "set_brightness", "set_temperature", "open", "close", "stop", "lock", "unlock", "activate", "arm", "disarm"]);
