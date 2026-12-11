@@ -15,7 +15,7 @@ const app = readFileSync(`${root}/app.js`, "utf8");
 const PAGE_LABEL = {
   calendar: "Calendar", "meal-plan": "Meal Plan", tasks: "Tasks", news: "News", weather: "Weather",
   finance: "Finance", shop: "Shop", documents: "Document", watch: "Watch", listen: "Listen", photos: "Photos", mail: "Message",
-  explore: "Explore", exercise: "Exercise", leisure: "Leisure", scores: "Scores",
+  explore: "Explore", exercise: "Health", leisure: "Leisure", scores: "Scores",
 };
 
 // The groups inside one menu, as [{ key, head, pages: [{ id, label }] }].

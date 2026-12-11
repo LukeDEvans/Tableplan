@@ -36,6 +36,10 @@ complete). Make focused changes to Meal-plan only.
 - state: `plans`, `publishedWeeks`, `mealPlanConfig`, `memberDiets`, `autoGenerateRules`, `mealPlanSharedEvents`
 
 ## Your scope (edit these)
+- **Top row (Luke, 2026-12-11):** Recipe Book sits left of the day tabs at the bell's size
+  (`recipeBookTopButtonHtml`, badge = recipes to review); the bell stays on the right. The
+  bottom button row is gone: no Groceries button (Shop has the list) and no Nutrition button
+  (Nutrition moved to the Health page — health agent).
 - **Adding and deleting meals (Luke, 2026-12-11):** a meal lists only what's in it — no empty
   Recipe / Ingredient / Out / Leftovers row (mothballed: `mothballed/meal-plan-choose-row.md`).
   Its **"+"** opens a small menu of those four (plus Paste meal after a Copy) —

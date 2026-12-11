@@ -354,6 +354,19 @@ function unflipMealPlanCard(cardEl) {
   if (deck && !deck.querySelector(".eat-swipe-flip.is-flipped")) deck.classList.remove("is-card-flipped");
 }
 
+// Recipe Book sits left of the day tabs, the same size as the bell on their right
+// (Luke, 2026-12-11); its badge counts recipes waiting for review.
+function recipeBookTopButtonHtml() {
+  const toReview = recipeReviewCount();
+  return `
+    <div class="eat-notif-wrap">
+      <button class="icon-btn eat-notif-btn eat-recipe-book-btn" type="button" data-open-recipe-box-page title="Recipe Book" aria-label="Recipe Book${toReview ? ` (${toReview} to review)` : ""}">
+        ${ldeIcon("recipeBook", { size: 20 })}
+        ${toReview ? `<span class="eat-notif-badge" aria-hidden="true">${toReview}</span>` : ""}
+      </button>
+    </div>`;
+}
+
 function mealPlanNotifBellHtml() {
   const recipes = getMealPlanRecipes() || [];
   const count = recipes.length;
@@ -1429,6 +1442,7 @@ function renderPlanner() {
 
   elements.plannerGrid.innerHTML = `
     <div class="eat-top-row">
+    ${recipeBookTopButtonHtml()}
     <div class="day-tabs" role="tablist" aria-label="Meal plan days">
       ${prepDays.map((day) => {
         const date = addDays(getCurrentWeek(), day.offset);
@@ -1467,24 +1481,6 @@ function renderPlanner() {
             ${html}
           </div>
         `).join("")}
-      </div>
-      <div class="meal-plan-publish-row">
-        <div class="meal-plan-page-actions">
-          <div class="meal-plan-btns-left">
-            <button class="secondary-btn planner-page-btn" type="button" data-open-recipe-box-page title="Recipe Book" aria-label="Recipe Book${recipeReviewCount() ? ` (${recipeReviewCount()} to review)` : ""}">
-              ${ldeIcon("recipeBook", { size: 20, cls: "planner-icon" })}
-              ${recipeReviewCount() ? `<span class="eat-notif-badge" aria-hidden="true">${recipeReviewCount()}</span>` : ""}
-            </button>
-            <button class="secondary-btn planner-page-btn" type="button" data-open-groceries-page title="Groceries" aria-label="Groceries">
-              ${ldeIcon("groceryList", { size: 20, cls: "planner-icon" })}
-            </button>
-          </div>
-          <div class="meal-plan-btns-right">
-            <button class="secondary-btn planner-page-btn" type="button" data-open-daily-dozen-page title="Nutrition" aria-label="Nutrition">
-              ${ldeIcon("nutrition", { size: 20, cls: "planner-icon" })}
-            </button>
-          </div>
-        </div>
       </div>
     </section>
   `;
@@ -1598,14 +1594,6 @@ function renderPlanner() {
 
   elements.plannerGrid.querySelectorAll("[data-open-recipe-box-page]").forEach((button) => {
     button.addEventListener("click", openRecipeBoxPage);
-  });
-
-  elements.plannerGrid.querySelectorAll("[data-open-groceries-page]").forEach((button) => {
-    button.addEventListener("click", openGroceriesPage);
-  });
-
-  elements.plannerGrid.querySelectorAll("[data-open-daily-dozen-page]").forEach((button) => {
-    button.addEventListener("click", () => openDailyDozenPage());
   });
 
   elements.plannerGrid.querySelectorAll("[data-meal-entry]").forEach((entry) => {

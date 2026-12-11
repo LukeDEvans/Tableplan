@@ -1314,8 +1314,8 @@ const elements = {
   groceriesPageDialog: document.querySelector("#groceriesPageDialog"),
   closeRecipeBoxPageBtn: document.querySelector("#closeRecipeBoxPageBtn"),
   closeGroceriesPageBtn: document.querySelector("#closeGroceriesPageBtn"),
-  dailyDozenPageDialog: document.querySelector("#dailyDozenPageDialog"),
-  closeDailyDozenPageBtn: document.querySelector("#closeDailyDozenPageBtn"),
+  healthNutritionPane: document.querySelector("#healthNutritionPane"),
+  healthNutritionInfo: document.querySelector("#healthNutritionInfo"),
   dailyDozenTodayBtn: document.querySelector("#dailyDozenTodayBtn"),
   dailyDozenDate: document.querySelector("#dailyDozenDate"),
   dailyDozenMembers: document.querySelector("#dailyDozenMembers"),
@@ -2171,6 +2171,7 @@ const _groceries = createGroceriesModule({
   // one, and the Household view never lists them.
   canMarkPersonal: () => currentViewList().includes("personal"),
   showPersonalReceipts: () => currentViewKey() === "personal",
+  isNutritionShown: () => isNutritionShown(),
   onReceiptsMerged: (...a) => relinkMergedReceiptFiles(...a),
   financeAccountChoices: () => _finance.financeAccountChoices(),
   financeReceiptInfo: (id) => _finance.financeReceiptInfo(id),
@@ -2333,6 +2334,7 @@ const {
 // the shared Supabase primitives all stay in app.js and are injected. bindEvents wires the
 // recipe-view close handler via the exposed onRecipeViewDialogClose.
 const _recipes = createRecipesModule({
+  canOpenNutrition: () => canOpenNutrition(), // Health › Nutrition is Personal only (2026-12-11)
   systemTimer: (...a) => systemClockTimer(...a),
   state, elements, persist, render, trashItemTemplate,
   // What a recipe costs, from past receipt prices (Shop's price history).
@@ -3171,7 +3173,13 @@ function bindEvents() {
   elements.openGroceriesPageBtn?.addEventListener("click", openGroceriesPage);
   elements.closeRecipeBoxPageBtn.addEventListener("click", () => closeRecipeBoxPage());
   elements.closeGroceriesPageBtn?.addEventListener("click", () => elements.groceriesPageDialog.close());
-  elements.closeDailyDozenPageBtn.addEventListener("click", closeDailyDozenPage);
+  document.querySelectorAll("[data-health-tab]").forEach((tab) => {
+    tab.addEventListener("click", () => setHealthTab(tab.dataset.healthTab));
+  });
+  if (elements.healthNutritionInfo) {
+    elements.healthNutritionInfo.innerHTML = settingsInfoButton("health-nutrition", "Nutrition")
+      + settingsInfoPanel("health-nutrition", "Nutrition and checklist values are estimates for personal tracking, not medical advice.");
+  }
   elements.dailyDozenTodayBtn.addEventListener("click", () => {
     activeDailyDozenDate = LiveDailyDozen.localDateKey();
     renderDailyDozen();
@@ -3594,6 +3602,8 @@ function handleHashNavigation() {
     eat: showEatApp, nourish: showEatApp,
     do: showDoApp, maintain: showDoApp,
     sweat: showPlayApp,
+    health: showPlayApp,
+    nutrition: () => showPlayApp(null, { tab: "nutrition" }),
     shop: showShopApp,
     watch: showWatchApp,
     documents: showDocumentsApp,
@@ -9668,7 +9678,7 @@ function render() {
   renderAutoRules();
   renderRecurringTasks();
   renderGroceries();
-  if (elements.dailyDozenPageDialog.open) renderDailyDozen();
+  if (isNutritionShown()) renderDailyDozen();
   renderPantry();
   renderDoPlanner();
   renderPlayPlanner();
@@ -9837,8 +9847,14 @@ function showDoApp(event) {
   closeAppMenu();
 }
 
-function showPlayApp(event) {
-  event?.stopPropagation();
+// Health (Luke, 2026-12-11; the Exercise page renamed): Exercise | Nutrition tabs.
+// Nutrition moved here from the Meal Plan's Nutrition window; its data stays in the
+// household's health section. Personal view only (Luke chose). Routes: #health,
+// #sweat and #exercise open Exercise; #nutrition opens Nutrition.
+let healthTab = "exercise";
+
+function showPlayApp(event, { tab } = {}) {
+  event?.stopPropagation?.();
   if (!isPageEnabled("play")) {
     showHomeApp();
     return;
@@ -9848,11 +9864,43 @@ function showPlayApp(event) {
   elements.playMainPage.hidden = false;
   setWeekToolsMode("today");
   elements.activeCookingSection.hidden = true;
-  setPageTitle("Exercise");
-  setPageHash("sweat");
-  renderPlayPlanner();
+  setPageTitle("Health");
+  setHealthTab(tab || healthTab, { force: true });
   closePageTitleMenu();
   closeAppMenu();
+}
+
+function isNutritionShown() {
+  return activeAppArea === "play" && healthTab === "nutrition" && !elements.playMainPage?.hidden;
+}
+
+function setHealthTab(tab, { force = false } = {}) {
+  const next = tab === "nutrition" ? "nutrition" : "exercise";
+  if (next === healthTab && !force) return;
+  healthTab = next;
+  document.querySelectorAll("[data-health-tab]").forEach((btn) => {
+    const on = btn.dataset.healthTab === next;
+    btn.classList.toggle("is-active", on);
+    btn.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  elements.playPlannerGrid.hidden = next !== "exercise";
+  if (elements.healthNutritionPane) elements.healthNutritionPane.hidden = next !== "nutrition";
+  if (activeAppArea === "play") setPageHash(next === "nutrition" ? "nutrition" : "health");
+  if (next === "nutrition") {
+    activeDailyDozenDate = activeDailyDozenDate || LiveDailyDozen.localDateKey();
+    if (!familyMembers().some((member) => member.id === activeDailyDozenMemberId)) {
+      activeDailyDozenMemberId = familyMembers()[0]?.id || "";
+    }
+    renderDailyDozen();
+  } else {
+    pendingDailyDozenRecipeId = "";
+    renderPlayPlanner();
+  }
+}
+
+// Only someone with the Personal view has the Health page (Luke, 2026-12-11).
+function canOpenNutrition() {
+  return currentViewList().includes("personal");
 }
 
 // Watch is its own page again (MEDIA_SPLIT_DESIGN.md): universal film/TV/video
@@ -14279,7 +14327,7 @@ async function callGmailAuthApi() {
 function currentMainPageTitle() {
   if (activeAppArea === "home") return getAppName();
   if (activeAppArea === "do") return "Tasks";
-  if (activeAppArea === "play") return "Exercise";
+  if (activeAppArea === "play") return "Health";
   if (activeAppArea === "plan") return "Calendar";
   if (activeAppArea === "inventory") return "Shop"; // a space of the Shop page
   if (activeAppArea === "watch") return "Watch";
@@ -18340,25 +18388,16 @@ function openGroceriesPage() {
   showShopApp();
 }
 
+// Opens Health › Nutrition (a recipe's "Review" passes its id to suggest servings).
 function openDailyDozenPage(recipeId = "") {
+  if (!canOpenNutrition()) return;
   closeFloatingMenus();
-  activateEatShell();
   if (elements.recipeBoxPageDialog.open) elements.recipeBoxPageDialog.close();
   if (elements.groceriesPageDialog.open) elements.groceriesPageDialog.close();
+  followAreaIntoView("play");
+  showPlayApp(null, { tab: "nutrition" });
   pendingDailyDozenRecipeId = String(recipeId || "");
-  activeDailyDozenDate = activeDailyDozenDate || LiveDailyDozen.localDateKey();
-  if (!familyMembers().some((member) => member.id === activeDailyDozenMemberId)) {
-    activeDailyDozenMemberId = familyMembers()[0]?.id || "";
-  }
-  setPageTitle("Nutrition");
-  renderDailyDozen();
-  if (!elements.dailyDozenPageDialog.open) elements.dailyDozenPageDialog.showModal();
-}
-
-function closeDailyDozenPage() {
-  pendingDailyDozenRecipeId = "";
-  elements.dailyDozenPageDialog.close();
-  setPageTitle(currentMainPageTitle());
+  if (pendingDailyDozenRecipeId) renderDailyDozen();
 }
 
 function renderDailyDozen() {
@@ -18841,7 +18880,7 @@ function saveFoodHealthSettings() {
   );
   persist();
   elements.foodHealthSettingsDialog.close();
-  if (elements.dailyDozenPageDialog.open) renderDailyDozen();
+  if (isNutritionShown()) renderDailyDozen();
 }
 
 function renderWeekJumpMenu() {
@@ -48813,7 +48852,7 @@ async function executeChatTool(name, input) {
           nutritionSnapshot: {}, checklistContributions: []
         });
         persist();
-        if (elements.dailyDozenPageDialog?.open) renderDailyDozen();
+        if (isNutritionShown()) renderDailyDozen();
         return `Logged "${displayName}" as ${mealType} on ${date}.`;
       }
 
@@ -48838,7 +48877,7 @@ async function executeChatTool(name, input) {
           completedAmount: servings, notes: "", sourceType: "manual", sourceId: ""
         });
         persist();
-        if (elements.dailyDozenPageDialog?.open) renderDailyDozen();
+        if (isNutritionShown()) renderDailyDozen();
         return `Logged ${servings} serving${servings === 1 ? "" : "s"} of ${cat.name} for ${date}.`;
       }
 

@@ -146,7 +146,7 @@
                   <button type="button" class="page-group-head" aria-expanded="false" aria-controls="titleGroupRecreate"><span>Recreate</span></button>
                   <div class="page-group-pages" id="titleGroupRecreate" hidden>
                     <button type="button" id="titleExploreBtn">Explore</button>
-                    <button type="button" id="titleExerciseBtn">Exercise</button>
+                    <button type="button" id="titleExerciseBtn">Health</button>
                     <button type="button" id="titleLeisureBtn">Leisure</button>
                   </div>
                 </div>
@@ -350,7 +350,7 @@
                   <button type="button" class="page-group-head" aria-expanded="false" aria-controls="homeGroupRecreate"><span>Recreate</span></button>
                   <div class="page-group-pages" id="homeGroupRecreate" hidden>
                     <button type="button" id="homeExploreBtn">Explore</button>
-                    <button type="button" id="homeExerciseBtn">Exercise</button>
+                    <button type="button" id="homeExerciseBtn">Health</button>
                     <button type="button" id="homeLeisureBtn">Leisure</button>
                   </div>
                 </div>
@@ -366,8 +366,46 @@
         <section class="planner-column do-column" id="doMainPage" aria-label="Tasks" hidden>
           <div class="planner-grid" id="doPlannerGrid"></div>
         </section>
-        <section class="planner-column do-column" id="playMainPage" aria-label="Exercise plan" hidden>
-          <div class="planner-grid" id="playPlannerGrid"></div>
+        <!-- Health (Luke, 2026-12-11; was Exercise): Exercise and Nutrition tabs.
+             Nutrition moved here from the Meal Plan's Nutrition window. -->
+        <section class="planner-column do-column health-page" id="playMainPage" aria-label="Health" hidden>
+          <div class="health-tabs" role="tablist" aria-label="Health">
+            <button class="health-tab is-active" type="button" role="tab" id="healthTabExercise" data-health-tab="exercise" aria-selected="true" aria-controls="playPlannerGrid">Exercise</button>
+            <button class="health-tab" type="button" role="tab" id="healthTabNutrition" data-health-tab="nutrition" aria-selected="false" aria-controls="healthNutritionPane">Nutrition</button>
+          </div>
+          <div class="planner-grid" id="playPlannerGrid" role="tabpanel" aria-labelledby="healthTabExercise"></div>
+          <div class="health-nutrition-pane" id="healthNutritionPane" role="tabpanel" aria-labelledby="healthTabNutrition" hidden>
+            <section class="daily-dozen-page food-health-page health-nutrition" aria-label="Nutrition">
+              <div class="daily-dozen-toolbar">
+                <button class="secondary-btn" type="button" id="dailyDozenTodayBtn">Today</button>
+                <span class="health-nutrition-info" id="healthNutritionInfo"></span>
+                <label>
+                  Date
+                  <input id="dailyDozenDate" type="date" />
+                </label>
+              </div>
+              <div class="daily-dozen-members" id="dailyDozenMembers" role="tablist" aria-label="Family member"></div>
+              <div class="daily-dozen-suggestion" id="dailyDozenSuggestion" hidden></div>
+              <div class="food-health-actions">
+                <button class="primary-btn" type="button" id="addFoodLogBtn">Add food</button>
+                <button class="secondary-btn" type="button" id="ateRecipeBtn">Ate recipe</button>
+              </div>
+              <div id="dailyDozenGoals"></div>
+              <section class="food-health-section">
+                <div class="food-health-section-head">
+                  <div>
+                    <h3>Estimated nutrition</h3>
+                    <small id="foodHealthTargetNote">Estimated from logged foods; actual values vary.</small>
+                  </div>
+                </div>
+                <div class="food-health-nutrition" id="foodHealthNutrition"></div>
+              </section>
+              <section class="food-health-section">
+                <div class="food-health-section-head"><h3>Food log</h3></div>
+                <div class="food-health-meals" id="foodHealthMeals"></div>
+              </section>
+            </section>
+          </div>
         </section>
         <section class="planner-column do-column article-read-page" id="mediaMainPage" aria-label="Listen" hidden>
           <div class="article-page-inner">
@@ -1831,48 +1869,6 @@
       <dialog id="groceriesPageDialog"></dialog>
 
 
-      <dialog class="page-dialog" id="dailyDozenPageDialog">
-        <section class="panel app-page-panel daily-dozen-page food-health-page" aria-label="Nutrition">
-          <div class="panel-head">
-            <div class="section-heading">
-              <div>
-                <h2>Nutrition</h2>
-                <p>Nutrition and checklist values are estimates for personal tracking, not medical advice.</p>
-              </div>
-            </div>
-            <button class="icon-btn" type="button" id="closeDailyDozenPageBtn" title="Close Nutrition" aria-label="Close Nutrition">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
-            </button>
-          </div>
-          <div class="daily-dozen-toolbar">
-            <button class="secondary-btn" type="button" id="dailyDozenTodayBtn">Today</button>
-            <label>
-              Date
-              <input id="dailyDozenDate" type="date" />
-            </label>
-          </div>
-          <div class="daily-dozen-members" id="dailyDozenMembers" role="tablist" aria-label="Family member"></div>
-          <div class="daily-dozen-suggestion" id="dailyDozenSuggestion" hidden></div>
-          <div class="food-health-actions">
-            <button class="primary-btn" type="button" id="addFoodLogBtn">Add food</button>
-            <button class="secondary-btn" type="button" id="ateRecipeBtn">Ate recipe</button>
-          </div>
-          <div id="dailyDozenGoals"></div>
-          <section class="food-health-section">
-            <div class="food-health-section-head">
-              <div>
-                <h3>Estimated nutrition</h3>
-                <small id="foodHealthTargetNote">Estimated from logged foods; actual values vary.</small>
-              </div>
-            </div>
-            <div class="food-health-nutrition" id="foodHealthNutrition"></div>
-          </section>
-          <section class="food-health-section">
-            <div class="food-health-section-head"><h3>Food log</h3></div>
-            <div class="food-health-meals" id="foodHealthMeals"></div>
-          </section>
-        </section>
-      </dialog>
 
     </div>
 

@@ -8,6 +8,19 @@ You are the **Health** domain agent for **Live / Tableplan** — a single-page,
 vanilla-ESM web app whose UI mostly lives in one large `app.js`. Make focused
 changes to the Health / Nutrition / Exercise domain only.
 
+## The Health page (Luke, 2026-12-11; was Exercise)
+- The **Exercise** page is now **Health** (still `activeAppArea` "play", Personal view
+  only, Luke chose; Marijane doesn't get it). Two tabs pinned at the top: **Exercise**
+  (the workout rows, unchanged) and **Nutrition** — the Daily Dozen / food log page that
+  used to be the Meal Plan's Nutrition window (`#dailyDozenPageDialog` is gone; its
+  contents live in `#healthNutritionPane`; `renderDailyDozen` and its data are unchanged,
+  still the household `health` section). `showPlayApp(e, { tab })`, `setHealthTab`,
+  `isNutritionShown()`; `openDailyDozenPage(recipeId)` now opens Health › Nutrition
+  (moving to Personal if needed) and does nothing for someone without Personal — the
+  recipe view's Daily Dozen "Review" button is hidden for them (`canOpenNutrition`).
+  Routes: `#health`, `#sweat`, `#exercise` → Health; `#nutrition` → its Nutrition tab.
+  The disclaimer sits behind an (i). QA: `node scripts/qa-health-page.mjs`.
+
 ## Read first
 - **The week runs Saturday–Friday (Luke, 2026-12-11)** — Meal Plan, Tasks and Exercise alike:
   seven days, every one with breakfast, lunch and dinner, keyed by the Saturday; day ids are

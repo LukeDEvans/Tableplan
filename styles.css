@@ -3412,6 +3412,48 @@ input.live-toggle:checked::before,
   color: var(--accent-dark);
 }
 
+/* Health page (2026-12-11; was Exercise): Exercise | Nutrition, styled like the
+   Meal Plan's day tabs — the line runs edge to edge, the active tab underlined. */
+.health-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  background: var(--window-bg);
+}
+
+.health-tab {
+  flex: 1;
+  min-height: 44px;
+  padding: 8px 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.health-tab.is-active {
+  color: var(--accent-dark);
+  border-bottom-color: var(--accent);
+}
+
+.health-nutrition-pane {
+  padding: 10px;
+}
+
+.health-nutrition-pane .daily-dozen-toolbar {
+  align-items: center;
+}
+
+.health-nutrition-info {
+  display: inline-flex;
+  position: relative;
+}
+
 .day-tab.meal-day-drop-over {
   border-bottom-color: var(--accent);
   background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
