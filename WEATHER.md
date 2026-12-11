@@ -217,3 +217,49 @@ plays with "−N min" labels.
 
 Ideas not built (to keep the page calm): severe-alert push notifications (the Phase 2 worker),
 a future-radar/precip nowcast, temperature/snow-depth map overlays, "warmer than yesterday".
+
+## Alerts and weather elsewhere (Luke, 2026-12-11)
+
+Luke picked five follow-ups: alerts on the phone, weather where he plans, tap an hour,
+a moving radar preview, and wind chill guidance (Liv already has a weather widget).
+
+**Alerts on your phone.** `supabase/functions/weather-alerts` runs every 10 minutes
+(pg_cron → pg_net, Vault key `weather_alerts_key`, only while someone has alerts on). For
+each person in `live_weather_alerts` it reads NWS's active alerts for up to 5 places and
+pushes new ones through the `push` function (service key, `what: "weather_alert"`). Words:
+the NWS event name as the title, "Place · until Fri 6 PM" (or "from … to …") as the body.
+Default level **warnings** (anything ending "Warning", or NWS severity Extreme); **all** adds
+watches and advisories; statements, tests and cancellations never push. Each alert pushes
+once (`live_weather_alerts_sent`, pruned after 14 days); an Update of an alert already sent
+doesn't push again unless the event changes (a Watch upgraded to a Warning). At most 3 per
+person per run.
+- Places: the dock's place — the phone's location rounded to ~1 km, labelled "Your area",
+  or the chosen saved place — plus saved Weather places. `weather-alerts-sync.js` writes the
+  row only when they change, or once a day; the level is read once per device.
+- Settings: on the Weather page, tools panel › **Weather alerts** (Warnings / Warnings,
+  watches and advisories / Off).
+- Migration `2026-12-11-weather-alerts.sql` (applied 2026-12-11). The function deploys from
+  the repo on merge (no JWT check; the job key guards it). `WEATHER_ALERTS_DISABLED=1` stops it.
+- Not yet: tapping the notification just opens Liv (the iPhone doesn't route push taps to a
+  page yet — the same is true of Liv's other notifications).
+
+**Weather where you plan.** Calendar day headings (the month view's day list — its own line
+in Bottom-up — the agenda's dates, and the day view's all-day row) show a forecast chip for
+days in the 7-day forecast: icon, high/low, and the rain/snow badge or chance. Tapping it
+opens Weather with that day open. Explore trip cards show the destination's forecast (U.S.
+places only) once the trip's first day — or today, while traveling — is in range. Both use
+the dock's cached snapshot (`calendarWeatherChip` / `tripWeatherText`): one fetch per place,
+then one redraw; a failed place isn't retried for 10 minutes.
+
+**Tap an hour.** Hourly cells open a panel under the rail (one at a time): temperature,
+feels-like, chance, rain/snow amount, wind and gusts, humidity, dew point, sky.
+
+**Moving radar preview.** The Radar card plays the last hour on a small still map (the same
+IEM frames as the full map), from the latest frame, then oldest → newest with a hold on
+"now". It survives re-renders, plays only while on screen and the app is in front, shows
+only the latest frame under Reduce Motion, and NOAA's single-site loop image stays
+underneath if the map can't load.
+
+**Wind chill guidance.** NWS's wind chill chart bands: frostbite on exposed skin in about
+30 minutes at −19°F, 10 at −33°F, 5 at −48°F. The hero says so now, or for the coldest wind
+chill in the next 24 hours; an opened day or hour adds the same line when it reaches that.
