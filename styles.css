@@ -8549,7 +8549,7 @@ textarea {
   text-align: center;
 }
 
-.recipe-form label:not(.travel-leg-mode-radio):not(.second-step-switch):not(.toggle-switch):not(.act-endloc-toggle):not(.group-page-toggle-row):not(.add-task-time-row):not(.plan-todo-toggle):not(.mealplan-notifview-row):not(.grocery-store-instacart-row):not(.page-access-row):not(.mail-receipt-personal) {
+.recipe-form label:not(.travel-leg-mode-radio):not(.second-step-switch):not(.toggle-switch):not(.act-endloc-toggle):not(.group-page-toggle-row):not(.add-task-time-row):not(.plan-todo-toggle):not(.mealplan-notifview-row):not(.grocery-store-instacart-row):not(.page-access-row):not(.mail-receipt-personal):not(.wx-alerts-choice) {
   display: grid;
   gap: 6px;
   color: #4f493f;
@@ -13381,6 +13381,13 @@ body[data-theme="dark"] .watch-provider-link:hover {
   background: #ea4335;
 }
 
+/* A day's forecast beside a Calendar day heading (weather-ui.js calendarWeatherChip). */
+.wx-cal-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 0.78rem; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.wx-cal-chip svg { width: 20px; height: 20px; flex: 0 0 auto; }
+.wx-cal-chip-x { color: var(--muted); font-weight: 650; }
+.plan-month-daylist-wx { display: none; }
+.plan-agenda-date { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.plan-day-allday .wx-cal-chip { margin-left: auto; }
 /* ── Day view ── */
 
 .plan-day { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
@@ -24334,6 +24341,14 @@ button.eat-swipe-media { border: none; padding: 0; cursor: pointer; width: 100%;
 .wx-rail::-webkit-scrollbar { display: none; }
 .wx-hour { flex: 0 0 auto; width: 74px; scroll-snap-align: start; background: color-mix(in srgb, var(--ink) 3%, var(--surface)); border: 1px solid var(--line); border-radius: 14px; padding: 11px 6px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 5px; }
 .wx-hour.is-now { background: var(--accent-soft); border-color: var(--accent); }
+button.wx-hour { font: inherit; color: inherit; cursor: pointer; margin: 0; -webkit-tap-highlight-color: transparent; }
+.wx-hour.is-open { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.wx-hourdetail { margin: 2px 16px 14px; padding: 10px 12px 12px; border-radius: 14px; background: color-mix(in srgb, var(--accent-soft) 45%, transparent); display: flex; flex-direction: column; gap: 10px; }
+.wx-hd-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.wx-hd-when { font-weight: 800; color: var(--ink); }
+.wx-hd-desc { color: var(--muted); font-size: 0.86rem; font-weight: 600; }
+.wx-hourdetail .wx-dd-tiles { padding-top: 0; }
+.wx-dd-frost { font-size: 0.82rem; font-weight: 700; color: var(--ink); padding: 6px 10px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
 .wx-hour-hh { font-size: 0.74rem; font-weight: 700; color: var(--muted); }
 .wx-ic { width: 30px; height: 30px; }
 .wx-hour-temp { font-size: 1.05rem; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--ink); }
@@ -24385,6 +24400,12 @@ button.wx-day:hover { background: color-mix(in srgb, var(--ink) 3%, transparent)
 .wx-radar-fallback { display: none; padding: 60px 12px; text-align: center; color: #cbd8e4; font-weight: 700; }
 .wx-radar-preview.is-broken img { display: none; }
 .wx-radar-preview.is-broken .wx-radar-fallback { display: block; }
+.wx-radar-mini { position: absolute; inset: 0; z-index: 1; opacity: 0; transition: opacity 0.3s; pointer-events: none; background: transparent; }
+.wx-radar-preview.has-mini .wx-radar-mini { opacity: 1; }
+.wx-radar-preview.has-mini img, .wx-radar-preview.has-mini .wx-radar-fallback { visibility: hidden; }
+.wx-radarcard .wx-radar-preview { width: calc(100% - 32px); box-sizing: border-box; }
+.wx-radar-preview.has-mini { min-height: 0; aspect-ratio: 16/10; }
+.wx-radar-open, .wx-radar-stamp { z-index: 2; }
 .wx-radar-open { position: absolute; right: 10px; top: 10px; background: rgba(255,255,255,0.92); color: #12212e; border-radius: 9px; padding: 6px 10px; font-size: 0.74rem; font-weight: 750; display: inline-flex; align-items: center; gap: 6px; }
 .wx-radar-stamp { position: absolute; left: 10px; bottom: 10px; font-size: 0.68rem; font-weight: 700; color: #fff; background: rgba(0,0,0,0.5); border-radius: 7px; padding: 4px 8px; display: inline-flex; align-items: center; gap: 6px; }
 .wx-radar-stamp .wx-live-dot { width: 7px; height: 7px; border-radius: 50%; background: #5ad07f; }
@@ -24485,6 +24506,18 @@ button.wx-day:hover { background: color-mix(in srgb, var(--ink) 3%, transparent)
 .wx-map-modes button[aria-pressed="true"] { background: var(--window-bg); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
 .wx-map-modes button:disabled { opacity: 0.4; cursor: not-allowed; }
 .wx-map-attr { font-size: 0.68rem; color: var(--muted); margin-left: auto; }
+/* weather alerts settings window */
+.wx-alerts-form { display: flex; flex-direction: column; gap: 12px; }
+.wx-alerts-intro { font-size: 0.86rem; color: var(--muted); font-weight: 650; }
+.wx-alerts-choices { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.wx-alerts-choice { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; cursor: pointer; }
+.wx-alerts-choice + .wx-alerts-choice { border-top: 1px solid var(--line); }
+.wx-alerts-choice input { margin-top: 3px; accent-color: var(--accent); width: 18px; height: 18px; flex: 0 0 auto; }
+.wx-alerts-choice > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wx-alerts-label { font-weight: 700; color: var(--ink); }
+.wx-alerts-sub { font-size: 0.8rem; color: var(--muted); }
+.wx-alerts-status { margin: 0; font-size: 0.82rem; color: var(--muted); min-height: 1em; }
+.wx-alerts-status:empty { display: none; }
 /* radar loop timeline */
 .wx-map-timeline { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
 .wx-map-timeline[hidden] { display: none; }
@@ -28111,6 +28144,8 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
      line — start time, then the title, cut with "…" — without calendar names
      or the repeat mark (tap a row for the rest). */
   body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist-head { display: none; }
+  /* …so the day's forecast chip gets a line of its own at the top of the list. */
+  body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist-wx { display: flex; padding: 8px 14px 0; }
   body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist-rows { padding-top: 6px; }
   body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .plan-agenda-event { align-items: center; padding: 7px 14px; gap: 10px; }
   body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .plan-agenda-dot { margin-top: 0; }
