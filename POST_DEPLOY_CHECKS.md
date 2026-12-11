@@ -17,7 +17,7 @@ git (this file before 2026-11-17).
 
 ## Deploy 2026-12-11 (everything merged since 2026-12-08)
 
-Shipped (web + Netlify functions; iPhone halves were already on TestFlight): Weather — radar loop and rain/snow amounts, readable chart numbers, alerts on the iPhone, forecast on Calendar and Explore, tap an hour, moving radar preview, wind chill guidance; Meal Plan "+" menu and hold to delete; security inventory + fast-xml-parser 5.12.1; Listen › Books (Libby/Audible connect, open-in links, LibriVox, audiobook files, sleep timer); Listen fixes (Star Tribune logo, sharp logos and sender logos, reliable next item, NYT and any site's own narration); Liv's browser steps 1–6 and bookmark folders; Home Assistant control; the Safe goes post-quantum; hold any email link; Meal Plan Events & Notes for every shared event; Calendar sidebar menus and colours. Service worker cache `liv-v64`. Migrations checked live before the deploy (documents-pq, browser-sync, browser-shared, weather-alerts — tables, RLS + MFA policies, functions, cron; all recorded).
+Shipped (web + Netlify functions; iPhone halves were already on TestFlight): Weather — radar loop and rain/snow amounts, readable chart numbers, alerts on the iPhone, forecast on Calendar and Explore, tap an hour, moving radar preview, wind chill guidance; Meal Plan "+" menu and hold to delete; security inventory + fast-xml-parser 5.12.1; Listen › Books (Libby/Audible connect, open-in links, LibriVox, audiobook files, sleep timer); Listen fixes (Star Tribune logo, sharp logos and sender logos, reliable next item, NYT and any site's own narration); Liv's browser steps 1–6 and bookmark folders; Home Assistant control; the Safe goes post-quantum; hold any email link; Meal Plan Events & Notes for every shared event; Calendar sidebar menus and colours; Recipe Box 4-across grid with photos and ranked search (#507). Service worker cache `liv-v64`. Migrations checked live before the deploy (documents-pq, browser-sync, browser-shared, weather-alerts — tables, RLS + MFA policies, functions, cron; all recorded).
 
 **Claude, server**
 - [ ] Weather: `/.netlify/functions/weather?lat=44.98&lon=-93.26` returns `days` (7) and `gridHourly`; `?action=radar-frames` returns 12 frames with clock times.
@@ -33,10 +33,12 @@ Shipped (web + Netlify functions; iPhone halves were already on TestFlight): Wea
 - [ ] Listen search: LibriVox section shows (or says "LibriVox unavailable" if the laptop's browser can't reach it — CORS); logos crisp.
 - [ ] Calendar sidebar: tap a name opens Edit Calendar; right-click gives Show only this calendar.
 - [ ] Browse tile on the laptop shows the phone's tabs and bookmarks (after Luke turns sync on).
+- [ ] Recipe Box: search "bread" ranks real matches first, then "Uses …"; no sideways scroll.
 
 **Luke, iPhone** (one pass on the current TestFlight build — most were already on your list)
 - [ ] Weather: rain/snow amounts in an opened day and the "what's coming" line; Weather alerts set to Warnings; the Radar card moves; Calendar day chip opens Weather.
 - [ ] Safe: open it in Personal and Household; on the laptop too; new recovery code when the banner asks, then **Finish**. Marijane: open the Household Safe once.
+- [ ] Recipe Box: 4 across with photos (letter tiles for the Google Docs imports); doesn't slide sideways.
 - [ ] Books: share a Libby/Audible book to Liv › Add to Books; Add from Files with an M4B; sleep timer.
 - [ ] Everything else listed under each feature in the 12-08…12-11 UNDEPLOYED entries (git history of UNDEPLOYED.md) as you come across it — none of it blocks anything.
 
