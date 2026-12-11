@@ -183,3 +183,30 @@ describe("precipitation outlook line", () => {
     expect(o.text).toBe("Rain likely from about 9 AM tomorrow");
   });
 });
+
+describe("wind chill guidance", async () => {
+  const { frostbiteMinutes, frostbiteText, coldOutlook, hourDetail } = await import("../weather-detail.js");
+  it("follows the NWS wind chill chart's frostbite bands", () => {
+    expect(frostbiteMinutes(-10)).toBeNull();
+    expect(frostbiteMinutes(-19)).toBe(30);
+    expect(frostbiteMinutes(-33)).toBe(10);
+    expect(frostbiteMinutes(-50)).toBe(5);
+    expect(frostbiteMinutes(null)).toBeNull();
+    expect(frostbiteText(-25)).toBe("Frostbite possible on exposed skin in about 30 minutes");
+  });
+  it("speaks up for now, or for the coldest hour in the next day, and stays quiet otherwise", () => {
+    const now = Date.parse("2026-12-10T18:00:00Z"); // noon Chicago
+    expect(coldOutlook({ current: { apparentTemperatureF: -24 } }, TZ, { now }).text).toBe("Wind chill -24° · frostbite on exposed skin in about 30 min");
+    const gridHourly = [{ time: "2026-12-11T06:00:00Z", feelsF: -12 }, { time: "2026-12-11T12:00:00Z", feelsF: -35 }, { time: "2026-12-13T12:00:00Z", feelsF: -60 }];
+    expect(coldOutlook({ current: { apparentTemperatureF: 5 }, gridHourly }, TZ, { now }).text).toBe("Wind chills near -35° around 6 AM tomorrow · frostbite in about 10 min");
+    expect(coldOutlook({ current: { apparentTemperatureF: 5 }, gridHourly: [{ time: "2026-12-11T06:00:00Z", feelsF: -5 }] }, TZ, { now })).toBeNull();
+  });
+  it("joins an hour with the gridpoint numbers for that hour", () => {
+    const snap = {
+      hourly: [{ startTime: "2026-12-10T12:00:00-06:00", description: "Snow", temperatureF: 20, precipProbabilityPercent: 80, windMph: 12, windDirectionCardinal: "NW", humidityPercent: 85, dewPointF: 16 }],
+      gridHourly: [{ time: "2026-12-10T18:00:00.000Z", feelsF: 8, gustMph: 25, snowIn: 0.4, rainIn: 0, sky: 95 }]
+    };
+    expect(hourDetail(snap, 0)).toMatchObject({ description: "Snow", tempF: 20, feelsF: 8, pop: 80, snowIn: 0.4, windMph: 12, windDir: "NW", gustMph: 25, humidity: 85, sky: 95 });
+    expect(hourDetail(snap, 3)).toBeNull();
+  });
+});

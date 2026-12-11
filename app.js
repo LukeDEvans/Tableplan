@@ -1289,6 +1289,7 @@ const elements = {
   menuPodcastPriorityBtn: document.querySelector("#menuPodcastPriorityBtn"),
   menuReadSyncBtn: document.querySelector("#menuReadSyncBtn"),
   menuScoresBtn: document.querySelector("#menuScoresBtn"),
+  menuWeatherAlertsBtn: document.querySelector("#menuWeatherAlertsBtn"),
   contextSettingsDialog: document.querySelector("#contextSettingsDialog"),
   contextSettingsTitle: document.querySelector("#contextSettingsTitle"),
   contextSettingsTitleInfo: document.querySelector("#contextSettingsTitleInfo"),
@@ -1981,8 +1982,15 @@ const _weather = createWeatherModule({
   onLocationChosen: () => renderWeatherTicker(document.getElementById("weatherTicker")),
   // …and so does the Lock Screen weather widget (iPhone only).
   onCurrentWeather: (payload) => saveWidgetWeather(payload),
+  // A Calendar day's forecast chip opens Weather on that day.
+  showWeather: () => showWeatherApp(),
+  // Severe weather alerts: the signed-in person's own live_weather_alerts row (WEATHER.md).
+  alertsConfig: () => {
+    if (localDevMode || !canUseCloudStorage() || !authSession?.access_token || !authSession?.user?.id) return null;
+    return { baseUrl: supabaseBaseUrl(), headers: { apikey: supabaseConfig().anonKey, Authorization: `Bearer ${authSession.access_token}` }, userId: authSession.user.id };
+  },
 });
-const { initWeatherPage, stopWeatherRefreshLoop, getCurrentConditions, getAssistantWeatherReport, renderWeatherTicker, ensureLocationConsent, searchWeatherLocations } = _weather;
+const { calendarWeatherChip, tripWeatherText, openWeatherAlertsSettings, initWeatherPage, stopWeatherRefreshLoop, getCurrentConditions, getAssistantWeatherReport, renderWeatherTicker, ensureLocationConsent, searchWeatherLocations } = _weather;
 
 // ── Scores (scores-ui.js, SPORTS_SCORES_DESIGN.md) ─────────────────────
 // The Scores view: a section of News of its own since 2026-11-20 (News → Sports
@@ -3049,6 +3057,7 @@ function bindEvents() {
   elements.menuReadSyncBtn.addEventListener("click", () => openSettingsMenuDialog(() => openContextSettingsDialog("read-sync")));
   // News's gear menu › Scores (Luke, 2026-11-20): the teams followed and the leagues shown.
   elements.menuScoresBtn.addEventListener("click", () => openSettingsMenuDialog(() => openScoresSettings("teams")));
+  elements.menuWeatherAlertsBtn?.addEventListener("click", () => openSettingsMenuDialog(() => openWeatherAlertsSettings()));
   elements.menuWatchServicesBtn.addEventListener("click", () => openSettingsMenuDialog(() => openContextSettingsDialog("watch-services")));
   elements.menuWatchTheatersBtn.addEventListener("click", () => openSettingsMenuDialog(() => openContextSettingsDialog("watch")));
   elements.menuMailAutomationBtn.addEventListener("click", () => openSettingsMenuDialog(() => openContextSettingsDialog("mail-ai")));
@@ -20856,6 +20865,7 @@ function updateSettingsMenuOptions() {
   elements.menuInventoryRoomsBtn.hidden = activeAppArea !== "inventory";
   elements.menuReadSyncBtn.hidden = activeAppArea !== "news"; // newspaper sign-ins: News, not Media
   elements.menuScoresBtn.hidden = activeAppArea !== "news";
+  if (elements.menuWeatherAlertsBtn) elements.menuWeatherAlertsBtn.hidden = activeAppArea !== "weather";
   elements.menuPodcastSettingsBtn.hidden = activeAppArea !== "media";
   elements.menuPodcastPriorityBtn.hidden = activeAppArea !== "media";
   // Mail's AI features live in Mail's own gear menu as "Automation" (Luke, 2026-10-15).
@@ -31865,10 +31875,15 @@ function renderPlanMonthDayList(key, events, paydays) {
       </div>
     </div>`).join("");
   const body = rows || payRows ? rows + payRows : `<div class="plan-month-daylist-empty">Nothing planned</div>`;
+  const chip = planWeatherChip(key);
+  // With the forecast chip beside it, the date shortens ("Fri, Dec 11") so both fit a phone.
+  const headLabel = chip ? date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : label;
   return `<div class="plan-month-daylist-head">
-      <button type="button" class="plan-month-daylist-date" data-plan-open-day="${escapeHtml(key)}" aria-label="Open ${escapeHtml(label)} in day view">${key === today ? `<span class="plan-month-daylist-today">Today</span> ` : ""}${escapeHtml(label)}</button>
+      <button type="button" class="plan-month-daylist-date" data-plan-open-day="${escapeHtml(key)}" aria-label="Open ${escapeHtml(label)} in day view">${key === today ? `<span class="plan-month-daylist-today">Today</span> ` : ""}${escapeHtml(headLabel)}</button>
+      ${chip}
       <button type="button" class="icon-btn plan-month-daylist-add" data-plan-add-day="${escapeHtml(key)}" title="Add event" aria-label="New event on ${escapeHtml(label)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
     </div>
+    ${chip ? `<div class="plan-month-daylist-wx">${chip}</div>` : ""}
     <div class="plan-month-daylist-rows">${body}</div>`;
 }
 
@@ -31994,9 +32009,18 @@ function renderPlanDayView() {
   return `<div class="plan-day">
     <div class="plan-day-allday" data-plan-day="${escapeHtml(key)}">
       ${allDay.length ? allDay.map(planEventPillTemplate).join("") : `<span class="plan-allday-label">all-day</span>`}
+      ${planWeatherChip(key)}
     </div>
     <div class="plan-week-grid">${hourRows}</div>
   </div>`;
+}
+
+// The day's forecast (weather-ui.js) beside a Calendar day heading, for days in the
+// 7-day forecast. If the forecast isn't loaded yet it loads once and the Calendar
+// redraws (WEATHER.md "Weather where you plan").
+function planWeatherChip(key) {
+  if (!isPageEnabled("weather")) return "";
+  try { return calendarWeatherChip(key, { onReady: () => { if (activeAppArea === "plan") renderPlanPage(); } }); } catch { return ""; }
 }
 
 // One event as a list row (colour dot, title, time, calendar) — shared by the
@@ -32035,7 +32059,7 @@ function renderPlanAgendaView() {
     const label = key === today ? "Today" : key === tomorrow ? "Tomorrow" : new Date(key + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
     const rows = byDay[key].map((e) => planAgendaRowTemplate(e, key)).join("");
     return `<div class="plan-agenda-group">
-      <div class="plan-agenda-date">${escapeHtml(label)}</div>
+      <div class="plan-agenda-date"><span>${escapeHtml(label)}</span>${planWeatherChip(key)}</div>
       ${rows}
     </div>`;
   }).join("");
@@ -33449,6 +33473,7 @@ function initPlanCalListDelegation() {
   // day opens the new-event dialog for that date.
   elements.planCalendar?.addEventListener("click", (e) => {
     if (planSuppressGridClick) { planSuppressGridClick = false; return; } // just finished a drag-to-create
+    if (e.target.closest("[data-weather-day]")) return; // a forecast chip (weather-ui.js opens Weather)
     // Phone month view: the day list under the grid has its own two buttons, and
     // a tap anywhere on a day (its dots included) selects that day for the list.
     const openDay = e.target.closest("[data-plan-open-day]");
@@ -49692,7 +49717,13 @@ function exploreTripCardTemplate(trip, scopeKey) {
   try { status = TravelModel.deriveStatus(trip); } catch { status = ""; }
   const statusLabel = { idea: "Idea", planning: "Planning", booked: "Booked", traveling: "Traveling", completed: "Done" }[status] || "";
   const when = trip.startDate ? new Date(trip.startDate + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
-  const sub = [trip.destination && trip.destination !== trip.name ? trip.destination : "", when || statusLabel].filter(Boolean).join(" · ");
+  // Near its dates, the destination's forecast (weather-ui.js; U.S. places only).
+  let wx = "";
+  try {
+    const place = isPageEnabled("weather") && trip.destination ? explorePlaceOf(trip.destination) : null;
+    if (place) wx = tripWeatherText(place, trip.startDate, trip.endDate, { onReady: () => { if (exploreLandingShown()) renderExploreLanding(); } });
+  } catch { wx = ""; }
+  const sub = [trip.destination && trip.destination !== trip.name ? trip.destination : "", wx || when || statusLabel].filter(Boolean).join(" · ");
   return recreateCardTemplate(`data-explore-card="${escapeHtml(trip.id)}"`, exploreTripImageHtml(trip, scopeKey), trip.name || trip.destination || "Trip", sub);
 }
 

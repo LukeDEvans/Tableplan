@@ -14,7 +14,8 @@
 //   notify     { what: "liv_done" | "liv_needs_you" | "liv_failed" } — Liv finished while
 //              the app was away (#29); fixed words to each of my iPhones.
 //              With the service key instead of a sign-in: { to, what: "household_question" |
-//              "household_answer", from } — liv-mcp telling another household member (#31).
+//              "household_answer", from } — liv-mcp telling another household member (#31);
+//              { to, what: "weather_alert", title, body } — weather-alerts (WEATHER.md).
 //   ring       { delaySecs ≤ 15, video } — a VoIP ring to each of my iPhones, this one
 //              included (Settings › Beta › Call Test: tap, lock the phone, it rings).
 //              Same 20 s limit. The Mac app never registers for calls.
@@ -149,6 +150,16 @@ Deno.serve(async (req) => {
     const auth = req.headers.get("authorization") || "";
     if (op === "notify" && SERVICE() && auth === `Bearer ${SERVICE()}`) {
       const to = String(body.to || "");
+      // weather-alerts: a National Weather Service alert (WEATHER.md). The words are NWS's
+      // event name and the place/time, already cleaned there; cleaned again here.
+      if (body.what === "weather_alert") {
+        const clean = (v: unknown, n: number) => String(v || "").normalize("NFC").replace(/[^\p{L}\p{N} .,:;'’\-–()/&°·]/gu, " ").replace(/\s+/g, " ").trim().slice(0, n);
+        const title = clean(body.title, 80), text = clean(body.body, 160);
+        if (!UUID_RE.test(to) || !title) return reply(400, { error: "notify" }, origin);
+        const targets: Row[] = await rest(`live_push_subscriptions?select=id,device_id,platform,env,subscription&user_id=eq.${to}&platform=eq.apns`);
+        if (!targets.length) return reply(200, { sent: 0, results: [] }, origin);
+        return reply(200, await sendTo(targets, "alert", alertPayload(title, text, "#weather")), origin);
+      }
       const words = notifyWords(String(body.what || ""), String(body.from || ""));
       if (!UUID_RE.test(to) || !words) return reply(400, { error: "notify" }, origin);
       const targets: Row[] = await rest(`live_push_subscriptions?select=id,device_id,platform,env,subscription&user_id=eq.${to}&platform=eq.apns`);

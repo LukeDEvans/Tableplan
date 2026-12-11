@@ -30,6 +30,16 @@ Weather domain only.
   (`snapshot.days` / `gridHourly` from `_weather-grid.js`); the hero shows a "what's coming"
   precip line only when precip is likely in 24 h. Keep additions uncluttered — detail lives
   behind a tap. See WEATHER.md "More depth".
+- **Alerts, hour details, radar preview, wind chill, weather elsewhere (Luke, 2026-12-11):**
+  NWS warnings push to the iPhone (`supabase/functions/weather-alerts`, every 10 min by
+  pg_cron, through the `push` function; `live_weather_alerts` per person: level
+  warnings/all/off + up to 5 places, current place rounded to ~1 km; `weather-alerts-sync.js`
+  writes it only on change or daily). Settings: tools panel › Weather alerts on the Weather
+  page. Hourly cells open in place (one at a time); the Radar card plays the last hour on a
+  still mini map; frostbite guidance uses NWS's wind chill chart bands (30/10/5 min).
+  Calendar day headings (month list, agenda, day view) and Explore trip cards show the
+  forecast via `calendarWeatherChip` / `tripWeatherText` — cached snapshots, one fetch
+  per place, never a loop. See WEATHER.md "Alerts and weather elsewhere".
 - **Home place (Luke, 2026-10-13):** Profile → Home stores its picked city as the saved place
   with `id: "home"`, always first in `state.weatherLocations`, so it's the fallback wherever the
   page/ticker/assistant use `saved[0]`. Shown as "Home" (`wxPlaceName`). The module also returns

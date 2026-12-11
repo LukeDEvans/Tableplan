@@ -164,3 +164,62 @@ export function fallbackRadarFrames(count = 12) {
   }
   return frames;
 }
+
+// Frostbite on exposed skin, from the wind chill, per the National Weather Service's
+// wind chill chart (its shaded bands: about 30, 10 and 5 minutes). null above −19°F.
+export function frostbiteMinutes(feelsF) {
+  if (feelsF == null || !isFinite(feelsF)) return null;
+  if (feelsF <= -48) return 5;
+  if (feelsF <= -33) return 10;
+  if (feelsF <= -19) return 30;
+  return null;
+}
+export function frostbiteText(feelsF) {
+  const m = frostbiteMinutes(feelsF);
+  return m ? `Frostbite possible on exposed skin in about ${m} minutes` : null;
+}
+
+/**
+ * Wind chill guidance for the hero: now, or the coldest wind chill coming in the
+ * next 24 hours when that reaches frostbite range. null when it's not that cold.
+ */
+export function coldOutlook(snapshot, tz, { now = Date.now() } = {}) {
+  const feelsNow = snapshot?.current?.apparentTemperatureF;
+  const nowMin = frostbiteMinutes(feelsNow);
+  if (nowMin) return { minutes: nowMin, text: `Wind chill ${Math.round(feelsNow)}° · frostbite on exposed skin in about ${nowMin} min` };
+  let low = null;
+  for (const g of snapshot?.gridHourly || []) {
+    const t = Date.parse(g.time);
+    if (!(t >= now - 3600000 && t < now + 24 * 3600000) || g.feelsF == null) continue;
+    if (!low || g.feelsF < low.feelsF) low = g;
+  }
+  const m = low ? frostbiteMinutes(low.feelsF) : null;
+  if (!m) return null;
+  const nowIso = new Date(now).toISOString();
+  const when = [clock(low.time, tz), dayWord(low.time, tz, nowIso)].filter(Boolean).join(" ");
+  return { minutes: m, text: `Wind chills near ${Math.round(low.feelsF)}° around ${when} · frostbite in about ${m} min` };
+}
+
+// One hour of the hourly forecast with the gridpoint numbers for the same hour
+// (feels-like, gusts, amounts, cloud cover), for the hour you tap.
+export function hourDetail(snapshot, index) {
+  const h = (snapshot?.hourly || [])[index];
+  if (!h) return null;
+  const t = Date.parse(h.startTime);
+  const g = (snapshot?.gridHourly || []).find((x) => Math.abs(Date.parse(x.time) - t) < 30 * 60000) || null;
+  return {
+    time: h.startTime,
+    description: h.description || "",
+    tempF: h.temperatureF ?? null,
+    feelsF: g?.feelsF ?? null,
+    pop: h.precipProbabilityPercent ?? null,
+    rainIn: g?.rainIn ?? null,
+    snowIn: g?.snowIn ?? null,
+    windMph: h.windMph ?? null,
+    windDir: h.windDirectionCardinal || "",
+    gustMph: g?.gustMph ?? null,
+    humidity: h.humidityPercent ?? null,
+    dewPointF: h.dewPointF ?? null,
+    sky: g?.sky ?? null,
+  };
+}
