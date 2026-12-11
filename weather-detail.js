@@ -25,6 +25,9 @@ export function amountLabel(inches, { snow = false } = {}) {
 export function dayAmountBadge(day) {
   if (!day) return null;
   if (day.snowRange && /\d/.test(day.snowRange)) return { kind: "snow", text: day.snowRange.replace(/\s*in$/, "″") };
+  // NWS's words win over the grid's number: "little or no accumulation" / "less
+  // than one inch" days get no badge even when the grid totals 0.1 in.
+  if (day.snowRange) return day.rainIn >= 0.05 ? { kind: "rain", text: `${Math.round(day.rainIn * 100) / 100}″` } : null;
   if (day.snowIn >= 0.1) return { kind: "snow", text: `${Math.round(day.snowIn * 10) / 10}″` };
   if (day.rainIn >= 0.05) return { kind: "rain", text: `${Math.round(day.rainIn * 100) / 100}″` };
   return null;

@@ -79,6 +79,7 @@ describe("gridpoint parsing", () => {
     expect(G.snowRangeFromText("New snow accumulation of around 2 to 4 inches.")).toBe("2–4 in");
     expect(G.snowRangeFromText("New snow accumulation of less than one inch possible.")).toBe("Less than one inch");
     expect(G.snowRangeFromText("Mostly sunny, with a high near 30.")).toBeNull();
+    expect(G.snowRangeFromText("A chance of snow. Chance of precipitation is 30%. Little or no snow accumulation expected.")).toBe("Little or none");
   });
 });
 
@@ -122,6 +123,8 @@ describe("day detail helpers", () => {
     expect(dayAmountBadge({ rainIn: 0.42 })).toEqual({ kind: "rain", text: "0.42″" });
     expect(dayAmountBadge({ rainIn: 0.02, snowIn: 0 })).toBeNull();
     expect(dayAmountBadge({ snowRange: "Less than one inch", snowIn: 0.05 })).toBeNull();
+    // Live case 2026-12-16: grid 0.1 in, NWS "Little or no snow accumulation expected"
+    expect(dayAmountBadge({ snowRange: "Little or none", snowIn: 0.1 })).toBeNull();
   });
   it("names cloud cover", () => {
     expect(skyLabel(5)).toBe("Clear");

@@ -10,3 +10,4 @@ Each entry: what shipped · PR · post-deploy steps.
 
 ---
 
+- **Weather audit fixes: Radar card shows its map; readable 12-hour chart; "little or no snow" wins** · PR (claude/weather-audit-fixes) · TestFlight build the merge starts; the web rides the next deploy. The Radar card's mini map was hidden by a style meant for NOAA's loop image (blank gray square); the 12-hour chart's numbers had a dark outline; a day NWS calls "little or no snow accumulation" showed ❄0.1″. Luke (iPhone, next build): the Radar card shows a map (and rain when there is some); the 12-hour chart's numbers read cleanly.

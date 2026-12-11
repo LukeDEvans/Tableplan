@@ -263,3 +263,28 @@ underneath if the map can't load.
 **Wind chill guidance.** NWS's wind chill chart bands: frostbite on exposed skin in about
 30 minutes at −19°F, 10 at −33°F, 5 at −48°F. The hero says so now, or for the coldest wind
 chill in the next 24 hours; an opened day or hour adds the same line when it reaches that.
+
+
+## Audit 2026-12-11 (after the 12-11 deploy, against live data)
+
+Checked live in Luke's Chrome and the database:
+- **Data:** `weather` returns 7 `days` + 156 `gridHourly` points in 0.9 s / 43 KB; amounts match NWS's
+  wording except where NWS says "little or no" (fixed below). `radar-frames` gives 12 frames with
+  clock times; IEM tiles load. The hero's "what's coming" line correctly stays away on a dry day.
+- **Alerts:** the `weather-alerts` cron ran 35/35 times in 6 h, all 200s; Luke's row exists; none sent
+  (no active warning).
+- **Hour detail, radar loop on the full map, Calendar/Explore chips, console:** working, no errors.
+
+Fixed in the audit PR:
+1. **Radar card was a blank gray square** — `.has-mini img { visibility: hidden }` (meant for NOAA's
+   loop image) hid every Leaflet tile, base map and radar alike; only the timestamp moved. Now scoped
+   to `img.wx-radar-loopimg`, with a CSS guard test.
+2. **The 12-hour "Temperature & Precip" chart's numbers were unreadable** — an inherited dark stroke
+   blurred every label (the earlier fix only reached the day chart). `.wx-chart { stroke: none }`
+   for every chart; temperatures 13px bold with a halo, hours 11px; legend swatches match the bars.
+3. **"Little or no snow accumulation" days showed ❄0.1″** — NWS's words now win:
+   `snowRange = "Little or none"` and no snow badge.
+4. On a laptop the day chart stretched to the column's full width; capped at 560px.
+
+Left as is (judgement calls): the "tap an hour / a day for details" hints stay as visible hints
+rather than (i) text; the laptop layout's wide whitespace beside the hero.
