@@ -19,11 +19,22 @@ Tableplan** — a single-page, vanilla-ESM web app. Recipes has been **extracted
 
 - **Recipe timer on system timers (2026-11-19, UTILITIES_MENU_DESIGN.md §6):** `startRecipeTimer` also schedules an AlarmKit timer through the injected `systemTimer` (`schedule/cancel/pause/resume`; a no-op off the iPhone), so a cooking timer rings with the app closed. `openRecipeScanWithFiles(files)` is exported for the utilities menu's Scan → Recipe.
 
+## Recipe Box layout and search (Luke, 2026-12-11)
+- **Cards:** each card leads with the recipe's photo (`recipePhotoImg`, thumb), or its first
+  letter on a soft tile when it has none, so the grid stays even. On a phone (≤560px)
+  the box is **4 across**, picture + name only (time pills and tags hidden); ≤900px is
+  4 across too. No sideways scroll: the sticky header spans the panel's 12px phone padding.
+- **Search** ranks instead of listing alphabetically (`recipe-search.js`, pure + tested):
+  each word scores by where it's found (name > tag > the ingredient itself > a word
+  describing another ingredient ("bread crumbs") > part of a longer word ("breadcrumbs")
+  > other text), plurals match singulars, and every word must be found. Recipes found by
+  name/tags come first; the rest go under **Uses "…"**. QA: `node scripts/qa-recipe-box.mjs`.
+
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `recipes-ui.js`, `recipe-photos.js`, `recipe-scan.js`, `daily-dozen.js`, `nutrition-*.js`, `netlify/functions/import-recipe.js`, `netlify/functions/clean-recipe.js`, `netlify/functions/scan-recipe.js`, `netlify/functions/recipe-photo.js`, `netlify/functions/recipe-website-photo.js`, `netlify/functions/_recipe-photo.js`, `netlify/functions/recipe-review.js`, `netlify/functions/_recipe-review.js`, `recipe-review-queue.js`, `netlify/functions/_recipe-extract.js`, `netlify/functions/estimate-nutrition.js`
+- files: `recipes-ui.js`, `recipe-photos.js`, `recipe-search.js`, `recipe-scan.js`, `daily-dozen.js`, `nutrition-*.js`, `netlify/functions/import-recipe.js`, `netlify/functions/clean-recipe.js`, `netlify/functions/scan-recipe.js`, `netlify/functions/recipe-photo.js`, `netlify/functions/recipe-website-photo.js`, `netlify/functions/_recipe-photo.js`, `netlify/functions/recipe-review.js`, `netlify/functions/_recipe-review.js`, `recipe-review-queue.js`, `netlify/functions/_recipe-extract.js`, `netlify/functions/estimate-nutrition.js`
 - state: `recipes`, `trashedRecipes`, `folders`, `recipeTags`, `ingredientOptions`, `activeCooking`
 
 ## Your scope (edit these)
