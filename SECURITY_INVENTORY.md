@@ -1,0 +1,61 @@
+# Security inventory: what Liv depends on
+
+The weekly **security watch** (a scheduled task, Luke 2026-12-11) reads this file and checks security news and advisories against it. **Keep it current:** a PR that adds or removes a crypto primitive, a crypto or parsing library, a place secrets live, or an outside service updates this file in the same PR. A stale inventory makes the watch miss things.
+
+Last full review: 2026-12-11.
+
+## 1. Cryptography in use
+
+| Where | Primitive | What it protects | Notes |
+|---|---|---|---|
+| Safe: files, names, logins, file keys (`documents/crypto/`) | XChaCha20-Poly1305 (libsodium secretbox / secretstream), 256-bit keys | Everything in the Safe at rest | Symmetric |
+| Safe: vault keys → devices | **X-Wing** (ML-KEM-768 + X25519, `@noble/post-quantum`) hybrid grants; legacy X25519 `crypto_box_seal` grants still readable | Each vault key | PQ_MIGRATION_DESIGN.md step 1, merged 2026-12-09 |
+| Safe: recovery sheet | Argon2id (`crypto_pwhash`) → anchor key (symmetric) + X25519 and X-Wing recovery keys | Restoring a vault | Code is about 140 bits |
+| Safe: Logins key | BLAKE2b-256 keyed derivation from the vault key | Passwords | |
+| Device identity, certificates, grants, statements | Ed25519 | Who may hold keys | Forgery risk only, not past data |
+| Messaging (`messaging/crypto/`) | X3DH + Double Ratchet: X25519, Ed25519, HKDF-SHA256, HMAC-SHA256, XChaCha20-Poly1305 | Messages | **Not post-quantum yet** (PQ step 2, ISSUES.md) |
+| Liv's memory facts (`assistant-memory-crypto.js`, `liv-memory`, `liv-assistant/seal.bundle.js`) | X25519 `crypto_box_seal`, BLAKE2b | Personal memory facts | **Not post-quantum yet** (PQ step 3) |
+| Web lock (`documents/web-lock.js`) | WebAuthn passkey PRF → HKDF-SHA256 | Unlocking the Safe on a laptop | Passkey signatures are P-256 (ES256) |
+| iPhone lock (`DocumentsLockPlugin.swift`) | Keychain item, `.userPresence` (Face ID), WhenPasscodeSetThisDeviceOnly | Unlocking the Safe | |
+| Device key stores (`MessagingKeysPlugin.swift`, `messaging/keystore.js`) | Keychain (AfterFirstUnlockThisDeviceOnly); WebCrypto AES-GCM non-extractable wrapping key in IndexedDB | Device keys at rest | |
+| 2FA codes (`documents/passwords/totp.js`, Supabase MFA) | TOTP (HMAC-SHA1/256) | Sign-in second step; stored 2FA secrets | |
+| Leak check (`documents/passwords/checks.js`) | SHA-1 k-anonymity prefix to Have I Been Pwned | Password breach check | Only 5 hex chars leave the device |
+| OAuth state, presynth keys (`netlify/functions/_oauth-state.js`, `_presynth-key.mjs`) | HMAC-SHA256 | OAuth flows, signed URLs | |
+| R2 presigned URLs (`documents/s3-presign.js`, `doc-storage`, `photo-sync`) | AWS SigV4 (HMAC-SHA256) | Upload and download of ciphertext and thumbnails | |
+| Push (`supabase/functions/push/apns.ts`, `web-push`) | APNs ES256 JWT (P-256 ECDSA); Web Push VAPID (P-256) + aes128gcm | Notifications | Notifications show the sender only |
+| Hashing (photos, health, content store, extension) | SHA-256 | Dedupe ids, not secrets | |
+| Transport | TLS run by Supabase, Netlify, Cloudflare, Apple and Google | Everything in transit | Nothing for Liv to configure |
+
+## 2. Libraries that matter for security
+
+Pinned exact unless noted. Check releases and advisories for each:
+
+- `libsodium-wrappers-sumo` 0.7.15: all of the Safe's and Messaging's classical crypto.
+- `@noble/post-quantum` 0.8.0 (and its `@noble/hashes`, `@noble/curves`): X-Wing.
+- `tldts` 7.5.5: password-to-site matching (Public Suffix List).
+- `qrcode-generator` 2.0.4: device linking QR.
+- `web-push` ^3.6.7: server-side push.
+- **Parsers of untrusted files** (a parsing bug in any of these is a real risk): `fast-xml-parser` ^5.12.1 (MusicXML, xlsx and docx import, news feeds, the Dutch reader), `pdfjs-dist` ^4.10 (PDF viewing), `docx`, `fflate` (zip), `katex`, `opensheetmusicdisplay`, the `@tiptap/*` / `yjs` / `y-protocols` editors.
+- `@capacitor/*` 6.x: the iPhone shell and plugin bridge.
+- Build-time only, never shipped in the app or functions: `node-gyp` (via `opensheetmusicdisplay` → `gl`) brings in `tar` and `undici`. Advisories against these are low priority (see ISSUES.md).
+
+## 3. Platforms and services
+
+- **Apple:** iOS (WebKit in the app's web view; minimum iOS 15 today, iOS 26 planned), Keychain, Face ID, HealthKit, PhotoKit, AlarmKit, ShazamKit, APNs, TestFlight.
+- **Supabase** (project `noyocjcltrenwdovqrql`): Postgres with row security on every table plus the restrictive MFA policy, Auth (email, Google, Apple; TOTP 2FA), Edge Functions (`liv-assistant`, `liv-mcp`, `liv-memory`, `doc-storage`, `photo-sync`, `health-sync`, `push`, `azure-tts`), Storage. **Backups and PITR hold copies of every row**, ciphertext included.
+- **Netlify:** site and functions; all third-party API keys live in its environment variables.
+- **Cloudflare R2:** Safe ciphertext, everyday documents, photo thumbnails.
+- **Google:** Gmail API, Google Calendar, OAuth sign-in. **SimpleFIN:** bank data.
+- **AI providers:** Anthropic (Liv, Duet connector); Azure TTS.
+- **GitHub:** repo `LukeDEvans/tableplan`, Actions (auto-merge, TestFlight, Supabase function deploys) with repo secrets.
+- **Chrome extension** (`chrome-extension/`).
+- **Liv's browser** (`LivBrowserPlugin.swift`, `browser.js`): WebKit `WKWebView`, one website data store per Liv account, tracker blocking, HTTPS first, no script message handlers. WebKit advisories matter here.
+- **Home Assistant** (`home-assistant.js`): WebSocket API reached from the device; the address and token are kept in the encrypted `liv-home` store on the device, never synced.
+
+## 4. Where secrets live
+
+Netlify environment variables (vendor keys); GitHub repo secrets (Apple signing, `SUPABASE_ACCESS_TOKEN`); Supabase function secrets (APNs key, R2 keys, AI keys); device Keychain and IndexedDB (user keys, never on a server in plaintext). The Safe's contents are never readable by any server or by any AI, Liv included.
+
+## 5. What counts as relevant news
+
+A finding is relevant when it touches something in sections 1 to 4: a weakness in a primitive or parameter set Liv uses; an advisory or new release fixing a security bug in a listed library (at the version range Liv uses); a platform or service security incident (Supabase, Netlify, Cloudflare, Apple, Google, GitHub, Anthropic) affecting how Liv's data is stored or reached; or new official guidance (NIST, CISA, NSA, Apple) that changes what is considered safe for something Liv does. General security news that touches none of these isn't relevant.

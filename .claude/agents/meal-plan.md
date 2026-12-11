@@ -25,6 +25,21 @@ complete). Make focused changes to Meal-plan only.
 - state: `plans`, `publishedWeeks`, `mealPlanConfig`, `memberDiets`, `autoGenerateRules`, `mealPlanSharedEvents`
 
 ## Your scope (edit these)
+- **Adding and deleting meals (Luke, 2026-12-11):** a meal lists only what's in it — no empty
+  Recipe / Ingredient / Out / Leftovers row (mothballed: `mothballed/meal-plan-choose-row.md`).
+  Its **"+"** opens a small menu of those four (plus Paste meal after a Copy) —
+  `openMealAddChooser`; the choice adds at the end of the meal. **No trash or auto-fill
+  buttons** on a meal, **no Auto-fill button or dialog** for the week, and no Auto-fill day /
+  week in the day-tab menus: filling the plan is Liv the assistant's job now. **Press and
+  hold** (`bindMealPlanLongPress`): on an entry → its menu (Make ahead, Prep ahead, Copy,
+  Copy as leftovers, Delete) — if sortable.js picked it up, the menu opens on a lift without
+  moving, so hold-and-drag still moves it; anywhere else on a meal → Copy / Paste / **Delete
+  meal**, or **Delete and split** on a shared ("Combined") meal, which gives each person their
+  own meal back (`deleteMealSection`, no confirm — the menu is the confirmation). A meal's
+  heading is also the combine drag handle, and phones start that drag on a long press, so a
+  heading let go without being dropped on another meal opens the menu. Right-click still opens
+  both menus. Menu taps swallow the click that follows (`swallowNextPlannerClick`) so it can't
+  land on what was under the menu. QA: `node scripts/qa-meal-plan-hold.mjs`.
 - **Diets & allergies (Luke, 2026-10-13):** each household member's dietary restrictions and
   food allergies live in `state.memberDiets` (eat section), keyed by meal-plan member id, and
   merge per member by `updatedAt` (`food-restrictions.js`, pure + tested). Edited in Profile →

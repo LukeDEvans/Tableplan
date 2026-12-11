@@ -216,15 +216,56 @@ final class ShareViewController: UIViewController, UITextFieldDelegate {
         }
     }
 
+    // A Libby or Audible link in what was shared (the address, or one inside the text).
+    private func bookLink() -> String? {
+        func isBook(_ u: URL) -> Bool {
+            guard let s = u.scheme?.lowercased(), s == "https" || s == "http", let h = u.host?.lowercased() else { return false }
+            let host = h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+            return host == "libbyapp.com" || host.hasSuffix(".libbyapp.com") || host == "adbl.co"
+                || host.range(of: "^audible\\.[a-z.]{2,8}$", options: .regularExpression) != nil
+        }
+        if let raw = sharedURL, let u = URL(string: raw), isBook(u) { return raw }
+        guard let text = sharedText,
+              let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
+        for m in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            if let u = m.url, isBook(u) { return u.absoluteString }
+        }
+        return nil
+    }
+
+    // "Add to Books": the link waits in the shared keychain; Liv adds the book (with
+    // its exact Open in Libby / Open in Audible link) the next time it comes to the front.
+    private func addToBooks() {
+        guard let link = bookLink() else { return }
+        let flat: (String) -> String = { $0.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ") }
+        let words = flat(String((sharedText ?? pageTitle ?? "").prefix(400)))
+        let title = flat(String((pageTitle ?? "").prefix(300)))
+        var lines = (ShareTokenStore.load(account: ShareTokenStore.bookAddAccount) ?? "")
+            .split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+        lines.append("\(Int(Date().timeIntervalSince1970))\t\(flat(link))\t\(words)\t\(title)")
+        let status = ShareTokenStore.save(lines.suffix(20).joined(separator: "\n"), account: ShareTokenStore.bookAddAccount)
+        guard status == errSecSuccess else {
+            preview.text = "Couldn't hand the book to Liv (\(status))."
+            return
+        }
+        preview.text = "Added — it's in Listen › Books next time you open Liv."
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+            self?.extensionContext?.completeRequest(returningItems: nil)
+        }
+    }
+
     private func buildChips() {
         chips.arrangedSubviews.forEach { $0.removeFromSuperview() }
         var titles = ["Summarize", "Add to calendar", "Save recipe", "Add to my list"]
+        // A book in Libby or Audible: "Add to Books" first (AUDIOBOOKS_DESIGN.md §7).
+        let isBook = bookLink() != nil
         // A web page: open it in Liv's own browser (BROWSER_DESIGN.md).
         if webURLForBrowser() != nil { titles.insert("Open in Liv", at: 0) }
         if !images.isEmpty || receiptText != nil { titles.append("Send to Finance") }
         // Liv's proposal goes first, filled; the rest stay as they were.
-        let proposed = proposedAction.flatMap { Self.actionTitles[$0] }
-        if let proposed { titles.removeAll { $0 == proposed }; titles.insert(proposed, at: 0) }
+        var proposed = proposedAction.flatMap { Self.actionTitles[$0] }
+        if let p = proposed { titles.removeAll { $0 == p }; titles.insert(p, at: 0) }
+        if isBook { titles.insert("Add to Books", at: 0); proposed = "Add to Books" }
         for title in titles {
             var config = title == proposed ? UIButton.Configuration.filled() : UIButton.Configuration.bordered()
             config.title = title
@@ -237,6 +278,7 @@ final class ShareViewController: UIViewController, UITextFieldDelegate {
 
     private func chipTapped(_ title: String) {
         if title == "Open in Liv" { openInLivBrowser(); return }
+        if title == "Add to Books" { addToBooks(); return }
         if title == "Send to Finance" { Task { await sendToFinance() } } else { ask(title) }
     }
 

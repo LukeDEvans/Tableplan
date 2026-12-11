@@ -40,7 +40,7 @@ describe("bookHandoff — Libby", () => {
   });
   it("a bad library key falls back to hclib; a title id opens the title", () => {
     expect(libbySearchUrl("../evil", "X")).toBe("https://libbyapp.com/library/hclib/search/query-X");
-    expect(libbyTitleUrl("hclib", "1234567")).toBe("https://libbyapp.com/library/hclib/everything/page-1/1234567");
+    expect(libbyTitleUrl("hclib", "1234567")).toBe("https://share.libbyapp.com/title/1234567");
     expect(bookHandoff("libby", { ...book, libbyId: "1234567" }, { libraryKey: "hclib" }).exact).toBe(true);
   });
   it("labels and unknown services", () => {

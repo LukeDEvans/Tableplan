@@ -13,6 +13,7 @@ import UniformTypeIdentifiers
 //     Rejects "CANCELLED" when the picker is closed.
 //   • list() → { books: [book] }
 //   • remove({ id }) → {}
+//   • takeSharedBooks() → { items } — Libby / Audible links shared to Liv (see below)
 //
 // book = { id, title, author, narrator, cover (file path or ""), duration,
 //          files: [{ url (file://…), name, duration }],
@@ -30,7 +31,8 @@ public class LivAudiobooksPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "pick", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "list", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "takeSharedBooks", returnType: CAPPluginReturnPromise)
     ]
 
     private var pending: CAPPluginCall?
@@ -92,6 +94,22 @@ public class LivAudiobooksPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
         }
         try? FileManager.default.removeItem(at: root.appendingPathComponent(id, isDirectory: true))
         call.resolve()
+    }
+
+    // MARK: Books shared from Libby / Audible
+
+    // Books the share sheet's "Add to Books" left in the shared keychain
+    // (ShareTokenStore.bookAddAccount). Read once and removed:
+    // { items: [{ at (unix s), link, text, title }] }.
+    @objc func takeSharedBooks(_ call: CAPPluginCall) {
+        let raw = ShareTokenStore.load(account: ShareTokenStore.bookAddAccount) ?? ""
+        if !raw.isEmpty { ShareTokenStore.clear(account: ShareTokenStore.bookAddAccount) }
+        let items: [[String: Any]] = raw.split(separator: "\n").compactMap { line in
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard f.count >= 2, let at = Double(f[0]) else { return nil }
+            return ["at": at, "link": f[1], "text": f.count > 2 ? f[2] : "", "title": f.count > 3 ? f[3] : ""]
+        }
+        call.resolve(["items": items])
     }
 
     // MARK: Picking

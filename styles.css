@@ -2460,11 +2460,6 @@ textarea {
   stroke: currentColor;
 }
 
-[data-open-meal-autofill] .fast-forward-icon {
-  width: 20px;
-  height: 20px;
-}
-
 .collapse-btn svg {
   transition: transform 0.18s ease;
 }
@@ -2730,6 +2725,39 @@ select:focus {
 .folder-context-menu button.safe-item:hover,
 .folder-context-menu button.safe-item:focus-visible {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+/* Meal plan "+" chooser (2026-12-11): Recipe / Ingredient / Out / Leftovers. */
+.meal-add-chooser {
+  min-width: 168px;
+}
+
+.meal-add-chooser button {
+  gap: 10px;
+  min-height: 40px;
+  font-size: 0.9rem;
+}
+
+.meal-add-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  color: var(--accent-dark);
+}
+
+.meal-add-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Press-and-hold opens a meal's menu, so the phone's own text callout stays out of it. */
+.slot-card[data-meal-slot] .slot-topline,
+.slot-card[data-meal-slot] .recipe-meal-link {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .meal-entry-context-menu [data-make-ahead-meal-entry-menu] {
@@ -7497,22 +7525,6 @@ textarea {
   width: min(1120px, calc(100vw - 28px));
 }
 
-#mealAutoFillDialog {
-  width: min(320px, calc(100vw - 28px));
-}
-
-.meal-autofill-choices {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px 0 4px;
-}
-
-.meal-autofill-choices .secondary-btn,
-.meal-autofill-choices .primary-btn {
-  justify-content: center;
-}
-
 .auto-rules-dialog .recipe-form {
   width: min(1060px, calc(100vw - 48px));
 }
@@ -10051,8 +10063,7 @@ body[data-theme="dark"] .published-meal-entry .custom-meal-link {
     height: 64px;
   }
 
-  .meal-plan-page-actions .planner-icon,
-  .meal-plan-page-actions [data-open-meal-autofill] .fast-forward-icon {
+  .meal-plan-page-actions .planner-icon {
     width: 26px;
     height: 26px;
   }
@@ -14572,6 +14583,11 @@ body[data-theme="dark"] .watch-provider-link:hover {
   cursor: pointer;
 }
 .reading-library-btn:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); }
+/* Books › Libby / Audible: the "From Libby / From Audible" bar (AUDIOBOOKS_DESIGN.md §7) */
+.book-connect { padding: 8px 10px 0; }
+.book-connect .info-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.book-connect-title { font-weight: 600; font-size: 0.9rem; color: var(--ink); }
+.book-connect .info-head .reading-library-btn { margin-left: auto; }
 /* Books › Audiobooks: files on the phone (AUDIOBOOKS_DESIGN.md §4) */
 .audiobook-progress { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); border-radius: 0 2px 2px 0; }
 .audiobook-add-card { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
