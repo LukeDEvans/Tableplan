@@ -539,10 +539,10 @@ function wxDayChart(det, tz) {
   const temps = hrs.map((h) => h.tempF);
   const valid = temps.filter((v) => v != null);
   if (valid.length < 4) return "";
-  const W = 320, H = 120, pad = 14, n = hrs.length;
+  const W = 320, H = 140, pad = 16, n = hrs.length;
   const xs = (i) => pad + (i * (W - 2 * pad)) / Math.max(1, n - 1);
   const tmin = Math.min(...valid) - 2, tmax = Math.max(...valid) + 2;
-  const base = H - 22, top = 18;
+  const base = H - 24, top = 26;
   const ys = (v) => base - ((v - tmin) / Math.max(1, tmax - tmin)) * (base - top);
   const amt = hrs.map((h) => (h.snowIn || 0) / 10 + (h.rainIn || 0)); // snow ≈ 10:1 for bar height
   const maxAmt = Math.max(0.1, ...amt);
@@ -557,19 +557,21 @@ function wxDayChart(det, tz) {
   }).join("");
   const pts = temps.map((v, i) => (v == null ? null : `${xs(i).toFixed(1)},${ys(v).toFixed(1)}`)).filter(Boolean).join(" ");
   const hiI = temps.indexOf(Math.max(...valid)), loI = temps.indexOf(Math.min(...valid));
-  const mark = (i) => (i < 0 ? "" : `<circle cx="${xs(i).toFixed(1)}" cy="${ys(temps[i]).toFixed(1)}" r="3" fill="var(--tomato)"/><text x="${xs(i).toFixed(1)}" y="${(ys(temps[i]) - 7).toFixed(1)}" text-anchor="middle">${Math.round(temps[i])}°</text>`);
+  // High/low labels: larger, in ink, with a halo so they read over the line and bars.
+  const anchor = (i) => (xs(i) < pad + 14 ? "start" : xs(i) > W - pad - 14 ? "end" : "middle");
+  const mark = (i, below) => (i < 0 ? "" : `<circle cx="${xs(i).toFixed(1)}" cy="${ys(temps[i]).toFixed(1)}" r="3.5" fill="var(--tomato)" stroke="var(--surface)" stroke-width="1.5"/><text class="wx-dd-temp" x="${xs(i).toFixed(1)}" y="${(ys(temps[i]) + (below ? 17 : -9)).toFixed(1)}" text-anchor="${anchor(i)}">${Math.round(temps[i])}°</text>`);
   const ticks = hrs.map((h, i) => {
     const hr = Number(new Date(h.time).toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" })) % 24;
     if (hr % 6) return "";
     const label = hr === 0 ? "12a" : hr === 12 ? "12p" : hr < 12 ? `${hr}a` : `${hr - 12}p`;
-    return `<text x="${xs(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${label}</text>`;
+    return `<text class="wx-dd-hour" x="${xs(i).toFixed(1)}" y="${H - 6}" text-anchor="${anchor(i)}">${label}</text>`;
   }).join("");
   return `
     <div class="wx-dd-chart">
       <svg class="wx-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Hour-by-hour temperature and ${useAmt ? "precipitation amounts" : "precipitation chance"}">
-        ${bars}<polyline points="${pts}" fill="none" stroke="var(--tomato)" stroke-width="2.2" stroke-linejoin="round"/>${mark(hiI)}${loI !== hiI ? mark(loI) : ""}${ticks}
+        ${bars}<polyline points="${pts}" fill="none" stroke="var(--tomato)" stroke-width="2.2" stroke-linejoin="round"/>${mark(hiI)}${loI !== hiI ? mark(loI, ys(temps[loI]) < base - 24) : ""}${ticks}
       </svg>
-      <div class="wx-chart-legend"><span class="wx-k"><span class="wx-sw" style="background:var(--tomato)"></span>Temp</span><span class="wx-k"><span class="wx-sw" style="background:var(--window-border)"></span>${useAmt ? "Rain/snow amount" : "Chance of precip"}</span></div>
+      <div class="wx-chart-legend"><span class="wx-k"><span class="wx-sw" style="background:var(--tomato)"></span>Temp</span><span class="wx-k"><span class="wx-sw" style="background:var(--window-border);opacity:0.4;height:8px;width:8px"></span>${useAmt ? "Rain/snow amount" : "Chance of precip"}</span></div>
     </div>`;
 }
 
