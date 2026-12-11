@@ -87,6 +87,17 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
         return true
     }
 
+    // A link opened from the hold menu (LinkOutPlugin's LivLinkMenuDelegate): the same
+    // routing a tap gets. false → not ours (routing off, a hand-off host, not web);
+    // the caller then hands it to iOS.
+    func routeHeldLink(_ url: URL) -> Bool {
+        guard routingEnabled, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased(),
+              !keepHosts.contains(host), !LivBrowserPlugin.handOffHosts.contains(host) else { return false }
+        notifyListeners("browserLink", data: ["url": url.absoluteString])
+        return true
+    }
+
     @objc func open(_ call: CAPPluginCall) {
         let raw = (call.getString("url") ?? "").trimmingCharacters(in: .whitespaces)
         var url: URL? = nil

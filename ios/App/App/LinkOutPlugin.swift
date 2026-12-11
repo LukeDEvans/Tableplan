@@ -20,6 +20,7 @@ import Capacitor
 //       Holding one of those links shows Liv's own menu instead of iOS's link
 //       preview (LivLinkMenuDelegate below): Add to Listen · Open in Liv ·
 //       Open in browser (Liv's own browser) → "mailArticle" { k, action: "listen" | "open" | "browser" }.
+//       Holding any other link shows Open · Copy Link · Share (Open goes where a tap would).
 //       If none opened, webUrl (https only) opens normally — in Safari, or in an
 //       app that claims it. `index` is the appUrl that opened (-1 for web).
 // Never plays anything here and never loads the service inside this app: the
@@ -107,6 +108,7 @@ public class LinkOutPlugin: CAPPlugin, CAPBridgedPlugin {
             let d = LivLinkMenuDelegate(inner: webView.uiDelegate, plugin: self)
             self.linkMenuDelegate = d // the web view holds its UI delegate weakly
             webView.uiDelegate = d
+            webView.allowsLinkPreview = true // the hold menu only comes with link previews on
         }
     }
 
@@ -143,8 +145,17 @@ final class LivLinkMenuDelegate: NSObject, WKUIDelegate {
     func webView(_ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
                  completionHandler: @escaping (UIContextMenuConfiguration?) -> Void) {
         guard let parts = LinkOutPlugin.mailArticleParts(elementInfo.linkURL) else {
-            // Not ours: an empty configuration gives WebKit's own preview and menu.
-            completionHandler(UIContextMenuConfiguration(identifier: nil, previewProvider: nil, actionProvider: nil))
+            // Every other link gets Liv's own Open · Copy Link · Share menu. (An empty
+            // configuration, meant to fall back to WebKit's own menu, showed nothing
+            // at all when holding a link in an email — Luke, 2026-12-11.)
+            // Only web links out of Liv; the app's own links (capacitor://, localhost) keep
+            // the old behaviour so its own hold gestures aren't covered by a menu.
+            guard let url = elementInfo.linkURL, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                  let host = url.host?.lowercased(), host != "localhost" else {
+                completionHandler(UIContextMenuConfiguration(identifier: nil, previewProvider: nil, actionProvider: nil))
+                return
+            }
+            completionHandler(linkMenu(url, in: webView))
             return
         }
         let k = parts.k, title = parts.title
@@ -160,11 +171,57 @@ final class LivLinkMenuDelegate: NSObject, WKUIDelegate {
         completionHandler(config)
     }
 
+    private func linkMenu(_ url: URL, in webView: WKWebView) -> UIContextMenuConfiguration {
+        let shown = LivLinkMenuDelegate.displayAddress(url)
+        return UIContextMenuConfiguration(identifier: url.absoluteString as NSString, previewProvider: {
+            LivLinkPreview(title: shown)
+        }, actionProvider: { [weak self, weak webView] _ in
+            var items: [UIMenuElement] = []
+            items.append(UIAction(title: "Open", image: UIImage(systemName: "safari")) { _ in self?.openHeld(url) })
+            items.append(UIAction(title: "Copy Link", image: UIImage(systemName: "doc.on.doc")) { _ in
+                UIPasteboard.general.url = url
+            })
+            items.append(UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up")) { _ in
+                guard let webView = webView, let top = LivLinkMenuDelegate.topController(from: webView) else { return }
+                let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                sheet.popoverPresentationController?.sourceView = webView
+                sheet.popoverPresentationController?.sourceRect = CGRect(x: webView.bounds.midX, y: webView.bounds.midY, width: 1, height: 1)
+                top.present(sheet, animated: true)
+            })
+            return UIMenu(title: "", children: items)
+        })
+    }
+
+    // Same place a tap on the link goes: Liv's browser while it routes links, else iOS.
+    private func openHeld(_ url: URL) {
+        if let browser = plugin?.bridge?.plugin(withName: "LivBrowser") as? LivBrowserPlugin,
+           browser.routeHeldLink(url) { return }
+        UIApplication.shared.open(url, options: [:])
+    }
+
+    static func displayAddress(_ url: URL) -> String {
+        let s = url.absoluteString
+        let trimmed = s.replacingOccurrences(of: "^https?://(www\\.)?", with: "", options: .regularExpression)
+        return trimmed.count > 160 ? String(trimmed.prefix(160)) + "…" : trimmed
+    }
+
+    static func topController(from view: UIView) -> UIViewController? {
+        var top = view.window?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        return top
+    }
+
     // Tapping the preview opens the article in Liv.
     func webView(_ webView: WKWebView, contextMenuForElement elementInfo: WKContextMenuElementInfo,
                  willCommitWithAnimator animator: UIContextMenuInteractionCommitAnimating) {
         if let parts = LinkOutPlugin.mailArticleParts(elementInfo.linkURL) {
             animator.addCompletion { [weak self] in self?.plugin?.sendMailArticle(parts.k, action: "open") }
+            return
+        }
+        // Any other link: tapping the address card opens it, like Open.
+        if let url = elementInfo.linkURL, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+           url.host?.lowercased() != "localhost" {
+            animator.addCompletion { [weak self] in self?.openHeld(url) }
             return
         }
         inner?.webView?(webView, contextMenuForElement: elementInfo, willCommitWithAnimator: animator)

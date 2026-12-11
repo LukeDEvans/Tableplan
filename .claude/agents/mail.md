@@ -216,3 +216,6 @@ Holding an article link shows Liv's own menu (Add to Listen · Open in Liv · Op
 Safari; LinkOutPlugin.swift `LivLinkMenuDelegate`), right-click in a browser (Luke,
 2026-12-07). WebKit runs no listener inside the email frame, so on the iPhone/Mac app
 article links go through LinkOut (`mail-article.liv.invalid` + token), never a click handler.
+Holding any other web link (in an email or anywhere in Liv) shows Liv's Open · Copy Link ·
+Share menu from the same delegate — the empty configuration that was meant to fall back to
+WebKit's menu showed nothing (Luke, 2026-12-11: couldn't copy a link from an email).
