@@ -141,10 +141,12 @@ async function collect() {
       const member = (await s.get(`live_group_members?user_id=eq.${enc(job.user_id)}&select=group_id,role&order=joined_at.asc,group_id.asc&limit=1`))?.[0];
       const { personal, household } = routeFacts(facts, { isHouseholdAdmin: member?.role === "admin" });
       const key = (await s.get(`assistant_liv_keys?user_id=eq.${enc(job.user_id)}&select=key_version,box_pub&order=key_version.desc&limit=1`))?.[0];
+      // The hybrid half (PQ_MIGRATION_DESIGN.md step 3), when a device has published it.
+      const kem = key ? (await s.get(`assistant_liv_kems?user_id=eq.${enc(job.user_id)}&key_version=eq.${key.key_version}&select=kem_pub`).catch(() => null))?.[0] : null;
       const at = new Date().toISOString();
       const rows = key ? personal.map((f) => {
         const id = crypto.randomUUID();
-        const pub = fromB64(key.box_pub);
+        const pub = { boxPub: fromB64(key.box_pub), kemPub: kem?.kem_pub ? fromB64(kem.kem_pub) : null };
         const sealed = sealFact(pub, { factId: id, userId: job.user_id, keyVersion: key.key_version }, { text: f.text, area: f.area, source: "auto", at });
         return { id, user_id: job.user_id, key_version: key.key_version, sealed: toB64(sealed) };
       }) : [];

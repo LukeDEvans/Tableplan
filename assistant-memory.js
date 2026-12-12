@@ -20,6 +20,8 @@ import { toB64, fromB64 } from "./messaging/crypto/bytes.js";
 
 export { MEMORY_RECALL_LIMIT, recallBlock } from "./assistant-memory-tools.js";
 
+const SWAPPED = "The key Liv's memory is saved to doesn't match your Safe. New memories from chats are paused — ask Claude to look into it.";
+
 export function createLivMemory({ rest, userId, groupId = () => null, isHouseholdAdmin = () => false, unlockKeys, newId = () => crypto.randomUUID(), now = () => new Date() }) {
   let keysPromise = null; // once per app session (Luke, 2026-12-05)
   let keys = null;
@@ -53,11 +55,25 @@ export function createLivMemory({ rest, userId, groupId = () => null, isHousehol
     const top = rows?.[0];
     if (!top || top.key_version < k.current) {
       await rest.post("assistant_liv_keys", { user_id: userId, key_version: k.current, box_pub: mine });
-      return null;
+      return publishKem(k);
     }
     const expected = k.versions.get(top.key_version);
-    if (!expected || toB64(expected.boxPub) !== top.box_pub) return "The key Liv's memory is saved to doesn't match your Safe. New memories from chats are paused — ask Claude to look into it.";
-    return null;
+    if (!expected || toB64(expected.boxPub) !== top.box_pub) return SWAPPED;
+    return publishKem(k);
+  }
+
+  // The hybrid (post-quantum) half, PQ_MIGRATION_DESIGN.md step 3: published once per
+  // version beside the box key; a different one already there is a swap, same as above.
+  async function publishKem(k) {
+    const cur = k.versions.get(k.current);
+    if (!cur?.kemPub) return null;
+    const mine = toB64(cur.kemPub);
+    let rows;
+    try { rows = await rest.get(`assistant_liv_kems?user_id=eq.${userId}&key_version=eq.${k.current}&select=kem_pub`); }
+    catch { return null; } // table not there yet (older database): classic seals go on
+    const row = rows?.[0];
+    if (!row) { await rest.post("assistant_liv_kems", { user_id: userId, key_version: k.current, kem_pub: mine }).catch(() => {}); return null; }
+    return row.kem_pub === mine ? null : SWAPPED;
   }
 
   function openRow(row) {
@@ -86,7 +102,7 @@ export function createLivMemory({ rest, userId, groupId = () => null, isHousehol
     if (!k) return { ok: false, message: "Liv's memory is locked — unlock it with Face ID to save things about you." };
     const id = newId();
     const cur = k.versions.get(k.current);
-    const sealed = sealFact(cur.boxPub, { factId: id, userId, keyVersion: k.current }, { text, area, source, at: now().toISOString() });
+    const sealed = sealFact(cur, { factId: id, userId, keyVersion: k.current }, { text, area, source, at: now().toISOString() });
     await rest.post("assistant_memory_personal", { id, user_id: userId, key_version: k.current, sealed: toB64(sealed) });
     const fact = openRow({ id, key_version: k.current, sealed: toB64(sealed) });
     if (fact) cache.personal.push(fact);
@@ -98,7 +114,7 @@ export function createLivMemory({ rest, userId, groupId = () => null, isHousehol
     const k = await unlock();
     if (!k) return { ok: false, message: "Liv's memory is locked." };
     const old = cache.personal.find((f) => f.id === id);
-    const sealed = sealFact(k.versions.get(k.current).boxPub, { factId: id, userId, keyVersion: k.current }, { text, area: old?.area ?? null, source: "edited", at: now().toISOString() });
+    const sealed = sealFact(k.versions.get(k.current), { factId: id, userId, keyVersion: k.current }, { text, area: old?.area ?? null, source: "edited", at: now().toISOString() });
     await rest.patch(`assistant_memory_personal?id=eq.${id}&user_id=eq.${userId}`, { key_version: k.current, sealed: toB64(sealed) });
     if (old) Object.assign(old, { text: text.trim(), source: "edited" });
     return { ok: true };
