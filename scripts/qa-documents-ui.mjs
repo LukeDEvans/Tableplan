@@ -567,7 +567,19 @@ try {
   await household(doc);
   await doc.page.waitForSelector(`${E} .docs-sidebar`, { timeout: 20000 });
   const etabs = await eTabs(doc);
-  check(JSON.stringify(etabs) === JSON.stringify(["All documents", "Receipts", "Home", "Vehicles", "New folder", "Safe", "Recently deleted"]), "Household opens on everyday documents: Receipts, Home, Vehicles, and the Safe", etabs.join(", "));
+  check(JSON.stringify(etabs) === JSON.stringify(["All documents", "Receipts", "Home", "Vehicles", "New folder", "New document", "New spreadsheet", "Upload a file", "Import a Word file", "Import a CSV file", "Import an Excel file", "Import from Google", "Safe", "Recently deleted"]), "Household opens on everyday documents: Receipts, Home, Vehicles, the Add items (moved from +) and the Safe", etabs.join(", "));
+  check(await doc.page.locator(`${E} [data-act=scan]`).count() === 0 && await doc.page.locator(`${E} [data-act=add]`).count() === 0, "no Scan or + button on the page (Scan is in the tools panel; + moved into the sidebar)");
+  check(await doc.page.locator(`${E} [data-act=sort]`).count() === 1, "…a sort-and-filter button took the +'s place");
+  {
+    // Phone: the ☰ stays on top of the open drawer and closes it without picking anything.
+    await doc.page.click(`${E} [data-act=toggle-sidebar]`);
+    await doc.page.waitForFunction(() => document.querySelector("[data-everyday] #docsSidebar")?.getBoundingClientRect().width > 200);
+    const hit = await doc.page.evaluate(() => { const b = document.querySelector("[data-everyday] [data-act=toggle-sidebar]").getBoundingClientRect(); const el = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return Boolean(el?.closest("[data-act=toggle-sidebar]")); });
+    check(hit, "with the drawer open, the ☰ is still visible and tappable");
+    await shot(doc, "9a-drawer-open");
+    await doc.page.click(`${E} [data-act=toggle-sidebar]`);
+    check(!(await doc.page.locator(`${E} #docsSidebar`).evaluate((el) => el.classList.contains("is-expanded"))), "…and tapping it again closes the drawer");
+  }
   check((await docPrompts()) === 0, "…without asking for Face ID");
   await shot(doc, "9-everyday");
   await addFiles(doc, "input");
@@ -603,11 +615,43 @@ try {
   check((await doc.page.evaluate(async () => (await window.__outbox.entries()).map((e) => e.scope).join(","))) === "99999999-9999-4999-8999-999999999999", "…and leaves the outbox; another household's stays out");
   check(await doc.page.locator(`${E} [data-act=delete-folder]`).count() === 0, "Receipts can't be removed");
 
-  // A scan into Home, then search finds it by the text on its pages (the database).
-  await inPick(doc, E, `.docs-sidebar .article-sidebar-tab:has-text('Home')`);
-  await doc.page.click(`${E} [data-act=scan]`);
-  await doc.page.waitForSelector(`${E} .docs-view-pdf`, { timeout: 20000 });
-  await doc.page.click(`${E} [data-act=close-viewer]`);
+  // A scan in Home (Scan now lives in the tools panel; filed here as it would file it),
+  // then search finds it by the text on its pages (the database).
+  await doc.page.evaluate(async () => {
+    const d = window.__ui._debug;
+    const home = d.ui.folders.find((f) => f.name === "Home");
+    await d.library.addFile(d.ui.scope, { content: new TextEncoder().encode("%PDF-1.4 scan"), text: "LEASE AGREEMENT\n\nPage two\n\nSigned", folderId: home.id, meta: { name: "Scan Dec 12, 2026", mime: "application/pdf", pages: 3, documentDate: "2026-12-12" } });
+  });
+  await household(doc);
+  await doc.page.waitForSelector(`${E} .docs-sidebar`, { timeout: 20000 });
+  await eIdle(doc);
+  // Receipts sort by date, newest first, and the menu can change that.
+  {
+    await doc.page.evaluate(async () => {
+      const d = window.__ui._debug;
+      const r = d.ui.folders.find((f) => f.kind === "receipts");
+      for (const [name, date] of [["Old receipt", "2025-01-05"], ["New receipt", "2026-12-10"]]) await d.library.addFile(d.ui.scope, { content: new TextEncoder().encode("%PDF-1.4"), folderId: r.id, meta: { name, mime: "application/pdf", pages: 1, documentDate: date } });
+    });
+    await household(doc);
+    await doc.page.waitForSelector(`${E} .docs-sidebar`, { timeout: 20000 });
+    await eIdle(doc);
+    await inPick(doc, E, `.docs-sidebar .article-sidebar-tab:has-text('Receipts')`);
+    const rn = await eNames(doc);
+    check(rn[0] === "New receipt" && rn[rn.length - 1] === "Old receipt", "Receipts list newest first by date", rn.join(", "));
+    await doc.page.click(`${E} [data-act=sort]`);
+    await shot(doc, "9b-sort-menu");
+    await doc.page.click(`.docs-sort-menu [data-act=sort-by][data-value=date-asc]`);
+    const rn2 = await eNames(doc);
+    check(rn2[0] === "Old receipt" && rn2[rn2.length - 1] === "New receipt", "…Date, oldest first reverses it", rn2.join(", "));
+    check(await doc.page.locator(`${E} .docs-sort-btn.is-on`).count() === 1, "…and the button shows a sort is picked");
+    await doc.page.click(`${E} [data-act=sort]`);
+    await doc.page.click(`.docs-sort-menu [data-act=sort-by][data-value=date-desc]`);
+    await doc.page.click(`${E} [data-act=sort]`);
+    await doc.page.click(`.docs-sort-menu [data-act=filter-by][data-value=image]`);
+    check((await eNames(doc)).length === 0, "Show › Images hides the PDFs");
+    await doc.page.click(`${E} [data-act=sort]`);
+    await doc.page.click(`.docs-sort-menu [data-act=filter-by][data-value=all]`);
+  }
   await inPick(doc, E, `[data-folder=all]`);
   await doc.page.fill(`${E} [data-search]`, "lease agr");
   await doc.page.waitForFunction(() => [...document.querySelectorAll("[data-everyday] .docs-file-name")].some((n) => n.textContent.startsWith("Scan ")), null, { timeout: 15000 }).catch(() => {});
@@ -675,10 +719,9 @@ try {
   check((await doc.page.locator(`${E} .docs-view-text`).innerText()).includes("<b>not bold</b>"), "a moved file opens with its content");
   await doc.page.click(`${E} [data-act=close-viewer]`);
 
-  // The word processor (WORD_PROCESSOR_DESIGN.md): + → New document opens the editor;
+  // The word processor (WORD_PROCESSOR_DESIGN.md): sidebar › New document opens the editor;
   // what's typed is saved to R2 as a Live document and listed; a Word file opens as one.
-  await doc.page.click(`${E} [data-act=add]`);
-  await doc.page.click(`[data-act=new-doc]`);
+  await inPick(doc, E, `[data-act=new-doc]`);
   await doc.page.waitForSelector(".wp-root [data-doc] .ProseMirror", { timeout: 30000 });
   check(await doc.page.$eval(".wp-root [data-kbbar]", (el) => !el.hidden), "New document opens the editor, ready to type (phone)");
   await doc.page.click(".wp-root [data-doc] .ProseMirror");
@@ -702,8 +745,8 @@ try {
   {
     const { Document, Packer, Paragraph, TextRun, HeadingLevel } = await import("docx");
     const wordBytes = Buffer.from(await (await Packer.toBlob(new Document({ sections: [{ children: [new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun("Lease summary")] }), new Paragraph({ children: [new TextRun({ text: "Rent is due on the 1st.", bold: true })] })] }] }))).arrayBuffer());
-    await doc.page.click(`${E} [data-act=add]`);
-    const [chooser] = await Promise.all([doc.page.waitForEvent("filechooser"), doc.page.click(`[data-act=add-word]`)]);
+    await doc.page.click(`${E} [data-act=toggle-sidebar]`);
+    const [chooser] = await Promise.all([doc.page.waitForEvent("filechooser"), doc.page.click(`${E} [data-act=add-word]`)]);
     await chooser.setFiles({ name: "Lease summary.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: wordBytes });
     await doc.page.waitForSelector(".wp-root [data-doc] .ProseMirror h1", { timeout: 30000 });
     const t = await doc.page.locator(".wp-root [data-doc] .ProseMirror").innerText();

@@ -26885,6 +26885,21 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .docs-add-menu { position: fixed; z-index: 1500; display: flex; flex-direction: column; min-width: 240px; padding: 6px 0; background: var(--window-bg, var(--bg)); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow, 0 8px 24px rgba(0,0,0,.18)); }
 .docs-add-menu button { border: 0; background: transparent; color: var(--ink); text-align: left; padding: 10px 16px; font: inherit; cursor: pointer; }
 .docs-add-menu button:hover, .docs-add-menu button:focus-visible { background: var(--surface); }
+/* Sort and filter (Luke, 2026-12-12): the button where + was, its menu, and the
+   sidebar's Add items (the + menu's contents). */
+.docs-sort-btn.is-on { color: var(--accent); }
+.docs-sort-btn.is-on svg { stroke: var(--accent); }
+.docs-sort-menu { min-width: 220px; max-height: calc(100dvh - 120px); overflow-y: auto; }
+.docs-sort-menu .docs-menu-label { padding: 8px 16px 2px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.docs-sort-menu button { display: flex; align-items: center; gap: 6px; padding: 9px 16px 9px 10px; }
+.docs-sort-menu button.is-on { font-weight: 600; }
+.docs-menu-check { width: 16px; flex: 0 0 16px; text-align: center; color: var(--accent); }
+/* Phone: the drawer of folders opens below the ☰, which stays on top, so a second tap
+   on it closes the drawer without picking anything. */
+@media (max-width: 680px) {
+  #documentsMainPage .docs-sidebar.is-expanded { padding-top: 52px; box-sizing: border-box; }
+  #documentsMainPage .docs-panel .mail-sidebar-toggle { position: relative; z-index: 21; }
+}
 .docs-thumb.is-doc { background: var(--accent-soft); color: var(--accent-dark, var(--accent)); font-family: Georgia, serif; font-weight: 700; }
 .docs-thumb.is-sheet { background: var(--sun-soft, var(--accent-soft)); color: var(--ink); font-size: 1.3rem; } /* Live spreadsheets (SPREADSHEET_DESIGN.md) */
 .docs-gdocs-box { width: min(560px, 100%); }

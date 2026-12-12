@@ -682,3 +682,10 @@ After a review (ISSUES.md, 2026-11-03): the re-key is marked pending in the same
   **Page** and includes Business. Tax forms still file themselves into Household.
 - Known edge: a Personal pick is remembered on the scanning phone; if another device
   happens to pick up the read first, that receipt lands as Household's.
+
+## 27. Everyday page: Scan out, Add into the sidebar, sort and filter (Luke, 2026-12-12)
+
+- **No Scan button on the everyday page** — the tools panel's Scan covers it (it asks which page a scan goes to, §26). The Safe keeps its own Scan button.
+- **The + button's menu moved into the sidebar** as an **Add** section after the folders (New document, New spreadsheet, Upload a file, Import a Word / CSV / Excel file, Import from Google), and the + button went.
+- **A sort-and-filter button** took the +'s place. Sort: Date, newest first · Date, oldest first · Recently added · Name. Show: Everything · Documents · Spreadsheets · PDFs · Images. **Receipts default to date, newest first** (the receipt's date, else the document date, else when it was added); other folders keep the old order (Recently added). The sort is remembered per folder on the device; the filter lasts the visit.
+- **Phone drawer:** the ☰ stays visible above the open drawer, so tapping it again closes the drawer without picking anything.

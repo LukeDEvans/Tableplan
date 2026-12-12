@@ -166,6 +166,21 @@ as security-critical. Everything below about vaults, keys and the lock is the Sa
   (no `pdf`) is unchanged and stays capped at 10 pages; it belongs to Shop.
 - The Scan button exists only when the scanner does (iPhone). A scan goes into the
   open folder and opens for renaming; its text is the encrypted `text` part.
+- **Everyday page (Luke, 2026-12-12): no Scan button** — Scan lives in the tools panel
+  (it asks where a scan goes). The Safe keeps its own Scan button for now.
+
+## Everyday page layout (Luke, 2026-12-12)
+- The + button is gone: its items (New document, New spreadsheet, Upload a file, Import
+  a Word / CSV / Excel file, Import from Google) are an **Add** section in the sidebar,
+  after the folders. On the phone, picking one closes the drawer.
+- A **sort-and-filter** button (`data-act=sort`) sits where + was. Sort: Date newest /
+  oldest first, Recently added, Name; Show: Everything, Documents, Spreadsheets, PDFs,
+  Images. **Receipts default to date, newest first** (the receipt's date, else the
+  document date, else when it was added); other folders default to Recently added. The
+  pick is per folder on this device (`liv-docs-sort` in localStorage, not synced); the
+  filter lasts the visit. The button is accent-coloured when either isn't the default.
+- Phone: the ☰ stays visible above the open drawer (drawer padded below it), so a
+  second tap closes the drawer without picking anything.
 
 ## Receipts hook (step 6 — DOCUMENTS_DESIGN.md §23)
 - Decision (Luke, 2026-11-03): **file next time I open** — a receipt scan never asks for
