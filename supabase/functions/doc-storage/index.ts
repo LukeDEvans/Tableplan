@@ -24,7 +24,8 @@ const PARTS = new Set(["content", "thumb", "text"]);
 const EVERYDAY_PARTS = new Set(["content", "thumb"]);
 // The word processor's parts, either tier (WORD_PROCESSOR_DESIGN.md §3, §6): version
 // slots and images. Keep in step with documents/storage.js EDITOR_PART_RE.
-const EDITOR_PART_RE = /^(v(h(0[0-9]|1[0-9]|2[0-3])|d(0[1-9]|[12][0-9]|3[01])|w([0-4][0-9]|5[0-2])|n[0-9a-f]{32})|i[0-9a-f]{32})$/;
+// g: a Safe document's sealed save counter (documents/editor/store-safe.js).
+const EDITOR_PART_RE = /^(v(h(0[0-9]|1[0-9]|2[0-3])|d(0[1-9]|[12][0-9]|3[01])|w([0-4][0-9]|5[0-2])|n[0-9a-f]{32})|i[0-9a-f]{32}|g)$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SCOPE_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PART_BYTES = 70 * 1024 * 1024;

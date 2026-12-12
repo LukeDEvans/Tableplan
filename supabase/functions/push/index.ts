@@ -16,6 +16,10 @@
 //              With the service key instead of a sign-in: { to, what: "household_question" |
 //              "household_answer", from } — liv-mcp telling another household member (#31);
 //              { to, what: "weather_alert", title, body } — weather-alerts (WEATHER.md).
+//   mention    { to: [userId…] } — "<name> mentioned you in a comment." to each person named
+//              in a document comment (WORD_PROCESSOR_DESIGN §19), only people who share a
+//              household with the caller, at most 5, no document name or text (Safe
+//              documents are encrypted). At most one every 20 s per caller.
 //   ring       { delaySecs ≤ 15, video } — a VoIP ring to each of my iPhones, this one
 //              included (Settings › Beta › Call Test: tap, lock the phone, it rings).
 //              Same 20 s limit. The Mac app never registers for calls.
@@ -135,6 +139,16 @@ async function takeCooldown(userId: string): Promise<boolean> {
   return true;
 }
 
+// Mentions: one send every 20 s per caller, kept in memory per instance (best effort;
+// the household check above is what keeps it to family).
+const lastMention = new Map<string, number>();
+async function takeMentionCooldown(userId: string): Promise<boolean> {
+  const now = Date.now();
+  if (now - (lastMention.get(userId) || 0) < COOLDOWN_MS) return false;
+  lastMention.set(userId, now);
+  return true;
+}
+
 Deno.serve(async (req) => {
   const origin = req.headers.get("origin");
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
@@ -209,6 +223,22 @@ Deno.serve(async (req) => {
     // Liv finished while the app was away (AI_ASSISTANT_DESIGN.md #29). Fixed words
     // only — the caller picks which, never the text — so nothing private reaches the
     // lock screen. Called by liv-assistant with the person's own sign-in.
+    if (op === "mention") {
+      const to = [...new Set((Array.isArray(body.to) ? body.to : []).map(String))].filter((id) => UUID_RE.test(id) && id !== userId).slice(0, 5);
+      if (!to.length) return reply(400, { error: "to" }, origin);
+      const mine: { group_id: string; display_name: string | null }[] = await rest(`live_group_members?select=group_id,display_name&user_id=eq.${userId}`);
+      const groups = mine.map((m) => m.group_id).filter((g) => UUID_RE.test(g));
+      if (!groups.length) return reply(200, { sent: 0, results: [] }, origin);
+      const shared: { user_id: string }[] = await rest(`live_group_members?select=user_id&group_id=in.(${groups.join(",")})&user_id=in.(${to.join(",")})`);
+      const allowed = [...new Set(shared.map((r) => r.user_id))];
+      if (!allowed.length) return reply(200, { sent: 0, results: [] }, origin);
+      if (!(await takeMentionCooldown(userId))) return reply(429, { error: "wait a few seconds" }, origin);
+      const name = (mine.find((m) => m.display_name)?.display_name || "Someone").normalize("NFC").replace(/[^\p{L}\p{M} '\-]/gu, "").trim().slice(0, 40) || "Someone";
+      const targets: Row[] = await rest(`live_push_subscriptions?select=id,device_id,platform,env,subscription&user_id=in.(${allowed.join(",")})&platform=eq.apns`);
+      if (!targets.length) return reply(200, { sent: 0, results: [] }, origin);
+      return reply(200, await sendTo(targets, "alert", alertPayload("Liv", `${name} mentioned you in a comment.`, "#documents")), origin);
+    }
+
     if (op === "notify") {
       const words = String(body.what || "").startsWith("liv_") ? notifyWords(String(body.what || ""), "") : null;
       if (!words) return reply(400, { error: "what" }, origin);

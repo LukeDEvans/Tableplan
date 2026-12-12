@@ -708,6 +708,7 @@ export async function mountDocumentPage(root, deps) {
         store, file: { id: f.id, name: f.name, scope }, me: { id: userId, name: myName() }, people: people(), startEditing,
         deps: {
           liveOpen: deps.liveDocChannel || null, chipSource: deps.docChipSource || null, openChip: deps.openDocChip || null,
+          notifyMention: deps.notifyMention || null,
           toast: deps.toast, isNative: deps.isNative, nativePdf: deps.nativePdfExport?.() ? (o) => deps.nativePdfExport().render(o).then((r) => r.pdf) : null,
           share: (blob, name, mime) => shareBlob(blob, name, mime),
           rename: (n) => { const x = ui.files.find((y) => y.id === f.id); if (x) x.name = n; },

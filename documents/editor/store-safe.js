@@ -7,7 +7,12 @@
 //             sealed with crypto/editor-parts.js, each bound to the file and the piece
 // Version rows (doc_sversions) carry only the slot, time, size and a sealed name.
 //
-// createSafeDocStore({ storage, transport, library, scope, fileId, fileKey })
+// createSafeDocStore({ storage, transport, library, scope, fileId, fileKey, warn? })
+//
+// Rollback check (ISSUES 2026-11-09): each save also writes a sealed counter (part "g",
+// bound to the file). A device remembers the highest it has seen; if storage later hands
+// it a lower one, the server served an older copy — warn() says so, and the device's own
+// copy (merged by the session) keeps the newer text.
 // fileKey comes from library.docKey (vault key → file key on this device only).
 
 import { encryptBlob, decryptBlob, encryptText, toB64, fromB64 } from "../crypto/index.js";
@@ -19,9 +24,17 @@ const enc = encodeURIComponent;
 const te = new TextEncoder();
 const td = new TextDecoder();
 
-export function createSafeDocStore({ storage, transport, library, scope, fileId, fileKey }) {
+export function createSafeDocStore({ storage, transport, library, scope, fileId, fileKey, warn = null }) {
   const id = fileId.toLowerCase();
   let rows = null;
+  const SEEN_KEY = `liv-docgen:${id}`;
+  const seenGen = () => { try { return Number(globalThis.localStorage?.getItem(SEEN_KEY)) || 0; } catch { return 0; } };
+  const rememberGen = (n) => { try { if (n > seenGen()) globalThis.localStorage?.setItem(SEEN_KEY, String(n)); } catch { /* storage unavailable */ } };
+  let gen = 0;
+  async function readGen() {
+    try { const b = await storage.get(scope, id, "g"); const o = JSON.parse(td.decode(openPart(fileKey, id, "gen", b))); return Number.isInteger(o?.n) && o.n > 0 ? o.n : 0; }
+    catch { return 0; } // none yet (older saves) or unreadable: no claim either way
+  }
   const sealName = (slot, name) => (name ? toB64(sealPart(fileKey, id, `name-${slot}`, te.encode(String(name).slice(0, 120)))) : null);
   const openName = (slot, v) => { if (!v) return ""; try { return td.decode(openPart(fileKey, id, `name-${slot}`, fromB64(v))); } catch { return ""; } };
 
@@ -36,9 +49,21 @@ export function createSafeDocStore({ storage, transport, library, scope, fileId,
     async loadContent() {
       let blob;
       try { blob = await storage.get(scope, id, "content"); } catch (e) { if (e?.code === "MISSING" || e?.status === 404) return null; throw e; }
+      const n = await readGen();
+      if (n && n < seenGen()) { this.rolledBack = true; warn?.("The saved copy of this document is older than one this device has seen. This device's copy is kept."); }
+      gen = Math.max(gen, n);
+      rememberGen(n);
       return decryptBlob(fileKey, id, "content", blob);
     },
-    saveContent: (bytes) => storage.putPart(scope, id, "content", encryptBlob(fileKey, id, "content", bytes)),
+    rolledBack: false,
+    async saveContent(bytes) {
+      // the counter first: if the content write then fails, a reader sees a newer counter
+      // with older text — the safe way round (never a false "older" on a good copy)
+      const n = Math.max(gen, seenGen()) + 1;
+      try { await storage.putPart(scope, id, "g", sealPart(fileKey, id, "gen", te.encode(JSON.stringify({ n })))); gen = n; rememberGen(n); }
+      catch { /* storage that doesn't take the counter yet: the save itself still goes ahead */ }
+      await storage.putPart(scope, id, "content", encryptBlob(fileKey, id, "content", bytes));
+    },
     async saveRow({ bodyText }) {
       if (bodyText == null) return;
       await storage.putPart(scope, id, "text", encryptText(fileKey, id, String(bodyText).slice(0, 100000) || " "));

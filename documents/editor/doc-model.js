@@ -39,7 +39,28 @@ export const DEFAULT_SETTINGS = Object.freeze({
   differentFirst: false,
   pageNumberStart: 1,
   showWordCount: false,
+  styleDefs: {}, // paragraph style → { font, size, bold, italic, color } ("Update … to match")
 });
+
+// The paragraph styles a document can redefine (editor.js STYLE_OPTIONS).
+export const STYLE_KEYS = ["normal", "title", "subtitle", "h1", "h2", "h3", "h4", "h5", "h6"];
+export function cleanStyleDefs(v) {
+  const out = {};
+  if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+  for (const k of STYLE_KEYS) {
+    const d = v[k];
+    if (!d || typeof d !== "object") continue;
+    const c = {};
+    if (typeof d.font === "string" && /^[A-Za-z0-9 _-]{1,60}$/.test(d.font)) c.font = d.font;
+    const size = Number(d.size);
+    if (Number.isFinite(size) && size >= 1 && size <= 400) c.size = Math.round(size * 2) / 2;
+    if (typeof d.bold === "boolean") c.bold = d.bold;
+    if (typeof d.italic === "boolean") c.italic = d.italic;
+    if (typeof d.color === "string" && /^#[0-9a-f]{6}$/i.test(d.color)) c.color = d.color.toLowerCase();
+    if (Object.keys(c).length) out[k] = c;
+  }
+  return out;
+}
 
 const clampNum = (v, min, max, dflt) => {
   const n = Number(v);
@@ -63,6 +84,7 @@ export function readSettings(ydoc) {
     differentFirst: Boolean(g("differentFirst")),
     pageNumberStart: Math.round(clampNum(g("pageNumberStart"), 0, 9999, 1)),
     showWordCount: Boolean(g("showWordCount")),
+    styleDefs: cleanStyleDefs(g("styleDefs")),
   };
 }
 export function writeSettings(ydoc, patch) {

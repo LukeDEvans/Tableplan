@@ -251,6 +251,23 @@ export async function openDocEditor({ store, file, me, people = [], deps = {}, h
     const z = Number.parseFloat(sheet.style.zoom || "1");
     return Number.isFinite(z) && z > 0 ? z : 1;
   }
+  // This document's own paragraph style definitions (styleDefs), as a style sheet
+  // scoped to this editor. Direct formatting on the text still wins, as in Docs.
+  const styleDefsEl = document.createElement("style");
+  root.appendChild(styleDefsEl);
+  const STYLE_SEL = { normal: "p:not([data-doc-style])", title: "p.doc-title", subtitle: "p.doc-subtitle", h1: "h1", h2: "h2", h3: "h3", h4: "h4", h5: "h5", h6: "h6" };
+  function applyStyleDefs() {
+    const rules = [];
+    for (const [k, d] of Object.entries(settings.styleDefs || {})) {
+      const sel = STYLE_SEL[k];
+      if (!sel) continue;
+      const decl = [d.font ? `font-family: "${d.font}", Arial, sans-serif` : "", d.size ? `font-size: ${d.size}pt` : "", d.bold !== undefined ? `font-weight: ${d.bold ? 700 : 400}` : "", d.italic !== undefined ? `font-style: ${d.italic ? "italic" : "normal"}` : "", d.color ? `color: ${d.color}` : ""].filter(Boolean).join("; ");
+      if (decl) rules.push(`.wp-doc .ProseMirror ${sel} { ${decl}; }`);
+      if (d.font) ensureFont(d.font);
+    }
+    styleDefsEl.textContent = rules.join("\n");
+  }
+
   function applySheet() {
     root.classList.toggle("is-pageless", !showPages());
     const pm = editor.view.dom;
@@ -330,6 +347,7 @@ export async function openDocEditor({ store, file, me, people = [], deps = {}, h
 
   session.ydoc.getMap("settings").observe(() => {
     settings = readSettings(session.ydoc);
+    applyStyleDefs();
     applySheet();
     editor.view.__relayout?.();
     drawToolbar();
@@ -407,7 +425,7 @@ export async function openDocEditor({ store, file, me, people = [], deps = {}, h
     outline: { label: "Show outline", run: () => toggleSide("outline"), active: () => !$('[data-side="outline"]').hidden },
     comments: { label: "Comments", run: () => toggleSide("comments") },
     history: { label: "See version history", run: () => toggleSide("versions") },
-    nameVersion: { label: "Name current version…", run: async () => { const n = await promptText(root, "Name this version", { placeholder: "e.g. Signed copy" }); if (n?.trim()) { await session.snapshot(n.trim()); toast("Version named."); } } },
+    nameVersion: { label: "Name current version…", run: async () => { const n = await promptText(root, "Name this version", { placeholder: "e.g. Signed copy" }); if (n?.trim()) { try { await session.snapshot(n.trim()); toast("Version named."); } catch (e) { toast(e?.message || "That version couldn't be named."); } } } },
     print: { label: "Print", key: "⌘P", run: () => exportPdf({ print: true }) },
     exportDocx: { label: "Microsoft Word (.docx)", run: () => exportDocx() },
     exportPdf: { label: "PDF document (.pdf)", run: () => exportPdf() },
@@ -443,6 +461,24 @@ export async function openDocEditor({ store, file, me, people = [], deps = {}, h
   }
   C.style_title = { label: "Title", run: () => chain().setDocStyle("title").run() };
   C.style_subtitle = { label: "Subtitle", run: () => chain().setDocStyle("subtitle").run() };
+  // Docs' "Update 'Heading 1' to match": the cursor's font, size, bold, italic and colour
+  // become this document's definition of its paragraph style, for every paragraph of
+  // that style (styleDefs in the settings map; drawn by applyStyleDefs). "Reset" drops it.
+  C.styleUpdate = { label: "Update style to match", run: () => {
+    const key = currentStyle();
+    const ts = attrsOf("textStyle");
+    const def = { bold: editor.isActive("bold"), italic: editor.isActive("italic") };
+    if (ts.fontFamily) def.font = ts.fontFamily;
+    if (Number(ts.fontSize)) def.size = Number(ts.fontSize);
+    if (ts.color && /^#[0-9a-f]{6}$/i.test(ts.color)) def.color = ts.color;
+    writeSettings(session.ydoc, { styleDefs: { ...settings.styleDefs, [key]: def } });
+  } };
+  C.styleReset = { label: "Reset this style", run: () => {
+    const key = currentStyle();
+    const next = { ...settings.styleDefs };
+    delete next[key];
+    writeSettings(session.ydoc, { styleDefs: next });
+  } };
 
   const run = (id, e) => {
     const c = C[id];
@@ -588,7 +624,7 @@ export async function openDocEditor({ store, file, me, people = [], deps = {}, h
     "@hf": () => [item("header"), item("footer"), item("pageNumbers")].join(""),
     "@toc": () => [item("tocLinks"), item("tocNumbers")].join(""),
     "@text": () => ["bold", "italic", "underline", "strike", "superscript", "subscript", "code"].map((i) => item(i)).join("") + hr + item("sizeUp") + item("sizeDown") + hr + label("Capitalization") + item("lower") + item("upper") + item("title"),
-    "@styles": () => STYLE_OPTIONS.map(([v]) => item(`style_${v}`)).join(""),
+    "@styles": () => STYLE_OPTIONS.map(([v]) => item(`style_${v}`)).join("") + hr + item("styleUpdate", `Update “${STYLE_OPTIONS.find(([v]) => v === currentStyle())?.[1] || "Normal text"}” to match`) + (settings.styleDefs[currentStyle()] ? item("styleReset") : ""),
     "@align": () => [item("alignLeft"), item("alignCenter"), item("alignRight"), item("alignJustify"), hr, item("indentMore"), item("indentLess"), item("indentOptions")].join(""),
     "@spacing": () => LINE_HEIGHTS.map((v) => `<button type="button" class="wp-item" data-item="lh:${v}"><span class="wp-check">${Number(attrsOf(editor.isActive("heading") ? "heading" : "paragraph").lineHeight || 1.15) === v ? "✓" : ""}</span>${{ 1: "Single", 1.15: "1.15", 1.5: "1.5", 2: "Double" }[v]}</button>`).join("") + item("customSpacing") + hr + item("spaceBefore") + item("spaceAfter") + item("pageBreakBefore"),
     "@lists": () => [label("Bullets"), ...BULLET_STYLES.map((s) => `<button type="button" class="wp-item" data-item="ls:${s}"><span class="wp-check"></span>${{ disc: "● Filled", circle: "○ Hollow", square: "■ Square", dash: "– Dash", arrow: "➔ Arrow", star: "★ Star" }[s]}</button>`), label("Numbers"), ...ORDERED_STYLES.map((s) => `<button type="button" class="wp-item" data-item="ls:${s}"><span class="wp-check"></span>${{ decimal: "1. 2. 3.", "lower-alpha": "a. b. c.", "upper-alpha": "A. B. C.", "lower-roman": "i. ii. iii.", "upper-roman": "I. II. III.", "decimal-leading-zero": "01. 02. 03." }[s]}</button>`), hr, item("checklist"), item("restartNumbering")].join(""),
@@ -1212,6 +1248,7 @@ export async function openDocEditor({ store, file, me, people = [], deps = {}, h
 
   // ---- start -------------------------------------------------------------------------------------------
   drawToolbar();
+  applyStyleDefs();
   applySheet();
   setMode(deps.startMode || "editing");
   if (isPhone() && startEditing) startPhoneEditing();
