@@ -4,7 +4,7 @@ import { binarySafeFetch } from "./binary-safe-fetch.js";
 import { historySortOptions, resolveHistorySort, nextHistorySort, sortHistoryLogs, formatLogSpeed } from './exercise-history.js';
 import { fileHealthWorkout, healthLogFields, healthInbox, ringFractions, ringWeek, healthLogSummary, activityLabel, HEALTH_ACTIVITIES } from './health-workouts.js';
 import { safeUrl, isSafeHref, isSafeSrc, parseInertHtml, scrubActiveAttributes, sanitizeUntrustedHtml } from './html-sanitize.js';
-import { buildMailBodyFrame as buildMailFrame, sanitizeMailFrameHtml } from './mail-frame.js';
+import { buildMailBodyFrame as buildMailFrame, sanitizeMailFrameHtml, useNativeMailPinch, handleNativeMailPinch } from './mail-frame.js';
 import { classifyMailLink, articleLinksFromAnchors, linkHostLabel } from './mail-articles.js';
 import { createMealplanModule, autoRule, defaultMealPlanConfig, groceryMealSlotId, mealEntryList, minimumMealEntryCount, normalizeMealPlanConfig, defaultMealEntries, weekdayDefaultDayIds, daySpecificDefaultMealEntries } from './mealplan-ui.js';
 import { createRecipesModule, combinedRecipeTime, defaultRecipeTags, migrateRecipeFoldersToTags, normalizeActiveCooking, normalizeCookLog, normalizeInstructionSteps, normalizeNutritionCandidate, normalizeNutritionFacts, normalizeRecipe, normalizeRecipeTagSelection, normalizeRecipeTags, normalizeTrashedRecipe, seedFolders } from './recipes-ui.js';
@@ -13831,8 +13831,22 @@ function mountMailMessageFrames(container, messages) {
   });
 }
 
+// On the iPhone the email frame runs no listeners, so its pinch comes from the
+// native recognizer (LinkOutPlugin.swift "mailPinch"); mail-frame.js works out
+// which email is under the fingers. Wired once, the first time an email mounts.
+let mailNativePinchWired = false;
+function wireMailNativePinch() {
+  if (mailNativePinchWired) return;
+  mailNativePinchWired = true;
+  const plugin = nativeLinkOut();
+  if (!plugin?.addListener) return;
+  useNativeMailPinch(true);
+  try { plugin.addListener("mailPinch", (e) => handleNativeMailPinch(e || {})); } catch { useNativeMailPinch(false); }
+}
+
 function mountMailMessageBody(holder, msg) {
   if (msg.body?.includes("<")) {
+    wireMailNativePinch();
     // Remote images always load, with tracking images stripped (Luke,
     // 2026-10-14: no switch; Settings → Mail Reading is gone).
     const showImages = true;

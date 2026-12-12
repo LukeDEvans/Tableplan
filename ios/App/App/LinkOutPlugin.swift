@@ -11,6 +11,8 @@ import Capacitor
 //         https://…  → opened ONLY as a universal link, i.e. only when an
 //                      installed app claims it (never Safari at this step).
 //         scheme://… → one of `allowedSchemes`; opens the app if it's installed.
+//   • "mailPinch" event { phase, scale, x, y } — a pinch anywhere on the web view
+//       (MailPinchRelay below); mail-frame.js zooms the email under it, if any.
 //   • "mailArticle" event { k } — a tap on an article link inside an email
 //       (MAIL_ARTICLE_LINKS_DESIGN.md). The email frame runs no scripts, and
 //       WebKit doesn't run the app's click handlers inside it, so app.js points
@@ -109,7 +111,16 @@ public class LinkOutPlugin: CAPPlugin, CAPBridgedPlugin {
             self.linkMenuDelegate = d // the web view holds its UI delegate weakly
             webView.uiDelegate = d
             webView.allowsLinkPreview = true // the hold menu only comes with link previews on
+            // Pinch to zoom an email: see MailPinchRelay below.
+            let relay = MailPinchRelay(plugin: self)
+            self.pinchRelay = relay
+            webView.addGestureRecognizer(relay.recognizer)
         }
+    }
+    private var pinchRelay: MailPinchRelay?
+
+    func sendMailPinch(_ data: [String: Any]) {
+        notifyListeners("mailPinch", data: data)
     }
 
     static func mailArticleParts(_ url: URL?) -> (k: String, title: String)? {
@@ -226,6 +237,47 @@ final class LivLinkMenuDelegate: NSObject, WKUIDelegate {
         }
         inner?.webView?(webView, contextMenuForElement: elementInfo, willCommitWithAnimator: animator)
     }
+}
+
+// Pinch to zoom an email on the iPhone ("mailPinch" event, Luke 2026-12-11).
+// The email frame's sandbox has scripting off, so WebKit runs none of
+// mail-frame.js's two-finger listeners inside it, and the app's viewport can't
+// zoom (user-scalable=no). This recognizer watches every pinch on the web view
+// without taking it over (it recognizes alongside WebKit and never cancels or
+// delays touches) and reports { phase: "start"|"move"|"end", scale, x, y }:
+// scale is relative to the pinch's start, x/y the point between the fingers in
+// the web view's points, which are the page's CSS pixels (contentInset is
+// "never"). mail-frame.js decides whether the pinch is over an email; anywhere
+// else the event is ignored.
+final class MailPinchRelay: NSObject, UIGestureRecognizerDelegate {
+    weak var plugin: LinkOutPlugin?
+    let recognizer = UIPinchGestureRecognizer()
+    init(plugin: LinkOutPlugin) {
+        self.plugin = plugin
+        super.init()
+        recognizer.addTarget(self, action: #selector(pinched(_:)))
+        recognizer.delegate = self
+        recognizer.cancelsTouchesInView = false
+        recognizer.delaysTouchesBegan = false
+        recognizer.delaysTouchesEnded = false
+    }
+
+    @objc private func pinched(_ g: UIPinchGestureRecognizer) {
+        guard let view = g.view else { return }
+        let phase: String
+        switch g.state {
+        case .began: phase = "start"
+        case .changed: phase = "move"
+        case .ended, .cancelled, .failed: phase = "end"
+        default: return
+        }
+        let p = g.location(in: view)
+        let scale = g.scale.isFinite && g.scale > 0 ? Double(g.scale) : 1
+        plugin?.sendMailPinch(["phase": phase, "scale": scale, "x": Double(p.x), "y": Double(p.y)])
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 }
 
 // The card above the menu: the headline, instead of a web preview of the link.

@@ -74,6 +74,12 @@ changes to Mail only.
   fingers held still, the `.mail-msg-zoom` wrapper scrolling sideways. Layout never
   reflows, only scale changes. While zoomed in, a one-finger sideways drag pans the
   email instead of paging to the next one (the pager walks out of the frame).
+  **On the iPhone the pinch is native** (Luke, 2026-12-11 — it never worked there):
+  WebKit runs no listener inside the sandboxed frame, so `LinkOutPlugin.swift`'s
+  `MailPinchRelay` (a UIPinchGestureRecognizer that recognizes alongside WebKit) sends
+  "mailPinch" { phase, scale, x, y }; app.js `wireMailNativePinch` turns on
+  `useNativeMailPinch` and passes them to `handleNativeMailPinch`, which finds the
+  `.mail-msg-zoom` under the fingers and drives the same zoom (`host.pinchFromOutside`).
 - The Mail suggestions bell follows the notifications-window rules.
 - **Removed (Luke, 2026-10-14):** the weekly review email (Settings › Email, its
   functions and dialogs) — don't rebuild it. `scheduled-email.js` keeps only the
