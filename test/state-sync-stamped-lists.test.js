@@ -29,6 +29,16 @@ describe("stamped lists", () => {
     expect(state.groceryNextStopStamps).toBeUndefined();
   });
 
+  it("Next Stop items are one item per name: buying milk on one phone removes the other phone's milk too", () => {
+    const mine = [{ id: "ns_a", name: "Milk" }], hers = [{ id: "ns_b", name: "milk" }];
+    expect(mergeStampedList("nextStopItems", mine, hers, {})).toEqual(mine);
+    const state = { radioFavorites: [], nextStopItems: [{ id: "ns_a", name: "Milk" }] };
+    const base = listSnapshot(state);
+    state.nextStopItems = [];
+    stampListChanges(state, base, T2);
+    expect(mergeStampedList("nextStopItems", [], hers, state.groceryNextStopStamps)).toEqual([]);
+  });
+
   it("first copy wins for duplicate ids", () => {
     expect(mergeStampedList("nextStopItems", [{ id: "x", n: 2 }], [{ id: "x", n: 1 }], {})).toEqual([{ id: "x", n: 2 }]);
   });

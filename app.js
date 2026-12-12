@@ -2167,6 +2167,7 @@ function householdMemberList() {
 // record (Decision #2b) — the live list is state.persistentManualGroceries.
 const _groceries = createGroceriesModule({
   state, elements, persist, meals, prepDays,
+  deletedIdsFor: (...a) => deletedIdsFor(...a),
   // Personal receipts (FINANCE_AUDIT §8): only people with a Personal view can mark
   // one, and the Household view never lists them.
   canMarkPersonal: () => currentViewList().includes("personal"),
