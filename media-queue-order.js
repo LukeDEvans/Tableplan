@@ -79,3 +79,14 @@ export function episodeTapAction({ tappedId = null, sessionId = null, paused = f
   if (advance || !tappedId || !sessionId || tappedId !== sessionId) return "start";
   return paused ? "resume" : "show";
 }
+
+// What happens to the player when an item leaves the queue by hand — marked
+// played / read, or removed (Luke, 2026-12-12). Only the item in the player
+// matters, and only once it is really out of the list:
+//   "play"  it was playing and something playable is next → play that instead
+//   "stop"  it was paused, or nothing is next → stop it and clear the player
+//   "none"  it isn't the item in the player, or it is still listed
+export function afterItemLeftQueue({ leftId = null, nowId = null, stillListed = false, playing = false, nextId = null } = {}) {
+  if (!leftId || leftId !== nowId || stillListed) return "none";
+  return playing && nextId && nextId !== leftId ? "play" : "stop";
+}

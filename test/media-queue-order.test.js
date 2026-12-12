@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { upNextOrder, withSkippedLast, previousFromTrail, heldQueueId, episodeTapAction } from "../media-queue-order.js";
+import { upNextOrder, withSkippedLast, previousFromTrail, heldQueueId, episodeTapAction, afterItemLeftQueue } from "../media-queue-order.js";
 
 describe("the queue plays in the order Up Next lists", () => {
   it("after the current item, the top of the list is next", () => {
@@ -91,5 +91,26 @@ describe("episodeTapAction (a tap on the episode the native player holds)", () =
   });
   it("lets the queue's own advance start an episode as usual", () => {
     expect(episodeTapAction({ tappedId: "a", sessionId: "a", advance: true })).toBe("start");
+  });
+});
+
+describe("an item that leaves the queue while it is in the player", () => {
+  it("playing → the next item in the queue plays instead", () => {
+    expect(afterItemLeftQueue({ leftId: "a", nowId: "a", playing: true, nextId: "b" })).toBe("play");
+  });
+  it("playing with nothing next → it stops", () => {
+    expect(afterItemLeftQueue({ leftId: "a", nowId: "a", playing: true, nextId: null })).toBe("stop");
+  });
+  it("paused in the player → it stops (the player isn't left holding a finished item)", () => {
+    expect(afterItemLeftQueue({ leftId: "a", nowId: "a", playing: false, nextId: "b" })).toBe("stop");
+  });
+  it("another item is playing → nothing changes", () => {
+    expect(afterItemLeftQueue({ leftId: "a", nowId: "b", playing: true, nextId: "c" })).toBe("none");
+  });
+  it("still listed (e.g. un-marked) → nothing changes", () => {
+    expect(afterItemLeftQueue({ leftId: "a", nowId: "a", stillListed: true, playing: true, nextId: "b" })).toBe("none");
+  });
+  it("never 'replaces' an item with itself", () => {
+    expect(afterItemLeftQueue({ leftId: "a", nowId: "a", playing: true, nextId: "a" })).toBe("stop");
   });
 });

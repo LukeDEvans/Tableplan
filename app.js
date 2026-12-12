@@ -127,7 +127,7 @@ import { createOperationTracker } from './async-operation.js';
 import { normalizeMediaProgress, setPosition as setMediaPosition, clearPosition as clearMediaPosition, resumePositionFor, pruneMediaProgress } from './media-progress.js';
 import { hasLocalTextDetection, detectText, linesToArticle } from './local-text-detect.js';
 import { deriveMediaTierCount, publicationTierFor, collapsePublicationTiers, ALL_PUBLICATIONS_KEY } from './media-tier.js';
-import { upNextOrder, withSkippedLast, previousFromTrail, heldQueueId, episodeTapAction } from './media-queue-order.js';
+import { upNextOrder, withSkippedLast, previousFromTrail, heldQueueId, episodeTapAction, afterItemLeftQueue } from './media-queue-order.js';
 import { keptEpisodeIds, pruneOldEpisodes, mergeFetchedEpisodes } from './podcast-retention.js';
 import { groupUpcomingByFeed, normalizeFeedUrl, activeUpcoming, heldSeriesForShow, heldEpisodeIds, upcomingLabel } from './podcast-upcoming.js';
 import { normalizeQueueAdded, queueAddedFindRef, withQueueEntry, withoutQueueEntries, episodeRef, articleRef, libraryAlbumRef, catalogAlbumRef, trackRef, slimCatalogItem, libraryAlbumTracks } from './media-queue-added.js';
@@ -4541,6 +4541,7 @@ function setupDiagnostics() {
     listenQueueForQa: () => (localDevMode ? getAllListenList({ hoist: false }).map((i) => i.id) : null),
     listenPlayedForQa: (id) => { if (!localDevMode) return null; setPodcastEpisodePlayed(id, true); return true; },
     listenAddForQa: (id) => (localDevMode ? addEpisodeToMediaQueue(id) : null),
+    listenNowPlayingForQa: () => (localDevMode ? { id: nowPlayingQueueId(), playing: nowPlayingIsPlaying() } : null),
     listenProgressForQa: () => (localDevMode ? JSON.parse(JSON.stringify(state.podcastProgress || {})) : null),
     // The queue tab, drawn now, and a paused-mid-play position (scripts/qa-listen-queue-bottom.mjs). Local dev only.
     listenOpenQueueForQa: ({ resetOrder = false } = {}) => { if (!localDevMode) return null; if (resetOrder) { state.mediaAllPinnedOrder = []; try { localStorage.removeItem(QUEUE_HELD_KEY); } catch { /* private mode */ } persist(); } switchMediaTab("queue"); renderMediaAllList(); return true; },
@@ -36755,7 +36756,7 @@ function wirePodcastEpisodeRows(listEl) {
     row.querySelector("[data-episode-save]")?.addEventListener("click", (ev) => { ev.stopPropagation(); toggleEpisodeSaved(id); });
     row.querySelector("[data-episode-queue]")?.addEventListener("click", (ev) => { ev.stopPropagation(); toggleEpisodeInQueue(id); });
     row.querySelector("[data-episode-playlist]")?.addEventListener("click", (ev) => { ev.stopPropagation(); showEpisodePlaylistMenu(id, ev.currentTarget); });
-    row.querySelector("[data-episode-mark]")?.addEventListener("click", (ev) => { ev.stopPropagation(); setPodcastEpisodePlayed(id, ev.currentTarget.dataset.episodeMark === "mark"); });
+    row.querySelector("[data-episode-mark]")?.addEventListener("click", (ev) => { ev.stopPropagation(); const mark = ev.currentTarget.dataset.episodeMark === "mark"; setPodcastEpisodePlayed(id, mark); if (mark) replaceNowPlayingIfLeftQueue(id); });
   });
 }
 
@@ -36785,7 +36786,7 @@ function toggleEpisodeSaved(episodeId) {
 // queue (see addEpisodeToMediaQueue). The old state.podcastQueue list this used
 // to edit was never read by the queue, so the action did nothing visible.
 function toggleEpisodeInQueue(episodeId) {
-  if (isInMediaQueue(episodeId)) { removeEpisodeFromMediaQueue(episodeId); showMailToast("Removed from queue"); }
+  if (isInMediaQueue(episodeId)) { removeEpisodeFromMediaQueue(episodeId); replaceNowPlayingIfLeftQueue(episodeId); showMailToast("Removed from queue"); }
   else addEpisodeToMediaQueue(episodeId);
   if (activePodcastTab === "playlist") renderPodcastQueueEpisodes();
   else {
@@ -37912,6 +37913,7 @@ function renderMediaAllList() {
       const id = b.dataset.allPlayed;
       if (rowType(b) === "article") markArticleRead(id);
       else setPodcastEpisodePlayed(id, true);
+      replaceNowPlayingIfLeftQueue(id);
       renderMediaAllList();
     }));
   listEl.querySelectorAll("[data-all-save]").forEach((b) =>
@@ -37937,6 +37939,7 @@ function renderMediaAllList() {
       } else {
         removeEpisodeFromMediaQueue(id, { hide: true });
       }
+      replaceNowPlayingIfLeftQueue(id);
       renderMediaAllList();
     }));
 
@@ -38293,6 +38296,40 @@ function advanceMediaAllQueue(finishedId) {
   return false; // nothing started — let the caller run its own end-of-queue path
 }
 
+// An item taken out of the queue by hand (marked played / read, or removed)
+// while it is in the player: it stops, and if it was playing the next item in
+// the queue plays in its place (Luke, 2026-12-12). Call it AFTER the change, so
+// the item is already out of the list. A no-op for any other item, so callers
+// needn't check. Natural endings don't come through here — the queue's own
+// advance (advanceMediaAllQueue / the native plugin) handles those.
+function replaceNowPlayingIfLeftQueue(id) {
+  if (!id || nowPlayingQueueId() !== id) return false;
+  mediaQueueIdCache = null;
+  const listed = getAllListenList({ hoist: false });
+  const playable = new Set(listed.filter(mediaItemPlayable).map((i) => i.id));
+  const playing = nowPlayingIsPlaying();
+  const nextId = upNextOrder(listed.map((i) => i.id),
+    { currentId: id, skippedIds: mediaAllQueueSkipped, doneIds: [...mediaAllQueueDone, id] })
+    .find((x) => playable.has(x)) || null;
+  const action = afterItemLeftQueue({ leftId: id, nowId: id, stillListed: listed.some((i) => i.id === id), playing, nextId });
+  if (action === "none") return false;
+  if (action === "play") {
+    if (mediaAllQueueId !== id) setMediaAllQueueCurrent(id);
+    mediaAllQueueDone.add(id);
+    playAllQueueFrom(nextId); // stops what's playing first, then starts the next item
+  } else {
+    stopPodcastAudio();
+    teardownSystemVoice(); // a native-player item (iPhone)
+    stopListen();
+    stopMusicPlayback(); // an added album / song from the queue
+    endMediaAllQueueRun();
+    hideMiniPlayer();
+    if (activeAppArea === "media" && activeMediaTab === "queue") renderMediaAllList();
+  }
+  try { updateNowPlayingModal(); refreshMiniPlayerFromNowPlaying(); } catch { /* window not built yet */ }
+  return true;
+}
+
 // ── Playlist (queue) ──────────────────────────────────────────────────────────
 
 function initPodcastEpisodeListDelegation() {
@@ -38307,15 +38344,16 @@ function initPodcastEpisodeListDelegation() {
     if (archiveBtn) {
       e.stopPropagation();
       setPodcastEpisodePlayed(archiveBtn.dataset.episodeArchive, true);
+      replaceNowPlayingIfLeftQueue(archiveBtn.dataset.episodeArchive);
       if (activePodcastTab === "playlist") renderPodcastQueueEpisodes(); // drop it from the auto-playlist view
       return;
     }
 
     // Article rows (in the auto-playlist): archive = mark read, delete = unsave.
     const artArchive = e.target.closest("[data-article-archive]");
-    if (artArchive) { e.stopPropagation(); markArticleRead(artArchive.dataset.articleArchive); renderActiveMediaView(); return; }
+    if (artArchive) { e.stopPropagation(); markArticleRead(artArchive.dataset.articleArchive); replaceNowPlayingIfLeftQueue(artArchive.dataset.articleArchive); renderActiveMediaView(); return; }
     const artRemove = e.target.closest("[data-article-remove]");
-    if (artRemove) { e.stopPropagation(); deleteArticle(artRemove.dataset.articleRemove); renderActiveMediaView(); return; }
+    if (artRemove) { e.stopPropagation(); deleteArticle(artRemove.dataset.articleRemove); replaceNowPlayingIfLeftQueue(artRemove.dataset.articleRemove); renderActiveMediaView(); return; }
 
     // Notes button (auto-playlist episode rows)
     const notesBtn = e.target.closest("[data-episode-notes]");
@@ -38346,6 +38384,7 @@ function initPodcastEpisodeListDelegation() {
       if (episodeId) {
         const markAsPlayed = markBtn.dataset.episodeMark === "mark";
         setPodcastEpisodePlayed(episodeId, markAsPlayed);
+        if (markAsPlayed) replaceNowPlayingIfLeftQueue(episodeId);
         if (!markAsPlayed) renderPodcastQueueEpisodes(); // auto-playlist skip view also uses this
       }
       return;
@@ -38357,6 +38396,7 @@ function initPodcastEpisodeListDelegation() {
       e.stopPropagation();
       const episodeId = queueRemove.dataset.episodeQueueRemove;
       removeEpisodeFromMediaQueue(episodeId);
+      replaceNowPlayingIfLeftQueue(episodeId);
       renderPodcastQueueEpisodes();
       return;
     }
@@ -38370,6 +38410,7 @@ function initPodcastEpisodeListDelegation() {
       e.stopPropagation();
       const episodeId = skipBtn.dataset.episodeSkip;
       removeEpisodeFromMediaQueue(episodeId, { hide: true }); // also drops a manual "Add to queue" entry
+      replaceNowPlayingIfLeftQueue(episodeId);
       renderActiveMediaView();
       return;
     }
@@ -38670,6 +38711,7 @@ function openEpisodeDetailSheet(episodeId) {
   overlay.querySelector("[data-ep-detail-played]").addEventListener("click", (e) => {
     const nowPlayed = !isPlayed();
     setPodcastEpisodePlayed(episodeId, nowPlayed);
+    if (nowPlayed) replaceNowPlayingIfLeftQueue(episodeId);
     e.currentTarget.textContent = nowPlayed ? "Played ✓" : "Mark played";
     if (activeMediaTab === "queue") renderMediaAllList();
   });
@@ -39075,7 +39117,7 @@ function renderPodcastSavedEpisodes() {
     row.addEventListener("click", (ev) => { if (Date.now() - podcastLongPressAt < 700) return; if (ev.target.closest(".article-row-actions")) return; openPodcastEpisode(id); });
     row.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openPodcastEpisode(id); } });
     row.querySelector("[data-episode-queue]")?.addEventListener("click", (ev) => { ev.stopPropagation(); toggleEpisodeInQueue(id); });
-    row.querySelector("[data-episode-mark]")?.addEventListener("click", (ev) => { ev.stopPropagation(); setPodcastEpisodePlayed(id, ev.currentTarget.dataset.episodeMark === "mark"); });
+    row.querySelector("[data-episode-mark]")?.addEventListener("click", (ev) => { ev.stopPropagation(); const mark = ev.currentTarget.dataset.episodeMark === "mark"; setPodcastEpisodePlayed(id, mark); if (mark) replaceNowPlayingIfLeftQueue(id); });
     row.querySelector("[data-episode-saved-tag]")?.addEventListener("click", (ev) => { ev.stopPropagation(); showPodcastSavedEpisodeCategoryMenu(id, ev.currentTarget); });
     row.querySelector("[data-episode-saved-remove]")?.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -42939,7 +42981,9 @@ function setPodcastEpisodePlayed(episodeId, played) {
 function toggleOpenEpisodePlayed() {
   if (!openPodcastEpisodeId) return;
   const played = !!((state.podcastProgress || {})[openPodcastEpisodeId]?.played);
-  setPodcastEpisodePlayed(openPodcastEpisodeId, !played);
+  const id = openPodcastEpisodeId;
+  setPodcastEpisodePlayed(id, !played);
+  if (!played) replaceNowPlayingIfLeftQueue(id);
 }
 
 // ── History tab ───────────────────────────────────────────────────────────────
@@ -43068,6 +43112,7 @@ function wireArticleRows(listEl, containerId) {
       } else if (action === "delete") {
         deleteArticle(id);
       }
+      if (action === "mark" || action === "delete") replaceNowPlayingIfLeftQueue(id);
     });
   });
 }

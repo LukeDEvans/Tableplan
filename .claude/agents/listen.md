@@ -162,6 +162,12 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   "month".
 - **A podcast whose audio never loads moves the queue on** (`onPodcastLoadFailed`,
   2026-10-26), like music; an error after playback started leaves it for a retry.
+- **Marking the item in the player played / read, or removing it from the queue,
+  replaces it (Luke, 2026-12-12).** If it was playing, it stops and the next item in the
+  queue plays; if it was paused, it just stops. Every manual played / remove action calls
+  `replaceNowPlayingIfLeftQueue(id)` after its change (rule: `afterItemLeftQueue` in
+  `media-queue-order.js`); natural endings keep using the queue's own advance. A new
+  played/remove button must call it too. QA: `npm run qa:listen-replace-playing`.
 - **A paper's own narration beats any voice (Luke, 2026-12-07).** When the phone's
   signed-in fetch of an article finds the paper's narration (The Economist reads every
   article), it's saved as `narrationUrl` and Listen plays that file on the native player,
