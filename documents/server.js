@@ -146,6 +146,9 @@ export function createDocumentsServer(transport) {
     // Members can't hard-delete; these remove a row only once it's been in Recently
     // deleted for 30 days (checked by the database).
     purgeFile: (id) => transport.rpc("doc_purge_file", { p_id: uuid(id, "file") }),
+    // A Safe document's version slots (doc_sversions), so a purge removes their blobs.
+    versionSlots: async (scope, id) => (await transport.select("doc_sversions",
+      `file_id=eq.${uuid(id, "file")}&scope=eq.${enc(scopeId(scope))}&select=slot`)).map((r) => r.slot),
     purgeFolder: (id) => transport.rpc("doc_purge_folder", { p_id: uuid(id, "folder") }),
     usage: (scope) => transport.rpc("doc_usage", { p_scope: scopeId(scope) }),
 

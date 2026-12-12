@@ -66,6 +66,11 @@ almost all your work is there. Make focused changes to the Groceries domain only
   groceryDailyDozenTags, groceryReviewDismissed, groceryChecklist, nextStopItems,
   persistentManualGroceryStamps, instacartOrders`.
   New keys follow "New synced state" below.
+  **`nextStopItems` merges by union with add/remove stamps** (`stamped-lists.js`, stamps in
+  `groceryNextStopStamps`, made in persist() against the baseline), keyed by the item's
+  **name** (2026-12-12), so the same item added on two devices is one item. Removal stamps
+  for items no longer listed are pruned after 120 days; a device away longer can bring an
+  old item back (accepted, same bound as the grocery-list stamps).
 
 - **The receipt editor (Luke, 2026-12-01).** One field per line, the label to its left, every
   box starting at the same point (`.rcpt-edit-row`, a fixed label column). **Store is one text

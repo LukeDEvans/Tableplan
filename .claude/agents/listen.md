@@ -124,7 +124,9 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   `mediaQueueAdded` / `mediaQueueRemoved` / `mediaQueueFallback`,
   `mediaAllPinnedOrder`, `radioFavorites` / `radioFollowedPrograms` /
   `radioUserStations`, `readingItems` / `readingProgress` (Books),
-  `mediaSettingStamps`. `savedArticles` and the article keys are **News's** (they only
+  `mediaSettingStamps`. `radioFavorites` / `radioFollowedPrograms` merge by union with
+  add/remove stamps in `mediaListStamps` (`stamped-lists.js`, made in persist(); removal
+  stamps pruned after 120 days). `savedArticles` and the article keys are **News's** (they only
   sit in this section); `musicLibrary` is **music's**.
 
 ## Luke's decisions (keep them)
