@@ -36,7 +36,19 @@ exports.handler = async (event) => {
       if (existing) {
         alreadySaved = true;
         existingId = existing.id;
-        return null; // no write needed
+        // Fill in a body the saved copy is missing (a news card whose server fetch hit
+        // the paywall), or one that's only a teaser — never over a body already kept
+        // in the reading-content store (bodyRef). ISSUES 2026-10-01.
+        const had = typeof existing.text === "string" ? existing.text.trim() : "";
+        const got = typeof text === "string" ? text.trim() : "";
+        if (!got || existing.bodyRef || (had && got.length < had.length * 2)) return null;
+        return {
+          ...state,
+          savedArticles: articles.map((a) => (a === existing ? {
+            ...a, text: got, author: a.author || author || null, date: a.date || date || null,
+            title: a.title && a.title !== a.url ? a.title : (title || a.title),
+          } : a)),
+        };
       }
       return {
         ...state,

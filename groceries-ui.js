@@ -459,6 +459,9 @@ export function createGroceriesModule(deps) {
   const canMarkPersonal = deps.canMarkPersonal || (() => false);
   const showPersonalReceipts = deps.showPersonalReceipts || (() => true);
   const onReceiptsMerged = deps.onReceiptsMerged || (() => {});
+  // The deleted receipt ids for the view on screen (app.js deletedIdsFor), so a second
+  // Shop row someday reads its own deletes; the plain list is the fallback.
+  const deletedReceiptIds = () => (deps.deletedIdsFor ? deps.deletedIdsFor("receipts") : (state.tombstones?.receipts || []));
   // Finance's accounts and what it knows of a receipt (its matched charge), for
   // the receipt editor's Account line. Both empty until Finance has loaded.
   const financeAccountChoices = deps.financeAccountChoices || (() => []);
@@ -2216,7 +2219,7 @@ function handleReceiptScanResults(data) {
   const queuedViews = new Map((readReceiptQueue().items || []).filter((i) => i.view === "personal").map((i) => [i.id, i.view]));
   const out = ReceiptQueue.applyScanResults(readReceiptQueue(), data?.scans || [], {
     existingIds: new Set((state.receipts || []).map((r) => r.id)),
-    deletedIds: new Set((state.tombstones?.receipts || []).map(String)),
+    deletedIds: new Set(deletedReceiptIds().map(String)),
     unreadIds: new Set((state.receipts || []).filter(ReceiptQueue.isUnreadReceipt).map((r) => r.id)),
     latest: data?.latest || "",
   });
@@ -2241,7 +2244,7 @@ function addUnreadReceipts() {
   const toAdd = ReceiptQueue.unreadReceiptsToAdd(
     readReceiptQueue(),
     new Set((state.receipts || []).map((r) => r.id)),
-    new Set((state.tombstones?.receipts || []).map(String)),
+    new Set(deletedReceiptIds().map(String)),
     { scannedBy: getAuthSession()?.user?.id || "" },
   );
   if (!toAdd.length) return [];
@@ -5812,7 +5815,8 @@ function addNextStopItem(name, quantity = "") {
   if (!clean) return false;
   const list = nextStopItemsList();
   if (list.some((it) => normalize(it.name) === normalize(clean))) return false;
-  list.push({ id: `ns_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`, name: clean, quantity: String(quantity || "").trim() });
+  // A name-derived id, so the same item added on two devices is one item (stamped-lists.js).
+  list.push({ id: `ns_${clean.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, name: clean, quantity: String(quantity || "").trim() });
   state.nextStopItems = LiveGrocerySources.normalizeNextStopItems(list);
   return true;
 }
@@ -6249,7 +6253,7 @@ function renderShopReceipts() {
   // LiveReceiptDomain.shareReceiptUpgrade).
   function importFinanceInboxReceipts(inbound, { quiet = false } = {}) {
     const byId = new Map((state.receipts || []).map((r) => [r.id, r]));
-    const deleted = new Set((state.tombstones?.receipts || []).map(String));
+    const deleted = new Set(deletedReceiptIds().map(String));
     const incoming = (Array.isArray(inbound) ? inbound : [])
       .filter((r) => r && r.id && Number(r.total))
       .map((r) => LiveReceiptDomain.receiptFromFinanceInbox(r, createId))

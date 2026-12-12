@@ -367,20 +367,20 @@ export function createPasswordsPane(host) {
   }
 
   async function exportNow() {
-    const mode = window.prompt("Export as:\n1 — Encrypted backup (needs a passphrase to open)\n2 — CSV for Apple Passwords or another app (NOT encrypted)", "1");
+    const { askExportKind, askPassphrase } = await import("./sheet.js");
+    const mode = await askExportKind();
     if (!mode) return;
     const logins = live();
     const csv = toCsv(logins);
     const { saveFile } = await import("../../save-file.js");
     const day = new Date().toISOString().slice(0, 10);
-    if (mode.trim() === "2") {
+    if (mode === "csv") {
       if (!window.confirm("The CSV file holds every password in plain text. Anyone with the file can read them. Export anyway?")) return;
       await saveFile(new Blob([csv], { type: "text/csv" }), `Liv passwords ${day}.csv`, { title: "Passwords export" });
       return;
     }
-    const pass = window.prompt("Choose a passphrase for the backup (at least 8 characters). Without it the file can't be opened.");
+    const pass = await askPassphrase({ title: "Backup passphrase", label: "At least 8 characters", confirm: true, minLength: 8, actionLabel: "Encrypt" });
     if (!pass) return;
-    if (window.prompt("Type the passphrase again") !== pass) { host.toast?.("The passphrases didn't match."); return; }
     await host.run("Encrypting…", async () => {
       const { encryptBackup } = await import("../crypto/index.js");
       const file = encryptBackup(pass, new TextEncoder().encode(csv));
@@ -393,7 +393,8 @@ export function createPasswordsPane(host) {
     const out = [];
     for (const f of files) {
       if (!/\.livpw$/i.test(f.name)) { out.push(f); continue; }
-      const pass = window.prompt(`Passphrase for ${f.name}`);
+      const { askPassphrase } = await import("./sheet.js");
+      const pass = await askPassphrase({ title: `Open ${f.name}`, label: "Backup passphrase", actionLabel: "Open" });
       if (!pass) return null;
       try {
         const { decryptBackup } = await import("../crypto/index.js");
