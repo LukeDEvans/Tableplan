@@ -39,7 +39,10 @@ exports.handler = async (event) => {
     const links = await g.linksForAppIds(appIds);
     const userIds = [...new Set([userId, ...links.map((l) => l.userId)])];
     const groups = new Map(await Promise.all(userIds.map(async (u) => [u, await g.groupIdFor(u).catch(() => null)])));
-    const chosen = g.chooseLinks(appIds, links, userId, (u) => groups.get(u) || null);
+    // Another member's link is used only for calendars the household row lists.
+    const needsShare = appIds.some((id) => !links.some((l) => l.appCalendarId === id && l.enabled && l.userId === userId));
+    const householdIds = needsShare ? await g.householdCalendarIds(groups.get(userId)).catch(() => new Set()) : new Set();
+    const chosen = g.chooseLinks(appIds, links, userId, (u) => groups.get(u) || null, householdIds);
 
     const tokens = new Map(); // owner userId → Promise<{token}|…>
     const tokenFor = (owner) => {
