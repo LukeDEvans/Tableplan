@@ -1,6 +1,6 @@
 # Post-quantum migration: design and plan
 
-Status: **Step 1 (the Safe's vault keys) built, PR #485, 2026-12-09. Migration applied 2026-12-09.** Steps 2–4 not started.
+Status: **Step 1 (the Safe's vault keys) built, PR #485, 2026-12-09. Migration applied 2026-12-09. Step 3 (Liv's memory) built 2026-12-12, migration applied.** Steps 2 and 4 not started.
 
 ## Why (Luke, 2026-12-09)
 
@@ -16,7 +16,7 @@ The risk to Liv is **harvest now, decrypt later**: someone copies encrypted rows
 | Vault keys → devices (grants) | X25519 `crypto_box_seal` | **Harvestable.** One broken grant opens a whole vault. |
 | Vault keys → recovery sheet (sealed top-ups) | X25519 `crypto_box_seal` | **Harvestable** (anchors are symmetric and fine). |
 | Messaging / Calls | X3DH + Double Ratchet (X25519) | Harvestable traffic; messages expire after a week. |
-| Liv's memory facts | X25519 sealed boxes (`assistant-memory-crypto.js`) | Harvestable. |
+| Liv's memory facts | X25519 sealed boxes (`assistant-memory-crypto.js`) | Harvestable. → X-Wing from step 3. |
 | Signatures (Ed25519, passkeys) | — | Only future forgery, not old data. Lower priority. |
 | TLS | Providers' job | Keep platforms updated. |
 
@@ -60,3 +60,11 @@ A separate reviewer attacked the first version. Fixed: no key rotation after the
 - Full suite (5,263 + node), `vite build`, browser boot check, `qa:documents-crypto` in headless Chromium (the hybrid grant included).
 - Migration applied to Supabase 2026-12-09 and checked: row security on, 4 policies each including the MFA one, no anon access, no updates except `doc_recovery_kems`' three columns.
 - **Not verified:** the iPhone's WebKit (the self-test there needs a TestFlight build).
+
+## Step 3: Liv's memory (2026-12-12)
+
+- **Key:** each Personal vault key version also derives an X-Wing seed (`LiveDocs/liv-kem-key/v1`, same one-way derivation as the box key), so the Safe's grants, rotation and recovery code carry it with nothing new to manage.
+- **Published** in `assistant_liv_kems` (insert-only, own rows, MFA policy) by the first device that unlocks memory on a build with this change. A row already there that doesn't match the Safe shows the same "doesn't match your Safe" warning as the box key (and nothing is published over it).
+- **Sealing:** the memory pass (`liv-memory`), Liv's away replies (`liv-assistant`) and the app seal **v2** when the person's X-Wing key is published: `"LQ" ‖ pqSeal(kemPub, padded body, context(kind, id, user, key version))`. Otherwise classic v1 as before. Devices open both; a v1 box that happens to start with "LQ" falls back to the classic open.
+- **Limits:** facts sealed before this stay classic (re-sealing them on an edit upgrades them). Chats were already symmetric (XChaCha20-Poly1305) and are unaffected.
+- **Verified:** `test/assistant-memory-crypto.test.js` (v2 round trip, v1 still opens, moved seals and the X25519 key alone refused, away replies), `test/assistant-memory.test.js` (publishes once, seals v2, warns on a foreign key). Migration applied and grants checked (authenticated: select + insert only).

@@ -234,7 +234,11 @@ async function leaveAwayReply(auth: string, userId: string, events: any[], { tit
   if (key?.box_pub) {
     const { sealAway, loadSodium, toB64, fromB64 } = await import("./seal.bundle.js");
     await loadSodium();
-    const sealed = toB64(sealAway(fromB64(key.box_pub), { awayId, userId, keyVersion: key.key_version }, events));
+    // The hybrid half (PQ_MIGRATION_DESIGN.md step 3), when a device has published it.
+    const kemRes = await rest(`assistant_liv_kems?user_id=eq.${userId}&key_version=eq.${key.key_version}&select=kem_pub`).catch(() => null);
+    const kem = kemRes?.ok ? (await kemRes.json().catch(() => []))?.[0] : null;
+    const pub = { boxPub: fromB64(key.box_pub), kemPub: kem?.kem_pub ? fromB64(kem.kem_pub) : null };
+    const sealed = toB64(sealAway(pub, { awayId, userId, keyVersion: key.key_version }, events));
     row = { user_id: userId, source: "liv", kind: "status", ref: awayId, title: (title || awayTitle(status)).slice(0, 120), status, sealed, key_version: key.key_version };
   } else {
     row = { user_id: userId, source: "liv", kind: "status", ref: awayId, title: (title || "Finished while the app was closed").slice(0, 120), status,

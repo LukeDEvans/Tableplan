@@ -2,7 +2,7 @@
 // (assistant-memory-crypto.js; decisions #15, #21, #22).
 import { describe, it, expect, beforeAll } from "vitest";
 import { loadSodium, sodium } from "../messaging/crypto/sodium.js";
-import { deriveLivKeys, sealFact, openFact, encryptChat, decryptChat, cleanFact, recallable } from "../assistant-memory-crypto.js";
+import { deriveLivKeys, sealFact, openFact, encryptChat, decryptChat, cleanFact, recallable, sealAway, openAway } from "../assistant-memory-crypto.js";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -60,5 +60,42 @@ describe("chats", () => {
     const wrapped = encryptChat(keys.chatKey, ctx, [{ role: "user", content: "hi", at: 1 }, { role: "system", content: "x" }, { role: "assistant", content: [{ type: "text", text: "Hello!" }] }]);
     expect(decryptChat(keys.chatKey, wrapped, ctx)).toEqual([{ role: "user", content: "hi" }, { role: "assistant", content: [{ type: "text", text: "Hello!" }] }]);
     expect(() => decryptChat(keys.chatKey, wrapped, { ...ctx, chatId: "77777777-7777-4777-8777-777777777777" })).toThrow();
+  });
+});
+
+describe("post-quantum seals (PQ_MIGRATION_DESIGN.md step 3)", () => {
+  const ctx = { factId: FACT, userId: USER, keyVersion: 1 };
+  const pub = () => ({ boxPub: keys.boxPub, kemPub: keys.kemPub });
+  it("derives a stable X-Wing key per version", () => {
+    expect(keys.kemPub).toHaveLength(1216);
+    expect(deriveLivKeys(vk, { vaultId: VAULT, scope: "personal", keyVersion: 1 }).kemPub).toEqual(keys.kemPub);
+    expect(deriveLivKeys(vk, { vaultId: VAULT, scope: "personal", keyVersion: 2 }).kemPub).not.toEqual(keys.kemPub);
+  });
+  it("seals the hybrid way when given the X-Wing key; the device opens it", () => {
+    const sealed = sealFact(pub(), ctx, { text: "Allergic to nothing, hates cilantro", at: AT });
+    expect([sealed[0], sealed[1]]).toEqual([0x4c, 0x51]);
+    expect(openFact(keys, sealed, ctx).text).toBe("Allergic to nothing, hates cilantro");
+  });
+  it("still opens classic (v1) facts", () => {
+    const sealed = sealFact(keys.boxPub, ctx, { text: "Classic fact", at: AT });
+    expect(openFact(keys, sealed, ctx).text).toBe("Classic fact");
+  });
+  it("a hybrid seal moved to another row, person or version doesn't open", () => {
+    const sealed = sealFact(pub(), ctx, { text: "Moved fact", at: AT });
+    expect(() => openFact(keys, sealed, { ...ctx, factId: "55555555-5555-4555-8555-555555555555" })).toThrow();
+    expect(() => openFact(keys, sealed, { ...ctx, userId: OTHER })).toThrow();
+    const stranger = deriveLivKeys(sodium().randombytes_buf(32), { vaultId: VAULT, scope: "personal", keyVersion: 1 });
+    expect(() => openFact(stranger, sealed, ctx)).toThrow(/doesn't open/);
+  });
+  it("a hybrid seal can't be opened with the X25519 key alone", () => {
+    const sealed = sealFact(pub(), ctx, { text: "Needs both halves", at: AT });
+    expect(() => openFact({ boxPub: keys.boxPub, boxPriv: keys.boxPriv }, sealed, ctx)).toThrow(/doesn't open/);
+  });
+  it("away replies seal and open the same way", () => {
+    const actx = { awayId: "away-1", userId: USER, keyVersion: 1 };
+    const sealed = sealAway(pub(), actx, [{ type: "text", text: "Done" }]);
+    expect([sealed[0], sealed[1]]).toEqual([0x4c, 0x51]);
+    expect(openAway(keys, sealed, actx)).toEqual([{ type: "text", text: "Done" }]);
+    expect(openAway(keys, sealAway(keys.boxPub, actx, [{ type: "text", text: "Old" }]), actx)).toEqual([{ type: "text", text: "Old" }]);
   });
 });

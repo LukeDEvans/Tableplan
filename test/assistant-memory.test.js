@@ -60,6 +60,24 @@ describe("unlocking", () => {
     expect(tries).toBe(1);
     expect(await m.unlock()).not.toBe(null);
   });
+  it("publishes the hybrid (post-quantum) key once, and seals new facts with it", async () => {
+    const m = memory();
+    await m.unlock(); await m.unlock();
+    expect(tables.assistant_liv_kems).toEqual([expect.objectContaining({ user_id: USER, key_version: 1, kem_pub: toB64(keysFor().versions.get(1).kemPub) })]);
+    await m.addPersonal("Luke takes his coffee black", { source: "told" });
+    const raw = tables.assistant_memory_personal[0].sealed;
+    expect(Buffer.from(raw, "base64").subarray(0, 2).toString()).toBe("LQ"); // v2 seal
+    const again = memory();
+    expect((await again.load({ prompt: true })).personal.map((f) => f.text)).toEqual(["Luke takes his coffee black"]);
+  });
+  it("warns when the published hybrid key isn't ours", async () => {
+    tables.assistant_liv_keys = [{ user_id: USER, key_version: 1, box_pub: toB64(keysFor().versions.get(1).boxPub) }];
+    tables.assistant_liv_kems = [{ user_id: USER, key_version: 1, kem_pub: toB64(sodium().randombytes_buf(1216)) }];
+    const m = memory();
+    await m.unlock();
+    expect(m.warning).toMatch(/doesn't match your Safe/);
+    expect(tables.assistant_liv_kems).toHaveLength(1);
+  });
   it("warns, and doesn't overwrite, when the published key isn't ours", async () => {
     tables.assistant_liv_keys = [{ user_id: USER, key_version: 1, box_pub: toB64(sodium().randombytes_buf(32)) }];
     const m = memory();
