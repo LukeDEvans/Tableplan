@@ -171,15 +171,21 @@ export function createEverydayLibrary({ transport, storage, now = () => Date.now
     return Boolean(await transport.rpc("doc_ppurge_file", { p_id: uuid(id) }));
   }
 
-  // A document's version slots (doc_pversions) and the images its content names.
+  // A document's version slots (doc_pversions) and the images its content — or any of
+  // its versions — names (an image only in an old version would otherwise be left in
+  // storage; ISSUES 2026-11-09).
   async function docParts(scope, fileId) {
     const slots = (await transport.select("doc_pversions", `file_id=eq.${uuid(fileId)}&select=slot`)).map((x) => `v${x.slot}`);
-    let images = [];
-    try {
-      const { decodeContent } = await import("./editor/doc-model.js");
-      const text = new TextDecoder("latin1").decode(decodeContent(await storage.get(scope, fileId, "content")));
-      images = [...new Set(text.match(/liveimg:[0-9a-f]{32}/g) || [])].map((x) => `i${x.slice(8)}`);
-    } catch { /* no content: nothing more to find */ }
+    const images = new Set();
+    const { decodeContent } = await import("./editor/doc-model.js");
+    const scan = async (part) => {
+      try {
+        const text = new TextDecoder("latin1").decode(decodeContent(await storage.get(scope, fileId, part)));
+        for (const x of text.match(/liveimg:[0-9a-f]{32}/g) || []) images.add(`i${x.slice(8)}`);
+      } catch { /* missing or not a document: nothing more to find */ }
+    };
+    await scan("content");
+    for (const v of slots.slice(0, 60)) await scan(v);
     return [...slots, ...images];
   }
 

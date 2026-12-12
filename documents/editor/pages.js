@@ -39,13 +39,24 @@ export function planPages(blocks, geo, lineAt = () => null) {
     offset += h;
     page++;
   };
+  // Keep with next (a heading with its paragraph): this block and the first line of the
+  // next one go on the same page, so a block whose next line wouldn't fit moves down.
+  // Keep lines together: a paragraph moves whole rather than splitting (unless it's
+  // taller than a page). WORD_PROCESSOR_DESIGN §19; ISSUES 2026-11-09.
+  const firstLine = (n) => (n ? Math.min(n.bottom - n.top, n.lineH || 24) : 0);
   blocks.forEach((b, bi) => {
     if (b.kind === "break") { push({ at: "after", block: bi }, b.bottom); return; }
     if (b.pageBreakBefore && b.top + offset > pageStart(page) + 1) push({ at: "before", block: bi }, b.top);
+    if (b.keepNext && b.kind !== "break" && blocks[bi + 1] && blocks[bi + 1].kind !== "break") {
+      const next = blocks[bi + 1];
+      const needBottom = next.top + firstLine(next);
+      const fitsAlone = b.bottom - b.top + firstLine(next) <= usable;
+      if (fitsAlone && needBottom + offset > pageEnd(page) + 0.5 && b.top + offset > pageStart(page) + 1) push({ at: "before", block: bi }, b.top);
+    }
     let guard = 0;
     while (b.bottom + offset > pageEnd(page) + 0.5 && guard++ < 500) {
       const limit = pageEnd(page) - offset; // natural y where this page ends
-      if (b.kind === "text") {
+      if (b.kind === "text" && !(b.keepLines && b.bottom - b.top <= usable)) {
         const line = lineAt(bi, limit);
         if (line && line.top > b.top + 1 && line.top + offset > pageStart(page)) { push({ at: "line", block: bi, pos: line.pos }, line.top); continue; }
       } else if (b.kind === "table" && b.rows?.length) {
@@ -106,6 +117,9 @@ function measureBlocks(view, origin, scale) {
     } else if (MOVE_WHOLE.has(name) || node.isAtom) b.kind = "atom";
     else b.kind = "text";
     b.pageBreakBefore = Boolean(node.attrs?.pageBreakBefore);
+    b.keepNext = Boolean(node.attrs?.keepWithNext);
+    b.keepLines = Boolean(node.attrs?.keepLinesTogether);
+    if (b.kind === "text") { const lh = parseFloat(getComputedStyle(dom).lineHeight); if (Number.isFinite(lh)) b.lineH = lh; }
     out.push(b);
   });
   void pos;

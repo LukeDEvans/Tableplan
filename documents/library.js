@@ -272,7 +272,7 @@ export function createDocumentsLibrary({ server, storage, vaults, store, userId,
         images = [...new Set(text.match(/liveimg:[0-9a-f]{32}/g) || [])].map((x) => `i${x.slice(8)}`);
       } catch { /* no readable content: versions only */ }
     }
-    return [...slots.map((x) => `v${x}`), ...images];
+    return [...slots.map((x) => `v${x}`), ...images, ...(isEditor ? ["g"] : [])];
   }
 
   // Recently deleted older than 30 days. Called when the page opens; bounded by the scope.

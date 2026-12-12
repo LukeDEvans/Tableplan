@@ -252,8 +252,8 @@ Branch `claude/word-processor` (PR #223, draft). Everything under `documents/edi
 
 - Version **compare highlighting** (the preview shows the version; changes aren't marked yet).
 - **Ruler** and tab stops; **columns**; watermark; drawings (as planned for later).
-- Paragraph **"Update to match" / "Save as my default styles"**; keep-with-next / keep-lines-together are stored and exported to Word but not yet used by the page layout.
-- **@mention notifications** in comments (the mention is recognised; no push is sent yet).
+- **"Save as my default styles"** (across documents). *Built 2026-12-12:* "Update … to match" per document, and keep-with-next / keep-lines-together in Pages mode.
+- *Built 2026-12-12:* **@mention notifications** in comments (a push with the sender's name only).
 - **Image resize by dragging** (buttons for smaller / larger / full width instead) and an interactive crop (sliders instead).
 - Safe: a purged Safe document leaves its version and image blobs in R2 (sealed; harmless, small) — ISSUES.md.
 

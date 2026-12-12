@@ -129,12 +129,29 @@ export function connectLive({ ydoc, awareness, open, me, encrypt = null, decrypt
   };
   awareness?.on("update", onAwareness);
 
+  // Who is in the document. For a Safe document (encrypt given) the name, user id and
+  // colour travel sealed like everything else, so the Realtime server sees only a random
+  // client id (ISSUES 2026-11-09); each device opens the others' on arrival.
+  const opened = new Map(); // sealed text → { uid, name, color }
+  const te = new TextEncoder(), td = new TextDecoder();
+  async function presenceIn(list) {
+    if (!decrypt) return list;
+    return Promise.all((list || []).map(async (p) => {
+      if (!p || typeof p.s !== "string") return p;
+      if (!opened.has(p.s)) { try { opened.set(p.s, JSON.parse(td.decode(await unpack(p.s)))); } catch { opened.set(p.s, {}); } }
+      const m = opened.get(p.s) || {};
+      return { cid: p.cid, uid: typeof m.uid === "string" ? m.uid : "", name: typeof m.name === "string" ? m.name.slice(0, 60) : "Someone", color: typeof m.color === "string" ? m.color : undefined };
+    }));
+  }
+  let presenceSeq = 0;
   const channel = open({
     message: (m) => { onMessage(m); },
-    presence: onPresence,
+    presence: (list) => { const n = ++presenceSeq; presenceIn(list).then((l) => { if (n === presenceSeq && !closed) onPresence(l); }).catch(() => {}); },
     status: () => {},
   });
-  channel?.track({ cid: myId, uid: me.id, name: me.name, color: me.color });
+  const mine = { uid: me.id, name: me.name, color: me.color };
+  if (encrypt) pack(te.encode(JSON.stringify(mine))).then((s) => channel?.track({ cid: myId, s })).catch(() => {});
+  else channel?.track({ cid: myId, ...mine });
 
   return {
     peers: () => others(),

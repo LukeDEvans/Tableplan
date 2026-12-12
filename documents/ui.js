@@ -911,12 +911,12 @@ export async function mountDocuments(root, deps) {
       const fileKey = await library.docKey(scope, f.id);
       const { createSafeDocStore } = await import("./editor/store-safe.js");
       const { openEditorFor } = await import("./editor/host.js");
-      const store = createSafeDocStore({ storage, transport, library, scope, fileId: f.id, fileKey });
+      const store = createSafeDocStore({ storage, transport, library, scope, fileId: f.id, fileKey, warn: (t) => deps.toast?.(t) });
       const me = { id: userId, name: deps.myDisplayName?.() || "Me" };
       const people = (deps.household?.()?.members || []).map((m) => ({ id: m.user_id, name: m.display_name || "Someone" }));
       safeDoc = await openEditorFor({
         store, file: { id: f.id, name: f.name, scope }, me, people, startEditing,
-        deps: { liveOpen: deps.liveDocChannel || null, toast: deps.toast, isNative: deps.isNative, rename: () => {} },
+        deps: { liveOpen: deps.liveDocChannel || null, toast: deps.toast, isNative: deps.isNative, rename: () => {}, notifyMention: deps.notifyMention || null },
         onClose: () => { safeDoc = null; if (visible && ui.scope === scope) refresh(gen, scope).then(() => draw()).catch(() => {}); },
       });
       if (!safeDoc?.close) safeDoc = null;
@@ -951,11 +951,11 @@ export async function mountDocuments(root, deps) {
       const fileKey = await library.docKey(scope, f.id);
       const { createSafeDocStore } = await import("./editor/store-safe.js");
       const { openSheetFor } = await import("./sheet/host.js");
-      const store = createSafeDocStore({ storage, transport, library, scope, fileId: f.id, fileKey });
+      const store = createSafeDocStore({ storage, transport, library, scope, fileId: f.id, fileKey, warn: (t) => deps.toast?.(t) });
       const me = { id: userId, name: deps.myDisplayName?.() || "Me" };
       safeDoc = await openSheetFor({
         store, file: { id: f.id, name: f.name, scope }, me, startEditing,
-        deps: { liveOpen: deps.liveDocChannel || null, toast: deps.toast, isNative: deps.isNative, rename: () => {} },
+        deps: { liveOpen: deps.liveDocChannel || null, toast: deps.toast, isNative: deps.isNative, rename: () => {}, notifyMention: deps.notifyMention || null },
         onClose: () => { safeDoc = null; if (visible && ui.scope === scope) refresh(gen, scope).then(() => draw()).catch(() => {}); },
       });
       if (!safeDoc?.close) safeDoc = null;

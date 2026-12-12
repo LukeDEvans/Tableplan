@@ -51,6 +51,27 @@ function fakes() {
 }
 
 describe("the Safe document store", () => {
+  it("notices when storage hands back an older copy than this device saw", async () => {
+    const f = fakes();
+    const mem = new Map();
+    globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+    const warned = [];
+    const mk = () => createSafeDocStore({ ...f, library: {}, scope: "g1", fileId: FILE, fileKey: key, warn: (t) => warned.push(t) });
+    const s1 = mk();
+    await s1.saveContent(new TextEncoder().encode("v1"));
+    const old = { content: f.blobs.get(`g1/${FILE}/content`), g: f.blobs.get(`g1/${FILE}/g`) };
+    await s1.saveContent(new TextEncoder().encode("v2"));
+    expect(f.blobs.get(`g1/${FILE}/g`)).not.toEqual(old.g); // sealed, not plain
+    expect(new TextDecoder().decode(f.blobs.get(`g1/${FILE}/g`))).not.toContain("2");
+    // a server puts the first copy back
+    f.blobs.set(`g1/${FILE}/content`, old.content); f.blobs.set(`g1/${FILE}/g`, old.g);
+    const s2 = mk();
+    expect(new TextDecoder().decode(await s2.loadContent())).toBe("v1");
+    expect(s2.rolledBack).toBe(true);
+    expect(warned.length).toBe(1);
+    delete globalThis.localStorage;
+  });
+
   it("content, text, images, versions and names are ciphertext; they read back on the device", async () => {
     const f = fakes();
     const store = createSafeDocStore({ ...f, library: { rename: async () => {} }, scope: "g1", fileId: FILE, fileKey: key });
@@ -95,6 +116,24 @@ describe("the Safe document store", () => {
     await new Promise((r) => setTimeout(r, 400));
     expect(b.ydoc.getText("t").toString()).toBe("secret plans");
     expect(sent.map((m) => atob(m.d || "")).join("")).not.toContain("secret");
+    a.live.close(); b.live.close();
+  });
+  it("who is in a Safe document is sealed too; each device still sees the others' names", async () => {
+    const f = fakes();
+    const mk = () => createSafeDocStore({ ...f, library: {}, scope: "g1", fileId: FILE, fileKey: key });
+    const bus = memoryBus();
+    const tracked = [];
+    const person = (name) => {
+      const ydoc = new Y.Doc();
+      const s = mk();
+      const live = connectLive({ ydoc, awareness: new Awareness(ydoc), open: (h) => { const c = bus.open(h); return { ...c, track: (m) => { tracked.push(m); c.track(m); } }; }, me: { id: `user-${name}`, name: `Person ${name}`, color: "#123456" }, encrypt: s.encrypt, decrypt: s.decrypt });
+      return { ydoc, live };
+    };
+    const a = person("a");
+    const b = person("b");
+    await new Promise((r) => setTimeout(r, 60));
+    expect(JSON.stringify(tracked)).not.toMatch(/Person|user-/);
+    expect(a.live.peers().map((p) => [p.name, p.uid])).toEqual([["Person b", "user-b"]]);
     a.live.close(); b.live.close();
   });
 });

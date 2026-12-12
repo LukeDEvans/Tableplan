@@ -9963,6 +9963,12 @@ function documentsDeps() {
     fileReceipts: (scope) => fileWaitingReceipts(scope),
     // The word processor (WORD_PROCESSOR_DESIGN.md): live co-editing channel, @ chips, PDF.
     liveDocChannel: (topic, handlers) => openLiveDocChannel(topic, handlers),
+    // @mention in a comment → a push to the people named (sender's name only; push function checks they share a household).
+    notifyMention: (ids) => {
+      const token = authSession?.access_token;
+      if (!token || !Array.isArray(ids) || !ids.length) return;
+      fetch(`${supabaseBaseUrl()}/functions/v1/push`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ op: "mention", to: ids.slice(0, 5) }) }).catch(() => {});
+    },
     docChipSource: (q) => docChipSource(q),
     openDocChip: (kind, id) => openDocChip(kind, id),
     nativePdfExport,
