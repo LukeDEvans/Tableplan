@@ -43,7 +43,7 @@ complete). Make focused changes to Meal-plan only.
 - **Adding and deleting meals (Luke, 2026-12-11):** a meal lists only what's in it — no empty
   Recipe / Ingredient / Out / Leftovers row (mothballed: `mothballed/meal-plan-choose-row.md`).
   Its **"+"** opens a small menu of those four (plus Paste meal after a Copy) —
-  `openMealAddChooser`; the choice adds at the end of the meal. **No trash or auto-fill
+  `openMealAddChooser`; the choice adds at the end of the meal. **Liv runs the Auto-fill rules** (Luke, 2026-12-12): liv-mcp `get_meal_plan_rules` hands her Settings › Auto-fill rules as text and she fills with `set_meal`; the in-app engine (`autoGenerate*`) stays dormant, unreachable from the planner. **No trash or auto-fill
   buttons** on a meal, **no Auto-fill button or dialog** for the week, and no Auto-fill day /
   week in the day-tab menus: filling the plan is Liv the assistant's job now. **Press and
   hold** (`bindMealPlanLongPress`): on an entry → its menu (Make ahead, Prep ahead, Copy,

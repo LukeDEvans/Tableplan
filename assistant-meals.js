@@ -73,3 +73,51 @@ export function formatDayMeals(daySlots, recipesById = new Map(), mealNotes = {}
   }
   return lines;
 }
+
+// The household's Auto-fill rules (eat section `autoGenerateRules`, edited in Settings ›
+// Auto-fill rules) as text Liv follows when she fills the plan — the planner's own
+// Auto-fill buttons are gone (Luke, 2026-12-11) and Liv runs the rules instead
+// (Luke, 2026-12-12). A rule targets one slot ("Luke Dinner", entry `index` 0, 1, …)
+// on some days. Same shapes as app.js normalizeAutoGenerateRule.
+const DAY_NAMES = { saturday: "Sat", sunday: "Sun", monday: "Mon", tuesday: "Tue", wednesday: "Wed", thursday: "Thu", friday: "Fri" };
+const DAY_ORDER = Object.keys(DAY_NAMES);
+
+function ruleDays(dayIds) {
+  const ids = (Array.isArray(dayIds) ? dayIds : []).filter((d) => DAY_NAMES[d]);
+  if (!ids.length || ids.length === DAY_ORDER.length) return "Every day";
+  return DAY_ORDER.filter((d) => ids.includes(d)).map((d) => DAY_NAMES[d]).join(", ");
+}
+
+function ruleAction(rule, recipesById) {
+  const action = ["folder", "folderSame"].includes(rule.action) ? "tags" : rule.action;
+  const tags = [...(Array.isArray(rule.tags) ? rule.tags : []), ...(rule.folderName ? [rule.folderName] : [])]
+    .map((t) => String(t).trim()).filter(Boolean);
+  const how = rule.selectionMode === "leastRecent" ? "the one cooked least recently" : "any";
+  switch (action) {
+    case "skip": return "leave empty";
+    case "custom": return rule.value ? `always ${slotText(rule.value, recipesById)}` : "";
+    case "ingredient": return rule.value ? `always ${slotText(String(rule.value).startsWith("grocery-item::") ? rule.value : `grocery-item::${encodeURIComponent(rule.value)}`)} (a shop item)` : "";
+    case "tags": return tags.length ? `a recipe tagged ${tags.map((t) => `"${t}"`).join(rule.tagMatchMode === "all" ? " and " : " or ")} (${how})` : "";
+    default: return `any recipe (${how})`;
+  }
+}
+
+// → lines like "Luke Dinner · Mon, Wed: a recipe tagged "quick" (any)"
+export function formatAutoFillRules(rules, recipesById = new Map()) {
+  const list = (Array.isArray(rules) ? rules : []).filter((r) => r && r.meal);
+  const lines = [];
+  for (const r of list) {
+    const what = ruleAction(r, recipesById);
+    if (!what) continue;
+    const entry = Number.isInteger(r.index) && r.index > 0 ? ` (dish ${r.index + 1})` : "";
+    lines.push(`${r.meal}${entry} · ${ruleDays(r.dayIds)}: ${what}`);
+  }
+  return lines;
+}
+
+// Recipe ids a rule list names (custom rules can hold a recipe id).
+export function autoFillRuleRecipeIds(rules) {
+  return (Array.isArray(rules) ? rules : [])
+    .filter((r) => r?.action === "custom" && typeof r.value === "string" && r.value && !r.value.includes("::"))
+    .map((r) => r.value);
+}

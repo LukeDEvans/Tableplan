@@ -29,7 +29,7 @@ import { SOURCES, SOURCE_TYPES, toSearchDocsForViews, buildIndex, search as sear
 import { WRITE_TOOLS, WRITE_TOOL_NAMES, runWriteTool } from "./write-tools.js";
 import { findContacts, formatContacts } from "../../../assistant-queries.js";
 import { guideFor } from "../../../assistant-app-guide.js";
-import { slotText, formatDayMeals } from "../../../assistant-meals.js";
+import { slotText, formatDayMeals, formatAutoFillRules, autoFillRuleRecipeIds } from "../../../assistant-meals.js";
 import { closestByName, soundalikeWinner } from "../../../assistant-soundalike.js";
 export { slotText, formatDayMeals };
 import { SERVER_READ_TOOLS, SERVER_READ_HANDLERS, SERVER_READ_LIV_ONLY } from "./server-reads.js";
@@ -274,13 +274,19 @@ export const TOOLS = [
   {
     name: "get_meal_plan",
     title: "Meal plan",
-    description: "The household meal plan for the week (Friday to Friday) containing a date: each day's breakfast, lunch and dinner for MJ, Luke and Sophia, plus notes.",
+    description: "The household meal plan for the week (Saturday to Friday) containing a date: each day's breakfast, lunch and dinner for MJ, Luke and Sophia, plus notes.",
     inputSchema: { type: "object", properties: { date: dateProp("Any day in the wanted week. Defaults to today.") }, additionalProperties: false },
+  },
+  {
+    name: "get_meal_plan_rules",
+    title: "Meal plan Auto-fill rules",
+    description: "The household's Auto-fill rules (set in Settings › Auto-fill rules): what each person's meal slot should get when the week is filled — a set recipe, a shop item, a recipe with certain tags, leave empty, or any recipe. Read these before filling the meal plan for someone, then follow them with set_meal: only fill empty slots, honour \"leave empty\", use search_recipes for tag rules (prefer the least recently cooked when a rule says so), and vary recipes across the week. Slots without a rule take any recipe.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "list_tasks",
     title: "Tasks",
-    description: "Tasks for the current planner week (Friday to Thursday) and the backlog. Personal tasks are Luke's own; Household tasks are shared.",
+    description: "Tasks for the current planner week (Saturday to Friday) and the backlog. Personal tasks are Luke's own; Household tasks are shared.",
     inputSchema: {
       type: "object",
       properties: {
@@ -463,6 +469,18 @@ const HANDLERS = {
     }
     if (!any) lines.push("Nothing planned yet this week.");
     return lines.join("\n");
+  },
+
+  async get_meal_plan_rules(db, ctx) {
+    if (!viewsFor(ctx).includes("household")) return "The meal plan is a Household page, and Household isn't available.";
+    const row = (await db.row(`${ctx.groupId}:eat`, ["autoGenerateRules"])) || {};
+    const rules = Array.isArray(row.autoGenerateRules) ? row.autoGenerateRules : [];
+    const ids = autoFillRuleRecipeIds(rules);
+    const recipes = ids.length ? await loadRecipes(db, ids) : [];
+    const lines = formatAutoFillRules(rules, new Map(recipes.map((r) => [String(r.id), r])));
+    return lines.length
+      ? ["AUTO-FILL RULES (slot · days: what goes there). Slots not listed take any recipe.", ...lines.map((l) => `  - ${l}`)].join("\n")
+      : "No Auto-fill rules are set, so any recipe can go in any empty slot.";
   },
 
   async list_tasks(db, ctx, args, now) {

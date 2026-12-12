@@ -2653,6 +2653,44 @@ function formatDayMeals(daySlots, recipesById = /* @__PURE__ */ new Map(), mealN
   }
   return lines;
 }
+var DAY_NAMES2 = { saturday: "Sat", sunday: "Sun", monday: "Mon", tuesday: "Tue", wednesday: "Wed", thursday: "Thu", friday: "Fri" };
+var DAY_ORDER = Object.keys(DAY_NAMES2);
+function ruleDays(dayIds) {
+  const ids = (Array.isArray(dayIds) ? dayIds : []).filter((d) => DAY_NAMES2[d]);
+  if (!ids.length || ids.length === DAY_ORDER.length) return "Every day";
+  return DAY_ORDER.filter((d) => ids.includes(d)).map((d) => DAY_NAMES2[d]).join(", ");
+}
+function ruleAction(rule, recipesById) {
+  const action = ["folder", "folderSame"].includes(rule.action) ? "tags" : rule.action;
+  const tags = [...Array.isArray(rule.tags) ? rule.tags : [], ...rule.folderName ? [rule.folderName] : []].map((t) => String(t).trim()).filter(Boolean);
+  const how = rule.selectionMode === "leastRecent" ? "the one cooked least recently" : "any";
+  switch (action) {
+    case "skip":
+      return "leave empty";
+    case "custom":
+      return rule.value ? `always ${slotText(rule.value, recipesById)}` : "";
+    case "ingredient":
+      return rule.value ? `always ${slotText(String(rule.value).startsWith("grocery-item::") ? rule.value : `grocery-item::${encodeURIComponent(rule.value)}`)} (a shop item)` : "";
+    case "tags":
+      return tags.length ? `a recipe tagged ${tags.map((t) => `"${t}"`).join(rule.tagMatchMode === "all" ? " and " : " or ")} (${how})` : "";
+    default:
+      return `any recipe (${how})`;
+  }
+}
+function formatAutoFillRules(rules, recipesById = /* @__PURE__ */ new Map()) {
+  const list2 = (Array.isArray(rules) ? rules : []).filter((r) => r && r.meal);
+  const lines = [];
+  for (const r of list2) {
+    const what = ruleAction(r, recipesById);
+    if (!what) continue;
+    const entry = Number.isInteger(r.index) && r.index > 0 ? ` (dish ${r.index + 1})` : "";
+    lines.push(`${r.meal}${entry} \xB7 ${ruleDays(r.dayIds)}: ${what}`);
+  }
+  return lines;
+}
+function autoFillRuleRecipeIds(rules) {
+  return (Array.isArray(rules) ? rules : []).filter((r) => r?.action === "custom" && typeof r.value === "string" && r.value && !r.value.includes("::")).map((r) => r.value);
+}
 
 // assistant-soundalike.js
 var fold2 = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
@@ -5151,13 +5189,19 @@ var TOOLS = [
   {
     name: "get_meal_plan",
     title: "Meal plan",
-    description: "The household meal plan for the week (Friday to Friday) containing a date: each day's breakfast, lunch and dinner for MJ, Luke and Sophia, plus notes.",
+    description: "The household meal plan for the week (Saturday to Friday) containing a date: each day's breakfast, lunch and dinner for MJ, Luke and Sophia, plus notes.",
     inputSchema: { type: "object", properties: { date: dateProp("Any day in the wanted week. Defaults to today.") }, additionalProperties: false }
+  },
+  {
+    name: "get_meal_plan_rules",
+    title: "Meal plan Auto-fill rules",
+    description: `The household's Auto-fill rules (set in Settings \u203A Auto-fill rules): what each person's meal slot should get when the week is filled \u2014 a set recipe, a shop item, a recipe with certain tags, leave empty, or any recipe. Read these before filling the meal plan for someone, then follow them with set_meal: only fill empty slots, honour "leave empty", use search_recipes for tag rules (prefer the least recently cooked when a rule says so), and vary recipes across the week. Slots without a rule take any recipe.`,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false }
   },
   {
     name: "list_tasks",
     title: "Tasks",
-    description: "Tasks for the current planner week (Friday to Thursday) and the backlog. Personal tasks are Luke's own; Household tasks are shared.",
+    description: "Tasks for the current planner week (Saturday to Friday) and the backlog. Personal tasks are Luke's own; Household tasks are shared.",
     inputSchema: {
       type: "object",
       properties: {
@@ -5342,6 +5386,15 @@ ${weekdayLabel(date)} (${date}):`, ...meals.map((m) => `  ${m}`));
     }
     if (!any) lines.push("Nothing planned yet this week.");
     return lines.join("\n");
+  },
+  async get_meal_plan_rules(db, ctx) {
+    if (!viewsFor(ctx).includes("household")) return "The meal plan is a Household page, and Household isn't available.";
+    const row = await db.row(`${ctx.groupId}:eat`, ["autoGenerateRules"]) || {};
+    const rules = Array.isArray(row.autoGenerateRules) ? row.autoGenerateRules : [];
+    const ids = autoFillRuleRecipeIds(rules);
+    const recipes = ids.length ? await loadRecipes(db, ids) : [];
+    const lines = formatAutoFillRules(rules, new Map(recipes.map((r) => [String(r.id), r])));
+    return lines.length ? ["AUTO-FILL RULES (slot \xB7 days: what goes there). Slots not listed take any recipe.", ...lines.map((l) => `  - ${l}`)].join("\n") : "No Auto-fill rules are set, so any recipe can go in any empty slot.";
   },
   async list_tasks(db, ctx, args, now) {
     const mine = viewsFor(ctx);

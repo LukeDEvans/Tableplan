@@ -51,7 +51,7 @@ import { createInventoryModule, normalizeInventoryBoxes, normalizeInventoryItems
 import { createFinanceModule, financeNudgeInstance, defaultFinanceBudgetGroups, retirementTargetMultiple, normalizeFinancePeople, normalizeFinanceBudgetGroups, normalizeFinanceAccounts, financeDebtPayoff, normalizeFinanceGoals, inferFinanceAccountKind, financeAccountKind, financeAccountBalance, normalizeFinanceSubLabels, normalizeFinancePersonal, normalizeFinanceTxnReceipts, FINANCE_ACCOUNT_KINDS, FINANCE_ALERTS } from './finance-ui.js';
 import { makeSortable } from './sortable.js';
 import { normalizeContacts, normalizeContactGroups, createContactsModule, buildContactsVcf } from './contacts.js';
-import { createHistoryLog, historyRowFromMedia, historyRowFromArticle, historyRowFromPracticeEvent, historyRowFromChat, fetchAllHistory } from './history-log.js';
+import { createHistoryLog, historyRowFromMedia, historyRowFromArticle, historyRowFromPracticeEvent, fetchAllHistory } from './history-log.js';
 import { canonicalizeUrl as canonicalizeImportUrl } from './import-canonical.js';
 import { createPlaybackEngine } from './playback-engine.js';
 import { SPEED_MIN, SPEED_MAX, snapPlaybackSpeed, stepPlaybackSpeed, formatSpeedLabel, speedStepperHtml } from './playback-speed.js';
@@ -9420,7 +9420,6 @@ function backfillHistoryLog() {
     historyLog.backfill("media-v1", (state.mediaHistory || []).map(historyRowFromMedia));
     historyLog.backfill("articles-v1", (state.articleHistory || []).map(historyRowFromArticle));
     historyLog.backfill("practice-v1", (state.cadenceEvents || []).map(historyRowFromPracticeEvent));
-    logChatTurns(chatMessages);
   } catch (e) { console.warn("History backfill skipped:", e); }
 }
 
@@ -47790,24 +47789,10 @@ const CHAT_STORAGE_KEY = "live-chat-history";
 const CHAT_MAX_HISTORY = 30; // messages kept in memory + localStorage
 const CHAT_MAX_STORED = 20;  // messages persisted to localStorage
 
-// Plain-text chat turns → permanent history (localStorage keeps only 20). Row ids
-// are content hashes, so re-logging a turn already sent is a no-op; the Set just
-// avoids re-queueing the whole conversation on every save.
-const chatLoggedIds = new Set();
-function logChatTurns(messages) {
-  for (const m of messages || []) {
-    // Stamp each plain-text turn the first time it's logged (kept beside the
-    // message, stripped before the API call) so repeats get their own row.
-    if (m && m.at === undefined && typeof m.content === "string") m.at = Date.now();
-    const row = historyRowFromChat(m);
-    if (!row || chatLoggedIds.has(row.id)) continue;
-    if (historyLog.record(row)) chatLoggedIds.add(row.id);
-  }
-}
-
+// Chat turns are never written to the server history log (Luke, 2026-12-12): the
+// conversation stays on the device, or in the encrypted chat sync below.
 let livChatSyncTimer = null;
 function saveChatHistory() {
-  logChatTurns(chatMessages);
   try { localStorage.setItem("live-chat-history-at", String(Date.now())); } catch { /* storage unavailable */ }
   // Synced, encrypted, a couple of seconds after the last turn (#15) — once per burst.
   const mem = livMemory();
