@@ -241,6 +241,34 @@ export function xlsxIntoModel(model, bytes) {
   return workbookIntoModel(model, wb);
 }
 
+// Rewrites the tab names a formula refers to (`Sheet1!A1`, `'My tab'!A1`) through
+// `renamed` (lower-case file name → the name the tab got here), skipping text in
+// quotes. Used when a file's tab took a new name because the spreadsheet already had
+// one by that name (ISSUES 2026-11-10). Pure; exported for tests.
+export function renameSheetRefs(formula, renamed) {
+  if (!renamed?.size || typeof formula !== "string") return formula;
+  const quote = (n) => (/^[A-Za-z_][\w.]*$/.test(n) ? n : `'${n.replace(/'/g, "''")}'`);
+  let out = "", i = 0;
+  while (i < formula.length) {
+    const ch = formula[i];
+    if (ch === '"') { const j = formula.indexOf('"', i + 1); const end = j < 0 ? formula.length : j + 1; out += formula.slice(i, end); i = end; while (formula[i] === '"') { const k = formula.indexOf('"', i + 1); const e2 = k < 0 ? formula.length : k + 1; out += formula.slice(i, e2); i = e2; } continue; }
+    if (ch === "'") {
+      let j = i + 1, name = "";
+      while (j < formula.length) { if (formula[j] === "'" && formula[j + 1] === "'") { name += "'"; j += 2; continue; } if (formula[j] === "'") break; name += formula[j++]; }
+      if (formula[j + 1] === "!" && renamed.has(name.toLowerCase())) { out += `${quote(renamed.get(name.toLowerCase()))}!`; i = j + 2; continue; }
+      out += formula.slice(i, j + 1); i = j + 1; continue;
+    }
+    const m = /^[A-Za-z_][\w.]*!/.exec(formula.slice(i));
+    if (m && (i === 0 || !/[\w.]/.test(formula[i - 1]))) {
+      const name = m[0].slice(0, -1);
+      out += renamed.has(name.toLowerCase()) ? `${quote(renamed.get(name.toLowerCase()))}!` : m[0];
+      i += m[0].length; continue;
+    }
+    out += ch; i++;
+  }
+  return out;
+}
+
 // Writes a workbook (readXlsx's shape, also what gsheets-import.js makes) into a model:
 // into an empty one, or as new tabs of an open one. → { notes, tabs }
 //   sheet: { name, cells: [{ r, c, formula?, value, style?, note? }], rows: [{ r, h?, hidden? }],
@@ -264,7 +292,11 @@ export function workbookIntoModel(model, wb) {
       else tab = model.addTab({ name: s.name, rows, cols });
       tabs.push(tab);
     });
-    const tabNamed = (name) => (name === undefined || name === null ? null : tabs.find((t) => model.tabInfo(t).name.toLowerCase() === String(name).toLowerCase()) || model.tabIds().find((t) => model.tabInfo(t).name.toLowerCase() === String(name).toLowerCase()) || null);
+    // A file tab whose name was taken here got a new one; its formulas follow it.
+    const renamed = new Map();
+    wb.sheets.forEach((s, i) => { const got = model.tabInfo(tabs[i]).name; if (got.toLowerCase() !== String(s.name).toLowerCase()) renamed.set(String(s.name).toLowerCase(), got); });
+    const fx = (f) => renameSheetRefs(f, renamed);
+    const tabNamed = (name0) => { const name = name0 === undefined || name0 === null ? name0 : (renamed.get(String(name0).toLowerCase()) ?? name0); return (name === undefined || name === null ? null : tabs.find((t) => model.tabInfo(t).name.toLowerCase() === String(name).toLowerCase()) || model.tabIds().find((t) => model.tabInfo(t).name.toLowerCase() === String(name).toLowerCase()) || null) };
     let threadN = 0;
     // values and formulas after every tab exists, so cross-tab references bind
     wb.sheets.forEach((s, i) => {
@@ -272,7 +304,7 @@ export function workbookIntoModel(model, wb) {
       for (const x of s.cells) {
         let input = null;
         if (x.formula) {
-          const res = model.setInput(tab, x.r, x.c, x.formula);
+          const res = model.setInput(tab, x.r, x.c, fx(x.formula));
           if (res?.error || res?.ok === false) { unreadable++; input = valueText(x.value); if (input !== null) model.setInput(tab, x.r, x.c, input); }
         } else if (x.value !== null && x.value !== undefined) model.setInput(tab, x.r, x.c, valueText(x.value));
         if (x.style && Object.keys(x.style).length) model.setStyle(tab, x.r, x.c, x.r, x.c, x.style);
@@ -294,7 +326,7 @@ export function workbookIntoModel(model, wb) {
       if (s.hidden && wb.sheets.length > 1) props.hidden = true;
       if (Object.keys(props).length) model.setTabProps(tab, props);
       const rg = (b) => ({ top: rowIds[b.r1], bottom: rowIds[Math.min(b.r2, rowIds.length - 1)], left: colIds[b.c1], right: colIds[Math.min(b.c2, colIds.length - 1)] });
-      const bindF = (f) => { try { return storedFromText(String(f).startsWith("=") ? f : `=${f}`, model.grid, tab); } catch { return null; } };
+      const bindF = (f) => { try { const t = fx(String(f)); return storedFromText(t.startsWith("=") ? t : `=${t}`, model.grid, tab); } catch { return null; } };
       for (const v of s.validation) {
         const ranges = v.ranges.map(rg).filter((x) => x.top && x.left);
         if (!ranges.length) continue;
@@ -338,7 +370,7 @@ export function workbookIntoModel(model, wb) {
     });
     for (const n of wb.names) {
       const home = n.local !== undefined ? tabs[Number(n.local)] : tabs[0];
-      const res = model.setName(n.name, n.ref.replace(/^=/, ""), home);
+      const res = model.setName(n.name, fx(n.ref).replace(/^=/, ""), home);
       if (!res.ok) notes.push(`The named range "${n.name}" wasn't brought over.`);
     }
   }, "import");

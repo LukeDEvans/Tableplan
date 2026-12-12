@@ -232,6 +232,19 @@ export function createEngine({ functions = new Map(), now = () => Date.now(), ra
     rowId: (tab, i) => tabs.get(tab)?.rows[i],
     colId: (tab, i) => tabs.get(tab)?.cols[i],
     rowIndex: (tab, id) => tabs.get(tab)?.rowIx.get(id),
+    // The last row index of the tab holding a value or a formula (-1 if none): whole-
+    // column rule ranges stop there instead of running every row of the tab.
+    lastFilledRow(tab) {
+      const t = tabs.get(tab);
+      if (!t) return -1;
+      let last = -1;
+      const see = (row) => { const i = t.rowIx.get(row); if (i !== undefined && i > last) last = i; };
+      const prefix = `${tab}|`;
+      for (const k of consts.keys()) if (k.startsWith(prefix)) see(splitKey(k)[1]);
+      for (const f of byTab.get(tab) || []) see(f.row);
+      for (const k of spillOwner.keys()) if (k.startsWith(prefix)) see(splitKey(k)[1]);
+      return last;
+    },
     colIndex: (tab, id) => tabs.get(tab)?.colIx.get(id),
   };
 

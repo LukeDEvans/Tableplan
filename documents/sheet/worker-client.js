@@ -31,6 +31,7 @@ export function createWorkerEngine({ onChange = null, makeWorker = defaultWorker
   let settings = null;
   const rules = new Map(); // id → { tab, f, ranges } (custom-formula rules on cells)
   const ruleHits = new Map(); // id → Set("rowId.colId") where the formula is TRUE
+  let cappedRules = new Set(); // rules that ran past the engine's per-batch cell budget
   // answers
   const values = new Map(); // key → value (decoded)
   const anchors = new Map(); // key → { row, col }
@@ -89,7 +90,9 @@ export function createWorkerEngine({ onChange = null, makeWorker = defaultWorker
       changed.add(k);
     }
     let rulesChanged = false;
-    for (const [id, list] of Object.entries(msg.rules || {})) { if (list.length) ruleHits.set(id, new Set(list)); else ruleHits.delete(id); rulesChanged = true; }
+    // An answered rule keeps its (maybe empty) set, so "TRUE nowhere" isn't read as "not answered yet".
+    for (const [id, list] of Object.entries(msg.rules || {})) { if (rules.has(id)) ruleHits.set(id, new Set(list)); else ruleHits.delete(id); rulesChanged = true; }
+    if (Array.isArray(msg.capped)) { const next = new Set(msg.capped); if ([...next].join() !== [...cappedRules].join()) rulesChanged = true; cappedRules = next; }
     answered = all ? seq : Math.max(answered, msg.seq);
     while (waiting.length && waiting[0][0] <= answered) waiting.shift()[1]();
     if (changed.size || rulesChanged || all) for (const fn of listeners) fn(changed);
@@ -177,6 +180,7 @@ export function createWorkerEngine({ onChange = null, makeWorker = defaultWorker
   return {
     setTab, setOrder, removeTab, setCell, setName, setSettings, setRule, recalc,
     ruleHits: (id) => ruleHits.get(id) || null,
+    ruleCapped: (id) => cappedRules.has(id),
     value, valueAt, spillAnchorOf, formulaInfo, whenIdle, close,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     get inWorker() { return Boolean(worker); },

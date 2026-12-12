@@ -119,7 +119,7 @@ export function layoutPages(model, engine, { tabs, range = null, landscape = fal
       for (const ch of charts) {
         if (ch.x >= pageRight || ch.x + ch.w <= pageLeft || ch.y >= pageBottom || ch.y + ch.h <= y0) continue;
         if (ch.x < pageLeft || ch.y < y0) continue; // drawn on the page holding its top-left corner
-        const svg = renderChart(chartData(readGrid(model, tab, ch.spec, cell) || [], ch.spec), ch.spec, { w: Math.round(ch.w), h: Math.round(ch.h), theme: chartTheme });
+        const svg = renderChart(chartData(readGrid(model, ch.spec.srcTab && model.tabIds().includes(ch.spec.srcTab) ? ch.spec.srcTab : tab, ch.spec, cell) || [], ch.spec), ch.spec, { w: Math.round(ch.w), h: Math.round(ch.h), theme: chartTheme });
         const px = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : 0);
         html += `<div class="shp-chart" style="left:${px(ch.x - pageLeft)}px;top:${px(ch.y - pageTop)}px;width:${px(ch.w)}px;height:${px(ch.h)}px">${svg}</div>`;
       }

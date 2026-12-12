@@ -749,6 +749,10 @@ export function cleanCriteria(c) {
     out.cond = { op: c.cond.op.slice(0, 20) };
     if (c.cond.a !== undefined && c.cond.a !== null) out.cond.a = String(c.cond.a).slice(0, 500);
     if (c.cond.b !== undefined && c.cond.b !== null) out.cond.b = String(c.cond.b).slice(0, 500);
+    // "Custom formula is": the stored formula (engine/binding.js toStored), plain data only.
+    if (c.cond.op === "formula" && c.cond.f && typeof c.cond.f === "object") {
+      try { const j = JSON.stringify(c.cond.f); if (j.length <= 20000) out.cond.f = JSON.parse(j); } catch { /* not plain data: dropped */ }
+    }
   }
   const col = {};
   if (COLOR_RE.test(c.color?.fill || "")) col.fill = c.color.fill;

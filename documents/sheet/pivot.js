@@ -5,9 +5,9 @@
 // the way — like any array formula.
 //
 // settings: {
-//   rows:    [{ f, order?: "asc"|"desc", sortBy?: valueIndex, totals?: bool }],
-//   cols:    [{ f, order?, totals? }],
-//   values:  [{ f, fn: "SUM"|"COUNTA"|…, show?: "default"|"row"|"col"|"total", name? }],
+//   rows:    [{ f, order?: "asc"|"desc", sortBy?: valueIndex, totals?: bool, group?: "year"|"quarter"|"month" }],
+//   cols:    [{ f, order?, totals?, group? }],
+//   values:  [{ f, fn: "SUM"|"COUNTA"|…, show?: "default"|"row"|"col"|"total", name?, calc?: "'Sales' - 'Cost'" }],
 //   filters: [{ f, hide: [text…] }]
 // }  where f is a field: the column's number in the source (0 = its first column).
 
@@ -47,7 +47,60 @@ function aggregate(fn, vals) {
 }
 
 const fnLabel = (fn) => fn;
-export const valueLabel = (v, headers) => v.name || `${fnLabel(v.fn || "SUM")} of ${headers[v.f] ?? `Column ${v.f + 1}`}`;
+export const valueLabel = (v, headers) => v.name || (v.calc ? `${fnLabel(v.fn || "SUM")} of ${String(v.calc).slice(0, 60)}` : `${fnLabel(v.fn || "SUM")} of ${headers[v.f] ?? `Column ${v.f + 1}`}`);
+
+// Grouping a date field (a date serial, as the sheet stores dates) by year, quarter or
+// month, as Sheets' "Create pivot date group". Labels sort in time order as text too.
+export const DATE_GROUPS = [["", "Each value"], ["year", "Year"], ["quarter", "Year-Quarter"], ["month", "Year-Month"]];
+export function dateGroup(v, how) {
+  if (!how || !isNum(v)) return v;
+  const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 86400000);
+  const y = d.getUTCFullYear(), m = d.getUTCMonth();
+  if (how === "year") return y;
+  if (how === "quarter") return `${y}-Q${Math.floor(m / 3) + 1}`;
+  if (how === "month") return `${y}-${String(m + 1).padStart(2, "0")}`;
+  return v;
+}
+
+// A calculated field: arithmetic (+ − × ÷, brackets, numbers) over the source's
+// columns by header name — 'Quoted name' or a bare one-word name, case ignored —
+// worked out on each source row, then summarized like any value. Pure; no eval.
+export function compileCalc(text, headers) {
+  const src = String(text || "").replace(/^=/, "");
+  const toks = [];
+  for (let i = 0; i < src.length;) {
+    const ch = src[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (/[0-9.]/.test(ch)) { const m = /^[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?/.exec(src.slice(i)); if (!m) throw new SyntaxError("Bad number"); toks.push({ n: Number(m[0]) }); i += m[0].length; continue; }
+    if ("+-*/()".includes(ch)) { toks.push({ op: ch }); i++; continue; }
+    if (ch === "'") { let j = i + 1, name = ""; while (j < src.length) { if (src[j] === "'" && src[j + 1] === "'") { name += "'"; j += 2; continue; } if (src[j] === "'") break; name += src[j++]; } if (src[j] !== "'") throw new SyntaxError("Missing closing quote"); toks.push({ name }); i = j + 1; continue; }
+    const m = /^[A-Za-z_][\w]*/.exec(src.slice(i));
+    if (m) { toks.push({ name: m[0] }); i += m[0].length; continue; }
+    throw new SyntaxError(`Unexpected "${ch}"`);
+  }
+  const lower = headers.map((h) => String(h).toLowerCase());
+  let k = 0;
+  const peek = () => toks[k];
+  const expr = () => { let a = term(); while (peek()?.op === "+" || peek()?.op === "-") { const op = toks[k++].op, b = term(), x = a; a = op === "+" ? (row) => add(x(row), b(row)) : (row) => add(x(row), neg(b(row))); } return a; };
+  const term = () => { let a = unary(); while (peek()?.op === "*" || peek()?.op === "/") { const op = toks[k++].op, b = unary(), x = a; a = op === "*" ? (row) => mul(x(row), b(row)) : (row) => div(x(row), b(row)); } return a; };
+  const unary = () => { if (peek()?.op === "-") { k++; const a = unary(); return (row) => neg(a(row)); } if (peek()?.op === "+") { k++; return unary(); } return atom(); };
+  const atom = () => {
+    const t = toks[k++];
+    if (!t) throw new SyntaxError("The formula ends too soon");
+    if (t.n !== undefined) return () => t.n;
+    if (t.op === "(") { const a = expr(); if (toks[k++]?.op !== ")") throw new SyntaxError("Missing )"); return a; }
+    if (t.name !== undefined) { const f = lower.indexOf(t.name.toLowerCase()); if (f < 0) throw new SyntaxError(`No column named "${t.name}"`); return (row) => row[f]; }
+    throw new SyntaxError("Unexpected symbol");
+  };
+  const fn = expr();
+  if (k !== toks.length) throw new SyntaxError("Unexpected symbol");
+  return fn;
+}
+const numOf = (v) => (isNum(v) ? v : blank(v) ? 0 : null);
+const add = (a, b) => { const x = numOf(a), y = numOf(b); return x === null || y === null ? null : x + y; };
+const mul = (a, b) => { const x = numOf(a), y = numOf(b); return x === null || y === null ? null : x * y; };
+const div = (a, b) => { const x = numOf(a), y = numOf(b); return x === null || y === null || y === 0 ? null : x / y; };
+const neg = (a) => { const x = numOf(a); return x === null ? null : -x; };
 
 function compareKeys(a, b) {
   if (blank(a) !== blank(b)) return blank(a) ? 1 : -1; // blanks last
@@ -78,7 +131,7 @@ export function computePivot(table, settings) {
     for (const row of data) {
       let node = { kids: tree };
       for (const fd of fields) {
-        const v = row[fd.f], gk = groupKey(v);
+        const v = dateGroup(row[fd.f], fd.group), gk = groupKey(v);
         if (!node.kids.has(gk)) node.kids.set(gk, { value: blank(v) ? null : v, kids: new Map(), rows: [] });
         node = node.kids.get(gk);
         node.rows.push(row);
@@ -88,8 +141,10 @@ export function computePivot(table, settings) {
   };
   const rowTree = level(S.rows), colTree = level(S.cols);
 
+  // calculated fields, compiled once (a bad one gives #VALUE!-free blanks and a note)
+  const calcs = values.map((v) => { if (!v.calc) return null; try { return compileCalc(v.calc, headers); } catch (e) { throw new SyntaxError(`Calculated field: ${e.message}`); } });
   // the totals each group is sorted by (by a value's grand total, or by its key)
-  const cellValue = (rows, vi) => aggregate(values[vi].fn || "SUM", rows.map((r) => r[values[vi].f]));
+  const cellValue = (rows, vi) => aggregate(values[vi].fn || "SUM", rows.map((r) => (calcs[vi] ? calcs[vi](r) : r[values[vi].f])));
   const sortKids = (map, fd) => {
     const list = [...map.values()];
     const dir = fd.order === "desc" ? -1 : 1;
@@ -125,7 +180,7 @@ export function computePivot(table, settings) {
   const colGrand = S.cols.length > 0 && S.cols[0].totals !== false;
 
   // a set of rows → in which column combo (for the body)
-  const inCombo = (row, combo) => S.cols.every((fd, i) => groupKey(row[fd.f]) === groupKey(combo.path[i]));
+  const inCombo = (row, combo) => S.cols.every((fd, i) => groupKey(dateGroup(row[fd.f], fd.group)) === groupKey(combo.path[i]));
   const columns = []; // { combo|null (grand), vi }
   for (const combo of colCombos) for (let vi = 0; vi < k; vi++) columns.push({ combo, vi });
   if (colGrand || !S.cols.length) for (let vi = 0; vi < k; vi++) columns.push({ combo: null, vi });
