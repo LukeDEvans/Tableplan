@@ -288,6 +288,15 @@ try {
   check(await input(a, 50, 2) === "" && (await a.evaluate(() => window.__toasts.at(-1) || "")).startsWith("Not entered"), "a value not on the list is refused", await input(a, 50, 2));
   await typeIn(a, 50, 2, "Yes"); // straight after: the second click on the cell is a double-click, which edits it
   check(await input(a, 50, 2) === "Yes", "a value on the list is taken (and typing after a double-click goes into the cell)", await input(a, 50, 2));
+  // A paste is refused whole, like typing (ISSUES 2026-11-10).
+  await a.evaluate(() => window.__S.select(52, 2));
+  await a.evaluate(() => {
+    const sc = document.querySelector("[data-scroll]"); sc.focus();
+    const dt = new DataTransfer(); dt.setData("text/plain", "Maybe");
+    sc.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await wait(60);
+  check(await input(a, 52, 2) === "" && (await a.evaluate(() => window.__toasts.at(-1) || "")).startsWith("Not pasted"), "a pasted value not on the list is refused", await input(a, 52, 2));
   await a.evaluate(() => window.__S.select(0, 0));
   await a.evaluate(() => window.__S.select(51, 2));
   await wait(60);

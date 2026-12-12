@@ -49,3 +49,31 @@ describe("stamped lists", () => {
     expect(pruned).toEqual({ radioFavorites: { b: { added: T1 } } });
   });
 });
+
+// The app.js wiring (ISSUES 2026-11-17): a static guard like settings-sync's, so a
+// later edit that drops a step fails CI instead of stamping cloud changes as local.
+import { readFileSync } from "node:fs";
+import { STAMPED_LISTS, STAMPS_KEYS } from "../stamped-lists.js";
+describe("stamped lists: app.js wiring", () => {
+  const src = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const fnBody = (name) => {
+    const start = src.indexOf(`function ${name}(`);
+    expect(start, name).toBeGreaterThan(-1);
+    return src.slice(start, src.indexOf("\n}\n", start));
+  };
+  it("persist's stamp step stamps lists against the baseline and keeps the new one", () => {
+    const body = fnBody("stampChangedSettings");
+    expect(body).toMatch(/stampListChanges\(state, listBaseline,/);
+    expect(body).toContain("listBaseline = lists.baseline");
+  });
+  it("cloud values become the list baseline", () => {
+    expect(fnBody("adoptSettingsBaseline")).toContain("listBaseline = listSnapshot(state)");
+  });
+  it("mergeStates merges every stamped list by its stamps", () => {
+    const body = fnBody("mergeStates");
+    for (const [key, { stampsKey }] of Object.entries(STAMPED_LISTS)) {
+      expect(body, key).toContain(`mergeStampedList("${key}", newer.${key}, older.${key}, merged.${stampsKey})`);
+    }
+    for (const k of STAMPS_KEYS) expect(body, k).toContain(`merged.${k} = mergeListStamps(newer.${k}, older.${k})`);
+  });
+});
