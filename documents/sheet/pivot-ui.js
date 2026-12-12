@@ -12,7 +12,7 @@
 
 import { parse, refToA1, quoteSheet } from "./engine/parser.js";
 import { displayOf } from "./grid.js";
-import { SUMMARIZE, SHOW_AS, keyText } from "./pivot.js";
+import { SUMMARIZE, SHOW_AS, DATE_GROUPS, keyText } from "./pivot.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 const PREFIX = "=PIVOT.TABLE(";
@@ -138,9 +138,11 @@ export function createPivotUI({ root, model, engine, st, schedule, toast = () =>
     const valueOpts = p.settings.values.map((v, i) => [`v${i}`, `${v.fn || "SUM"} of ${names[v.f] ?? "?"}`]);
     const group = (kind, x, i) => `<div class="sh-pv-item"><div class="sh-pv-top"><strong>${esc(names[x.f] ?? "?")}</strong><button type="button" class="sh-icon" data-pv-del="${kind}:${i}" aria-label="Remove">✕</button></div>
       <div class="sh-pv-grid"><label>Order<select data-pv="${kind}:${i}:order">${opt([["asc", "Ascending"], ["desc", "Descending"]], x.order || "asc")}</select></label>
-      ${kind === "rows" ? `<label>Sort by<select data-pv="${kind}:${i}:sortBy">${opt([["", names[x.f] ?? "Itself"], ...valueOpts], Number.isInteger(x.sortBy) ? `v${x.sortBy}` : "")}</select></label>` : ""}</div>
+      ${kind === "rows" ? `<label>Sort by<select data-pv="${kind}:${i}:sortBy">${opt([["", names[x.f] ?? "Itself"], ...valueOpts], Number.isInteger(x.sortBy) ? `v${x.sortBy}` : "")}</select></label>` : ""}
+      ${isDateColumn(p, x.f) ? `<label>Group dates<select data-pv="${kind}:${i}:group">${opt(DATE_GROUPS, x.group || "")}</select></label>` : ""}</div>
       <label class="sh-ce-check"><input type="checkbox" class="live-toggle" data-pv="${kind}:${i}:totals" ${x.totals === false ? "" : "checked"}> Show totals</label></div>`;
-    const value = (x, i) => `<div class="sh-pv-item"><div class="sh-pv-top"><strong>${esc(names[x.f] ?? "?")}</strong><button type="button" class="sh-icon" data-pv-del="values:${i}" aria-label="Remove">✕</button></div>
+    const value = (x, i) => `<div class="sh-pv-item"><div class="sh-pv-top"><strong>${esc(x.calc !== undefined ? "Calculated field" : names[x.f] ?? "?")}</strong><button type="button" class="sh-icon" data-pv-del="values:${i}" aria-label="Remove">✕</button></div>
+      ${x.calc !== undefined ? `<label class="sh-rx-field">Formula<input type="text" data-pv="values:${i}:calc" value="${esc(x.calc)}" placeholder="'Sales' - 'Cost'" spellcheck="false"></label>` : ""}
       <div class="sh-pv-grid"><label>Summarize by<select data-pv="values:${i}:fn">${opt(SUMMARIZE.map((f) => [f, f]), x.fn || "SUM")}</select></label>
       <label>Show as<select data-pv="values:${i}:show">${opt(SHOW_AS, x.show || "default")}</select></label></div></div>`;
     const filter = (x, i) => {
@@ -185,13 +187,32 @@ export function createPivotUI({ root, model, engine, st, schedule, toast = () =>
     if (add) {
       const names = headerNames(p);
       const r = t.getBoundingClientRect();
-      openMenu(names.map((n, f) => ({ label: n, run: () => {
+      const items = names.map((n, f) => ({ label: n, run: () => {
         const q = current(); if (!q) return;
         const item = add === "values" ? { f, fn: isNumberColumn(q, f) ? "SUM" : "COUNTA" } : add === "filters" ? { f, hide: [] } : { f, order: "asc" };
         q.settings[add].push(item);
         write(q); render();
-      } })), { x: r.left, y: r.bottom + 2 });
+      } }));
+      // A value worked out from other columns (Sheets' "Calculated field").
+      if (add === "values") items.push({ label: "Calculated field…", run: () => {
+        const q = current(); if (!q) return;
+        const nums = names.map((n, f) => [n, f]).filter(([, f]) => isNumberColumn(q, f));
+        const quoteName = (n) => (/^[A-Za-z_]\w*$/.test(n) ? n : `'${n.replace(/'/g, "''")}'`);
+        q.settings.values.push({ f: nums[0]?.[1] ?? 0, fn: "SUM", calc: nums.length ? nums.slice(0, 2).map(([n]) => quoteName(n)).join(nums.length > 1 ? " - " : "") : "" });
+        write(q); render();
+      } });
+      openMenu(items, { x: r.left, y: r.bottom + 2 });
     }
+  }
+  // a column of dates (numbers shown with a date format): offer grouping by year / quarter / month
+  function isDateColumn(p, f) {
+    const r2 = Math.min(p.src.r2 ?? model.rowIds(p.srcTab).length - 1, p.src.r1 + 20);
+    for (let r = p.src.r1 + 1; r <= r2; r++) {
+      const d = displayOf(model, engine, p.srcTab, r, p.src.c1 + f);
+      if (typeof d.value === "number") return /\d+[/-]\d+[/-]\d+|[A-Za-z]{3} \d/.test(d.text);
+      if (d.value !== null && d.value !== undefined && d.value !== "") return false;
+    }
+    return false;
   }
   function isNumberColumn(p, f) {
     const r2 = Math.min(p.src.r2 ?? model.rowIds(p.srcTab).length - 1, p.src.r1 + 50);
@@ -228,6 +249,8 @@ export function createPivotUI({ root, model, engine, st, schedule, toast = () =>
     const item = p.settings[kind][Number(i)];
     if (field === "totals") item.totals = t.checked;
     else if (field === "sortBy") { if (t.value) item.sortBy = Number(t.value.slice(1)); else delete item.sortBy; }
+    else if (field === "group") { if (t.value) item.group = t.value; else delete item.group; }
+    else if (field === "calc") item.calc = t.value.slice(0, 300);
     else item[field] = t.value;
     write(p); render();
   }

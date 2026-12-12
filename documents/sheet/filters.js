@@ -102,10 +102,14 @@ export function passesCondition(cond, { text, value }, now) {
 // A cell's shown text as the value list names it ("" for blanks; errors by their code).
 export const listText = (info) => (isErr(info.value) ? info.value.code : String(info.text ?? ""));
 
+// "Custom formula is" (cond { op: "formula", f }): the engine evaluates the formula for
+// each data row (filter-ui.js registers it as a rule) and info.formulaHit says whether it
+// was TRUE here; undefined while the answer is on its way (nothing is hidden then).
 export function passesCriteria(crit, info, now) {
   if (!crit) return true;
   if (crit.hide?.length && crit.hide.includes(listText(info))) return false;
-  if (crit.cond && !passesCondition(crit.cond, info, now)) return false;
+  if (crit.cond?.op === "formula") { if (info.formulaHit === false) return false; }
+  else if (crit.cond && !passesCondition(crit.cond, info, now)) return false;
   if (crit.color?.fill && lower(info.fill) !== lower(crit.color.fill)) return false;
   if (crit.color?.text && lower(info.color) !== lower(crit.color.text)) return false;
   return true;

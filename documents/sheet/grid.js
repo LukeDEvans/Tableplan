@@ -8,6 +8,7 @@ import { isErr } from "./engine/values.js";
 import { indexToCol } from "./engine/parser.js";
 import { resultFormatHint } from "./engine/functions/index.js";
 import { checkboxValues } from "./rules.js";
+import { isSparklineText, sparklineOf, drawSparkline } from "./sparkline.js";
 
 const checkboxOn = (rule, v) => { const { on } = checkboxValues(rule); return typeof on === "string" && typeof v === "string" ? on.toLowerCase() === v.toLowerCase() : on === v; };
 
@@ -46,10 +47,42 @@ function cssVar(el, name, fallback) {
 // The text, colour and alignment a cell shows. rules: the tab's compiled rules on cells
 // (rules.js compileRules) — a matching format rule's style goes over the cell's own,
 // and check says which validation rule covers the cell and whether the value passes.
+// Pivot tables draw their header and total rows bold, as Sheets does (ISSUES
+// 2026-11-10). A pivot is an array formula, so a cell knows it's in one through its
+// spill anchor; the anchor's =PIVOT.TABLE(…, "settings") says how many header rows
+// and row fields it has. Parsed settings are cached by the formula text.
+const pivotShapes = new Map();
+function pivotShape(text) {
+  if (pivotShapes.has(text)) return pivotShapes.get(text);
+  let shape = null;
+  const m = /^=PIVOT\.TABLE\([^,]*,\s*"((?:[^"]|"")*)"/i.exec(text || "");
+  if (m) { try { const s = JSON.parse(m[1].replace(/""/g, '"')); shape = { head: (Array.isArray(s.cols) ? s.cols.length : 0) + 1, rowFields: Math.max(1, Array.isArray(s.rows) ? s.rows.length : 0) }; } catch { shape = null; } }
+  if (pivotShapes.size > 200) pivotShapes.clear();
+  pivotShapes.set(text, shape);
+  return shape;
+}
+function pivotBold(model, engine, tab, r, c) {
+  if (!engine.spillAnchorOf) return false;
+  const rows = model.rowIds(tab), cols = model.colIds(tab);
+  let ar = r, ac = c;
+  const a = engine.spillAnchorOf(tab, rows[r], cols[c]);
+  if (a) { ar = rows.indexOf(a.row); ac = cols.indexOf(a.col); if (ar < 0 || ac < 0) return false; }
+  else if (!engine.formulaInfo?.(tab, rows[r], cols[c])?.spill) return false; // not in an array result
+  const shape = pivotShape(model.inputText?.(tab, ar, ac));
+  if (!shape) return false;
+  if (r - ar < shape.head) return true;
+  for (let j = 0; j < shape.rowFields; j++) {
+    const v = engine.valueAt(tab, r, ac + j);
+    if (typeof v === "string" && (v === "Grand Total" || v.endsWith(" Total"))) return true;
+  }
+  return false;
+}
+
 export function displayOf(model, engine, tab, r, c, rules = null) {
   const cell = model.cellAt(tab, r, c);
   const v = engine.valueAt(tab, r, c);
   let st = model.style(cell?.s) || {};
+  if (st.bold === undefined && v !== null && v !== undefined && pivotBold(model, engine, tab, r, c)) st = { ...st, bold: true };
   let fmt = st.format;
   if (!fmt && cell?.f) {
     const hint = resultFormatHint(model.engineInput(cell)?.formula);
@@ -179,6 +212,19 @@ export function drawGrid(canvas, model, engine, tab, g, view) {
               roundRect(ctx, x + 3, y + (h - ch0) / 2, Math.max(0, cw0), ch0, ch0 / 2); ctx.fill();
               padL = 4 * g.zoom;
             }
+          }
+        }
+        // SPARKLINE: its value is empty; the little chart is drawn from its range
+        if (!d.text && d.cell?.f) {
+          const text = model.inputText?.(tab, r, c);
+          if (isSparklineText(text)) {
+            const spark = sparklineOf(text, {
+              tab, valueAt: (t, rr, cc) => engine.valueAt(t, rr, cc),
+              tabByName: (name) => model.tabIds().find((id) => model.tabInfo(id).name.toLowerCase() === String(name).toLowerCase()),
+              rowCount: (t) => model.rowIds(t).length, colCount: (t) => model.colIds(t).length,
+            });
+            if (spark) drawSparkline(ctx, spark, { x, y, w, h, accent: C.accent, ink: C.ink });
+            continue;
           }
         }
         if (!d.text) continue;

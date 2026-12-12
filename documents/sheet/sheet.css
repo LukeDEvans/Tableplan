@@ -260,3 +260,9 @@
 .sh-dialog-box { width: min(360px, 100%); background: var(--surface); color: var(--ink); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 32px color-mix(in srgb, var(--ink) 25%, transparent); }
 .sh-dialog-box select { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; }
 .sh-dialog-box .sh-rx-foot { padding: 6px 0 0; border: 0; }
+/* A chart's numbers as a table (chart-ui.js showTable). */
+.sh-chart-table:not(.is-sheet) { top: 0; bottom: 0; }
+.sh-ct-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sh-ct-table th, .sh-ct-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+.sh-ct-table th[scope="row"], .sh-ct-table thead th:first-child { text-align: left; font-weight: 600; }
+.sh-ct-table thead th { font-weight: 600; color: var(--muted); }

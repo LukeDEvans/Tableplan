@@ -17,7 +17,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", 
 const safeColor = (c) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c : null);
 const MIN_W = 160, MIN_H = 120;
 
-export function createChartUI({ root, model, engine, st, schedule, toast = () => {}, isPhone = () => false, openMenu, share, fileName = () => "Chart", regionAround, scroller }) {
+export function createChartUI({ root, model, engine, st, schedule, toast = () => {}, isPhone = () => false, openMenu, share, fileName = () => "Chart", regionAround, scroller, newTabWithName = null }) {
   const body = root.querySelector(".sh-body");
   const layer = document.createElement("div");
   layer.className = "sh-charts";
@@ -64,7 +64,9 @@ export function createChartUI({ root, model, engine, st, schedule, toast = () =>
 
   // ---- data -------------------------------------------------------------------------------------
   const cell = (tab, r, c) => { const d = displayOf(model, engine, tab, r, c); return { value: d.value, text: d.text }; };
-  const dataOf = (spec) => chartData(readGrid(model, st.tab, spec, cell) || [], spec);
+  // A chart moved to its own tab reads its data from the tab it came from (srcTab).
+  const srcTabOf = (spec) => (spec.srcTab && model.tabIds().includes(spec.srcTab) ? spec.srcTab : st.tab);
+  const dataOf = (spec) => chartData(readGrid(model, srcTabOf(spec), spec, cell) || [], spec);
 
   // ---- placing ------------------------------------------------------------------------------------
   // charts live in the grid's content coordinates (anchor cell + offset) and scroll with it
@@ -193,10 +195,51 @@ export function createChartUI({ root, model, engine, st, schedule, toast = () =>
 
   function menuItems(id) {
     const items = [];
+    const spec0 = model.chartsOf(st.tab).find((c) => c.id === id);
     if (!st.viewing) items.push({ label: "Edit chart", run: () => openEditor(id) });
+    if (!st.viewing && newTabWithName && spec0 && !spec0.own) items.push({ label: "Move to own tab", run: () => moveToOwnTab(id) });
+    items.push({ label: "Show the numbers as a table", run: () => showTable(id) });
     items.push({ label: "Download as PNG", run: () => download(id, "png") }, { label: "Download as SVG", run: () => download(id, "svg") });
     if (!st.viewing) items.push({ sep: true }, { label: "Delete chart", run: () => { model.removeChart(st.tab, id); } });
     return items;
+  }
+
+  // Sheets' "Move to own sheet": a tab holding just this chart, still reading the data
+  // where it was (ISSUES 2026-11-10).
+  function moveToOwnTab(id) {
+    const from = st.tab;
+    const spec = model.chartsOf(from).find((c) => c.id === id);
+    if (!spec) return;
+    const src = srcTabOf(spec);
+    const n = model.tabIds().filter((t) => /^Chart \d+$/.test(model.tabInfo(t).name)).length + 1;
+    const tab = newTabWithName(`Chart ${n}`);
+    const rows = model.rowIds(tab), cols = model.colIds(tab);
+    const { id: _id, ...rest } = spec;
+    model.setChart(tab, null, { ...rest, srcTab: src, own: true, pos: { row: rows[0], col: cols[0], dx: 12, dy: 12, w: Math.max(spec.pos?.w || 0, 760), h: Math.max(spec.pos?.h || 0, 460) } });
+    model.removeChart(from, id);
+    schedule();
+  }
+
+  // The chart's numbers as a plain table, for anyone who can't tell the colours apart
+  // (the chart rules in SPREADSHEET_DESIGN.md; ISSUES 2026-11-10).
+  let tablePanel = null;
+  function showTable(id) {
+    const spec = model.chartsOf(st.tab).find((c) => c.id === id);
+    if (!spec) return;
+    const d = dataOf(spec);
+    tablePanel?.remove();
+    tablePanel = document.createElement("div");
+    tablePanel.className = `sh-rules sh-chart-table${isPhone() ? " is-sheet" : ""}`;
+    tablePanel.setAttribute("role", "dialog");
+    tablePanel.setAttribute("aria-label", `${spec.title || "Chart"} — the numbers`);
+    const series = d.series || [];
+    const fmt = (v) => (v === null || v === undefined || Number.isNaN(v) ? "" : typeof v === "number" ? v.toLocaleString(undefined, { maximumFractionDigits: 6 }) : String(v));
+    tablePanel.innerHTML = `<div class="sh-rx-head"><strong>${esc(spec.title || "Chart")}</strong><button type="button" class="sh-icon" data-ct-close aria-label="Close">✕</button></div>
+      <div class="sh-rx-edit"><table class="sh-ct-table"><thead><tr><th scope="col"></th>${series.map((x) => `<th scope="col">${esc(x.name || "")}</th>`).join("")}</tr></thead>
+      <tbody>${(d.categories || []).map((cat, i) => `<tr><th scope="row">${esc(cat)}</th>${series.map((x) => `<td>${esc(fmt(x.values?.[i]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    root.appendChild(tablePanel);
+    tablePanel.addEventListener("click", (e) => { if (e.target.closest("[data-ct-close]")) { tablePanel.remove(); tablePanel = null; } });
+    tablePanel.querySelector("[data-ct-close]").focus();
   }
 
   async function download(id, kind) {

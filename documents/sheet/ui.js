@@ -151,7 +151,8 @@ export async function openSheetEditor({ store, file, me, deps = {}, host = docum
   const px = createPivotUI({ root, model, engine, st, schedule: (o) => schedule(o), toast, isPhone, openMenu: (items, at) => openMenu(items, at), cellRect: (r, c) => cellRect(r, c), select: (r, c) => select(r, c), regionAround,
     newTabWithName: (name) => { const id = model.addTab({ name, at: model.tabIds().indexOf(st.tab) + 1 }); refreshUndoScope(); switchTab(id); return id; } });
   const hx = createHistoryUI({ root, model, engine, st, schedule: (o) => schedule(o), toast, isPhone, session, me, select: (r, c) => select(r, c), switchTab: (t) => switchTab(t), a1Of });
-  const cx = createChartUI({ root, model, engine, st, schedule: (o) => schedule(o), toast, isPhone, openMenu: (items, at) => openMenu(items, at), share: deps.share, fileName: () => nameInput?.value || file.name, regionAround, scroller });
+  const cx = createChartUI({ root, model, engine, st, schedule: (o) => schedule(o), toast, isPhone, openMenu: (items, at) => openMenu(items, at), share: deps.share, fileName: () => nameInput?.value || file.name, regionAround, scroller,
+    newTabWithName: (name) => { const id = model.addTab({ name, at: model.tabIds().indexOf(st.tab) + 1 }); refreshUndoScope(); switchTab(id); return id; } });
 
   // ---- drawing --------------------------------------------------------------------------------
   function schedule({ geom = true } = {}) {

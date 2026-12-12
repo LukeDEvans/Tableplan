@@ -146,3 +146,37 @@ describe("the calculation worker", () => {
     expect([0, 1, 2, 3, 4].map((r) => s.val(r, 0))).toEqual([1, 2, null, null, null]);
   });
 });
+
+// Formula rules in the host (ISSUES 2026-11-10): only re-run after a change, whole
+// columns stop at the last filled row, and a rule past the budget is reported.
+import { storedFromText } from "../documents/sheet/engine/binding.js";
+describe("formula rules in the engine host", () => {
+  const rows = Array.from({ length: 5000 }, (_, i) => `r${i}`), cols = ["a", "b"];
+  function hostWithColumn() {
+    const host = createEngineHost();
+    host.handle({ seq: 1, ops: [["setTab", "t", { name: "Sheet1", rows, cols }], ["setOrder", ["t"]], ...[0, 1, 2, 3].map((i) => ["setCell", "t", `r${i}`, "a", i * 10])] });
+    const grid = { tabIdByName: () => "t", tabName: () => "Sheet1", rowId: (_t, i) => rows[i], colId: (_t, i) => cols[i], rowIndex: (_t, id) => rows.indexOf(id), colIndex: (_t, id) => cols.indexOf(id) };
+    const f = storedFromText("=A1>15", grid, "t");
+    return { host, f };
+  }
+  it("a whole-column rule stops at the last filled row, and isn't re-run when nothing changed", () => {
+    const { host, f } = hostWithColumn();
+    const evals = [];
+    const real = host.engine.evaluateAt;
+    host.engine.evaluateAt = (...a) => { evals.push(a); return real(...a); };
+    const out = host.handle({ seq: 2, ops: [["setRule", "x", { tab: "t", f, ranges: [{ top: null, bottom: null, left: "a", right: "a" }] }]] });
+    expect(out.rules.x).toEqual(["r2.a", "r3.a"]);
+    expect(evals.length).toBe(1000); // the first 1,000 rows (data ends at row 3), not all 5,000
+    evals.length = 0;
+    expect(host.handle({ seq: 3, ops: [] }).rules).toBeUndefined();
+    expect(evals.length).toBe(0);
+    host.handle({ seq: 4, ops: [["setCell", "t", "r3000", "a", 99]] });
+    expect(evals.length).toBe(3201); // now to row 3,000 + 200
+  });
+  it("a rule past the cell budget is reported as capped", () => {
+    const { host, f } = hostWithColumn();
+    const ranges = Array.from({ length: 60 }, () => ({ top: null, bottom: null, left: "a", right: "b" })); // 60 × 2,000 cells
+    const out = host.handle({ seq: 3, ops: [["setRule", "big", { tab: "t", f, ranges }]] });
+    expect(out.capped).toEqual(["big"]);
+  });
+});
