@@ -21,7 +21,7 @@ import { createDocumentsStorage, edgePresigner } from "./storage.js";
 import { createRestTransport } from "../messaging/server.js";
 import {
   esc, EXT_MIME, MIME_TYPES, mimeForFile, displayName, pdfPageCount, sizeLabel, dateLabel, ICON, glyphFor, makeThumb,
-  MAX_FILE_BYTES, SCAN_TEXT_MAX,
+  MAX_FILE_BYTES,
 } from "./common.js";
 
 export const USAGE_WARN_BYTES = 7 * 1024 ** 3; // the 7 GB note (of R2's 10 GB free)
@@ -31,6 +31,47 @@ const SEARCH_DELAY_MS = 300;
 
 const DOC_MIME = "application/vnd.live.doc";
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+// The sidebar's Add items (Luke, 2026-12-12: the + button's menu moved into the sidebar)
+// and the sort-and-filter button that took the +'s place.
+const SVG = (d, cls = "article-sidebar-icon") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const ADD_ICON = {
+  doc: SVG('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>'),
+  sheet: SVG('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16"/>'),
+  upload: SVG('<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>'),
+  import: SVG('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M12 10v7M9 14l3 3 3-3"/>'),
+  google: SVG('<path d="M7 18a4 4 0 0 1-.6-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/>'),
+};
+const ADD_ITEMS = [
+  ["new-doc", ADD_ICON.doc, "New document", "New document"],
+  ["new-sheet", ADD_ICON.sheet, "New spreadsheet", "New spreadsheet"],
+  ["add-upload", ADD_ICON.upload, "Upload a file", "Upload a file"],
+  ["add-word", ADD_ICON.import, "Import a Word file", "Open a Word file as a document"],
+  ["add-csv", ADD_ICON.import, "Import a CSV file", "Open a CSV file as a spreadsheet"],
+  ["add-xlsx", ADD_ICON.import, "Import an Excel file", "Open an Excel file as a spreadsheet"],
+  ["add-google", ADD_ICON.google, "Import from Google", "Bring over Google Docs and Sheets"],
+];
+const SORT_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+// Sort: Receipts open newest-first by the receipt's date (Luke, 2026-12-12); other
+// folders keep the old order (most recently added first) until changed.
+const SORTS = [["date-desc", "Date, newest first"], ["date-asc", "Date, oldest first"], ["added", "Recently added"], ["name", "Name"]];
+const FILTERS = [["all", "Everything"], ["doc", "Documents"], ["sheet", "Spreadsheets"], ["pdf", "PDFs"], ["image", "Images"]];
+const SORT_KEY = "liv-docs-sort"; // this device's sort per folder (a view preference, not synced)
+const fileDateOf = (f, receipt) => String(receipt?.date || f.documentDate || f.createdAt || "").slice(0, 10);
+const matchesFilter = (f, filter) => filter === "all" ? true
+  : filter === "doc" ? f.kind === "doc" : filter === "sheet" ? f.kind === "sheet"
+  : filter === "pdf" ? f.kind !== "doc" && f.kind !== "sheet" && f.mime === "application/pdf"
+  : filter === "image" ? f.kind !== "doc" && f.kind !== "sheet" && String(f.mime || "").startsWith("image/") : true;
+export function sortFiles(files, sort, receiptFor = () => null) {
+  const added = (a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
+  const date = (f) => fileDateOf(f, receiptFor(f));
+  const list = [...files];
+  if (sort === "date-desc") return list.sort((a, b) => date(b).localeCompare(date(a)) || added(a, b));
+  if (sort === "date-asc") return list.sort((a, b) => date(a).localeCompare(date(b)) || -added(a, b));
+  if (sort === "name") return list.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), undefined, { numeric: true, sensitivity: "base" }));
+  return list.sort(added);
+}
+export { matchesFilter as fileMatchesFilter };
+
 const LOCK_ICON = '<svg class="article-sidebar-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 
 export async function mountDocumentPage(root, deps) {
@@ -46,7 +87,6 @@ export async function mountDocumentPage(root, deps) {
   let openDoc = null; // the editor while a document is open
   const household = () => deps.household?.() || null;
   const nameOf = (uid) => (uid === userId ? "You" : household()?.members.find((m) => m.user_id === uid)?.display_name || "Someone");
-  const scanner = deps.nativeDocumentScanner?.() || null;
   // Two boxes that stay: everyday documents, and the Safe (kept mounted between visits,
   // locked whenever it's left).
   root.innerHTML = `<div class="docs-everyday" data-everyday></div>
@@ -60,7 +100,7 @@ export async function mountDocumentPage(root, deps) {
 
   const ui = {
     scope: null, kind: "household", title: "Document", view: "loading", error: "", busy: "",
-    folder: "all", query: "", hits: null, folders: [], files: [], banners: [], viewer: null, usage: 0,
+    folder: "all", query: "", hits: null, filter: "all", folders: [], files: [], banners: [], viewer: null, usage: 0,
   };
   let visible = false;
   let gen = 0;
@@ -188,12 +228,25 @@ export async function mountDocumentPage(root, deps) {
   function visibleFiles() {
     const q = ui.query.trim().toLowerCase();
     const hits = ui.hits && q.length >= 2 ? new Set(ui.hits) : null;
-    return ui.files.filter((f) => {
+    const shown = ui.files.filter((f) => {
       if (ui.folder === "trash") { if (!f.deletedAt) return false; } else if (f.deletedAt) return false;
       if (ui.folder !== "all" && ui.folder !== "trash" && f.folderId !== ui.folder) return false;
+      if (!matchesFilter(f, ui.filter)) return false;
       if (!q) return true;
       return f.name.toLowerCase().includes(q) || f.tags.some((t) => t.toLowerCase().includes(q)) || Boolean(hits?.has(f.id));
     });
+    return sortFiles(shown, currentSort(), receiptOf);
+  }
+
+  // The sort for the folder on screen: this device's pick for it, else Receipts by date
+  // (newest first) and everything else by when it was added.
+  function savedSorts() { try { return JSON.parse(localStorage.getItem(SORT_KEY) || "{}") || {}; } catch { return {}; } }
+  const defaultSort = () => (ui.folders.find((f) => f.id === ui.folder)?.kind === "receipts" ? "date-desc" : "added");
+  function currentSort() { const s = savedSorts()[ui.folder]; return SORTS.some(([k]) => k === s) ? s : defaultSort(); }
+  function setSort(sort) {
+    const all = savedSorts();
+    if (sort === defaultSort()) delete all[ui.folder]; else all[ui.folder] = sort;
+    try { localStorage.setItem(SORT_KEY, JSON.stringify(all)); } catch { /* private mode: this visit only */ }
   }
 
   function sidebar() {
@@ -202,6 +255,9 @@ export async function mountDocumentPage(root, deps) {
       ${tab("all", ICON.all, "All documents")}
       ${ui.folders.map((f) => tab(f.id, f.kind === "receipts" ? ICON.receipt : ICON.folder, f.name)).join("")}
       <button class="article-sidebar-tab" type="button" data-act="new-folder">${ICON.plus}<span>New folder</span></button>
+      <div class="article-sidebar-divider"></div>
+      <div class="article-sidebar-section-label">Add</div>
+      ${ADD_ITEMS.map(([act, icon, label, title]) => `<button class="article-sidebar-tab docs-add-tab" type="button" data-act="${act}" title="${esc(title)}">${icon}<span>${esc(label)}</span></button>`).join("")}
       ${ui.kind === "business" ? "" : `<div class="article-sidebar-divider"></div>
       <button class="article-sidebar-tab docs-safe-tab" type="button" data-act="open-safe">${LOCK_ICON}<span>Safe</span></button>`}
       <div class="watch-sidebar-spacer"></div>
@@ -253,7 +309,7 @@ export async function mountDocumentPage(root, deps) {
     const list = visibleFiles();
     const folder = ui.folders.find((f) => f.id === ui.folder);
     const heading = ui.folder === "all" ? "All documents" : ui.folder === "trash" ? "Recently deleted" : folder?.name || "";
-    const empty = ui.query ? "Nothing matches that search." : ui.folder === "trash" ? `Deleted documents stay here for ${RECENTLY_DELETED_DAYS} days.` : deps.isNative ? "No documents here yet. Tap + to add one." : "No documents here yet. Drop files here, or use +.";
+    const empty = ui.query ? "Nothing matches that search." : ui.folder === "trash" ? `Deleted documents stay here for ${RECENTLY_DELETED_DAYS} days.` : deps.isNative ? "No documents here yet. Add one from the ☰ menu." : "No documents here yet. Drop files here, or add one from the ☰ menu.";
     const folderTools = folder ? `<div class="msg-row docs-folder-tools">
         <button type="button" class="link-btn" data-act="rename-folder">Rename folder</button>
         ${folder.kind === "receipts" ? "" : `<button type="button" class="link-btn" data-act="delete-folder">Remove folder</button>`}</div>` : "";
@@ -263,8 +319,7 @@ export async function mountDocumentPage(root, deps) {
         <div class="discover-head">
           <button class="icon-btn mail-sidebar-toggle" type="button" data-act="toggle-sidebar" title="Folders" aria-label="Show folders" aria-controls="docsSidebar">${ICON.menu}</button>
           <input type="search" class="discover-search-input" data-search placeholder="Search ${esc(ui.title)}…" aria-label="Search documents" autocomplete="off" value="${esc(ui.query)}" />
-          ${scanner ? `<button class="icon-btn" type="button" data-act="scan" title="Scan a document" aria-label="Scan a document">${ICON.scan}</button>` : ""}
-          <button class="icon-btn" type="button" data-act="add" title="New document or file" aria-label="New document or file" aria-haspopup="menu">${ICON.add}</button>
+          <button class="icon-btn docs-sort-btn${ui.filter !== "all" || currentSort() !== defaultSort() ? " is-on" : ""}" type="button" data-act="sort" title="Sort and filter" aria-label="Sort and filter" aria-haspopup="menu">${SORT_ICON}</button>
           <input type="file" data-file-input multiple hidden accept="${esc(MIME_TYPES.join(","))},.heic,.heif" />
         </div>
         ${ui.banners.map((b) => `<p class="msg-banner${b.warn ? " msg-banner-warn" : ""}">${b.html}</p>`).join("")}
@@ -408,45 +463,7 @@ export async function mountDocumentPage(root, deps) {
     draw();
   }
 
-  const fromB64Std = (b64) => {
-    const bin = atob(b64);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  };
-  async function scanDocument() {
-    const scope = ui.scope;
-    const my = gen;
-    const here = () => my === gen && scope === ui.scope && !inSafe;
-    const folderId = currentFolder();
-    let r;
-    try { r = await scanner.scan({ pdf: true, maxPages: 30, maxDimension: 2000, quality: 0.8, ocr: true }); } catch (e) {
-      if (here()) { ui.error = e?.message || "The camera couldn't open."; draw(); }
-      return;
-    }
-    if (!r || r.cancelled || !r.pdf) return;
-    const today = new Date();
-    const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-    const name = `Scan ${today.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}`;
-    if (here()) { ui.busy = "Saving the scan…"; ui.error = ""; draw(); }
-    let id;
-    try {
-      const content = fromB64Std(r.pdf);
-      if (content.length > MAX_FILE_BYTES) throw new Error("That scan is larger than 60 MB. Try fewer pages.");
-      const thumb = r.thumb ? fromB64Std(r.thumb) : null;
-      const text = (Array.isArray(r.pageText) ? r.pageText : []).join("\n\n").slice(0, SCAN_TEXT_MAX);
-      id = await library.addFile(scope, { content, thumb, text, folderId, meta: { name, mime: "application/pdf", pages: Math.max(1, Number(r.pageCount) || 1), documentDate: iso } });
-    } catch (e) {
-      if (here()) { ui.busy = ""; ui.error = e?.message || "The scan couldn't be saved."; draw(); }
-      else deps.toast?.("The scan couldn't be saved.");
-      return;
-    }
-    deps.toast?.("Scan added.");
-    if (!here()) return;
-    ui.busy = "";
-    try { await refresh(my, scope); } catch { /* next open */ }
-    if (here()) { draw(); openFile(id); }
-  }
+
 
   async function openFile(id) {
     const f = ui.files.find((x) => x.id === id);
@@ -576,18 +593,19 @@ export async function mountDocumentPage(root, deps) {
     else if (act === "toggle-sidebar") {
       const sb = view.querySelector("#docsSidebar");
       if (window.innerWidth <= 680) sb?.classList.toggle("is-expanded"); else sb?.classList.toggle("is-collapsed");
-    } else if (act === "add") toggleAddMenu(t.closest("[data-act]"));
-    else if (act === "add-upload") { closeAddMenu(); view.querySelector("[data-file-input]")?.click(); }
-    else if (act === "new-doc") { closeAddMenu(); newDocument(); }
-    else if (act === "new-sheet") { closeAddMenu(); newSpreadsheet(); }
-    else if (act === "add-csv") { closeAddMenu(); pickCsvFiles(); }
+    } else if (act === "sort") toggleSortMenu(t.closest("[data-act]"));
+    else if (act === "sort-by") { setSort(t.closest("[data-act]").dataset.value); closeSortMenu(); draw(); }
+    else if (act === "filter-by") { ui.filter = t.closest("[data-act]").dataset.value; closeSortMenu(); draw(); }
+    else if (act === "add-upload") { closeSidebar(); view.querySelector("[data-file-input]")?.click(); }
+    else if (act === "new-doc") { closeSidebar(); newDocument(); }
+    else if (act === "new-sheet") { closeSidebar(); newSpreadsheet(); }
+    else if (act === "add-csv") { closeSidebar(); pickCsvFiles(); }
     else if (act === "csv-to-sheet") csvFileToSheet();
-    else if (act === "add-xlsx") { closeAddMenu(); pickExcelFiles(); }
+    else if (act === "add-xlsx") { closeSidebar(); pickExcelFiles(); }
     else if (act === "xlsx-to-sheet") excelFileToSheet();
-    else if (act === "add-word") { closeAddMenu(); pickWordFiles(); }
-    else if (act === "add-google") { closeAddMenu(); googleImport(); }
+    else if (act === "add-word") { closeSidebar(); pickWordFiles(); }
+    else if (act === "add-google") { closeSidebar(); googleImport(); }
     else if (act === "docx-to-doc") wordFileToDocument();
-    else if (act === "scan") scanDocument();
     else if (act === "close-viewer") { closeViewer(); ui.error = ""; draw(); }
     else if (act === "share") share();
     else if (act === "quicklook") openQuickLook();
@@ -653,25 +671,27 @@ export async function mountDocumentPage(root, deps) {
 
   // ---- the word processor ------------------------------------------------------------------
 
-  let addMenu = null;
-  function closeAddMenu() { addMenu?.remove(); addMenu = null; }
-  function toggleAddMenu(anchor) {
-    if (addMenu) { closeAddMenu(); return; }
-    addMenu = document.createElement("div");
-    addMenu.className = "docs-add-menu";
-    addMenu.setAttribute("role", "menu");
-    addMenu.innerHTML = `<button type="button" role="menuitem" data-act="new-doc">New document</button>
-      <button type="button" role="menuitem" data-act="new-sheet">New spreadsheet</button>
-      <button type="button" role="menuitem" data-act="add-upload">Upload a file</button>
-      <button type="button" role="menuitem" data-act="add-word">Open a Word file as a document</button>
-      <button type="button" role="menuitem" data-act="add-csv">Open a CSV file as a spreadsheet</button>
-      <button type="button" role="menuitem" data-act="add-xlsx">Open an Excel file as a spreadsheet</button>
-      <button type="button" role="menuitem" data-act="add-google">Bring over Google Docs and Sheets</button>`;
+  // The phone's drawer of folders closes once an Add item in it is picked.
+  function closeSidebar() { view.querySelector("#docsSidebar")?.classList.remove("is-expanded"); }
+
+  // Sort and filter (Luke, 2026-12-12): where the + button was.
+  let sortMenu = null;
+  function closeSortMenu() { sortMenu?.remove(); sortMenu = null; }
+  function toggleSortMenu(anchor) {
+    if (sortMenu) { closeSortMenu(); return; }
+    const sort = currentSort();
+    const item = (act, [value, label], on) => `<button type="button" role="menuitemradio" aria-checked="${on}" class="${on ? "is-on" : ""}" data-act="${act}" data-value="${value}"><span class="docs-menu-check" aria-hidden="true">${on ? "✓" : ""}</span>${esc(label)}</button>`;
+    sortMenu = document.createElement("div");
+    sortMenu.className = "docs-add-menu docs-sort-menu";
+    sortMenu.setAttribute("role", "menu");
+    sortMenu.innerHTML = `<div class="docs-menu-label">Sort by</div>${SORTS.map((x) => item("sort-by", x, x[0] === sort)).join("")}
+      <div class="docs-menu-label">Show</div>${FILTERS.map((x) => item("filter-by", x, x[0] === ui.filter)).join("")}`;
     const r = anchor.getBoundingClientRect();
-    addMenu.style.top = `${r.bottom + 6}px`;
-    addMenu.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
-    root.appendChild(addMenu);
-    setTimeout(() => document.addEventListener("click", function off(ev) { if (!addMenu?.contains(ev.target) && !anchor.contains(ev.target)) { closeAddMenu(); document.removeEventListener("click", off, true); } }, true), 0);
+    sortMenu.style.top = `${r.bottom + 6}px`;
+    sortMenu.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+    root.appendChild(sortMenu);
+    const off = (ev) => { if (!sortMenu?.contains(ev.target) && !anchor.contains(ev.target)) closeSortMenu(); if (!sortMenu) document.removeEventListener("click", off, true); };
+    setTimeout(() => document.addEventListener("click", off, true), 0);
   }
 
   const docStore = async (scope, fileId) => (await host()).storeFor({ storage, transport, scope, fileId });
@@ -983,7 +1003,7 @@ export async function mountDocumentPage(root, deps) {
     },
     hide() {
       visible = false;
-      closeAddMenu();
+      closeSortMenu();
       if (openDoc?.close) openDoc.close();
       closeViewer();
       gen++;
