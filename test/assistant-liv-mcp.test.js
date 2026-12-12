@@ -209,7 +209,12 @@ beforeEach(() => {
     [`${G}:plan`]: { planEvents: [{ id: "h1", title: "Sophia swim", date: "2026-11-17", startTime: "17:30", allDay: false }] },
     [`${SPACE}:plan`]: { planEvents: [{ id: "b1", title: "Supplier call", date: "2026-11-18", startTime: "09:00", allDay: false }] },
     [`u-${MJ}:plan`]: { planEvents: [{ id: "m1", title: "MJ private", date: "2026-11-17" }] },
-    [`${G}:eat`]: { plans: { "2026-11-13": {
+    [`${G}:eat`]: { autoGenerateRules: [
+      { id: "ru1", dayIds: ["monday", "wednesday"], meal: "Luke Dinner", index: 0, action: "tags", tags: ["dinner"], tagMatchMode: "any", selectionMode: "leastRecent" },
+      { id: "ru2", dayIds: ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday"], meal: "Sophia Breakfast", index: 0, action: "custom", value: "r-oats" },
+      { id: "ru3", dayIds: ["friday"], meal: "Marijane Lunch", index: 0, action: "skip" },
+      { id: "ru4", dayIds: ["tuesday"], meal: "Luke Lunch", index: 1, action: "ingredient", value: "Apple" },
+    ], plans: { "2026-11-13": {
       notes: "Busy week",
       slots: {
         tuesday: {
@@ -344,6 +349,13 @@ describe("tools (Luke: all three views)", () => {
     const hh = (await call("list_tasks", { view: "household" })).text;
     expect(hh).toContain("Take out trash");
     expect(hh).not.toContain("Call plumber");
+  });
+  it("get_meal_plan_rules reads the Auto-fill rules as Liv follows them", async () => {
+    const t = (await call("get_meal_plan_rules")).text;
+    expect(t).toContain('Luke Dinner · Mon, Wed: a recipe tagged "dinner" (the one cooked least recently)');
+    expect(t).toContain("Sophia Breakfast · Every day: always Overnight Oats");
+    expect(t).toContain("Marijane Lunch · Fri: leave empty");
+    expect(t).toContain("Luke Lunch (dish 2) · Tue: always Apple (a shop item)");
   });
   it("shopping list, recipes, watchlist and trips", async () => {
     expect((await call("get_shopping_list")).text).toContain("Coffee");

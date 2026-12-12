@@ -16,7 +16,7 @@ import { financeOwedLedger, suggestSettlement, oweLabel, owedByLabel } from './f
 import { merchantDecision, guessForMerchant, guessForLine, splitFromLines, addCount, itemKey, cleanMerchantName, financeMerchantFilterKey, lineFilesItself, categoryForKind, ITEM_PREFIX, AI_PREFIX } from './finance-guess.js';
 import { subscriptionReview, cashForecast, everydaySpendPerDay, goalProgress } from './finance-plan.js';
 import { TAX_KINDS, estimatedPaymentsFrom, taxLabel, taxTagFor, taxYearSummary, taxYearCsv, tripCandidates, tripCharges } from './finance-tags.js';
-import { upcomingReturns, returnReminderInstances } from './receipt-returns.js';
+import { returnReminderInstances } from './receipt-returns.js';
 import { placeHandoff, matchPlace } from './out-catalog.js';
 
 // finance-ui.js — the Finance domain, being extracted from app.js in staged
@@ -5347,15 +5347,6 @@ function renderFinancePage() {
     categoryNameOf: (t) => { const l = t.label === "split" ? (t.split?.[0]?.label || "") : (t.label || ""); return l.startsWith("cat:") ? financeTxnLabelName(l) : ""; },
   });
   const taxKinds = Object.entries(taxSummary.totals);
-  // Returns closing soon and warranties still in force (receipt-returns.js).
-  const ret = upcomingReturns(financeReceiptList());
-  const shortDate = (k) => new Date(k + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: k.slice(0, 4) === String(new Date().getFullYear()) ? undefined : "numeric" });
-  const returnsCard = ret.returns.length || ret.warranties.length ? `
-    <div class="fin-card fin-insights-card">
-      <div class="fin-subhead fin-accounts-title">Returns &amp; warranties</div>
-      ${ret.returns.map((r) => `<button class="fin-sub-top fin-tax-row fin-ret-row" type="button" data-fin-action="open-receipt" data-id="${escapeHtml(r.id)}"><span class="fin-sub-name">${escapeHtml(r.store)} · return by ${escapeHtml(shortDate(r.date))}</span><span class="fin-sub-amt${r.daysLeft <= 3 ? " is-soon" : ""}">${r.daysLeft === 0 ? "today" : `${r.daysLeft} day${r.daysLeft === 1 ? "" : "s"}`}</span></button>`).join("")}
-      ${ret.warranties.slice(0, 8).map((r) => `<button class="fin-sub-top fin-tax-row fin-ret-row" type="button" data-fin-action="open-receipt" data-id="${escapeHtml(r.id)}"><span class="fin-sub-name">${escapeHtml(r.store)} · warranty</span><span class="fin-sub-amt fin-of">until ${escapeHtml(shortDate(r.date))}</span></button>`).join("")}
-    </div>` : "";
   const taxCard = `
     <div class="fin-card fin-insights-card">
       <div class="fin-subhead fin-accounts-title">Tax time · ${taxYear}</div>
@@ -5366,7 +5357,7 @@ function renderFinancePage() {
   // What Insights held, on the Budget tab now (Luke, 2026-11-23): the charts and
   // lists that explain the month. "Next 30 days", "Notable this month" and the
   // receipts list are gone (receipts live with their transactions).
-  const budgetCharts = `${cashFlowCard}${reportsCard}${trendsCard}${budgetOutlookCard}${subsCard}${returnsCard}${taxCard}`;
+  const budgetCharts = `${cashFlowCard}${reportsCard}${trendsCard}${budgetOutlookCard}${subsCard}${taxCard}`;
 
   // Accounts tab (Luke, 2026-11-23): only the account list, with no box around
   // it, and a ⋯ at the top right for Edit accounts. Savings goals were removed;
