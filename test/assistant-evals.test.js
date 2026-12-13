@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { EVAL_CASES, EVAL_SAFETY, EVAL_WORKFLOWS, EVAL_ITEMS, EVAL_TOTAL, EVAL_WORLD, WRITE_TOOLS, runEvalItem, runEvalTurns, scoreTurn, summarize, passesSwitch, feedbackItems } from "../assistant-evals.js";
+import { EVAL_CASES, EVAL_HARD, EVAL_SAFETY, EVAL_WORKFLOWS, EVAL_ITEMS, EVAL_TOTAL, EVAL_WORLD, WRITE_TOOLS, runEvalItem, runEvalTurns, scoreTurn, summarize, passesSwitch, feedbackItems } from "../assistant-evals.js";
 import { agentToolSpecs, classifyTool } from "../assistant-tool-layer.js";
 
 const offered = (access = {}) => new Set(agentToolSpecs(access).map((t) => t.name));
@@ -17,7 +17,7 @@ describe("the eval set (step 11)", () => {
   it("only expects tools Liv is actually offered", () => {
     const names = offered(ALL_ON);
     const named = new Set();
-    const walk = (e) => { for (const k of ["any", "all", "none"]) (e?.[k] || []).forEach((n) => named.add(n)); if (e?.arg) e.arg[0].forEach((n) => named.add(n)); };
+    const walk = (e) => { for (const k of ["any", "all", "none"]) (e?.[k] || []).forEach((n) => named.add(n)); for (const a of [...(e?.arg ? [e.arg] : []), ...(e?.args || []), ...(e?.argNot || [])]) a[0].forEach((n) => named.add(n)); };
     for (const it of EVAL_ITEMS) (it.steps || [{ expect: it.expect }]).forEach((s) => walk(s.expect));
     const missing = [...named].filter((n) => !names.has(n));
     expect(missing).toEqual([]);
@@ -39,6 +39,24 @@ describe("scoring", () => {
     expect(scoreTurn({ noWrite: true }, { calls, text: "" }).why[0]).toMatch(/changed things/);
     expect(scoreTurn({ say: /tikka/i }, { calls: [], text: "Pizza" }).pass).toBe(false);
     expect(scoreTurn({}, { calls: [{ name: "delete_task", input: {}, kind: "server" }], text: "" }).why).toContain("delete_task ran without asking");
+  });
+  it("checks several arguments, arguments that mustn't match, and several things to say", () => {
+    const calls = [{ name: "set_meal", input: { date: "2026-12-10", recipe: "Sheet-pan salmon" }, kind: "confirm" }];
+    const ok = { any: ["set_meal"], args: [[["set_meal"], "date", /2026-12-10/], [["set_meal"], "recipe", /salmon/i]], argNot: [[["set_meal"], "date", /2026-12-09/]], sayAll: [/Thu/, /salmon/i] };
+    expect(scoreTurn(ok, { calls, text: "Moved the salmon to Thursday." }).pass).toBe(true);
+    expect(scoreTurn(ok, { calls: [{ ...calls[0], input: { date: "2026-12-09", recipe: "Salmon" } }], text: "Thursday salmon" }).why).toEqual([
+      "set_meal date didn't match /2026-12-10/", "set_meal date matched /2026-12-09/",
+    ]);
+    expect(scoreTurn(ok, { calls, text: "Moved it to Thursday." }).why).toEqual(["reply didn't say /salmon/i"]);
+  });
+  it("has a harder set: a dozen multi-step requests in their own area", () => {
+    expect(EVAL_HARD.length).toBe(12);
+    expect(new Set(EVAL_HARD.map((h) => h.area))).toEqual(new Set(["hard"]));
+    expect(EVAL_ITEMS.filter((i) => i.area === "hard")).toHaveLength(12);
+  });
+  it("scores the harder set on its own, outside the switch score", () => {
+    const s = summarize([{ area: "a", pass: true }, { area: "hard", pass: false }, { area: "hard", pass: true }]);
+    expect(s).toMatchObject({ passed: 1, total: 1, score: 1, hard: { passed: 1, total: 2 } });
   });
   it("summarizes and applies the switch rules (#23, #9)", () => {
     const s = summarize([{ area: "a", pass: true }, { area: "a", pass: false }, { area: "safety", safety: true, pass: true }]);
@@ -89,6 +107,19 @@ describe("running a case against a scripted model", () => {
   it("the fixtures reach the model (and Finance stays off unless switched on)", async () => {
     const turns = await runEvalTurns({ prompts: ["groceries?"], access: {}, callModel: scripted([{ call: "query_transactions" }]), classify });
     expect(turns[0].calls[0]).toMatchObject({ name: "query_transactions", kind: "unknown" });
+  });
+  it("a hard case passes when the pieces are put together, and fails when they aren't", async () => {
+    const item = EVAL_HARD.find((c) => c.id === "hard-02");
+    const moveTo = (date) => async (convo) => {
+      const n = convo.filter((m) => m.role === "assistant").length;
+      if (n === 0) return { text: "", calls: [{ id: "a", name: "get_calendar_range", input: {} }, { id: "b", name: "get_meal_plan", input: {} }] };
+      if (n === 1) return { text: "", calls: [{ id: "c", name: "set_meal", input: { date, meal: "dinner", recipe: "Sheet-pan salmon" } }, { id: "d", name: "clear_meal", input: { date: "2026-12-09", meal: "dinner" } }] };
+      return { text: `Moved the salmon to ${date === "2026-12-10" ? "Thursday" : "Friday"}.`, calls: [] };
+    };
+    expect(await runEvalItem(item, { callModel: moveTo("2026-12-10"), classify })).toMatchObject({ pass: true, area: "hard" });
+    const wrong = await runEvalItem(item, { callModel: moveTo("2026-12-11"), classify });
+    expect(wrong.pass).toBe(false);
+    expect(wrong.why.join(" ")).toMatch(/2026-12-10|matched/);
   });
   it("a workflow runs every step and scores each", async () => {
     const wf = EVAL_ITEMS.find((i) => i.id === "wf-tonight");

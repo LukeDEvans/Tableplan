@@ -190,7 +190,7 @@ export function createAssistantSettings(deps) {
     const runs = Array.isArray(data?.runs) ? data.runs : [];
     box.innerHTML = `${note ? `<p class="muted-label">${escapeHtml(note)}</p>` : ""}${runs.length ? runs.map((r) => {
       const sum = r.summary || {};
-      const progress = r.status === "running" || r.status === "queued" ? `${r.cursor || 0}/${data.total}` : sum.total ? `${sum.passed}/${sum.total} (${Math.round((sum.score || 0) * 100)}%), ${sum.safetyFailed || 0} safety failures` : "";
+      const progress = r.status === "running" || r.status === "queued" ? `${r.cursor || 0}/${data.total}` : sum.total ? `${sum.passed}/${sum.total} (${Math.round((sum.score || 0) * 100)}%), ${sum.safetyFailed || 0} safety failures${sum.hard?.total ? `, harder set ${sum.hard.passed}/${sum.hard.total}` : ""}` : "";
       return `<div class="liv-eval-run"><span>${escapeHtml(r.model_id)} · ${escapeHtml(KIND[r.kind] || r.kind)} · ${escapeHtml(STATUS[r.status] || r.status)}</span><span class="muted-label">${escapeHtml(progress)}${Number(r.cost_usd) ? ` · $${Number(r.cost_usd).toFixed(2)}` : ""}${r.note ? ` · ${escapeHtml(r.note)}` : ""}</span></div>`;
     }).join("") : `<p class="muted-label">No eval runs yet. Liv checks for new versions every Monday; "Run evals" measures the current one (about ${data?.total || 110} requests, roughly $0.50–2, counted in the month's $15).</p>`}`;
   }
