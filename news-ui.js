@@ -448,6 +448,7 @@ export function createNewsModule(deps) {
   let sectionMenuOpen = false;  // the header's menu of sections
   let slideDir = 0;             // the header title's slide on the next render (+1 / -1)
   let suppressTapUntil = 0;     // a swipe on the header isn't also a tap on it
+  let suppressStoryTapUntil = 0; // the lift after a long-press isn't also a tap on the story
   // The sidebar is the Saved list (Luke, 2026-11-20); it opens over the page.
   const sidebarOpen = () => !!$("newsSidebar")?.classList.contains("is-expanded");
 
@@ -1200,6 +1201,35 @@ export function createNewsModule(deps) {
     };
     content?.addEventListener("touchend", touchEnd, { passive: true });
     content?.addEventListener("touchcancel", () => { touch = null; const b = content.querySelector("[data-news-section-btn]"); if (b) b.style.transform = ""; }, { passive: true });
+    // Long-press (touch) or right-click on a story opens its ⋯ menu — Save, Open,
+    // Listen… (Luke, 2026-12-12). The tap that ends a long-press doesn't also open it.
+    let press = null, pressFired = false;
+    const openStoryMenu = (id) => { openMenuId = id; suppressStoryTapUntil = Date.now() + 600; renderContent(); };
+    content?.addEventListener("touchstart", (e) => {
+      clearTimeout(press?.timer);
+      pressFired = false;
+      const item = e.touches.length === 1 && e.target.closest("[data-news-id]");
+      if (!item || e.target.closest(".news-menu, [data-news-dots]")) { press = null; return; }
+      const id = item.dataset.newsId;
+      press = { x: e.touches[0].clientX, y: e.touches[0].clientY, timer: setTimeout(() => { press = null; pressFired = true; openStoryMenu(id); }, 500) };
+    }, { passive: true });
+    content?.addEventListener("touchmove", (e) => {
+      if (press && Math.hypot(e.touches[0].clientX - press.x, e.touches[0].clientY - press.y) > 10) { clearTimeout(press.timer); press = null; }
+    }, { passive: true });
+    // Lifting the finger after the menu opened: the click that follows lands on
+    // whatever is now under it (maybe a menu item) — swallow it.
+    const pressEnd = () => {
+      if (press) { clearTimeout(press.timer); press = null; }
+      if (pressFired) { pressFired = false; suppressStoryTapUntil = Date.now() + 400; }
+    };
+    content?.addEventListener("touchend", pressEnd, { passive: true });
+    content?.addEventListener("touchcancel", pressEnd, { passive: true });
+    content?.addEventListener("contextmenu", (e) => {
+      const item = e.target.closest("[data-news-id]");
+      if (!item || e.target.closest(".news-menu")) return;
+      e.preventDefault();
+      openStoryMenu(item.dataset.newsId);
+    });
     let wheelX = 0, wheelAt = 0, wheelLockUntil = 0;
     content?.addEventListener("wheel", (e) => {
       if (!e.target.closest("[data-news-section-bar]") || e.target.closest(".news-section-menu")) return;
@@ -1269,6 +1299,7 @@ export function createNewsModule(deps) {
       if (e.target.closest("[data-news-more]")) { load(false, { more: true }); renderContent(); return; }
       const item = e.target.closest("[data-news-id]");
       if (!item) return;
+      if (Date.now() < suppressStoryTapUntil) return;
       const id = item.dataset.newsId;
       if (e.target.closest("[data-news-dots]")) {
         openMenuId = openMenuId === id ? null : id;
@@ -1299,6 +1330,7 @@ export function createNewsModule(deps) {
       // A tap anywhere off the Saved list closes it (it lies over the page).
       if (sidebarOpen() && !e.target.closest("#newsSidebar, #newsSidebarToggle")) closeSidebar();
       if (!openMenuId || e.target.closest(".news-menu, [data-news-dots]")) return;
+      if (Date.now() < suppressStoryTapUntil) return;
       openMenuId = null;
       renderContent();
     });

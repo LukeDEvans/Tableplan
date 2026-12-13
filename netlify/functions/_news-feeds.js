@@ -14,6 +14,7 @@ const Rank = require("./_news-rank.js");
 const Tags = require("./_news-tags.js");
 const Titles = require("./_news-titles.js");
 const Signals = require("./_news-signals.js");
+const Images = require("./_news-images.js");
 
 const SUPABASE_URL = "https://noyocjcltrenwdovqrql.supabase.co";
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17 Safari/605.1.15";
@@ -165,7 +166,7 @@ const FEEDS = [
 // (NEWS_TITLES_DESIGN.md). stripHtml then unwraps CDATA, drops tags and decodes.
 const parser = new XMLParser({
   ignoreAttributes: false, attributeNamePrefix: "@_", textNodeName: "#text", trimValues: true,
-  stopNodes: ["*.item.title", "*.item.description", "*.entry.title", "*.entry.summary"]
+  stopNodes: ["*.item.title", "*.item.description", "*.item.content:encoded", "*.entry.title", "*.entry.summary", "*.entry.content"]
 });
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 const text = (x) => {
@@ -181,6 +182,26 @@ const stripHtml = (s) => String(s || "")
   .replace(/&quot;|&#8220;|&#8221;/gi, '"').replace(/&#39;|&#8217;|&#8216;|&apos;/gi, "’")
   .replace(/\s+/g, " ").replace(/ ([?!.,;:])/g, "$1").trim();
 
+// The first real picture in an item's HTML (NPR puts its photo in content:encoded).
+// Skips tracking pixels (1×1, or "pixel"/"tracking"/"beacon" in the address) and
+// anything not https. Pure.
+function imageFromHtml(html) {
+  const raw = String(html || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"');
+  const re = /<img\b[^>]*>/gi;
+  let m;
+  while ((m = re.exec(raw)) !== null) {
+    const tag = m[0];
+    const src = (tag.match(/\bsrc=["']([^"']+)["']/i) || [])[1];
+    if (!src) continue;
+    const url = src.replace(/&amp;/gi, "&").trim();
+    if (!/^https:\/\//i.test(url)) continue;
+    if (/\b(?:width|height)=["']?1["'\s>/]/i.test(tag)) continue;
+    if (/pixel|tracking|beacon|\/1x1\b|spacer/i.test(url)) continue;
+    return url;
+  }
+  return "";
+}
+
 // RSS 2.0 or Atom → [{ url, title, description, image, publishedAt }]. Pure.
 function parseFeed(xml) {
   let doc;
@@ -194,7 +215,7 @@ function parseFeed(xml) {
       url: text(it.link) || text(it.guid),
       title: stripHtml(text(it.title)),
       description: stripHtml(text(it.description)),
-      image: media?.["@_url"] || "",
+      image: media?.["@_url"] || imageFromHtml(text(it["content:encoded"])) || imageFromHtml(text(it.description)),
       publishedAt: text(it.pubDate) || text(it["dc:date"]),
       categories: arr(it.category).map((c) => (c && typeof c === "object" ? c["@_domain"] || "" : "")).filter(Boolean)
     });
@@ -205,7 +226,7 @@ function parseFeed(xml) {
       url: link?.["@_href"] || text(link),
       title: stripHtml(text(e.title)),
       description: stripHtml(text(e.summary) || text(e.content)),
-      image: arr(e["media:thumbnail"])[0]?.["@_url"] || arr(e["media:content"])[0]?.["@_url"] || "",
+      image: arr(e["media:thumbnail"])[0]?.["@_url"] || arr(e["media:content"])[0]?.["@_url"] || imageFromHtml(text(e.content)) || imageFromHtml(text(e.summary)),
       publishedAt: text(e.published) || text(e.updated)
     });
   }
@@ -419,8 +440,15 @@ async function runFeedIntake(serviceKey, { fetchImpl = fetch, nowMs = Date.now()
       nowMs
     }).catch((e) => ({ error: String(e.message || e).slice(0, 80) }));
   }
+  // Pictures for stories whose feed had none (the Economist, the Star Tribune).
+  let images = null;
+  const imagesLeft = RUN_BUDGET_MS - (Date.now() - startedAt);
+  if (users.length && imagesLeft > 9000) {
+    images = await Images.fillImages(serviceKey, { fetchImpl, fetchMeta: (url) => fetchMeta(url), nowMs, deadlineMs: Date.now() + imagesLeft - 3000 })
+      .catch((e) => ({ error: String(e.message || e).slice(0, 80) }));
+  }
   await store.pruneArticles(serviceKey, { fetchImpl, nowMs });
-  const summary = { runAt: new Date(nowMs).toISOString(), users: users.length, cards: cards.length, inserted, forYou, ...(tagging ? { tagging } : {}), titles, signals: signals.items.length, feeds: [...status, ...signals.status] };
+  const summary = { runAt: new Date(nowMs).toISOString(), users: users.length, cards: cards.length, inserted, forYou, ...(tagging ? { tagging } : {}), titles, ...(images ? { images } : {}), signals: signals.items.length, feeds: [...status, ...signals.status] };
   // One small status row per run (no read): which feeds answered and how many items.
   await fetchImpl(`${SUPABASE_URL}/rest/v1/tableplan_states?on_conflict=id`, {
     method: "POST",
@@ -487,6 +515,6 @@ const resetOpenCheck = () => { lastOpenCheckSeen = 0; };
 module.exports = {
   stribSection,
   FEEDS, FEED_SOURCES, NPR_SOURCE, OPEN_CHECK_FEEDS, OPEN_CHECK_EVERY_MS, collectSignals, runOpenCheck, resetOpenCheck,
-  parseFeed, cardFromItem, collectFeedCards, loadSignedInUsers, runFeedIntake,
+  parseFeed, imageFromHtml, cardFromItem, collectFeedCards, loadSignedInUsers, runFeedIntake,
   athleticLeagueFor, athleticSlugCandidates, athleticFeedsFor, feedsForRun
 };
