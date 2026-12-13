@@ -71,6 +71,7 @@
     "qa:calendar-sidebar": "node scripts/qa-calendar-sidebar.mjs",
     "qa:layouts": "node scripts/qa-controls-bottom.mjs",
     "qa:chat-doc-picker": "node scripts/qa-chat-doc-picker.mjs",
+    "qa:theme-sweep": "node scripts/qa-theme-sweep.mjs",
     "build:liv-web": "node scripts/build-liv-web.mjs"
   },
   "dependencies": {
