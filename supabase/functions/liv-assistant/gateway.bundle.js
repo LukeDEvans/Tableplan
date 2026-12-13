@@ -4931,11 +4931,12 @@ async function walletCards(db, ctx, args) {
   return `Wallet (${cards.length}):
 ${fenceData(lines.join("\n"), { source: "the Wallet" })}`;
 }
-async function financeRows(db, ctx, { view = "household", now = /* @__PURE__ */ new Date() } = {}) {
+async function financeRows(db, ctx, { view = "household", now = /* @__PURE__ */ new Date(), since = null } = {}) {
   const personal = view === "personal";
   const rowId = personal ? `u-${ctx.userId}:finance` : `${ctx.groupId}:finance`;
   const groupKey = personal ? `u-${ctx.userId}` : ctx.groupId;
-  const { state, rows, receipts } = await db.financeData({ rowId, groupKey, groceryRow: `${ctx.groupId}:grocery` });
+  const { state, rows, receipts: allReceipts } = await db.financeData({ rowId, groupKey, groceryRow: `${ctx.groupId}:grocery`, ...since ? { since } : {} });
+  const receipts = since && Array.isArray(allReceipts) ? allReceipts.filter((r) => !r?.date || String(r.date).slice(0, 10) >= since) : allReceipts;
   if (!state) return { error: personal ? "You don't have Personal books in Finance." : "Finance isn't set up yet." };
   if (state.financeTxnSource !== "store" || !rows?.length) return { error: "Liv can only read Finance from here once its transactions are stored in Liv (Finance \u203A Settings) \u2014 ask while the app is open instead." };
   const names = {};
@@ -4956,7 +4957,7 @@ async function queryTransactions(db, ctx, args, now) {
   const r = normalizeDateRange(args.start_date || addDaysKey2(today, -30), args.end_date || today, { maxDays: 400 });
   if (!r.ok) return r.error;
   const view = args.view === "personal" ? "personal" : "household";
-  const got = await financeRows(db, ctx, { view, now });
+  const got = await financeRows(db, ctx, { view, now, since: addDaysKey2(r.start, -14) });
   if (got.error) return got.error;
   if (!got.txns.length) return "No transactions yet.";
   return summarizeTransactions(got.txns, {
