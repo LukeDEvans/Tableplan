@@ -66,6 +66,9 @@ async function run(browser, { width, height, dark }) {
   const ago = (n) => { const d = new Date(now); d.setDate(now.getDate() - n); return keyOf(d); };
   const today = keyOf(now);
   const inMonth = (n) => (now.getDate() > n ? ago(n) : today);
+  // Household receipts become rows only in Household's books (finance-labeled.js
+  // ownBooks, 2026-12-03); local dev opens in Personal for the admin.
+  await page.evaluate(() => window.__liveQA.setViewForQa("household"));
   await page.evaluate(({ today, yday, old, oldOnline, inMonth0 }) => {
     const groups = [
       { id: "g-needs", label: "Needs", idealPct: 50, categories: [{ id: "groc", name: "Groceries", mode: "sum", activeItemId: "", items: [{ id: "i1", name: "", amount: 800, note: "" }] }] },
@@ -100,7 +103,8 @@ async function run(browser, { width, height, dark }) {
   let list = await rows();
   const byId = (id) => list.find((r) => r.id === id);
   check(!byId("rcpt:r-tj1") && Boolean(byId("T1")), "a receipt that fits its bank charge is not a second row");
-  check(byId("rcpt:r-tj2")?.flag === "waiting", `a receipt with no charge yet is listed, marked waiting (${JSON.stringify(byId("rcpt:r-tj2"))})`);
+  // No "waiting" bubble on list rows since 2026-12-01 (Luke): the row is the receipt's own.
+  check(byId("rcpt:r-tj2")?.receipt === true && byId("rcpt:r-tj2")?.amt === "−$23.47" && !byId("rcpt:r-tj2")?.flag, `a receipt with no charge yet is listed as its own row (${JSON.stringify(byId("rcpt:r-tj2"))})`);
   check(byId("rcpt:r-unread")?.name === "Receipt · needs a read" && byId("rcpt:r-unread")?.flag === "needs a read", `a failed read is listed as needing a read (${JSON.stringify(byId("rcpt:r-unread"))})`);
   // The month's totals count the waiting receipt (Booze 23.47), not the stale ones.
   const spentBefore = await page.evaluate(() => window.__liveQA.financeStateForQa("financeMonthActuals"));
@@ -122,7 +126,8 @@ async function run(browser, { width, height, dark }) {
   const stale = byId("rcpt:r-old");
   if (oldMonth !== month && !stale) {
     console.log("  · (the stale receipts fall in last month; checking via search instead)");
-    await page.fill(".fin-txn-tools input[type=search], .fin-txn-tools input", "Farmers");
+    if (!(await page.$(".fin-txn-tools .fin-txn-search"))) await page.click('.fin-txn-tools [data-fin-action="txn-search-toggle"]');
+    await page.fill(".fin-txn-tools .fin-txn-search", "Farmers");
     await page.waitForTimeout(400);
     list = await rows();
   }

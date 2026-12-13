@@ -618,12 +618,15 @@ export function createNewsModule(deps) {
   // Send the Scores favourites when the server's copy differs (once per signature
   // per session, so a failed send can't turn every load into another request).
   function syncTeams(serverSig) {
-    const teams = teamsForServer(getState?.()?.sportsPrefs?.teams);
+    const st = getState?.() || {};
+    const teams = teamsForServer(st.sportsPrefs?.teams);
     const sig = teamsSignature(teams);
-    // Never send an empty list: before synced state arrives every device reads as
-    // "no favourites", which would wipe the server's copy (ISSUES.md: removing every
-    // favourite therefore doesn't reach the server).
-    if (!teams.length || sig === serverSig || sig === teamsSentSig) return;
+    // An empty list goes to the server only when the person really cleared it: the
+    // teams field then carries its own setting stamp. Before synced state arrives a
+    // device reads as "no favourites" with no stamp, and sending that would wipe the
+    // server's copy.
+    const clearedOnPurpose = !!st.recreateSettingStamps?.["sportsPrefs.teams"];
+    if ((!teams.length && !clearedOnPurpose) || sig === serverSig || sig === teamsSentSig) return;
     teamsSentSig = sig;
     callGmailApi({ action: "newsTeams", teams });
   }
