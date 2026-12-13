@@ -82,6 +82,7 @@ import { createPushDevice } from "./push-device.js";
 import { buildWidgetSnapshot, snapshotFingerprint, parseWidgetUrl } from './calendar/widget-snapshot.js';
 import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeLivePush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, nativeAudiobooks, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
+import { signInWithAppleNative } from './apple-signin.js';
 import { syncLivShareKey, LIV_SHARE_OFF_KEY, LIV_SHARE_ID_KEY } from './liv-share-key.js';
 import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.js';
 import { reminderInstances, legacyReminderFolds, reminderSelectValue, reminderValueFromSelect, googleReminderKey, reminderDescription, normalizeReminderValue } from './calendar/reminders.js';
@@ -2826,6 +2827,7 @@ function bindEvents() {
   elements.authOtpInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); handleAuthFormSubmit(e); } });
   elements.googleSignInBtn.addEventListener("click", signInWithGoogle);
   elements.appleSignInBtn.addEventListener("click", signInWithApple);
+  if (!isNativeApp()) elements.appleSignInBtn.hidden = true; // iPhone-only (apple-signin.js)
   const isLocalhost = ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
   if (window.location.protocol === "http:" && !isLocalhost) {
     elements.googleSignInBtn.hidden = true;
@@ -5269,8 +5271,25 @@ async function signInWithGoogle() {
   await signInWithOAuthProvider("google", "Google");
 }
 
+// Apple is iPhone-only and native (apple-signin.js; Luke, 2026-12-12): the button
+// is hidden outside the app, and the Supabase provider has no web client secret.
+let appleSignInBusy = false;
 async function signInWithApple() {
-  await signInWithOAuthProvider("apple", "Apple");
+  if (!supabaseClient) { elements.authMessage.textContent = "Cloud sync is not available right now."; return; }
+  if (!isNativeApp()) { elements.authMessage.textContent = "Sign in with Apple works in the iPhone app. Use Google or the email code here."; return; }
+  if (appleSignInBusy) return;
+  appleSignInBusy = true;
+  const setMsg = (t) => { elements.authMessage.textContent = t; };
+  try {
+    setMsg("Opening Sign in with Apple...");
+    const r = await signInWithAppleNative({ webAuth: nativeWebAuth(), supabase: supabaseClient });
+    if (r.needsUpdate) setMsg("Sign in with Apple needs the latest app update. Use Google or the email code for now.");
+    else if (r.cancelled) setMsg("");
+    else if (r.error) setMsg(`Apple sign-in failed: ${r.error}`);
+    else { setMsg(""); if (elements.authDialog?.open) elements.authDialog.close(); } // onAuthStateChange does the rest
+  } finally {
+    appleSignInBusy = false;
+  }
 }
 
 async function signInWithOAuthProvider(provider, label) {

@@ -41,7 +41,7 @@ Pinned exact unless noted. Check releases and advisories for each:
 
 ## 3. Platforms and services
 
-- **Apple:** iOS (WebKit in the app's web view; minimum iOS 15 today, iOS 26 planned), Keychain, Face ID, HealthKit, PhotoKit, AlarmKit, ShazamKit, APNs, TestFlight.
+- **Apple:** iOS (WebKit in the app's web view; minimum iOS 15 today, iOS 26 planned), Keychain, Face ID, Sign in with Apple (native, for signing in to Liv — `apple-signin.js`, identity token + SHA-256 nonce checked by Supabase), HealthKit, PhotoKit, AlarmKit, ShazamKit, APNs, TestFlight.
 - **Supabase** (project `noyocjcltrenwdovqrql`): Postgres with row security on every table plus the restrictive MFA policy, Auth (email, Google, Apple; TOTP 2FA), Edge Functions (`liv-assistant`, `liv-mcp`, `liv-memory`, `doc-storage`, `photo-sync`, `health-sync`, `push`, `azure-tts`), Storage. **Backups and PITR hold copies of every row**, ciphertext included.
 - **Netlify:** site and functions; all third-party API keys live in its environment variables.
 - **Cloudflare R2:** Safe ciphertext, everyday documents, photo thumbnails.
