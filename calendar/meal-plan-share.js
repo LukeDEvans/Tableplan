@@ -70,7 +70,7 @@ export function mealPlanEventsFromScope(scope, cacheFor = () => null) {
   for (const event of Array.isArray(scope.planEvents) ? scope.planEvents : []) {
     if (!event?.id) continue;
     if (!event.showInMealPlan && !(event.calendarId && flags[event.calendarId])) continue;
-    events.push({ ...event, color: event.color || calendarById.get(event.calendarId)?.color || null });
+    events.push({ ...event, color: calendarById.get(event.calendarId)?.color || event.color || null }); // colour follows the calendar (2026-12-08)
   }
 
   const hidden = hiddenIdSet(scope.planExternalExclusions);
@@ -190,11 +190,23 @@ export function mergeMealPlanSharedEvents(newer, older) {
 //   shared     — state.mealPlanSharedEvents
 //   userId     — the signed-in member ("" when signed out / local dev)
 // Events that came from someone else's snapshot carry `sharedBy: userId`.
+// An outside feed's event, keyed by what it is rather than by id: a feed event's id
+// starts with the subscriber's own calendar id, so two members subscribed to the same
+// feed (both switched on) would otherwise show each shift twice (ISSUES, 2026-10-07).
+const feedKey = (e) => (e?.external ? `feed|${e.date || ""}|${e.startTime || ""}|${e.endTime || ""}|${String(e.title || "").trim().toLowerCase()}` : "");
+
 export function mealPlanDisplayEvents(liveScopes, shared, userId = "") {
   const byId = new Map();
+  const feedSeen = new Set();
   const uncached = new Set();
+  const add = (event, value) => {
+    const fk = feedKey(event);
+    if (fk && feedSeen.has(fk)) return;
+    if (fk) feedSeen.add(fk);
+    byId.set(event.id, value);
+  };
   for (const scope of liveScopes || []) {
-    for (const event of scope?.events || []) if (!byId.has(event.id)) byId.set(event.id, event);
+    for (const event of scope?.events || []) if (!byId.has(event.id)) add(event, event);
     for (const id of scope?.uncachedCalendarIds || []) uncached.add(id);
   }
   for (const [ownerId, entry] of Object.entries(normalizeMealPlanSharedEvents(shared))) {
@@ -202,7 +214,7 @@ export function mealPlanDisplayEvents(liveScopes, shared, userId = "") {
     for (const event of entry.events) {
       if (byId.has(event.id)) continue;
       if (own && !(event.external && uncached.has(event.calendarId))) continue;
-      byId.set(event.id, own ? event : { ...event, sharedBy: ownerId });
+      add(event, own ? event : { ...event, sharedBy: ownerId });
     }
   }
   return [...byId.values()];

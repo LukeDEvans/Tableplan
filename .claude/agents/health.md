@@ -8,7 +8,31 @@ You are the **Health** domain agent for **Live / Tableplan** — a single-page,
 vanilla-ESM web app whose UI mostly lives in one large `app.js`. Make focused
 changes to the Health / Nutrition / Exercise domain only.
 
+## The Health page (Luke, 2026-12-11; was Exercise)
+- The **Exercise** page is now **Health** (still `activeAppArea` "play", Personal view
+  only, Luke chose; Marijane doesn't get it). Two tabs pinned at the top: **Exercise**
+  (the workout rows, unchanged) and **Nutrition** — the Daily Dozen / food log page that
+  used to be the Meal Plan's Nutrition window (`#dailyDozenPageDialog` is gone; its
+  contents live in `#healthNutritionPane`; `renderDailyDozen` and its data are unchanged,
+  still the household `health` section). `showPlayApp(e, { tab })`, `setHealthTab`,
+  `isNutritionShown()`; `openDailyDozenPage(recipeId)` now opens Health › Nutrition
+  (moving to Personal if needed) and does nothing for someone without Personal — the
+  recipe view's Daily Dozen "Review" button is hidden for them (`canOpenNutrition`).
+  Routes: `#health`, `#sweat`, `#exercise` → Health; `#nutrition` → its Nutrition tab.
+  The disclaimer sits behind an (i). QA: `node scripts/qa-health-page.mjs`.
+
 ## Read first
+- **The week runs Saturday–Friday (Luke, 2026-12-11)** — Meal Plan, Tasks and Exercise alike:
+  seven days, every one with breakfast, lunch and dinner, keyed by the Saturday; day ids are
+  weekday names (`saturday` … `friday`). `week-shape.js` (pure, tested) holds the days, the
+  week start (`weekStartFor` behind app.js `startOfPrepWindow`) and the **move from the old
+  week** (Friday dinner → next Friday lunch, keyed by the first Friday, days `friday-start` …
+  `friday-finish`): app.js `migrateLegacyWeeks` runs it in `normalizeState` and at the end of
+  `mergeStates`, so a stale copy from a device that hasn't caught up only fills gaps; it
+  never overwrites, and old Friday-keyed weeks are dropped. liv-mcp reads old weeks too and
+  moves a row's old weeks before any write. Recurring tasks' and auto-fill rules' day lists
+  map `friday-start`/`friday-finish` → `friday`. QA: `node scripts/qa-week-saturday.mjs`.
+
 - Root **CLAUDE.md** and **ARCHITECTURE.md** (§4 boundaries, §5 data, §19 shared
   infra). Use existing conventions; don't invent new patterns.
 - Follow the DEVELOPMENT.md flow: investigate → plan → implement → verify. "Tests
@@ -18,7 +42,7 @@ changes to the Health / Nutrition / Exercise domain only.
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `food-health*.js`, `exercise-history.js`
+- files: `food-health*.js`, `exercise-history.js`, `health-workouts.js`
 - state: `dailyDozenCategories`, `dailyDozenEntries`, `dailyChecklistEntries`, `foodLogEntries`, `nutritionIngredientMappings`, `checklistTemplates`, `personChecklistSettings`, `personGoals`, `foodHealthVersion`, `workouts`, `play*`
 
 ## Your scope (edit these)
@@ -47,6 +71,21 @@ changes to the Health / Nutrition / Exercise domain only.
 - **Lift pictograms by muscle group** (Luke, 2026-10-27): a Strength card's picture comes
   from its title (`LIFT_PICTOGRAMS` in app.js) — legs, arms/shoulders, chest/back each have
   their own `activity-lift-*.png`; any other Strength card keeps `activity-weightlifting.png`.
+
+- **Apple Health** (Luke, 2026-11-24; HEALTH_DESIGN.md): the iPhone reads workout
+  summaries and daily rings from Health (`LiveHealthPlugin.swift` +
+  `HealthSyncEngine.swift`, background delivery, a health-only device key) into
+  `live_health_workouts` / `live_health_days` through `supabase/functions/health-sync`
+  (migration `2026-11-24c-health.sql`). **Read only — Liv never writes to Health, probably
+  ever** (decision 5). Exercise files each workout (`health-workouts.js`): a planned task
+  that day → ticked; the workout taught that activity (`workout.healthActivity`) → a log;
+  else the **"From Apple Watch" inbox**, grouped by activity, where filing one teaches the
+  workout (decision 2). Filled logs carry `healthId`, `startTime`/`endTime`, `hrAvg`,
+  `hrMax`, `kcal`; filed rows get `matched` and aren't read again. **All past workouts
+  come in on first connect** (decision 4). Summaries only — no per-second heart rate or
+  routes. **Luke only for now** (`healthEnabledForUser`, admin; decision 7). The assistant
+  sees Watch-filled logs only with `aiSettings.assistantHealthRead` (off by default,
+  only explicit `true` is on; decision 6). No Watch app.
 
 ## Domain landmines (do NOT change without flagging)
 - **This domain overlaps with Recipes / Meal-Plan.** `daily-dozen.js`,

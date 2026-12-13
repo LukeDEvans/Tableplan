@@ -9,14 +9,19 @@
 // Per-tool metadata (stripped before the specs go to the API):
 //   access: "read"  — looks something up; never mutates state
 //           "write" — mutates state through the client applier (default)
+//           "log"   — adds to Liv's improvement log (a server table); no undo
 //   risk:   "destructive" — removes data; the client asks Luke to confirm first
 //   gate:   "mail" | "finance" — only offered when Luke has opted that domain
 //           in (both are OFF by default; see assistantAccess below)
 
-// The model the chat assistant runs on. One place to change it; the function
-// also honours the ASSISTANT_CHAT_MODEL env var so it can be switched on
-// Netlify without a code change.
-export const ASSISTANT_CHAT_MODEL = "claude-sonnet-4-6";
+// The model the old Netlify chat function (the fallback) runs on; it also honours
+// the ASSISTANT_CHAT_MODEL env var. The model gateway (assistant-gateway.js)
+// picks its own per request.
+import { CHANGE_SETTING_TOOL } from "./assistant-settings-tool.js";
+import { DEVICE_TOOLS } from "./assistant-device-tools.js";
+import { MEMORY_TOOLS } from "./assistant-memory-tools.js";
+
+export const ASSISTANT_CHAT_MODEL = "claude-sonnet-5-5";
 
 const BASE_TOOLS = [
   {
@@ -28,7 +33,7 @@ const BASE_TOOLS = [
         title: { type: "string", description: "Task title" },
         day_id: {
           type: "string",
-          description: "Day ID: friday-start, saturday, sunday, monday, tuesday, wednesday, thursday, or backlog",
+          description: "Day ID: saturday, sunday, monday, tuesday, wednesday, thursday, friday (the week runs Saturday–Friday), or backlog",
           default: "backlog"
         }
       },
@@ -77,7 +82,7 @@ const BASE_TOOLS = [
         recipe_name: { type: "string", description: "Recipe or meal name" },
         day_id: {
           type: "string",
-          description: "Day ID: friday-start, saturday, sunday, monday, tuesday, wednesday, or thursday"
+          description: "Day ID: saturday, sunday, monday, tuesday, wednesday, thursday, or friday (the week runs Saturday–Friday)"
         },
         meal_type: { type: "string", enum: ["breakfast", "lunch", "dinner"] }
       },
@@ -215,7 +220,7 @@ const BASE_TOOLS = [
       properties: {
         title: { type: "string", description: "Current task title to find (partial match)" },
         new_title: { type: "string", description: "New title (omit to keep current)" },
-        day_id: { type: "string", description: "Move to this day: friday-start, saturday, sunday, monday, tuesday, wednesday, thursday, or backlog (omit to keep current day)" },
+        day_id: { type: "string", description: "Move to this day: saturday, sunday, monday, tuesday, wednesday, thursday, friday, or backlog (omit to keep current day)" },
         done: { type: "boolean", description: "Set done status (omit to leave unchanged)" }
       },
       required: ["title"]
@@ -291,7 +296,11 @@ const BASE_TOOLS = [
         },
         limit: {
           type: "number",
-          description: "Maximum results to return (default 10, max 30)."
+          description: "Maximum results to return (default 10, max 30; with names_only, default and max 200)."
+        },
+        names_only: {
+          type: "boolean",
+          description: "Return just names, tags and servings — no ingredients. Use this once to browse the whole collection (e.g. for meal planning) instead of many narrow searches; then get_recipe for the few you pick."
         }
       },
       required: []
@@ -466,6 +475,70 @@ const EXTRA_TOOLS = [
     }
   },
   {
+    name: "ask_household",
+    description: "Ask another member of the household a question — e.g. \"Ask Marijane if Wednesday's dinner swap works\". It appears as a card in their Liv chat with quick answers and a notification; their answer comes back to this chat. Household matters only.",
+    input_schema: {
+      type: "object",
+      properties: {
+        to: { type: "string", description: "Who to ask: their name as the household knows it." },
+        question: { type: "string", description: "The question, written to them." },
+        answers: { type: "array", items: { type: "string" }, description: "2–4 quick answers (default Yes / No)." }
+      },
+      required: ["to", "question"]
+    }
+  },
+  {
+    name: "answer_household_question",
+    description: "Answer a question someone in the household asked through Liv (a card in this chat; its note gives the question_id).",
+    input_schema: {
+      type: "object",
+      properties: {
+        question_id: { type: "string" },
+        answer: { type: "string" }
+      },
+      required: ["question_id", "answer"]
+    }
+  },
+  {
+    name: "create_job",
+    description: "Set up a standing job: something Liv does on a schedule (days + time, e.g. \"Fridays at noon, build the shop list from next week's meal plan\") or when a subscribed calendar changes (calendar, e.g. \"when MJ Work changes, check planned dinners\"). Runs on the server while the person may be away; anything needing their OK waits as an Approve card. The person approves the job first.",
+    input_schema: {
+      type: "object",
+      properties: {
+        calendar: { type: "string", description: "For a job that runs when a calendar changes: its name." },
+        view: { type: "string", enum: ["household", "personal", "business"] },
+        title: { type: "string", description: "A short name." },
+        instruction: { type: "string", description: "What to do each time, in full." },
+        days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } },
+        time: { type: "string", description: "HH:MM, 24-hour, the person's time zone." }
+      },
+      required: ["title", "instruction"]
+    }
+  },
+  {
+    name: "list_jobs",
+    description: "The person's standing jobs with ids, schedules, next runs and how the last run went.",
+    input_schema: { type: "object", properties: {} }
+  },
+  {
+    name: "update_job",
+    description: "Pause, resume, rename, or change the instruction or schedule of a standing job (id from list_jobs).",
+    input_schema: {
+      type: "object",
+      properties: {
+        job_id: { type: "string" }, paused: { type: "boolean" }, title: { type: "string" }, instruction: { type: "string" },
+        days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } },
+        time: { type: "string" }
+      },
+      required: ["job_id"]
+    }
+  },
+  {
+    name: "delete_job",
+    description: "Delete a standing job (id from list_jobs).",
+    input_schema: { type: "object", properties: { job_id: { type: "string" } }, required: ["job_id"] }
+  },
+  {
     name: "search",
     description: "Find anything in Liv by name or words in it, across all of Luke's views: recipes (incl. ingredients), tasks, calendar events, trips and trip ideas, Watch lists, saved articles, podcasts, the shopping list and contacts. Returns ranked results with kind, view, date and id. Use it first when Luke names something without saying where it is.",
     input_schema: {
@@ -512,6 +585,20 @@ const EXTRA_TOOLS = [
     }
   },
   {
+    name: "log_improvement",
+    description: "Add an entry to Liv's improvement log, which coding assistants read to improve the app and Liv herself. Call it on your own when something clearly went wrong — a tool you needed doesn't exist, a lookup failed or returned the wrong thing, you misread the data, or the person corrected you — and whenever the person asks you to note an idea or problem. Describe the problem and the fix in a sentence or two; never paste private details (amounts, messages, addresses) or the conversation. Don't log the same thing twice in a conversation. Tell the person in a few words that you noted it.",
+    input_schema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["bug", "feature", "instructions", "eval"], description: "bug: the app did something wrong · feature: a missing tool or ability · instructions: how Liv should behave (her prompt or tool descriptions) · eval: a test case future models should pass" },
+        summary: { type: "string", description: "One line, under 120 characters: what should change." },
+        detail: { type: "string", description: "A few sentences: what happened, what should have happened, and anything a developer needs to reproduce it. No private details." },
+        source: { type: "string", enum: ["auto", "asked"], description: "auto: you noticed it; asked: the person asked you to note it" }
+      },
+      required: ["kind", "summary", "source"]
+    }
+  },
+  {
     name: "read_mail_thread",
     description: "Read the text of one email conversation found with search_mail. Does not mark it read.",
     input_schema: {
@@ -520,6 +607,34 @@ const EXTRA_TOOLS = [
         thread_id: { type: "string", description: "thread_id from search_mail" }
       },
       required: ["thread_id"]
+    }
+  },
+  // Read-only web (AI_ASSISTANT_DESIGN.md decision 19; assistant-web.js, the
+  // liv-web Edge Function): searches and reads public pages; never signs in,
+  // fills forms or buys.
+  {
+    name: "web_search",
+    description: "Search the public web for things outside Liv: news, current events, schedules (who's hosting SNL tonight, when a game starts), opening hours, prices, facts that change. Returns titles, links, sites, dates and snippets. Put dates and places in the query when they matter (e.g. \"SNL host December 6 2026\", \"Minneapolis farmers market hours\"), and use freshness for recent news. Don't use it for anything already in Liv (use search and the other lookups).",
+    input_schema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "What to search for, as you'd type it into a search engine" },
+        freshness: { type: "string", enum: ["day", "week", "month", "year"], description: "Only results from this recent period (optional)" },
+        count: { type: "number", description: "Number of results (default 6, max 10)" }
+      },
+      required: ["query"]
+    }
+  },
+  {
+    name: "read_web_page",
+    description: "Read the text of one public web page by its address (from web_search, or one the person gives you). Returns the title, site, published date, the page's text in parts, and its links. Use it to confirm a fact before stating it. It can't sign in, so pages behind a login won't work.",
+    input_schema: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "The page's full http(s) address" },
+        page: { type: "number", description: "Which part of a long page to read (default 1)" }
+      },
+      required: ["url"]
     }
   }
 ];
@@ -536,13 +651,40 @@ const TOOL_META = {
   query_transactions: { access: "read", gate: "finance" },
   search_mail: { access: "read", gate: "mail" },
   read_mail_thread: { access: "read", gate: "mail" },
+  web_search: { access: "read" },
+  read_web_page: { access: "read" },
+  // Writes to the improvement log (a server table), never to the person's data —
+  // nothing to undo, so it's neither "read" nor "write" (AI_ASSISTANT_DESIGN.md).
+  log_improvement: { access: "log" },
+  // App control (decision 6) — acts on the device, changes no data.
+  // Memory (step 4): saved in Liv's memory tables, not app state; "Forget that" is undoable only by saying it again.
+  remember: { access: "log" }, forget: { access: "log" },
+  // Household questions (#31): cards in someone's Liv chat, not app data — nothing to undo.
+  ask_household: { access: "log" }, answer_household_question: { access: "log" },
+  // Standing jobs (#28): server rows, not app data; creating and deleting ask first.
+  create_job: { access: "log", risk: "destructive" }, list_jobs: { access: "read" },
+  update_job: { access: "log" }, delete_job: { access: "log", risk: "destructive" },
+  open_page: { access: "control" }, playback: { access: "control" }, set_timer: { access: "control" }, set_alarm: { access: "control" },
+  // Home (HOME_DESIGN.md): reading the house, and changing it (home-ui.js asks first for unlock / garage / disarm).
+  home_status: { access: "read" }, home_control: { access: "control" },
+  // Liv's own browser (step 6): iPhone only, behind Settings › Assistant › "Liv can use the browser".
+  browse_open: { access: "read", gate: "browser" }, browse_read: { access: "read", gate: "browser" },
+  browse_scroll: { access: "read", gate: "browser" }, browse_back: { access: "read", gate: "browser" },
+  browse_done: { access: "read", gate: "browser" },
+  browse_click: { access: "control", gate: "browser" }, browse_type: { access: "control", gate: "browser" },
+  browse_choose: { access: "control", gate: "browser" },
   // Removals — confirmation-first
   delete_task: { risk: "destructive" },
   delete_event: { risk: "destructive" },
   remove_from_list: { risk: "destructive" },
 };
 
-export const ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS].map((t) => Object.freeze({
+// Decision #34: Liv changes the person's own settings (assistant-settings-tool.js).
+const SETTINGS_TOOLS = [CHANGE_SETTING_TOOL];
+// Decision 6: Liv controls the app — pages, playback, timers, alarms (assistant-device-tools.js).
+const APP_CONTROL_TOOLS = DEVICE_TOOLS;
+
+export const ASSISTANT_TOOLS = Object.freeze([...BASE_TOOLS, ...EXTRA_TOOLS, ...SETTINGS_TOOLS, ...APP_CONTROL_TOOLS, ...MEMORY_TOOLS].map((t) => Object.freeze({
   access: "write",
   risk: "normal",
   gate: null,
@@ -557,8 +699,10 @@ export function assistantTool(name) {
 }
 
 // Normalise the opt-in flags. Mail and finance are OFF unless explicitly true.
-export function assistantAccess({ mail = false, finance = false } = {}) {
-  return { mail: mail === true, finance: finance === true };
+// browser = Liv's own browser (step 6): only on an iPhone app that has it and with
+// the person's switch on — the app and the gateway both pass it explicitly.
+export function assistantAccess({ mail = false, finance = false, browser = false } = {}) {
+  return { mail: mail === true, finance: finance === true, browser: browser === true };
 }
 
 // The tool specs to send to the API for this request: gated tools only when the
@@ -568,6 +712,10 @@ export function toolSpecsForRequest(access = {}) {
   return ASSISTANT_TOOLS
     .filter((t) => !t.gate || a[t.gate])
     .map(({ name, description, input_schema }) => ({ name, description, input_schema }));
+}
+
+export function isLogTool(name) {
+  return assistantTool(name)?.access === "log";
 }
 
 export function isReadTool(name) {

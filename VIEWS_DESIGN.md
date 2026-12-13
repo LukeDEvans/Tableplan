@@ -361,3 +361,8 @@ Read from the live database first (read-only): Luke's own Calendar (4 events), L
 - Scores: News → Sports has Scores / Stories tabs again (the #134 change to `news-ui.js` reverted); `showScoresApp` and `#scores` open News → Sports → Scores; the Scores page markup is removed. The ticker opens a game there in Personal (a game card in Household / Business). Settings › Pages: Scores follows News's switch.
 - `.home-links.page-groups` no longer has `min-width: min(240px, 80vw)`.
 - Checks: `qa:page-groups` rewritten for flat menus (39), `qa:views` 110, `qa-ticker`, boot check, unit tests.
+
+
+## Update 2026-12-06: Overview removed
+
+Luke dropped **Overview** from the landing list and the page menu: Liv is becoming a full assistant and handles the day's rundown. The `#homeOverviewBtn` / `#titleOverviewBtn` entries, `#overviewDialog`, `openOverview` / `renderHomeBriefing` / `renderHomeBriefingPanels` / the briefing stream, and their styles are gone. Decision 26 and §15's Overview notes are historical. `qa:views` now checks that no Overview entry or window exists.

@@ -39,14 +39,16 @@ function requireBucket(bucket) {
  * (409 / "already exists") is treated as success, because content addressing
  * guarantees the existing bytes are identical.
  */
-export async function uploadBlob(client, { userId, hash, bytes, mimeType, bucket }) {
+export async function uploadBlob(client, { userId, hash, bytes, mimeType, bucket, overwrite = false }) {
   requireBucket(bucket);
   const path = blobPath(userId, hash);
   const body = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const { error } = await client.storage.from(bucket).upload(path, body, {
     contentType: mimeType || "application/octet-stream",
     cacheControl: "31536000",
-    upsert: false,
+    // overwrite: replace an object stored damaged under this hash (an iPhone upload
+    // before binary-safe-fetch.js could arrive changed but keep the hash's path).
+    upsert: !!overwrite,
   });
   if (error && !isAlreadyExists(error)) throw error;
   return { bucket, path };

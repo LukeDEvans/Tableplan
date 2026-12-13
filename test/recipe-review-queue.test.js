@@ -2,12 +2,12 @@
 // they're reviewed + saved. Pure queue logic + the function handler (network mocked).
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createRequire } from "module";
+import * as R from "../recipe-review-queue.js";
 const require = createRequire(import.meta.url);
-const R = require("../netlify/functions/_recipe-review.js");
 
 const item = (id, recipe, source = "gmail") => R.normalizeQueueItem({ id, source, recipe }, { now: "2026-09-29T00:00:00Z" });
 
-describe("_recipe-review pure logic", () => {
+describe("recipe-review-queue pure logic", () => {
   it("uses a service-only row id (no ':' so client RLS never matches)", () => {
     expect(R.reviewRowId("abc")).toBe("recipereview_abc");
     expect(R.reviewRowId("abc")).not.toContain(":");

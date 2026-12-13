@@ -9,7 +9,7 @@ import { connectEngine } from "../documents/sheet/bridge.js";
 import { createEngine } from "../documents/sheet/engine/engine.js";
 import { functionCatalog } from "../documents/sheet/engine/functions/index.js";
 import { toXlsx, excelFormula } from "../documents/sheet/xlsx-export.js";
-import { readXlsx, xlsxIntoModel, fromExcelFormula } from "../documents/sheet/xlsx-import.js";
+import { readXlsx, xlsxIntoModel, fromExcelFormula, workbookIntoModel, renameSheetRefs } from "../documents/sheet/xlsx-import.js";
 import { rangeFromA1 } from "../documents/sheet/rules.js";
 
 function book() {
@@ -172,5 +172,24 @@ describe("Excel's tab-name rules", () => {
     const [, u2] = back.model.tabIds();
     expect([back.engine.valueAt(u2, 0, 0), back.engine.valueAt(u2, 0, 1)]).toEqual([10, 8]);
     expect(back.model.nameList().map((n) => n.name)).toEqual(["Total"]);
+  });
+});
+
+describe("importing as new tabs when a tab name is taken (ISSUES 2026-11-10)", () => {
+  it("the file's formulas follow its renamed tab, not the spreadsheet's own", () => {
+    const b = book();
+    b.model.init({ tabName: "Sheet1" });
+    const mine = b.model.tabIds()[0];
+    b.model.setInput(mine, 0, 0, "1");
+    const sheet = (name, cells) => ({ name, cells, rows: [], cols: [], merges: [], frozen: {}, gridlines: true, validation: [], formats: [] });
+    const wb = { sheets: [sheet("Sheet1", [{ r: 0, c: 0, value: 500 }]), sheet("Totals", [{ r: 0, c: 0, formula: "=Sheet1!A1*2", value: 1000 }])], names: [], notes: [] };
+    const { tabs } = workbookIntoModel(b.model, wb);
+    b.engine.recalc();
+    expect(b.model.tabInfo(tabs[0]).name).not.toBe("Sheet1");
+    expect(b.engine.valueAt(tabs[1], 0, 0)).toBe(1000);
+  });
+  it("renameSheetRefs leaves text in quotes and longer names alone", () => {
+    const r = new Map([["sheet1", "Sheet1 (2)"]]);
+    expect(renameSheetRefs(`=Sheet1!A1&"Sheet1!x"+XSheet1!A1+'Sheet1'!B2`, r)).toBe(`='Sheet1 (2)'!A1&"Sheet1!x"+XSheet1!A1+'Sheet1 (2)'!B2`);
   });
 });

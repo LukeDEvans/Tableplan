@@ -22,6 +22,10 @@
 
 # ics-proxy imports the shared parser at calendar/ics.mjs — ensure it's bundled
 # with the function regardless of the bundler's import tracing.
+# recipe-review loads the queue's pure logic from the app's ES module (one copy).
+[functions."recipe-review"]
+  included_files = ["recipe-review-queue.js"]
+
 [functions."ics-proxy"]
   included_files = ["calendar/ics.mjs", "calendar/recurrence.js"]
 
@@ -73,8 +77,9 @@
 [functions."scheduled-email"]
   schedule = "*/15 * * * *"
 
-# daily-briefing + simplefin ingest bank pulls into the durable transaction store
-# via _finance-ingest.js, which dynamically imports the shared pure module.
+# daily-briefing is now daily housekeeping only (TTS audio cleanup, secure-message
+# pruning); the briefing itself was stopped 2026-12-02. It still re-exports the
+# finance snapshot for tests, hence finance-transactions.js.
 [functions."daily-briefing"]
   schedule = "0 13 * * *"
   included_files = ["finance-transactions.js"]
@@ -82,6 +87,13 @@
 [functions."simplefin"]
   node_bundler = "esbuild"
   included_files = ["finance-transactions.js"]
+
+# Nightly receipt linking (FINANCE_JOURNEY_AUDIT R1): after finance-nightly saves
+# the day's transactions (11:40 UTC), link receipts that surely fit a charge.
+# esbuild: it imports the ES-module receipt-matcher.js from the repo root.
+[functions."receipt-link-nightly"]
+  schedule = "10 12 * * *"
+  node_bundler = "esbuild"
 
 [functions."gmail-watch-rearm"]
   schedule = "0 11 * * *"

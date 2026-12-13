@@ -28,7 +28,23 @@ const inList = (ids) => `(${ids.map((x) => uuid(x, "id")).join(",")})`;
 const enc = encodeURIComponent;
 
 const GRANT_COLS = "vault_id,key_version,device_id,sealed,granter_user_id,granter_device_id,granter_sig";
+const PQ_GRANT_COLS = "id,vault_id,key_version,device_id,sealed,granter_user_id,granter_device_id,granter_sig";
 const FILE_KEY_COLS = "id,wrapped_key,key_version";
+const LOGIN_COLS = "id,key_version,enc,created_by,updated_at,deleted_at";
+
+const B64_RE = /^[A-Za-z0-9_-]+$/;
+function loginRow(row) {
+  if (typeof row.enc !== "string" || !B64_RE.test(row.enc)) throw new Error("documents server: bad login");
+  return { id: uuid(row.id, "login"), scope: scopeId(row.scope), key_version: version(row.key_version), enc: row.enc };
+}
+// Only these columns can change (the grants say the same).
+function loginPatch(patch) {
+  const out = {};
+  if ("enc" in patch) { if (typeof patch.enc !== "string" || !B64_RE.test(patch.enc)) throw new Error("documents server: bad login"); out.enc = patch.enc; }
+  if ("key_version" in patch) out.key_version = version(patch.key_version);
+  if ("deleted_at" in patch) out.deleted_at = patch.deleted_at;
+  return out;
+}
 
 export function createDocumentsServer(transport) {
   return {
@@ -47,6 +63,25 @@ export function createDocumentsServer(transport) {
     addBox: (row) => transport.insert("doc_device_boxes", [{
       device_id: uuid(row.device_id, "device"), user_id: uuid(row.user_id, "user"), box_pub: row.box_pub, box_sig: row.box_sig,
     }]),
+
+    // ---- device hybrid (post-quantum) keys (PQ_MIGRATION_DESIGN.md) -------------------------------
+    kems: (userIds) => userIds.length
+      ? transport.select("doc_device_kems", `user_id=in.${inList(userIds)}&select=device_id,user_id,kem_pub,kem_sig`)
+      : Promise.resolve([]),
+    removeKem: (deviceId) => transport.remove("doc_device_kems", `device_id=eq.${uuid(deviceId, "device")}`),
+    addKem: (row) => transport.insert("doc_device_kems", [{
+      device_id: uuid(row.device_id, "device"), user_id: uuid(row.user_id, "user"), kem_pub: row.kem_pub, kem_sig: row.kem_sig,
+    }]),
+    myPqGrants: (vaultId, v, deviceId) => transport.select("doc_vault_pq_grants",
+      `vault_id=eq.${uuid(vaultId, "vault")}&key_version=eq.${version(v)}&device_id=eq.${uuid(deviceId, "device")}&select=${PQ_GRANT_COLS}&limit=50`),
+    pqGrantsAt: (vaultId, v) => transport.select("doc_vault_pq_grants", `vault_id=eq.${uuid(vaultId, "vault")}&key_version=eq.${version(v)}&select=${PQ_GRANT_COLS}&limit=500`),
+    addPqGrants: (rows) => rows.length ? transport.insert("doc_vault_pq_grants", rows) : Promise.resolve(null),
+    // This device's classic (X25519-only) grants in a vault, removed once it holds a
+    // hybrid grant at its version, so new copies stop sitting on the server.
+    removeClassicGrants: (vaultId, deviceId, upTo) => transport.remove("doc_vault_grants",
+      `vault_id=eq.${uuid(vaultId, "vault")}&device_id=eq.${uuid(deviceId, "device")}&key_version=lte.${version(upTo)}`),
+    myClassicGrantVersions: async (vaultId, deviceId) => (await transport.select("doc_vault_grants",
+      `vault_id=eq.${uuid(vaultId, "vault")}&device_id=eq.${uuid(deviceId, "device")}&select=key_version&limit=50`)).map((r) => r.key_version),
 
     // ---- grants -------------------------------------------------------------------------------
     // Every row for this device at this version: anyone with write access can add rows,
@@ -78,6 +113,21 @@ export function createDocumentsServer(transport) {
       for (const r of rows) if (!keep.has(Number(r.id))) await transport.remove("doc_recovery_wraps", `id=eq.${Number(r.id)}`);
     },
 
+    // Hybrid recovery key and the vault keys sealed to it (PQ_MIGRATION_DESIGN.md).
+    recoveryKem: async (userId) => (await transport.select("doc_recovery_kems", `user_id=eq.${uuid(userId, "user")}&select=user_id,generation,kem_pub,sig`))[0] || null,
+    addRecoveryKem: (row) => transport.insert("doc_recovery_kems", [{ user_id: uuid(row.user_id, "user"), generation: version(row.generation), kem_pub: row.kem_pub, sig: row.sig }]),
+    replaceRecoveryKem: (userId, patch) => transport.update("doc_recovery_kems", `user_id=eq.${uuid(userId, "user")}`,
+      { generation: version(patch.generation), kem_pub: patch.kem_pub, sig: patch.sig }),
+    recoveryPqWraps: (userId) => transport.select("doc_recovery_pq_wraps", `user_id=eq.${uuid(userId, "user")}&select=id,vault_id,key_version,wrapped&limit=500`),
+    addRecoveryPqWrap: (row) => transport.insert("doc_recovery_pq_wraps", [{
+      user_id: uuid(row.user_id, "user"), vault_id: uuid(row.vault_id, "vault"), key_version: version(row.key_version), wrapped: row.wrapped,
+    }]),
+    // After a new code: the hybrid wraps for this vault were made to the old key.
+    removeRecoveryPqWraps: (userId, vaultId) => transport.remove("doc_recovery_pq_wraps", `user_id=eq.${uuid(userId, "user")}&vault_id=eq.${uuid(vaultId, "vault")}`),
+    // Classic sealed wraps for this vault (after a hybrid one covers the same version).
+    removeClassicSealedWraps: (userId, vaultId, upTo) => transport.remove("doc_recovery_wraps",
+      `user_id=eq.${uuid(userId, "user")}&vault_id=eq.${uuid(vaultId, "vault")}&kind=eq.sealed&key_version=lte.${version(upTo)}`),
+
     // Every device of this person, removed ones included (messaging's table).
     myDeviceIds: async (userId) => (await transport.select("msg_devices", `user_id=eq.${uuid(userId, "user")}&select=device_id`)).map((r) => r.device_id),
 
@@ -96,13 +146,27 @@ export function createDocumentsServer(transport) {
     // Members can't hard-delete; these remove a row only once it's been in Recently
     // deleted for 30 days (checked by the database).
     purgeFile: (id) => transport.rpc("doc_purge_file", { p_id: uuid(id, "file") }),
+    // A Safe document's version slots (doc_sversions), so a purge removes their blobs.
+    versionSlots: async (scope, id) => (await transport.select("doc_sversions",
+      `file_id=eq.${uuid(id, "file")}&scope=eq.${enc(scopeId(scope))}&select=slot`)).map((r) => r.slot),
     purgeFolder: (id) => transport.rpc("doc_purge_folder", { p_id: uuid(id, "folder") }),
     usage: (scope) => transport.rpc("doc_usage", { p_scope: scopeId(scope) }),
+
+    // ---- passwords (PASSWORDS_DESIGN.md §4) -------------------------------------------------------
+    // Changed since `since` (ISO time), or everything. Bounded by the scope.
+    logins: (scope, since = null) => transport.select("safe_logins",
+      `scope=eq.${enc(scopeId(scope))}${since ? `&updated_at=gt.${enc(since)}` : ""}&select=${LOGIN_COLS}&order=updated_at`),
+    addLogin: (row) => transport.insert("safe_logins", [loginRow(row)]),
+    addLogins: (rows) => rows.length ? transport.insert("safe_logins", rows.map(loginRow)) : Promise.resolve(null),
+    updateLogin: (id, patch) => transport.update("safe_logins", `id=eq.${uuid(id, "login")}`, loginPatch(patch)),
+    purgeLogin: (id) => transport.rpc("safe_purge_login", { p_id: uuid(id, "login") }),
 
     // ---- re-wrapping on rotation ---------------------------------------------------------------------
     fileKeys: (scope) => transport.select("doc_files", `scope=eq.${enc(scopeId(scope))}&select=${FILE_KEY_COLS}`),
     rewrapFile: (id, wrapped, v) => transport.update("doc_files", `id=eq.${uuid(id, "file")}`, { wrapped_key: wrapped, key_version: version(v) }),
     folderNames: (scope) => transport.select("doc_folders", `scope=eq.${enc(scopeId(scope))}&select=id,enc_name,key_version`),
     rewrapFolder: (id, encName, v) => transport.update("doc_folders", `id=eq.${uuid(id, "folder")}`, { enc_name: encName, key_version: version(v) }),
+    loginKeys: (scope) => transport.select("safe_logins", `scope=eq.${enc(scopeId(scope))}&select=id,enc,key_version`),
+    rewrapLogin: (id, encLogin, v) => transport.update("safe_logins", `id=eq.${uuid(id, "login")}`, { enc: encLogin, key_version: version(v) }),
   };
 }

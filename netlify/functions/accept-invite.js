@@ -25,7 +25,8 @@ exports.handler = async (event) => {
     ? `id=eq.${encodeURIComponent(token)}`
     : `email=eq.${encodeURIComponent((caller.email || "").toLowerCase())}&accepted_at=is.null&order=created_at.desc&limit=1`;
   const inviteRes = await fetch(
-    `${SUPABASE_URL}/rest/v1/live_group_invites?${query}&select=id,group_id,email,accepted_at,expires_at`,
+    // select=* so this works with or without the `role` column (2026-11-30 migration).
+    `${SUPABASE_URL}/rest/v1/live_group_invites?${query}&select=*`,
     { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
   );
   if (!inviteRes.ok) return jsonResponse(500, { error: "Could not look up invite." });
@@ -41,11 +42,13 @@ exports.handler = async (event) => {
   );
   const existing = await existingRes.json();
 
+  // An invite made by the app owner for a new household makes the person its admin.
+  const role = invite.role === "admin" ? "admin" : "member";
   if (!existing.length) {
     const addRes = await fetch(`${SUPABASE_URL}/rest/v1/live_group_members`, {
       method: "POST",
       headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "content-type": "application/json", Prefer: "return=minimal" },
-      body: JSON.stringify({ group_id: invite.group_id, user_id: caller.id, display_name: displayName || caller.email, role: "member" })
+      body: JSON.stringify({ group_id: invite.group_id, user_id: caller.id, display_name: displayName || caller.email, role })
     });
     if (!addRes.ok) return jsonResponse(500, { error: "Could not add group membership." });
   }
@@ -62,7 +65,7 @@ exports.handler = async (event) => {
     { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } });
   const [group] = await groupRes.json();
 
-  return jsonResponse(200, { ok: true, groupId: invite.group_id, disabledPages: group?.disabled_pages || [] });
+  return jsonResponse(200, { ok: true, groupId: invite.group_id, disabledPages: group?.disabled_pages || [], role: existing.length ? (existing[0].role || "member") : role });
 };
 
 async function getCallerUser(accessToken, serviceKey) {

@@ -15,7 +15,7 @@ const app = readFileSync(`${root}/app.js`, "utf8");
 const PAGE_LABEL = {
   calendar: "Calendar", "meal-plan": "Meal Plan", tasks: "Tasks", news: "News", weather: "Weather",
   finance: "Finance", shop: "Shop", documents: "Document", watch: "Watch", listen: "Listen", photos: "Photos", mail: "Message",
-  explore: "Explore", exercise: "Exercise", leisure: "Leisure", scores: "Scores",
+  explore: "Explore", exercise: "Health", leisure: "Leisure", scores: "Scores",
 };
 
 // The groups inside one menu, as [{ key, head, pages: [{ id, label }] }].
@@ -81,5 +81,32 @@ describe("page groups", () => {
     expect(groupForArea("photos")).toBe("media");
     expect(groupForArea("scores")).toBe("recreate");
     expect(groupForArea("home")).toBeNull();
+  });
+});
+
+// Settings › Pages, Household › Members can access and Admin › Global Pages are
+// all drawn from PAGE_ACCESS_GROUPS. A page added to the menu without a row there
+// can't be turned on or off (Documents was missing until Luke spotted it,
+// 2026-11-29), so every menu page must be covered by some row's keys.
+describe("page access list", () => {
+  const block = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
+  const navPages = [...block("function pageNavButtons()", "\n}\n").matchAll(/page:\s*"([^"]+)"/g)].map((m) => m[1]);
+  const access = block("const PAGE_ACCESS_GROUPS = [", "];");
+  const accessKeys = [...access.matchAll(/keys:\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/"([^"]+)"/g)].map((k) => k[1]));
+
+  it("finds the menu pages and the access rows", () => {
+    expect(navPages.length).toBeGreaterThan(10);
+    expect(accessKeys.length).toBeGreaterThan(10);
+  });
+
+  it("covers every page in the page menu", () => {
+    expect(navPages.filter((p) => !accessKeys.includes(p))).toEqual([]);
+  });
+
+  it("lists the pages in the page menu's order", () => {
+    const firstIndex = (key) => navPages.indexOf(key);
+    const order = [...access.matchAll(/keys:\s*\[([^\]]*)\]/g)]
+      .map((m) => Math.min(...[...m[1].matchAll(/"([^"]+)"/g)].map((k) => firstIndex(k[1])).filter((i) => i >= 0)));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 });

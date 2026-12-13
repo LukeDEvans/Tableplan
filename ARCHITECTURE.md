@@ -236,8 +236,34 @@ per-notification unbounded reads.
   timer; no model call). Accepting one sends a prompt or runs one typed tool.
 - Tool results are applied to `state` on the client and synced through the normal
   path (so RLS, merge, and tombstones all still apply).
-- Keys server-side only (`ANTHROPIC_API_KEY`). Default model Haiku 4.5; escalate
-  per task. Prompt caching on the tools/system block.
+- **Model gateway (2026-12-03, AI_ASSISTANT_DESIGN.md):** chat goes through the
+  Supabase Edge Function `liv-assistant` and the pure `assistant-gateway.js` — one
+  neutral wire format (the existing Anthropic-style messages + SSE events), a Claude
+  adapter and an OpenAI-compatible adapter (home server), automatic routing (Haiku for
+  quick actions, Sonnet for planning/writing/long or multi-round asks; Opus and the
+  local model only on the app owner's override), a per-person tone block placed after
+  the cached prompt, and a monthly budget ($15 cap → Haiku only, $10 warning, $30
+  runaway pause) read from `assistant_usage` (tokens + cost per call, never content).
+  `netlify/functions/chat.js` is the fallback while the gateway beds in. Change the
+  gateway or the tool registry → `npm run build:liv-assistant` (a test checks the bundle).
+- **Read-only web (2026-12-05, decision 19):** `web_search` and `read_web_page` are
+  ordinary read tools (ungated, no confirmation). The client calls the Supabase Edge
+  Function `liv-web`; all logic is the pure `assistant-web.js` (bundled by
+  `npm run build:liv-web`). Liv builds the page reader herself (regex HTML → text with
+  headings/lists/tables, JSON-LD bodies, no parser library), the SSRF guard (URL +
+  DNS on every redirect hop, an ESM twin of `_import-url.js`), size/time caps and the
+  untrusted-content fence (web text is wrapped and its fence markers defused). Only
+  search results are imported, through one adapter seam (`SEARCH_PROVIDERS`): Brave
+  (`BRAVE_SEARCH_API_KEY`) now, a self-hosted SearXNG (`LIV_SEARXNG_URL`, preferred
+  when set) on the home server later. Never a provider's built-in server tool, so any
+  model can use them. Each call logs a content-free `assistant_usage` row (tier `web`;
+  $0.005 per Brave search), so web costs count toward the monthly cap; 60 calls per
+  person per hour; GET only, no cookies, never signs in. Off switch: `LIV_WEB_DISABLED=1`.
+- **Improvement log (2026-12-03):** the `log_improvement` tool (access `"log"`: no undo,
+  no confirmation) adds a row to `assistant_improvements` when something went wrong or
+  the person asks; the owner sees it in Settings › Assistant, and coding sessions read
+  and close entries through liv-mcp (`list_improvements`, `mark_improvement_done`).
+- Keys server-side only (`ANTHROPIC_API_KEY`). Prompt caching on the tools/system block.
 - Confirmation-first for outward or destructive actions; the model suggests, the
   user confirms. Context is passed as a `CURRENT CONTEXT` snapshot, not DB access.
 - Adding a tool = a typed entry in `assistant-tools.js` + a client applier in

@@ -247,6 +247,22 @@ try {
   await clickCell(a, 41, 0);
   await a.keyboard.press("ArrowDown");
   check(await a.$eval("[data-namebox]", (el) => el.value) === "A44", "arrow keys skip filtered-out rows", await a.$eval("[data-namebox]", (el) => el.value));
+  // "Custom formula is" (ISSUES 2026-11-10): rows where the formula is TRUE stay.
+  await a.evaluate(() => { const S = window.__S, t = S.st.tab; S.model.setCriteria(t, "filter", S.model.colIds(t)[1], null); S.select(41, 2); });
+  await wait(80);
+  await a.evaluate(() => window.__S.fx.openPanel(2));
+  await wait(60);
+  await a.click(".sh-filter summary:has-text('Filter by condition')");
+  await a.selectOption(".sh-filter [data-f-op]", "formula");
+  check(await a.$eval(".sh-filter [data-f-a]", (el) => !el.hidden && el.placeholder.includes("C42")), "the formula box asks for the first data row", await a.$eval(".sh-filter [data-f-a]", (el) => el.placeholder));
+  await a.fill(".sh-filter [data-f-a]", "=C42>AVERAGE($C$42:$C$47)");
+  await a.click(".sh-filter [data-f=ok]");
+  await a.waitForFunction(() => !window.__S.rowShown(41), null, { timeout: 4000 }).catch(() => {});
+  await wait(100);
+  check(JSON.stringify(await shownRows()) === "[40,42,44,46]", "a custom formula keeps only the rows where it is TRUE", JSON.stringify(await shownRows()));
+  await a.evaluate(() => { const S = window.__S, t = S.st.tab; S.model.setInput(t, 41, 2, "100"); });
+  await wait(250);
+  check(JSON.stringify(await shownRows()) === "[40,41,44,46]", "the filter follows the values", JSON.stringify(await shownRows()));
   await mj.close();
 
   console.log("Rules on cells");
@@ -288,6 +304,15 @@ try {
   check(await input(a, 50, 2) === "" && (await a.evaluate(() => window.__toasts.at(-1) || "")).startsWith("Not entered"), "a value not on the list is refused", await input(a, 50, 2));
   await typeIn(a, 50, 2, "Yes"); // straight after: the second click on the cell is a double-click, which edits it
   check(await input(a, 50, 2) === "Yes", "a value on the list is taken (and typing after a double-click goes into the cell)", await input(a, 50, 2));
+  // A paste is refused whole, like typing (ISSUES 2026-11-10).
+  await a.evaluate(() => window.__S.select(52, 2));
+  await a.evaluate(() => {
+    const sc = document.querySelector("[data-scroll]"); sc.focus();
+    const dt = new DataTransfer(); dt.setData("text/plain", "Maybe");
+    sc.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await wait(60);
+  check(await input(a, 52, 2) === "" && (await a.evaluate(() => window.__toasts.at(-1) || "")).startsWith("Not pasted"), "a pasted value not on the list is refused", await input(a, 52, 2));
   await a.evaluate(() => window.__S.select(0, 0));
   await a.evaluate(() => window.__S.select(51, 2));
   await wait(60);
@@ -354,7 +379,7 @@ try {
   await a.hover(".sh-chart");
   await a.click(".sh-chart .sh-chart-more");
   await a.click(".sh-menu button:has-text('Download as PNG')");
-  await wait(400);
+  await a.waitForFunction(() => window.__shared.some((x) => x.mime === "image/png"), null, { timeout: 4000 }).catch(() => {}); // the PNG is drawn from the SVG first
   check(await a.evaluate(() => window.__shared.some((x) => x.mime === "image/png" && x.name.endsWith(".png"))), "the chart downloads as a PNG");
   const tipText = await a.evaluate(() => { const r = document.querySelector(".sh-chart [data-tip]"); if (!r) return ""; const b = r.getBoundingClientRect(); r.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 })); return document.querySelector(".sh-chart-tip").hidden ? "" : document.querySelector(".sh-chart-tip").textContent; });
   check(/Food: /.test(tipText), "hovering shows the values", tipText);
@@ -362,10 +387,34 @@ try {
   await wait(150);
   cs = await chartSpec();
   check(await a.evaluate((c) => { const S = window.__S; const rows = S.model.rowIds(S.st.tab); return rows.indexOf(c.range.top) === 60 && rows.indexOf(c.range.bottom) === 64; }, cs), "sorting the table keeps the chart's range");
+  // the numbers as a table, then the chart on a tab of its own (ISSUES 2026-11-10)
+  await a.hover(".sh-chart");
+  await a.click(".sh-chart .sh-chart-more");
+  await a.click(".sh-menu button:has-text('Show the numbers as a table')");
+  await wait(80);
+  check(await a.$eval(".sh-chart-table table", (el) => el.textContent.includes("Food") && el.textContent.includes("999")).catch(() => false), "the chart's numbers show as a table");
+  await a.click(".sh-chart-table [data-ct-close]");
+  const chartHome = await a.evaluate(() => window.__S.st.tab);
+  await a.hover(".sh-chart");
+  await a.click(".sh-chart .sh-chart-more");
+  await a.click(".sh-menu button:has-text('Move to own tab')");
+  await wait(200);
+  check(await a.evaluate(() => { const S = window.__S; return S.model.tabInfo(S.st.tab).name; }) === "Chart 1" && await a.$eval(".sh-chart svg", (el) => el.innerHTML.includes("Food: 999")).catch(() => false), "Move to own tab: a tab of its own, still reading the data");
+  check(await a.evaluate((h) => window.__S.model.chartsOf(h).length === 0, chartHome), "the chart left the data's tab");
   await a.click(".sh-chart");
   await a.keyboard.press("Delete");
   await wait(120);
   check(await chartSpec() === null && await a.$(".sh-chart") === null, "Delete removes the selected chart");
+  await a.evaluate((h) => window.__S.switchTab(h), chartHome);
+  await wait(80);
+  // SPARKLINE draws (its value stays empty; no page error)
+  await a.evaluate(() => { const S = window.__S; S.model.setInput(S.st.tab, 66, 1, "=SPARKLINE(B62:B65)"); S.model.setInput(S.st.tab, 67, 1, '=SPARKLINE(B62:B65,{"charttype","column"})'); });
+  await a.evaluate(() => window.__S.idle());
+  await wait(120);
+  check(await a.evaluate(() => window.__S.shown(66, 1) === "" && window.__S.shown(67, 1) === ""), "SPARKLINE cells keep an empty value (the grid draws the chart)");
+  await a.evaluate(() => window.__S.select(66, 1));
+  await wait(100);
+  await shot(a, "09-sparkline");
   await a.evaluate(() => { const S = window.__S; S.select(61, 1); });
 
   console.log("Pivot tables");

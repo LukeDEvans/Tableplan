@@ -1,10 +1,10 @@
 ---
 name: messaging
-description: Use for changes to end-to-end encrypted messaging between app users — the crypto core in messaging/crypto/ (keys, device certificates, X3DH, Double Ratchet, sessions), the message envelope, and (as they're built) the msg_ tables, device linking, verification, groups, cards and message delivery. Messaging will live in the Messages tab of the Message page (renamed from Mail).
+description: Use for changes to end-to-end encrypted messaging between app users — the crypto core in messaging/crypto/ (keys, device certificates, X3DH/PQXDH, Double Ratchet, sessions), the message envelope, and (as they're built) the msg_ tables, device linking, verification, groups, cards and message delivery. Messaging will live in the Messages tab of the Message page (renamed from Mail).
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Messaging** domain agent for **Live / Tableplan**. Messaging is
+You are the **Messaging** domain agent for **Liv**. Messaging is
 end-to-end encrypted: the server only ever stores public keys and ciphertext.
 Make focused changes to messaging only, and treat anything in `messaging/crypto/`
 as security-critical.
@@ -15,6 +15,16 @@ as security-critical.
   decision there; ask Luke.
 - Root **CLAUDE.md** (Supabase cautions — no polling loops on tables; migrations are
   gated) and **ARCHITECTURE.md** (§8 background jobs, §19 shared infra).
+
+## Post-quantum (PQXDH, 2026-12-12 — PQ_MIGRATION_DESIGN.md step 2)
+- New sessions use PQXDH when the other device has signed ML-KEM-1024 prekeys
+  (`messaging/crypto/pq.js`, table `msg_pq_prekeys`, RPC `msg_claim_pq_prekey`);
+  classic X3DH only for a device with none (an older build). Type-3 first messages
+  go only to devices that published PQ prekeys.
+- Never fall back to classic for a device remembered in `pqPeers` (downgrade guard).
+  A classic session is replaced by a PQXDH one on the next send once the peer has
+  PQ prekeys.
+- `msg_claim_prekey` and `msg_claim_pq_prekey` reach anyone `msg_can_see` allows.
 
 ## Decisions (Luke, 2026-10-29/30 — see MESSAGING_DESIGN.md §0)
 - Web and iPhone. **Phones are the trusted devices**; browsers and the laptop app are
@@ -99,11 +109,35 @@ as security-critical.
 - Leaving / removal / a leave from my other device **erases** the conversation's
   messages here. Held messages: 7 days, 1000 total.
 - Only the phone removes devices; a removed phone re-registers under the same identity.
+- **Removals are identity-signed** (Luke's go-ahead 2026-11-24; migration
+  2026-11-24-msg-device-removals.sql, `messaging/crypto/removals.js`): the phone signs
+  the full list of its owner's removed devices (`msg_device_removals`, one row per
+  person, generation number). `resolveDevices` skips every device on a list that
+  verifies against the **pinned** identity, whatever `revoked_at` says, and keeps the
+  union of every list it has seen (`removedSeen`), so an older list can't bring a
+  device back. A removal made on a linked device is server-only until the phone's next
+  `maintain` signs it in.
 - Read receipts off hides others' receipts too.
 - Server limits (migration 2026-10-31): ciphertext ≤ 32768 chars, 3000 queued rows/hour
   per person, 2000 waiting rows per device, 200 prekey claims/hour; `last_seen_at`
   isn't readable. Envelope limits (`LIMITS`) must keep the largest envelope under the
   ciphertext cap.
+
+## Calls (CALLS_DESIGN.md — agreed 2026-11-29, not built)
+- Calls ride on messaging: offers/answers are a sealed `call` envelope type; a per-call
+  key encrypts the fast signals on a private Realtime channel. 1:1 and groups up to 4
+  (mesh), same contacts as Messages, CallKit + VoIP push on the iPhone, Cloudflare TURN.
+- **Step 0 test only so far:** `messaging/call-test.js` (Settings › Beta › Call Test,
+  admin) with the `CallTest` plugin in `MainViewController.swift` and
+  `migrations/2026-11-29-call-test.sql`. Throwaway — plain JSON signaling, STUN only.
+  QA: `npm run qa:call-test`. Delete it (and the two `calltest:` realtime policies) when
+  the real calls build replaces it.
+- **Push for calls (2026-11-30):** `ios/App/App/CallCenter.swift` — the one CallKit provider +
+  PushKit registry, started in AppDelegate (a VoIP push must be reported to CallKit at once or
+  iOS stops delivering them), plus the `LivePush` (tokens) and `CallTest` plugins.
+  `push-device.js` uploads tokens; `supabase/functions/push` sends (test alerts, VoIP rings).
+  Step 0 found: the `voip` background mode is required for the call screen at all, and a
+  locked phone can only be rung by a VoIP push.
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are

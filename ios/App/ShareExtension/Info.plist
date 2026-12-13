@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Live</string>
+	<string>Liv</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -24,6 +24,8 @@
 	<dict>
 		<key>NSExtensionAttributes</key>
 		<dict>
+			<key>NSExtensionJavaScriptPreprocessingFile</key>
+			<string>SharePage</string>
 			<key>NSExtensionActivationRule</key>
 			<string>SUBQUERY (
     extensionItems, $extensionItem,
@@ -31,6 +33,9 @@
         $extensionItem.attachments, $attachment,
         ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image"
         || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text"
+        || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.apple.property-list"
     ).@count &gt;= 1
 ).@count &gt;= 1</string>
 		</dict>

@@ -43,16 +43,6 @@ export function minutesSinceMidnight(date = new Date()) {
   return date.getHours() * 60 + date.getMinutes();
 }
 
-// The prep window runs Friday → Friday: the opening Friday holds only the last
-// meal (dinner), while that Friday's earlier meals live on the PREVIOUS window's
-// closing Friday. True when `date` is a Friday and the time-of-day meal is one
-// of those earlier meals, i.e. "today" should open on the previous window.
-export function isFridayBeforeLastMeal(labels, date = new Date()) {
-  const list = Array.isArray(labels) ? labels : [];
-  if (date.getDay() !== 5 || list.length < 2) return false;
-  return mealColumnIndexForTime(list, minutesSinceMidnight(date)) < list.length - 1;
-}
-
 // Time-of-day window [start, end) in minutes for the meal column `label`, derived
 // from the same start table as mealColumnIndexForTime: a column runs from its
 // start until the next later-starting column (or midnight), and the
@@ -157,4 +147,30 @@ export function spanCoversMealtime(span, mealtime) {
   const [from, to] = mealtime;
   if (span.startsHere && span.duration < SHORT_EVENT_MINUTES && span.start >= from && span.start < to) return true;
   return Math.min(span.end, to) - Math.max(span.start, from) >= MEAL_OVERLAP_MINUTES;
+}
+
+// Which meal columns an event lands on for one day, given that day's spans
+// (eventDaySpan results). The mealtime rule above decides first. A shared event
+// that takes up no mealtime (a 2–4pm appointment, a 9:30 meeting) still belongs
+// on the meal plan (Luke, 2026-12-08: events shared to the meal plan go into the
+// Events & Notes card), so it falls back to the ONE column whose window
+// (mealTimeWindowForLabel) holds the time it starts — or, for a remainder from
+// last night, the time it ends. Returns the labels in column order.
+export function mealsForEventSpans(labels, spans) {
+  const list = Array.isArray(labels) ? labels : [];
+  const usable = (Array.isArray(spans) ? spans : []).filter(Boolean);
+  if (!list.length || !usable.length) return [];
+  const covered = list.filter((label) => {
+    const mealtime = mealtimeForLabel(list, label);
+    return usable.some((span) => spanCoversMealtime(span, mealtime));
+  });
+  if (covered.length) return covered;
+  const timed = usable.find((span) => !span.allDay);
+  if (!timed) return [];
+  const at = timed.startsHere ? timed.start : Math.max(0, timed.end - 1);
+  const home = list.find((label) => {
+    const window = mealTimeWindowForLabel(list, label);
+    return window && at >= window[0] && at < window[1];
+  });
+  return home ? [home] : [];
 }

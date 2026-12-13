@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  CONDITIONS, parseNwsIcon, conditionFor, conditionLabel, conditionAttention, weatherEmphasis,
+  CONDITIONS, parseNwsIcon, conditionFor, conditionLabel, conditionAttention, weatherEmphasis, widgetWeatherPayload,
 } from "../weather-condition.js";
 
 const icon = (path) => `https://api.weather.gov/icons/land/${path}?size=medium`;
@@ -88,5 +88,19 @@ describe("conditionAttention + weatherEmphasis", () => {
   it("labels are human", () => {
     expect(conditionLabel("partly-cloudy")).toBe("Partly Cloudy");
     expect(conditionLabel("heavy-snow")).toBe("Heavy Snow");
+  });
+});
+
+describe("widgetWeatherPayload (Lock Screen weather widget)", () => {
+  it("carries the place and the reading, rounded", () => {
+    const p = widgetWeatherPayload({ location: { latitude: 44.97781, longitude: -93.26501, label: "Minneapolis, MN" }, temperatureF: 33.6, key: "partly-cloudy", isDay: true, label: "Partly Cloudy", at: "2026-12-05T18:00:00Z" });
+    expect(p).toEqual({ v: 1, lat: 44.9778, lon: -93.265, place: "Minneapolis, MN", tempF: 34, cond: "partly-cloudy", day: true, text: "Partly Cloudy", at: "2026-12-05T18:00:00.000Z" });
+  });
+  it("needs a place; keeps a missing reading missing", () => {
+    expect(widgetWeatherPayload({ location: {} })).toBeNull();
+    const p = widgetWeatherPayload({ location: { latitude: 1, longitude: 2 }, temperatureF: null, key: "nonsense", isDay: false });
+    expect(p.tempF).toBeNull();
+    expect(p.cond).toBeNull();
+    expect(p.day).toBe(false);
   });
 });

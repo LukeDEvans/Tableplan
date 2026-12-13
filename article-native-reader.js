@@ -99,8 +99,61 @@ export function parseNativeExtractResult(res) {
     author: typeof data.author === "string" ? data.author : "",
     date: typeof data.date === "string" ? data.date : "",
     text: data.text,
-    finalUrl: typeof res.finalUrl === "string" ? res.finalUrl : ""
+    finalUrl: typeof res.finalUrl === "string" ? res.finalUrl : "",
+    audioUrl: pickNarrationUrl(data.audioCandidates)
   };
+}
+
+// The paper's own narration of the article (The Economist reads every article in
+// the weekly edition aloud; ECONOMIST_AUDIO_DESIGN.md). The extractor hands back
+// every audio-file URL it saw on the page — <audio>/<source> elements first, then
+// any in the page's embedded JSON — and this picks the narration: https only, an
+// audio file, not a podcast host (a related-podcast embed is not the article),
+// the paper's own host first. "" when there's none; Listen then uses Liv's voice.
+const PODCAST_HOST_RE = /(^|\.)(acast\.com|megaphone\.fm|omny\.fm|omnycontent\.com|simplecast\.com|podtrac\.com|art19\.com|libsyn\.com|buzzsprout\.com|spotify\.com|anchor\.fm|podbean\.com|captivate\.fm|transistor\.fm|pinecast\.com|soundcloud\.com|chrt\.fm|pdst\.fm|adswizz\.com|tritondigital\.com|spreaker\.com|iheart\.com|doubleclick\.net|googlesyndication\.com|googlevideo\.com)$/i;
+// Services that narrate articles for publishers (human or AI voices). A file on one
+// of these is the article's narration, not a podcast.
+const NARRATION_VENDOR_RE = /(^|\.)(beyondwords\.io|trinitymedia\.ai|instaread\.co|elevenlabs\.io|adauris\.ai|speechkit\.io|curio\.io|noa\.fm|audm\.com|readwise\.io|wondercraft\.ai)$/i;
+const AUDIO_PATH_RE = /\.(mp3|m4a|aac)$/i;
+export function pickNarrationUrl(candidates) {
+  if (!Array.isArray(candidates)) return "";
+  const ok = [];
+  for (const raw of candidates.slice(0, 30)) {
+    let u;
+    try { u = new URL(String(raw || "")); } catch { continue; }
+    if (u.protocol !== "https:" || !AUDIO_PATH_RE.test(u.pathname) || PODCAST_HOST_RE.test(u.hostname)) continue;
+    if (!ok.some((x) => x.href === u.href)) ok.push(u);
+  }
+  // The papers' own narration first: a person reading (NYT's non-synthetic
+  // narrated-articles), then NYT's automated voice (…/narrated-articles/synthetic/…,
+  // Luke 2026-12-08: either kind beats Liv's voice), then The Economist's, then anything else.
+  const nyt = ok.filter((u) => /(^|\.)nytimes\.com$/i.test(u.hostname) && /\/narrated-articles\//i.test(u.pathname));
+  const own = nyt.find((u) => !/\/synthetic\//i.test(u.pathname)) || nyt[0]
+    || ok.find((u) => /(^|\.)economist\.com$/i.test(u.hostname))
+    // Any other site (§7): a narration service's file, or one the address calls narration, before the rest.
+    || ok.find((u) => NARRATION_VENDOR_RE.test(u.hostname))
+    || ok.find((u) => /narrat|read-?aloud|tts|listen/i.test(u.pathname));
+  return (own || ok[0])?.href || "";
+}
+
+// Audio only, from whatever the page returned — for a site whose text Liv takes
+// from elsewhere (the server's fetch), where the phone loads the page just to find
+// its narration (§7). "" when there's none.
+export function parseNativeAudio(res) {
+  if (!res || typeof res.json !== "string") return "";
+  try { return pickNarrationUrl(JSON.parse(res.json)?.audioCandidates); } catch { return ""; }
+}
+
+// Does a narration file's length fit the article? Narrators read ~130–190 words a
+// minute; a file far shorter (an ad, a teaser clip, a 30-second promo) or far longer
+// (a whole podcast episode) isn't this article's reading, and Liv's voice takes over.
+// Unknown length or no text → trust it.
+export function narrationLengthFits(durationSec, html) {
+  const chars = bodyTextLength(html);
+  if (!(durationSec > 0) || !Number.isFinite(durationSec) || chars < 600) return true;
+  const words = chars / 6; // ~6 characters a word, spaces included
+  const expected = (words / 160) * 60;
+  return durationSec >= expected * 0.35 && durationSec <= expected * 3 && durationSec >= 20;
 }
 
 // Runs INSIDE the publisher's page (evaluated by the native web view), so it must
@@ -186,15 +239,57 @@ export function articleDomExtractor() {
     const broad = collectBlocks([broadRoot]);
     if (broad.blocks.length >= 3 && (!best || broad.totalLen > best.totalLen * 1.6)) best = broad;
   }
+  // Audio files on the page: the publisher's narration of the article, when it
+  // has one (ECONOMIST_AUDIO_DESIGN.md §3, §6, §7). In rough order of trust:
+  // <audio>/<source>, the page's declared audio (og:audio, enclosure links), JSON
+  // data blocks (JSON-LD AudioObject, __NEXT_DATA__…), inline scripts whose text
+  // calls the file narration / listen / audio (NYT's __preloadedData and many
+  // narration players' settings), then audio files the page's own player already
+  // started loading. pickNarrationUrl (outside this function) chooses; the length
+  // check at playback (narrationLengthFits) catches the wrong file.
+  const audioCandidates = [];
+  function addAudio(u) { if (u && audioCandidates.length < 30 && audioCandidates.indexOf(u) < 0) audioCandidates.push(String(u)); }
+  try {
+    document.querySelectorAll("audio[src], audio source[src], source[type^='audio'][src]").forEach(function (el) {
+      addAudio(el.src || el.getAttribute("src"));
+    });
+    ["og:audio", "og:audio:secure_url", "og:audio:url", "twitter:player:stream"].forEach(function (n) { addAudio(getMeta(n)); });
+    document.querySelectorAll('link[rel="enclosure"][href], link[type^="audio"][href]').forEach(function (el) { addAudio(el.href); });
+    const AUDIO_URL_RE = /https?:\/\/[^"'\s<>\\]+?\.(?:mp3|m4a|aac)(?:\?[^"'\s<>\\]*)?/gi;
+    function unescapeJs(t) { return String(t || "").slice(0, 2000000).replace(/\\u002F/gi, "/").replace(/\\\//g, "/"); }
+    document.querySelectorAll('script#__NEXT_DATA__, script[type="application/json"], script[type="application/ld+json"]').forEach(function (sc) {
+      (unescapeJs(sc.textContent).match(AUDIO_URL_RE) || []).forEach(addAudio);
+    });
+    // Other inline scripts: only a file whose surroundings name it as the article's audio.
+    const NARRATION_KEY_RE = /narrat|read[-_ ]?aloud|listen|audio|speech|tts|voice/i;
+    Array.prototype.forEach.call(document.querySelectorAll("script:not([src])"), function (sc) {
+      if (sc.type && !/javascript|module/i.test(sc.type)) return;
+      const text = unescapeJs(sc.textContent);
+      let m;
+      AUDIO_URL_RE.lastIndex = 0;
+      while ((m = AUDIO_URL_RE.exec(text)) && audioCandidates.length < 30) {
+        if (NARRATION_KEY_RE.test(text.slice(Math.max(0, m.index - 160), m.index)) || /narrat/i.test(m[0])) addAudio(m[0]);
+      }
+    });
+    // A narration player that already fetched its file (preload) shows in the page's resource list.
+    try {
+      if (typeof performance !== "undefined" && performance.getEntriesByType) {
+        performance.getEntriesByType("resource").forEach(function (r) {
+          if (/\.(?:mp3|m4a|aac)(?:[?#]|$)/i.test(r.name) || r.initiatorType === "audio") addAudio(r.name);
+        });
+      }
+    } catch (e) { /* no resource list */ }
+  } catch (e) { /* no audio is fine */ }
   if (!best || best.blocks.length < 3) {
     // No article: say why when the page shows it. A bot check (NYT uses
     // DataDome; others Cloudflare) or the paper's sign-in wall.
     const html = String((document.documentElement && document.documentElement.outerHTML) || "").slice(0, 300000);
     if (/captcha-delivery\.com|geo\.captcha|\/cdn-cgi\/challenge-platform|cf-chl-|id="challenge-/i.test(html)) return JSON.stringify({ blocked: "challenge" });
     if (document.querySelector('#gateway-content, [data-testid="gateway-content"], [data-testid="paywall"]')) return JSON.stringify({ blocked: "paywall" });
-    return "null";
+    // No article text here, but the page may still have its audio (the text then comes from elsewhere).
+    return audioCandidates.length ? JSON.stringify({ text: "", audioCandidates: audioCandidates.slice(0, 30) }) : "null";
   }
-  return JSON.stringify({ title: title.trim(), author: author.trim(), date: date.trim(), text: best.blocks.join("\n") });
+  return JSON.stringify({ title: title.trim(), author: author.trim(), date: date.trim(), text: best.blocks.join("\n"), audioCandidates: audioCandidates.slice(0, 30) });
 }
 
 // The script string handed to the native side.

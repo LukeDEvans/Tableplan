@@ -1,6 +1,6 @@
 {
-  "name": "Live (dev)",
-  "short_name": "Live dev",
+  "name": "Liv (dev)",
+  "short_name": "Liv dev",
   "description": "Personal life management — dev build",
   "start_url": "/",
   "display": "standalone",

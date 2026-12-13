@@ -95,6 +95,17 @@ async function saveAccount(userId, fields) {
   });
 }
 
+// A refresh changes only the access token. An upsert can't do that: Postgres
+// checks NOT NULL (refresh_token) on the insert half before ON CONFLICT, so the
+// row never changed and every call re-asked Google for a token (audit 2026-12-02).
+async function updateAccessToken(userId, fields) {
+  await sb(`gcal_accounts?user_id=eq.${encodeURIComponent(userId)}`, {
+    method: "PATCH",
+    prefer: "return=minimal",
+    body: { ...fields, updated_at: new Date().toISOString() }
+  });
+}
+
 async function deleteAccount(userId) {
   await sb(`gcal_links?user_id=eq.${encodeURIComponent(userId)}`, { method: "DELETE", prefer: "return=minimal" });
   await sb(`gcal_accounts?user_id=eq.${encodeURIComponent(userId)}`, { method: "DELETE", prefer: "return=minimal" });
@@ -124,10 +135,13 @@ async function getAccessToken(account) {
     }
     return { error: `token refresh failed (${res.status})` };
   }
-  await saveAccount(account.user_id, {
+  const fields = {
     access_token: data.access_token,
     expires_at: new Date(Date.now() + (data.expires_in || 3600) * 1000).toISOString()
-  }).catch(() => {});
+  };
+  // Google sometimes rotates the refresh token; keep the new one.
+  if (data.refresh_token) fields.refresh_token = data.refresh_token;
+  await updateAccessToken(account.user_id, fields).catch((e) => console.warn("[gcal] token save failed:", e?.message || e));
   return { token: data.access_token };
 }
 
@@ -188,21 +202,35 @@ async function linksForAppIds(appIds) {
   return (rows || []).map(toLink);
 }
 
+// The app calendar ids a household's plan row lists (`calendars` + `planCalendars`).
+async function householdCalendarIds(groupId) {
+  if (!groupId) return new Set();
+  const rows = await sb(`tableplan_states?id=eq.${encodeURIComponent(`${groupId}:plan`)}&select=calendars:state->calendars,planCalendars:state->planCalendars`);
+  const r = rows?.[0] || {};
+  const ids = [...(Array.isArray(r.calendars) ? r.calendars : []), ...(Array.isArray(r.planCalendars) ? r.planCalendars : [])]
+    .map((c) => String(c?.id || "")).filter(Boolean);
+  return new Set(ids);
+}
+
 async function groupIdFor(userId) {
   const rows = await sb(userGroupQuery(userId));
   return rows?.[0]?.group_id || null;
 }
 
 // For each requested app calendar, pick the link to read through: the caller's
-// own link first; otherwise a household member's (same live group) link.
-// Pure; `groupOf` maps userId → group id (or null).
-function chooseLinks(appIds, links, callerId, groupOf) {
+// own link first; otherwise a household member's (same live group) link — but only
+// for a calendar the household's own plan row lists (`householdIds`), so a member
+// can't read a calendar that sits only in another member's Personal plan by
+// asking for its app id (ISSUES, 2026-12-12). Without `householdIds` nothing is
+// shared. Pure; `groupOf` maps userId → group id (or null).
+function chooseLinks(appIds, links, callerId, groupOf, householdIds = null) {
   const callerGroup = groupOf(callerId);
   const out = {};
   for (const id of appIds) {
     const candidates = links.filter((l) => l.appCalendarId === id && l.enabled);
     const own = candidates.find((l) => l.userId === callerId);
     if (own) { out[id] = own; continue; }
+    if (!householdIds || !householdIds.has(id)) continue;
     const shared = callerGroup ? candidates.find((l) => groupOf(l.userId) === callerGroup) : null;
     if (shared) out[id] = shared;
   }
@@ -273,7 +301,7 @@ async function listGoogleEvents(token, googleCalendarId, { mode = "live", timeMi
 
 module.exports = {
   SUPABASE_URL, GCAL_SCOPE, DOCS_SCOPES, json, sb, userIdFromRequest, signState, verifyState, redirectUri, appBase,
-  loadAccount, saveAccount, deleteAccount, getAccessToken,
-  listLinks, insertLinks, relink, disableLink, linksForAppIds, groupIdFor, chooseLinks, validLinkInput,
+  loadAccount, saveAccount, updateAccessToken, deleteAccount, getAccessToken,
+  listLinks, insertLinks, relink, disableLink, linksForAppIds, groupIdFor, householdCalendarIds, chooseLinks, validLinkInput,
   gApi, listGoogleCalendars, listGoogleEvents
 };

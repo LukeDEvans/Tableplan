@@ -9,6 +9,17 @@ vanilla-ESM web app whose UI mostly lives in one large `app.js`. Make focused
 changes to the Calendar (and its sibling Tasks) domain only.
 
 ## Read first
+- **The week runs Saturday–Friday (Luke, 2026-12-11)** — Meal Plan, Tasks and Exercise alike:
+  seven days, every one with breakfast, lunch and dinner, keyed by the Saturday; day ids are
+  weekday names (`saturday` … `friday`). `week-shape.js` (pure, tested) holds the days, the
+  week start (`weekStartFor` behind app.js `startOfPrepWindow`) and the **move from the old
+  week** (Friday dinner → next Friday lunch, keyed by the first Friday, days `friday-start` …
+  `friday-finish`): app.js `migrateLegacyWeeks` runs it in `normalizeState` and at the end of
+  `mergeStates`, so a stale copy from a device that hasn't caught up only fills gaps; it
+  never overwrites, and old Friday-keyed weeks are dropped. liv-mcp reads old weeks too and
+  moves a row's old weeks before any write. Recurring tasks' and auto-fill rules' day lists
+  map `friday-start`/`friday-finish` → `friday`. QA: `node scripts/qa-week-saturday.mjs`.
+
 - Root **CLAUDE.md** and **ARCHITECTURE.md** (§4 boundaries, §5 data, §19 shared
   infra). Use existing conventions; don't invent new patterns.
 - **CALENDAR_AUTHORITY_FLIP.md** — what is authoritative today and why the flip is held.
@@ -66,6 +77,7 @@ changes to the Calendar (and its sibling Tasks) domain only.
 
 ## Luke's decisions (keep them)
 - **Views (VIEWS_DESIGN.md, 2026-10-20):** the Calendar reads the row of the view on screen — Personal: the person's own (`u-<uid>:plan`), Household: the household's, Business: the business space's (`<spaceId>:plan`, live_spaces). Shadows are keyed by scope (`shadowData(section, scope)`); the old two-scope `shadowSections.plan` shape is gone. The Personal calendar shows Household / Business events and Household tasks as **layers** (`source: "layer"` / `"layer-task"`, opt-in per person in `state.viewLayers`), read-only; opening one switches to its view. **Personal's Tasks list** (Luke, 2026-10-26) shows a "Household" group (that day's household tasks + its chores) while the Household layer is on; ticking one is the one write Personal makes to a household row — `setHouseholdTaskDone`: fresh read, `setTaskDoneInDoData` (only that task's `done`), conditional PATCH on `updated_at`, retried twice. Never write the household `do` shadow wholesale from Personal (a stale copy would revert others' edits). Household and Business never show Personal events (the old "personal-overlay" is removed). Business events never feed the meal plan. **Tasks has no menu entry** (Luke, 2026-10-20): it's reached from inside the Calendar only. **The Business calendar shows only its own events** (Luke, 2026-10-20): none of the entries other pages add (Bills, Meal Plan, Exercise, Tasks, Birthdays — `getAppDataEvents`), and no sidebar switches for them (`planShowsAppData()`).
+- **Sidebar rows (Luke, 2026-12-08; `calendar/sidebar.js`):** tap a calendar's **name** → its Edit Calendar window (name, colour, **Outside calendars** — any non-Google calendar can pull in .ics/AMiON links; your own calendar that gains links keeps `ownEvents: true` so it stays in the new-event list — Show on Meal Plan, Delete). **Long-press** a row (phone) or **right-click** (laptop) → menu: **Show only this calendar** (that row on, every other calendar, app row, "No calendar" and layer off), **Show all calendars**, and for calendars Edit / Delete. **An event's colour follows its calendar**; the colour saved on the event is only a fallback (old events used to keep the colour they were saved with). Events with no calendar, or whose calendar was deleted, get a **"No calendar"** row (count, the colour most carry, switch `planHiddenSources.nocal`; tap its name to move them into a calendar). QA: `npm run qa:calendar-sidebar`.
 - **Month view title spells the month out** (2026-10-15): "October 2026", at every
   width (`planViewLabel`), never "Oct, 2026".
 - **Phone month view: dots in the grid, the tapped day listed below** (2026-10-26,
@@ -76,6 +88,9 @@ changes to the Calendar (and its sibling Tasks) domain only.
   `planAgendaRowTemplate`); it no longer opens the new-event dialog — the list's **+**
   does, and its date opens the day view. Opens on today (or the 1st). Wider screens
   keep titled chips and no list. QA: `npm run qa:calendar-month`.
+- **(2026-11-30) Bottom-up layout only:** the bar is ☰ 🔍 · view ▾ Today · + 🔔 (`#planBarAddBtn`, hidden in Top-down); month view's day list has no date line or + — one line per event (`.plan-agenda-start` time range, then the title with "…"; no calendar names or ↻). The header over the window shows the month's name (Luke, 2026-12-02: the selected day's full date there was confusing; it named the day from 11-30 to 12-02).
+
+- **iPhone calendar widget (Luke, 2026-12-03):** `calendar/widget-snapshot.js` turns `getPlanEventsForRange` (today + 13 days) into one snapshot per view, written through the `LivWidget` plugin into the shared keychain group; the widget (`ios/App/LivWidget/`) reads nothing else and never the network. Events and open tasks only — meals, workouts, bills stay off. `planRangeCache.clear()` schedules the write, so any new calendar data path that clears the cache reaches the widget for free. CAPACITOR.md → Calendar widget.
 
 ## Domain landmines (do NOT change without flagging)
 - **The authority flip is HELD.** Never make `calendarSources` authoritative or
@@ -181,3 +196,8 @@ you notice but don't fix to `ISSUES.md`.
 this domain's data shape, slot ids, tombstone keys or view rules, update write-tools.js and
 its tests (test/assistant-liv-mcp.test.js) in the same PR; then `npm run build:liv-mcp`
 and redeploy the liv-mcp Edge Function. DUET_CONNECTOR_DESIGN.md §5.
+
+**Month view day list shows the whole time range (Luke, 2026-12-02):** each row reads "1–5p", "11a–1:30p", "9:30–10:15a" (a/p written once when both ends share it) via `shortTimeRange` in `calendar/time-label.js`; the column is 6.6em so titles line up.
+**ICS times on the iPhone (2026-12-02):** the app's origin is capacitor://localhost, so `icsProxyUrl` takes its `/api/ics-proxy` branch, which the native fetch shim sends on to the deployed (UTC) function. Both branches must carry `&tz=<viewer's zone>` or every AMiON time comes back in UTC (Marijane's 1–5p shift showed 7–11p). Guarded by test/calendar-ics-proxy-timezone.test.js.
+
+**Combined calendars (Luke, 2026-12-02; CALENDAR_COMBINE_DESIGN.md in the Liv project):** any subscribed calendar can hold several outside links — `url` is the first, `moreLinks: [{ id, url, label, addedAt }]` the rest (normalizePlanCalendars keeps them; https only, no repeats). `fetchOnePlanCalendar` fetches each link and merges them with `calendar/combine.js`: an event in two links shows once (same date, start, end, title); when links disagree (same day + title, overlapping different times) both copies stay, titled "⚠ …" with a note naming the other link's times; a link that failed this time keeps its cached copy. A link is **Ended** after 3 days of failures or with nothing from today on — device-local status (`live_plan_link_status`), shown in the calendar window's Links list with a remove ✕. Google calendars can't be combined (two-way synced). Old builds drop `moreLinks` when they rewrite the plan row, so a combined calendar needs every phone on a build with this. QA: `npm run qa:calendar-combine`.

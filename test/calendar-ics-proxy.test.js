@@ -27,6 +27,13 @@ describe("ics-proxy uses the shared SSRF-guarded safeFetch (SRV-10 / CAL-5)", ()
     expect(JSON.parse(res.body).events.length).toBe(1);
   });
 
+  it("reads times in Central time when the app sends no zone (old iPhone builds), not UTC", async () => {
+    const res = await handler(ev("https://cal.example.com/feed.ics"));
+    expect(JSON.parse(res.body).events[0].startTime).toBe("04:00"); // 10:00Z in January = 4a CST
+    const withTz = await handler({ ...ev("https://cal.example.com/feed.ics"), queryStringParameters: { url: "https://cal.example.com/feed.ics", tz: "Europe/Amsterdam" } });
+    expect(JSON.parse(withTz.body).events[0].startTime).toBe("11:00");
+  });
+
   it("blocks a host that resolves to a private IP (DNS check, not just the literal name)", async () => {
     _setTestDeps({ fetchImpl, lookupImpl: async () => [{ address: "10.0.0.5", family: 4 }] });
     const res = await handler(ev("https://innocent.example.com/feed.ics"));

@@ -44,6 +44,17 @@ function conversionSourceFor(from, subject, mailAiSettings) {
   return { key: paper.key, name: `${paper.name} newsletter`, publication: paper.name, minChars: GENERIC_MIN_CHARS, generic: true };
 }
 
+// The sender's site ("NYT <nl@email.nytimes.com>" → "nytimes.com"), saved on an
+// emailed article so Listen shows that publication's logo (app: publication-logo.js
+// has the full rule, including country-code domains).
+function emailSenderDomain(from) {
+  const m = String(from || "").match(/@([a-z0-9.-]+\.[a-z]{2,})/i);
+  if (!m) return null;
+  const parts = m[1].toLowerCase().split(".");
+  const cc = parts.length >= 3 && parts[parts.length - 1].length === 2 && /^(co|com|net|org|gov|ac|edu)$/.test(parts[parts.length - 2]);
+  return parts.slice(cc ? -3 : -2).join(".");
+}
+
 // A short email isn't a newsletter worth converting: skip it (and still file
 // it) instead of throwing, which used to retry the message until quarantine.
 function conversionTooShort(source, html) {
@@ -152,4 +163,4 @@ async function saveArticleToMediaSection(serviceKey, userId, article) {
   return { ok: true, duplicate };
 }
 
-module.exports = { NEWSLETTER_MODEL, NEWS_SOURCES, newsSourceForMessage, conversionSourceFor, conversionTooShort, simplifyNewsletterHtml, convertNewsEmailToArticle, saveArticleToMediaSection };
+module.exports = { emailSenderDomain, NEWSLETTER_MODEL, NEWS_SOURCES, newsSourceForMessage, conversionSourceFor, conversionTooShort, simplifyNewsletterHtml, convertNewsEmailToArticle, saveArticleToMediaSection };

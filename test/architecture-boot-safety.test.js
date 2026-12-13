@@ -279,7 +279,9 @@ describe("fitness: no boot-time code touches a factory const before its factory 
     const findings = scanBootReachability(read("/app.js"));
     const report = findings.map((f) => `  app.js:${f.line} [${f.site}] -> ${f.const}() available at line ${f.available} [${f.how}]`).join("\n");
     expect(findings.length, `\nBOOT-TIME TDZ violations (executed at module-load before the factory that provides the\nconst — move the call after the factory instantiations, or move the function into app.js):\n${report}\n`).toBe(0);
-  });
+    // Scanning all of app.js takes ~3.5 s locally and ~5 s on a CI runner — past
+    // vitest's 5 s default (CI timed out on PR #446). The check is unchanged.
+  }, 30_000);
 });
 
 // ── (d) Factory-deps ordering guard (app.js) ────────────────────────────────────────────

@@ -17,6 +17,7 @@ import { makeSortable } from './sortable.js';
 import { usableViewportBottom } from './dock-space.js';
 import { icon as ldeIcon } from './live-icons.js';
 import { findIngredientConflicts } from './food-restrictions.js';
+import { rankRecipes, scoreRecipe } from './recipe-search.js';
 import { recipePhotoDisplayUrl, recipePhotoKind, recipePhotoThumbPath, pickImageUrl, absoluteHttpsUrl, recipesNeedingWebsitePhoto, applyWebsitePhotos, chunk } from './recipe-photos.js';
 
 // Module-scope copies of two tiny standalone helpers (identical to app.js) so the pure
@@ -395,7 +396,7 @@ export function createRecipesModule(deps) {
   // in-page timer only.
   const systemTimer = deps.systemTimer || (() => null);
   const {
-    state, elements, persist, render, trashItemTemplate, showMailToast, getActiveAppArea, getAuthSession, getSupabaseClient, setRowStorageReady, getAmountOptions, getQuantityOptions, getPrepOptions, getPendingMealRecipeSelection, getPendingAutoRuleRecipeSelection, clearPendingMealRecipeSelection, clearPendingAutoRuleRecipeSelection, activateEatShell, allowScreenOff, applyScanImageAction, canUseCloudStorage, canUseLocalBackend, chooseRecipeForPendingAutoRule, chooseRecipeForPendingMeal, closeFloatingMenus, dailyDozenCategoryName, dailyDozenRecipeSuggestions, dateInputToIso, dateInputValue, deleteSupabaseRow, displayMealName, escapeHtml, fileToDataUrl, formatServingsLabel, imageElementFromFile, keepScreenOn, mealEntryValue, mirrorStateToLocalStorage, normalizeIngredientOptions, openDailyDozenPage, plannedServingsForEntry, prepareScanImage, recipeForSlot, recordDeletion, removeRecipeFromMealSlots, renderPlanner, renderScanImagePreviews, retainScanImageEdits, rowStorageCanWrite, saveImportedArticle, scheduleLocalBackup, setPageTitle, supabaseBaseUrl, supabaseHeaders, trackUsage, tryPreChangeBackup, unrecordDeletion, updateGroceryMealServing, updateMealPlannedServingsFromContext, formatGroceryAmount, groceryAmountToNumber, grocerySuggestionItems, renderGroceries,
+    state, elements, persist, render, canOpenNutrition, trashItemTemplate, showMailToast, getActiveAppArea, getAuthSession, getSupabaseClient, setRowStorageReady, getAmountOptions, getQuantityOptions, getPrepOptions, getPendingMealRecipeSelection, getPendingAutoRuleRecipeSelection, clearPendingMealRecipeSelection, clearPendingAutoRuleRecipeSelection, activateEatShell, allowScreenOff, applyScanImageAction, canUseCloudStorage, canUseLocalBackend, chooseRecipeForPendingAutoRule, chooseRecipeForPendingMeal, closeFloatingMenus, dailyDozenCategoryName, dailyDozenRecipeSuggestions, dateInputToIso, dateInputValue, deleteSupabaseRow, displayMealName, escapeHtml, fileToDataUrl, formatServingsLabel, imageElementFromFile, keepScreenOn, mealEntryValue, mirrorStateToLocalStorage, normalizeIngredientOptions, openDailyDozenPage, plannedServingsForEntry, prepareScanImage, recipeForSlot, recordDeletion, removeRecipeFromMealSlots, renderPlanner, renderScanImagePreviews, retainScanImageEdits, rowStorageCanWrite, saveImportedArticle, scheduleLocalBackup, setPageTitle, supabaseBaseUrl, supabaseHeaders, trackUsage, tryPreChangeBackup, unrecordDeletion, updateGroceryMealServing, updateMealPlannedServingsFromContext, formatGroceryAmount, groceryAmountToNumber, grocerySuggestionItems, renderGroceries,
   } = deps;
 
   let activeCookingInterval = null;
@@ -860,6 +861,7 @@ const RECIPE_REVIEW_SOURCE_LABELS = {
   import: "Imported",
   scan: "Scanned",
   share: "Shared",
+  liv: "From Liv",
   other: "Added automatically"
 };
 let recipeReviewItems = [];
@@ -1325,9 +1327,12 @@ function renderFolders() {
   elements.folderList.innerHTML = "";
   elements.folderList.hidden = true;
   elements.recipeList.hidden = false;
-  const visibleRecipes = activeRecipes()
-    .filter((recipe) => recipeMatchesSearch(recipe, query))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  // A search ranks what it finds (Luke, 2026-12-11): recipes that are what you typed
+  // ("bread" → breads) first, then, under their own heading, recipes that only use it.
+  const ranked = query ? rankRecipes(activeRecipes(), query, recipeSearchFields) : null;
+  const visibleRecipes = ranked
+    ? [...ranked.main, ...ranked.uses]
+    : [...activeRecipes()].sort((a, b) => a.name.localeCompare(b.name));
   // Budget-aware picking: choosing a recipe for a meal while grocery spending is
   // running ahead of budget puts the cheapest recipes (per serving, from past
   // receipt prices) first.
@@ -1347,7 +1352,9 @@ function renderFolders() {
         </section>`;
     }
   }
-  elements.recipeList.innerHTML = budgetStrip + recipeTileGridTemplate(visibleRecipes);
+  elements.recipeList.innerHTML = ranked
+    ? recipeSearchResultsTemplate(ranked, elements.recipeSearch.value.trim())
+    : budgetStrip + recipeTileGridTemplate(visibleRecipes);
   bindRecipeCards(elements.recipeList);
   renderRecipeFolderOptions();
   renderRecentlyDeletedLink();
@@ -1423,6 +1430,14 @@ function recipeTagGroupTemplate(tag, recipes) {
       ${recipeTileGridTemplate(recipes)}
     </section>
   `;
+}
+
+function recipeSearchResultsTemplate({ main, uses }, typed) {
+  if (!main.length && !uses.length) return `<p class="empty-state recipe-search-empty">No recipes match “${escapeHtml(typed)}”.</p>`;
+  return [
+    main.length ? `<section class="recipe-search-section">${recipeTileGridTemplate(main)}</section>` : "",
+    uses.length ? `<section class="recipe-search-section recipe-search-uses"><h3>Uses “${escapeHtml(typed)}”</h3>${recipeTileGridTemplate(uses)}</section>` : ""
+  ].join("");
 }
 
 function recipeTileGridTemplate(recipes) {
@@ -1858,17 +1873,37 @@ function renderRecipes() {
   renderFolders();
 }
 
+// What recipe-search.js scores: the name, tags, each ingredient's own name, and the
+// rest (times, the source link, amounts and prep notes) as plain text.
+function recipeSearchFields(recipe) {
+  const ingredients = normalizeIngredients(recipe.ingredients).map((ing) => (typeof ing === "string" ? parseIngredientLine(ing) : ing));
+  return {
+    name: recipe.name,
+    tags: normalizeRecipeTagSelection(recipe.tags),
+    ingredients: ingredients.map((ing) => ing.item || ""),
+    other: [recipe.prepTime, recipe.cookTime, recipe.time, recipe.sourceUrl, ...ingredients.map(ingredientToText)].join(" ")
+  };
+}
+
 function recipeMatchesSearch(recipe, query) {
   if (!query) return true;
-  const ingredients = normalizeIngredients(recipe.ingredients).map(ingredientToText).join(" ");
-  const haystack = [recipe.name, recipe.prepTime, recipe.cookTime, recipe.time, recipe.sourceUrl, normalizeRecipeTagSelection(recipe.tags).join(" "), ingredients].join(" ").toLowerCase();
-  return haystack.includes(query);
+  return scoreRecipe(recipeSearchFields(recipe), query).matched;
+}
+
+// A card leads with the recipe's photo (yours, else the website's — Luke, 2026-12-11);
+// a recipe with none gets its first letter on a soft tile so the grid stays even.
+function recipeCardPictureTemplate(recipe) {
+  const img = recipePhotoImg(recipe.photoUrl, { className: "recipe-card-photo", thumb: true });
+  if (img) return `<span class="recipe-card-pic">${img}</span>`;
+  const letter = (String(recipe.name || "").trim().match(/[\p{L}\p{N}]/u) || ["•"])[0].toUpperCase();
+  return `<span class="recipe-card-pic recipe-card-mark" aria-hidden="true">${escapeHtml(letter)}</span>`;
 }
 
 function recipeCardTemplate(recipe) {
   const tags = normalizeRecipeTagSelection(recipe.tags);
   return `
     <button class="recipe-card" data-id="${escapeHtml(recipe.id)}">
+      ${recipeCardPictureTemplate(recipe)}
       <span class="recipe-card-head">
         <h3>${escapeHtml(recipe.name)}</h3>
         ${recipeTimePillsTemplate(recipe, "Anytime")}
@@ -2016,6 +2051,7 @@ function openRecipeView(id, mealContext = null) {
     ? Number(recipe.groceryMealServings || 1) || 1
     : mealEntry ? plannedServingsForEntry(mealEntry, recipe) : baseServings;
   elements.recipeViewTitle.textContent = recipe.name;
+  elements.recipeViewDialog.dataset.recipeId = recipe.id || ""; // Liv sees the open recipe (#24)
   elements.recipeViewDialog.querySelector(".muted-label").textContent = recipe.virtualGroceryRecipe ? "Ingredient" : "Recipe";
   elements.recipeViewHeaderActions.innerHTML = `
     <label class="header-serving-editor">
@@ -2065,6 +2101,7 @@ function openActiveRecipeView(cookingId) {
   if (!recipe) return;
   rememberActiveRecipeScroll();
   elements.recipeViewTitle.textContent = recipe.name;
+  elements.recipeViewDialog.dataset.recipeId = recipe.id || ""; // Liv sees the open recipe (#24)
   elements.recipeViewDialog.querySelector(".muted-label").textContent = "Active Recipe";
   elements.recipeViewHeaderActions.innerHTML = "";
   setActiveRecipeSideNavigation(cookingItem.id);
@@ -2150,7 +2187,7 @@ function recipeViewTemplate(recipe, requestedIngredientScale = 1) {
       <section class="recipe-view-section recipe-daily-dozen">
         <div class="recipe-view-section-heading">
           <h3>Daily Dozen</h3>
-          <button class="secondary-btn compact-btn" type="button" data-open-recipe-daily-dozen="${escapeHtml(recipe.id)}">Review</button>
+          ${canOpenNutrition() ? `<button class="secondary-btn compact-btn" type="button" data-open-recipe-daily-dozen="${escapeHtml(recipe.id)}">Review</button>` : ""}
         </div>
         <p>${dailyDozenSuggestions.length
     ? `This recipe may contribute ${escapeHtml(dailyDozenSuggestions.map((suggestion) => dailyDozenCategoryName(suggestion.categoryId)).join(", "))}. Confirm servings in the tracker.`

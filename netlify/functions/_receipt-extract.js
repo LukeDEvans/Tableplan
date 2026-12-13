@@ -7,6 +7,7 @@ function receiptPrompt(sourceKind, categories) {
     'Reply with ONLY valid JSON, no markdown: {"receipt": {...}} or {"receipt": null} if no readable receipt.',
     'Receipt shape: {"merchant": "...", "date": "YYYY-MM-DD", "total": 12.34, "items": [{"name": "...", "price": 1.23, "category": "<key>" or null}]}',
     "total = the final amount charged (after tax and discounts).",
+    "A return, refund or credit (money given back, often printed as REFUND/RETURN or with minus signs) adds \"return\": true; its total and prices are still given as positive amounts.",
     "Assign each item the best-fitting budget category key from this list; use null when unsure:",
     categories.map((c) => `${c.key} = ${c.name}`).join("\n")
   ].join("\n");
@@ -26,10 +27,12 @@ function receiptFromModel(text, categories) {
   try { parsed = jm ? JSON.parse(jm[0]) : null; } catch { return null; }
   const r = parsed?.receipt;
   if (!r || !Number(r.total)) return null;
+  // A return / refund (Luke, 2026-12-03): kept as positive magnitudes plus a flag.
+  const isReturn = r.return === true || Number(r.total) < 0;
   const validKeys = new Set(categories.map((c) => c.key));
   const items = (Array.isArray(r.items) ? r.items : []).slice(0, 80).map((it) => ({
     name: String(it.name || "").slice(0, 80),
-    price: Math.round((Number(it.price) || 0) * 100) / 100,
+    price: Math.round((isReturn ? Math.abs(Number(it.price) || 0) : (Number(it.price) || 0)) * 100) / 100,
     category: validKeys.has(it.category) ? it.category : ""
   }));
   const byCat = {};
@@ -40,12 +43,13 @@ function receiptFromModel(text, categories) {
     assigned += it.price;
   }
   const portions = Object.entries(byCat).map(([label, amount]) => ({ label, amount }));
-  const remainder = Math.round((Number(r.total) - assigned) * 100) / 100;
+  const remainder = Math.round((Math.abs(Number(r.total)) - assigned) * 100) / 100;
   if (remainder > 0.02) portions.push({ label: "", amount: remainder });
   return {
     merchant: String(r.merchant || "").slice(0, 60),
     date: /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : "",
-    total: Math.round(Number(r.total) * 100) / 100,
+    total: Math.round(Math.abs(Number(r.total)) * 100) / 100,
+    ...(isReturn ? { isReturn: true } : {}),
     items,
     portions,
     at: new Date().toISOString()
@@ -56,7 +60,8 @@ function receiptFromModel(text, categories) {
 // replaces it instead of adding a duplicate.
 function receiptFingerprint(receipt) {
   let h = 0;
-  const fp = `${receipt.merchant}|${receipt.date}|${receipt.total}`;
+  // A refund of the same amount on the same day isn't the purchase again.
+  const fp = `${receipt.merchant}|${receipt.date}|${receipt.total}${receipt.isReturn ? "|return" : ""}`;
   for (let i = 0; i < fp.length; i++) h = (h * 31 + fp.charCodeAt(i)) | 0;
   return Math.abs(h).toString(36);
 }
@@ -91,6 +96,7 @@ function orderScreenshotPrompt(categories, { source = "screenshots" } = {}) {
     "merchant = the store (\"Amazon\" for Amazon, even for third-party sellers).",
     "date = the date the order was placed. Use the year shown; if no year is shown, assume the most recent past date.",
     "total = the order's grand total charged (after tax, shipping and discounts). Skip an order whose total is not visible.",
+    "A return, refund or credit (money given back, often printed as REFUND/RETURN or with minus signs) adds \"return\": true; its total and prices are still given as positive amounts.",
     "price = the item's line price (price × quantity) when shown; use null when the page shows no price for that item. Shorten long product titles to a few clear words.",
     "Assign each item the best-fitting budget category key from this list; use null when unsure:",
     categories.map((c) => `${c.key} = ${c.name}`).join("\n")

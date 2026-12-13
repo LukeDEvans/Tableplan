@@ -33,6 +33,12 @@ import { createDocumentsStorage, edgePresigner } from "./storage.js";
 import { createDocumentsLibrary, RECENTLY_DELETED_DAYS } from "./library.js";
 import { createPasskeyLock, copyStore, WEB_LOCKED_DB } from "./web-lock.js";
 import { createBlobCache } from "./blob-cache.js";
+import { createLoginsLibrary } from "./passwords/library.js";
+import { loginMatches } from "./passwords/site.js";
+import { sodium } from "../messaging/crypto/sodium.js";
+import { toB64 } from "../messaging/crypto/bytes.js";
+import { contextBytes } from "./crypto/wrap.js";
+import { createPasswordsPane, PASSWORDS_ICON } from "./passwords/ui.js";
 import { deleteMessagingStore } from "../messaging/keystore.js";
 
 export const DOCUMENTS_DB = "live-documents";
@@ -78,7 +84,7 @@ export async function mountDocuments(root, deps) {
   let passkeySupported = false;
   passkey?.supported().then((ok) => { passkeySupported = ok; if (ui.panel === "settings") draw(); }).catch(() => {});
   let session = null; // { backend } while unlocked
-  let store = null, vaults = null, library = null;
+  let store = null, vaults = null, library = null, logins = null;
   let unlocking = null;
 
   const transport = createRestTransport({ baseUrl: deps.baseUrl, headers: deps.headers });
@@ -124,6 +130,7 @@ export async function mountDocuments(root, deps) {
         scopeMembers: async (scope) => { const h = household(); return h && h.scope === scope ? h.members.map((m) => m.user_id) : []; },
       });
       library = createDocumentsLibrary({ server, storage, vaults, store, userId, blobCache: createBlobCache(s) });
+      logins = createLoginsLibrary({ server, vaults, store });
       session = { backend };
     })().finally(() => { unlocking = null; });
     return unlocking;
@@ -153,7 +160,7 @@ export async function mountDocuments(root, deps) {
     for (const url of thumbs.values()) if (url) URL.revokeObjectURL(url);
     thumbs.clear();
     texts.clear();
-    session = null; store = null; vaults = null; library = null; unlocking = null;
+    session = null; store = null; vaults = null; library = null; logins = null; unlocking = null;
     if (!nativeLock) lockPlugin = passkey?.configured() ? passkey : null;
     ui.files = []; ui.folders = []; ui.banners = []; ui.busy = ""; ui.panel = null; ui.code = null;
     if (visible) { ui.view = "locked"; ui.lockError = ""; draw(); } else root.innerHTML = "";
@@ -178,6 +185,7 @@ export async function mountDocuments(root, deps) {
     thumbs.clear();
     thumbQueue = [];
     texts.clear();
+    pw.clear(); // decrypted passwords leave memory with the keys
     ui.files = []; ui.folders = []; ui.banners = []; ui.busy = ""; ui.devices = []; ui.staleDevices = [];
     // A recovery code on screen is already in force: keep it (in memory only) so it's
     // shown again after unlocking, rather than lost unseen.
@@ -198,6 +206,28 @@ export async function mountDocuments(root, deps) {
   };
   let visible = false;
   let gen = 0; // a show() for another scope makes older loads stop drawing
+
+  // Passwords (PASSWORDS_DESIGN.md §5): an entry in this sidebar, behind the same lock.
+  const pw = createPasswordsPane({
+    root, esc, userId, isNative: deps.isNative,
+    toast: (t) => deps.toast?.(t),
+    draw: () => draw(),
+    run: (label, fn) => run(label, (scope, my) => fn(scope, () => my === gen)),
+    logins: () => { if (!logins) throw new Error("Locked"); return logins; },
+    store: () => { if (!store) throw new Error("Locked"); return store; },
+    scope: () => ui.scope,
+    kind: () => ui.kind,
+    otherScope: () => {
+      const personal = deps.personalScope?.();
+      const house = deps.household?.()?.scope;
+      if (ui.kind === "household" && personal) return { scope: personal, label: "Personal" };
+      if (ui.kind === "personal" && house) return { scope: house, label: "Household" };
+      return null;
+    },
+    nameOf: (uid) => nameOf(uid),
+    busy: () => ui.busy,
+    error: () => ui.error,
+  });
   const thumbs = new Map(); // fileId → object URL (this session)
   let viewerUrl = null;
 
@@ -251,9 +281,12 @@ export async function mountDocuments(root, deps) {
     library.purgeExpired(scope).catch(() => {});
     await refresh(my);
     if (my !== gen) return;
+    // Files handed over before the Safe was open (Taxes' past-return import): added now.
+    if (pendingAdd.length && pendingAdd[0].scope === scope) { const files = pendingAdd.splice(0).map((p) => p.file); addFiles(files); }
     await checkBanners(my);
     if (my !== gen) return;
     draw();
+    if (ui.folder === "passwords") pw.load();
   }
 
   async function refresh(my = gen, scope = ui.scope) {
@@ -283,7 +316,8 @@ export async function mountDocuments(root, deps) {
     const b = [];
     for (const a of ui.approvals || []) {
       const whose = a.userId === userId ? "Your" : `${esc(nameOf(a.userId))}'s`;
-      b.push({ warn: true, html: `${whose} ${esc(a.label || "device")} had its Documents reset on that device. Give it the keys again? Only allow it if you (or they) just did that. <button type="button" class="link-btn" data-approve="${esc(a.deviceId)}">Allow</button>` });
+      if (a.reason === "older") b.push({ warn: true, html: `${whose} ${esc(a.label || "device")} is on an older version of Liv, so it can't get the new quantum-resistant keys. Update Liv there, or allow it to get them with the older protection. <button type="button" class="link-btn" data-approve="${esc(a.deviceId)}">Allow</button>` });
+      else b.push({ warn: true, html: `${whose} ${esc(a.label || "device")} had its Documents reset on that device. Give it the keys again? Only allow it if you (or they) just did that. <button type="button" class="link-btn" data-approve="${esc(a.deviceId)}">Allow</button>` });
     }
     if (ui.kind === "household" && ui.unverified.length) {
       const who = esc(ui.unverified.join(" and "));
@@ -294,6 +328,13 @@ export async function mountDocuments(root, deps) {
       if (reason === "after-recovery") b.push({ warn: true, html: `This phone replaced a lost one. If you still have your old recovery code, use it first to bring back Personal Documents; then make a new code. <button type="button" class="link-btn" data-act="new-code">Make a new code</button>` });
       else if (reason) b.push({ warn: true, html: `A device was removed. Make a new recovery code; the old one no longer works. <button type="button" class="link-btn" data-act="new-code">Make a new code</button>` });
       else if (ui.kind === "personal" && !(await server.recoveryKey(userId).catch(() => ({})))) b.push({ warn: true, html: `Make your recovery code: it's the only way back into Personal Documents if this phone is lost. <button type="button" class="link-btn" data-act="new-code">Make it now</button>` });
+      // PQ_MIGRATION_DESIGN.md: a code printed before hybrid keys still works, but the
+      // keys sealed to it after a rotation use X25519 alone until a new one is printed.
+      else if (ui.kind === "personal" && (await vaults.needsPqCode().catch(() => false))) b.push({ warn: false, html: `Print a new recovery code to give it the newer, quantum-resistant protection. Your current code keeps working until you do. <button type="button" class="link-btn" data-act="new-code">Make a new code</button>` });
+      // PQ_MIGRATION_DESIGN.md: once every device has the new keys, one key change
+      // finishes the upgrade (a key that was never sealed the old way).
+      const pq = await vaults.pqUpgradeStatus(scope).catch(() => ({ state: "n/a" }));
+      if (pq.state === "ready") b.push({ warn: false, html: `Every device has the quantum-resistant keys. Finish the upgrade with a new key for these documents. <button type="button" class="link-btn" data-act="pq-finish">Finish</button>` });
       const stale = await staleDevices(scope);
       if (my !== gen) return;
       ui.staleDevices = stale;
@@ -480,6 +521,7 @@ export async function mountDocuments(root, deps) {
   function sidebar() {
     const tab = (key, icon, label, extra = "") => `<button class="article-sidebar-tab${ui.folder === key ? " is-active" : ""}" type="button" data-folder="${esc(key)}"${ui.folder === key ? ' aria-current="true"' : ""}${extra}>${icon}<span>${esc(label)}</span></button>`;
     return `<nav class="article-sidebar docs-sidebar" id="docsSidebar" aria-label="${esc(ui.title)} folders">
+      ${tab("passwords", PASSWORDS_ICON, "Passwords")}
       ${tab("all", ICON.all, "All documents")}
       ${ui.folders.filter((f) => !movedOut(f) || ui.files.some((x) => !x.deletedAt && x.folderId === f.id)).map((f) => tab(f.id, f.kind === "receipts" ? ICON.receipt : ICON.folder, f.name)).join("")}
       <button class="article-sidebar-tab" type="button" data-act="new-folder">${ICON.plus}<span>New folder</span></button>
@@ -499,7 +541,16 @@ export async function mountDocuments(root, deps) {
       <span class="docs-file-meta">${esc(meta)}${folder ? ` · ${esc(folder)}` : ""}${who}</span></span></button></li>`;
   }
 
+  const menuButton = () => `<button class="icon-btn mail-sidebar-toggle" type="button" data-act="toggle-sidebar" title="Folders" aria-label="Show folders" aria-controls="docsSidebar">${ICON.menu}</button>`;
+
   function libraryView() {
+    if (ui.folder === "passwords") {
+      return `<div class="article-layout watch-layout docs-layout">
+        ${sidebar()}
+        ${pw.render({ menuButton: menuButton(), banners: ui.banners.map((b) => `<p class="msg-banner${b.warn ? " msg-banner-warn" : ""}">${b.html}</p>`).join("") + busyNote() + errorNote() })}
+        ${ui.panel === "settings" ? settingsView() : ""}
+      </div>`;
+    }
     const list = visibleFiles();
     const folder = ui.folders.find((f) => f.id === ui.folder);
     const heading = ui.folder === "all" ? "All documents" : ui.folder === "trash" ? "Recently deleted" : folder?.name || "";
@@ -812,6 +863,7 @@ export async function mountDocuments(root, deps) {
   // Tracked: leaving the page or the app going to the background mid-upload doesn't
   // cut the batch off; it finishes, then the store closes.
   const addFiles = (fileList) => track(() => addFilesNow(fileList));
+  let pendingAdd = []; // [{ scope, file }] waiting for the Safe to open
   async function addFilesNow(fileList) {
     const files = [...fileList];
     if (!files.length) return;
@@ -859,12 +911,12 @@ export async function mountDocuments(root, deps) {
       const fileKey = await library.docKey(scope, f.id);
       const { createSafeDocStore } = await import("./editor/store-safe.js");
       const { openEditorFor } = await import("./editor/host.js");
-      const store = createSafeDocStore({ storage, transport, library, scope, fileId: f.id, fileKey });
+      const store = createSafeDocStore({ storage, transport, library, scope, fileId: f.id, fileKey, warn: (t) => deps.toast?.(t) });
       const me = { id: userId, name: deps.myDisplayName?.() || "Me" };
       const people = (deps.household?.()?.members || []).map((m) => ({ id: m.user_id, name: m.display_name || "Someone" }));
       safeDoc = await openEditorFor({
         store, file: { id: f.id, name: f.name, scope }, me, people, startEditing,
-        deps: { liveOpen: deps.liveDocChannel || null, toast: deps.toast, isNative: deps.isNative, rename: () => {} },
+        deps: { liveOpen: deps.liveDocChannel || null, toast: deps.toast, isNative: deps.isNative, rename: () => {}, notifyMention: deps.notifyMention || null },
         onClose: () => { safeDoc = null; if (visible && ui.scope === scope) refresh(gen, scope).then(() => draw()).catch(() => {}); },
       });
       if (!safeDoc?.close) safeDoc = null;
@@ -899,11 +951,11 @@ export async function mountDocuments(root, deps) {
       const fileKey = await library.docKey(scope, f.id);
       const { createSafeDocStore } = await import("./editor/store-safe.js");
       const { openSheetFor } = await import("./sheet/host.js");
-      const store = createSafeDocStore({ storage, transport, library, scope, fileId: f.id, fileKey });
+      const store = createSafeDocStore({ storage, transport, library, scope, fileId: f.id, fileKey, warn: (t) => deps.toast?.(t) });
       const me = { id: userId, name: deps.myDisplayName?.() || "Me" };
       safeDoc = await openSheetFor({
         store, file: { id: f.id, name: f.name, scope }, me, startEditing,
-        deps: { liveOpen: deps.liveDocChannel || null, toast: deps.toast, isNative: deps.isNative, rename: () => {} },
+        deps: { liveOpen: deps.liveDocChannel || null, toast: deps.toast, isNative: deps.isNative, rename: () => {}, notifyMention: deps.notifyMention || null },
         onClose: () => { safeDoc = null; if (visible && ui.scope === scope) refresh(gen, scope).then(() => draw()).catch(() => {}); },
       });
       if (!safeDoc?.close) safeDoc = null;
@@ -1093,6 +1145,15 @@ export async function mountDocuments(root, deps) {
     });
   }
 
+  async function finishPq() {
+    await run("Making the new key…", async () => {
+      await vaults.finishPqUpgrade(ui.scope);
+      await vaults.grantPending(ui.scope).catch(() => {});
+    });
+    await checkBanners();
+    draw();
+  }
+
   async function rekeyStale() {
     if (!window.confirm("Change the keys so the removed device can't open these documents? You'll get a new recovery code.")) return;
     await run("Changing the keys…", async () => {
@@ -1136,8 +1197,10 @@ export async function mountDocuments(root, deps) {
       ui.folder = folderBtn.dataset.folder;
       root.querySelector("#docsSidebar")?.classList.remove("is-expanded");
       draw();
+      if (ui.folder === "passwords" && session) pw.load();
       return;
     }
+    if (ui.folder === "passwords" && ui.view === "library" && session && await pw.onClick(t)) return;
     const openBtn = t.closest("[data-open]");
     if (openBtn) { openFile(openBtn.dataset.open); return; }
     const ok = t.closest("[data-approve]");
@@ -1176,6 +1239,7 @@ export async function mountDocuments(root, deps) {
     else if (act === "passkey-reset") passkeyReset();
     else if (act === "passkey-off") passkeyOff();
     else if (act === "rekey") rekeyStale();
+    else if (act === "pq-finish") finishPq();
     else if (act === "move-out") moveOut();
     else if (act === "trash-file") {
       const id = ui.viewer?.id;
@@ -1201,6 +1265,7 @@ export async function mountDocuments(root, deps) {
   });
 
   root.addEventListener("submit", (e) => {
+    if (e.target.matches?.("[data-pw-form]")) { e.preventDefault(); pw.onSubmit(e.target); return; }
     const form = e.target.closest("[data-form]");
     if (!form) return;
     e.preventDefault();
@@ -1210,6 +1275,7 @@ export async function mountDocuments(root, deps) {
   });
 
   root.addEventListener("input", (e) => {
+    if (pw.onInput(e.target)) return;
     if (!e.target.matches("[data-search]")) return;
     ui.query = e.target.value;
     const pos = e.target.selectionStart;
@@ -1220,6 +1286,7 @@ export async function mountDocuments(root, deps) {
   });
 
   root.addEventListener("change", (e) => {
+    if (ui.folder === "passwords" && session) { pw.onChange(e.target); if (e.target.matches("[data-pw-file], [data-pw-gen-symbols], [data-pw-gen-digits]")) return; }
     if (e.target.matches("[data-file-input]")) { addFiles(e.target.files); e.target.value = ""; }
   });
 
@@ -1235,6 +1302,7 @@ export async function mountDocuments(root, deps) {
   root.addEventListener("drop", (e) => {
     if (ui.view !== "library" || !e.dataTransfer?.files?.length) return;
     e.preventDefault();
+    if (ui.folder === "passwords") { pw.importFiles(e.dataTransfer.files); return; } // a dropped export imports; it's never stored as a document
     root.querySelector("[data-drop]")?.classList.remove("is-drop-target");
     addFiles(e.dataTransfer.files);
   });
@@ -1247,6 +1315,55 @@ export async function mountDocuments(root, deps) {
   document.addEventListener("visibilitychange", onVisibility);
 
   return {
+    // Liv's browser: "Fill password from Safe" (BROWSER_DESIGN.md §7). Opens the Safe's
+    // store (Face ID on the iPhone) just for this, reads the logins of `scopes` whose
+    // site matches the page (registrable domain, passwords/site.js), and locks again
+    // unless the Safe is on screen. Returns only username, password and title.
+    async loginsFor(pageUrl, scopes) {
+      await unlock();
+      try {
+        const out = [];
+        for (const scope of [...new Set((scopes || []).filter(Boolean))]) {
+          let list = [];
+          try { list = await logins.list(scope); } catch { continue; } // no access to that Safe on this device
+          for (const l of list) {
+            if (l.deletedAt || l.kind === "note" || !l.password || !loginMatches(l, pageUrl)) continue;
+            out.push({ username: l.username || "", password: l.password, title: l.title || "" });
+          }
+        }
+        return out.slice(0, 20);
+      } finally {
+        if (!visible) lock();
+      }
+    },
+    // Liv's browser sync key (BROWSER_DESIGN.md §10): derived from this scope's vault
+    // key, so every device holding the person's Personal Safe gets the same key and the
+    // server never does. Opens the Safe (Face ID) for this alone; the browser keeps the
+    // key in the phone's Keychain afterwards, so this is asked once per device.
+    async browserSyncKey(scope) {
+      await unlock();
+      try {
+        const k = await vaults.keysFor(scope);
+        const ctx = contextBytes("LiveDocs/browser-sync/v1", [["vaultId", k.vaultId], ["scope", k.scope], ["keyVersion", k.version]]);
+        return { key: toB64(sodium().crypto_generichash(32, ctx, k.key)), version: k.version };
+      } finally {
+        if (!visible) lock();
+      }
+    },
+    // Shared bookmark folders (BROWSER_DESIGN, Luke 2026-12-10): a key of their own from the
+    // Household Safe's vault key, so the household's members (and no one else) can read them.
+    async browserSharedKey(scope) {
+      await unlock();
+      try {
+        const k = await vaults.keysFor(scope);
+        const ctx = contextBytes("LiveDocs/browser-shared/v1", [["vaultId", k.vaultId], ["scope", k.scope], ["keyVersion", k.version]]);
+        return { key: toB64(sodium().crypto_generichash(32, ctx, k.key)), version: k.version };
+      } finally {
+        if (!visible) lock();
+      }
+    },
+    // Keep these files in the Safe of `scope` once it's open (after Face ID).
+    queueAdd(scope, files) { pendingAdd = [...files].map((file) => ({ scope, file })); },
     async show(scope, { kind = "household", title = "Documents" } = {}) {
       visible = true;
       if (scope !== ui.scope) {

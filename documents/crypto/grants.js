@@ -32,6 +32,7 @@ import { sodium } from "../../messaging/crypto/sodium.js";
 import { concat, field, utf8, equalBytes } from "../../messaging/crypto/bytes.js";
 import { requireId, requireKey, generateDhKeyPair, dh } from "../../messaging/crypto/keys.js";
 import { contextBytes } from "./wrap.js";
+import { pqSeal, pqOpen, requireKemPub, kemPubFromSeed } from "./pq.js";
 
 const BOX_LABEL = utf8("LiveDocs/box-key/v1");
 const GRANT_SIG_LABEL = utf8("LiveDocs/vault-grant-sig/v1");
@@ -144,4 +145,103 @@ export function openGrant({ grant, ctx, box, granterSignPub, removedDeviceIds })
     throw new Error("grant: sealed for somewhere else");
   }
   return inner.slice(expected.length);
+}
+
+// ---- post-quantum hybrid grants (PQ_MIGRATION_DESIGN.md, Luke 2026-12-09) ------------------
+//
+// KEM KEY — each device also has an X-Wing key (pq.js: ML-KEM-768 + X25519) for
+// receiving vault keys. The device signs it with its Ed25519 key, bound to its box
+// key, so a server can't pair one device's box key with another device's KEM key.
+//
+// PQ GRANT — the vault key sealed to the recipient's KEM key with the grant's
+// context as associated data, plus the granting device's signature over context ‖
+// granter ‖ sealed bytes (same shape as a classic grant, different labels, so one
+// can never pass for the other). The same app checks apply (see the top of this file).
+//
+// A device with a valid KEM key is only ever given PQ grants by an updated app; the
+// classic grants above stay readable so older builds keep working during the switch.
+
+
+const KEM_LABEL = utf8("LiveDocs/kem-key/v1");
+const PQ_GRANT_SIG_LABEL = utf8("LiveDocs/vault-pq-grant-sig/v1");
+
+const kemKeyBytes = ({ userId, deviceId, boxPub, kemPub }) => {
+  requireId("userId", userId);
+  requireId("deviceId", deviceId);
+  requireKey("box public key", boxPub);
+  requireKemPub(kemPub);
+  return concat(field(KEM_LABEL), field(utf8(userId)), field(utf8(deviceId)), field(boxPub), field(kemPub));
+};
+
+export function signKemKey(device, { userId, deviceId, boxPub, kemPub }) {
+  return sodium().crypto_sign_detached(kemKeyBytes({ userId, deviceId, boxPub, kemPub }), device.signPriv);
+}
+
+export function verifyKemKey(deviceSignPub, { userId, deviceId, boxPub, kemPub }, sig) {
+  try {
+    requireKey("device signPub", deviceSignPub);
+    if (!(sig instanceof Uint8Array) || sig.length !== 64) return false;
+    return sodium().crypto_sign_verify_detached(sig, kemKeyBytes({ userId, deviceId, boxPub, kemPub }), deviceSignPub);
+  } catch {
+    return false;
+  }
+}
+
+// ctx = { vaultId, scope, keyVersion, recipientUserId, recipientDeviceId, recipientKemPub }
+function pqGrantContext(ctx) {
+  requireKemPub(ctx.recipientKemPub);
+  return concat(
+    contextBytes("LiveDocs/vault-pq-grant/v1", [
+      ["vaultId", ctx.vaultId], ["scope", ctx.scope], ["keyVersion", ctx.keyVersion],
+      ["recipientUserId", ctx.recipientUserId], ["recipientDeviceId", ctx.recipientDeviceId],
+    ]),
+    field(ctx.recipientKemPub),
+  );
+}
+
+function pqGrantSigBytes(context, granterUserId, granterDeviceId, sealed) {
+  requireId("granterUserId", granterUserId);
+  requireId("granterDeviceId", granterDeviceId);
+  return concat(field(PQ_GRANT_SIG_LABEL), field(context), field(utf8(granterUserId)), field(utf8(granterDeviceId)), field(sealed));
+}
+
+export function createPqGrant({ granter, vaultKey, ctx, removedDeviceIds }) {
+  requireKey("vault key", vaultKey);
+  const removed = requireRemovedList(removedDeviceIds);
+  if (removed.has(ctx.recipientDeviceId) || removed.has(granter.deviceId)) throw new Error("grant: device was removed");
+  const context = pqGrantContext(ctx);
+  const sealed = pqSeal(ctx.recipientKemPub, vaultKey, context);
+  const sig = sodium().crypto_sign_detached(pqGrantSigBytes(context, granter.userId, granter.deviceId, sealed), granter.device.signPriv);
+  return { sealed, sig, granterUserId: granter.userId, granterDeviceId: granter.deviceId };
+}
+
+export function verifyPqGrantSignature({ grant, ctx, granterSignPub }) {
+  try {
+    requireKey("granter signPub", granterSignPub);
+    if (!(grant?.sealed instanceof Uint8Array) || !(grant?.sig instanceof Uint8Array) || grant.sig.length !== 64) return false;
+    return sodium().crypto_sign_verify_detached(grant.sig, pqGrantSigBytes(pqGrantContext(ctx), grant.granterUserId, grant.granterDeviceId, grant.sealed), granterSignPub);
+  } catch {
+    return false;
+  }
+}
+
+// kem = this device's { seed, pub }. Returns the vault key or throws.
+export function openPqGrant({ grant, ctx, kem, granterSignPub, removedDeviceIds }) {
+  requireKey("granter signPub", granterSignPub);
+  const removed = requireRemovedList(removedDeviceIds);
+  if (removed.has(grant?.granterDeviceId) || removed.has(ctx.recipientDeviceId)) throw new Error("grant: device was removed");
+  if (!equalBytes(kem.pub, ctx.recipientKemPub) || !equalBytes(kemPubFromSeed(kem.seed), kem.pub)) throw new Error("grant: not this device's KEM key");
+  if (!(grant?.sealed instanceof Uint8Array) || !(grant?.sig instanceof Uint8Array) || grant.sig.length !== 64) throw new Error("grant: malformed");
+  const context = pqGrantContext(ctx);
+  if (!sodium().crypto_sign_verify_detached(grant.sig, pqGrantSigBytes(context, grant.granterUserId, grant.granterDeviceId, grant.sealed), granterSignPub)) {
+    throw new Error("grant: bad signature");
+  }
+  let key;
+  try {
+    key = pqOpen(kem.seed, kem.pub, grant.sealed, context);
+  } catch {
+    throw new Error("grant: can't open");
+  }
+  if (key.length !== 32) throw new Error("grant: not a key");
+  return key;
 }

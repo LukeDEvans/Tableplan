@@ -9,7 +9,8 @@ import { generateDevice } from "../../messaging/crypto/keys.js";
 import { generateVaultKey, generateFileKey, wrapFileKey, unwrapFileKey, encryptFolderName, decryptFolderName, rotateVault, unlockKeyring } from "./vault.js";
 import { encryptBlob, decryptBlob } from "./file.js";
 import { encryptMeta, decryptMeta } from "./meta.js";
-import { generateBoxKey, signBoxKey, verifyBoxKey, createGrant, openGrant } from "./grants.js";
+import { generateBoxKey, signBoxKey, verifyBoxKey, createGrant, openGrant, createPqGrant, openPqGrant } from "./grants.js";
+import { generateKemKey } from "./pq.js";
 import { generateRecoveryCode, parseRecoveryCode, deriveRecoveryKeys, wrapAnchor, sealToRecovery, restoreVaultKey } from "./recovery.js";
 import { newRecoveryParams } from "./recovery-params.js";
 
@@ -67,6 +68,16 @@ export async function runDocumentsCryptoSelfTest({ argon = true } = {}) {
   check("vault grant opens on the right device", () => {
     const g = createGrant({ granter: { userId: "u1", deviceId: "d1", device: granterDev }, vaultKey, ctx: gctx, removedDeviceIds: [] });
     return equalBytes(openGrant({ grant: g, ctx: gctx, box, granterSignPub: granterDev.signPub, removedDeviceIds: [] }), vaultKey);
+  });
+  check("hybrid (post-quantum) grant opens on the right device only", () => {
+    const kem = generateKemKey();
+    const other = generateKemKey();
+    const pctx = { vaultId, scope, keyVersion: 1, recipientUserId: "u2", recipientDeviceId: "d2", recipientKemPub: kem.pub };
+    const g = createPqGrant({ granter: { userId: "u1", deviceId: "d1", device: granterDev }, vaultKey, ctx: pctx, removedDeviceIds: [] });
+    const ok = equalBytes(openPqGrant({ grant: g, ctx: pctx, kem, granterSignPub: granterDev.signPub, removedDeviceIds: [] }), vaultKey);
+    let refused = false;
+    try { openPqGrant({ grant: g, ctx: { ...pctx, recipientKemPub: other.pub }, kem: other, granterSignPub: granterDev.signPub, removedDeviceIds: [] }); } catch { refused = true; }
+    return ok && refused;
   });
 
   check("recovery code format and check", () => {

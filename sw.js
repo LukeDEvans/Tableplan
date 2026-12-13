@@ -1,7 +1,7 @@
 // v36: caching narrowed to same-origin static files (+ versioned CDN libs);
 // navigations keyed to "/" only when ok. Bumping the name also drops every
 // hashed /assets/ file the old worker accumulated across deploys.
-const CACHE = "live-v58";
+const CACHE = "liv-v65";
 
 // Recipe photos (RECIPE_PHOTOS_DESIGN.md §4.3): own photos live in the PUBLIC
 // recipe-photos bucket at URLs that never change (every upload gets a new name),
@@ -145,9 +145,9 @@ async function trimPhotoCache(cache) {
 
 self.addEventListener("push", (event) => {
   let data = {};
-  try { data = event.data?.json() ?? {}; } catch { data = { title: "Live", body: event.data?.text() ?? "" }; }
+  try { data = event.data?.json() ?? {}; } catch { data = { title: "Liv", body: event.data?.text() ?? "" }; }
 
-  const title = data.title || "Live";
+  const title = data.title || "Liv";
   const options = {
     body: data.body || "",
     icon: data.icon || "/favicon.svg",

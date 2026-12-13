@@ -878,7 +878,7 @@ async function writeRotatingBackup(state, options = {}) {
   const fileName = `${prefix}-${timestamp}.json`;
   const filePath = path.join(BACKUP_DIR, fileName);
   const backupPayload = {
-    app: "Live",
+    app: "Liv",
     version: 1,
     createdAt: new Date().toISOString(),
     protected: Boolean(options.protected),

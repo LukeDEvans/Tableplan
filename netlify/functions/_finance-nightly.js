@@ -46,6 +46,41 @@ function splitAccessUrl(accessUrl) {
   } catch { return { url: accessUrl, auth: null }; }
 }
 
+// Finance split step 4 (FINANCE_SPLIT_DESIGN.md §2.4): a move's backup of both
+// sides is kept 30 days, then dropped. Pure: the backups map → the ones to keep.
+export const MOVE_BACKUP_DAYS = 30;
+export function keptMoveBackups(backups, nowMs = Date.now()) {
+  const cutoff = nowMs - MOVE_BACKUP_DAYS * 86400000;
+  const kept = {};
+  for (const [k, v] of Object.entries(backups && typeof backups === "object" ? backups : {})) {
+    const at = new Date(k).getTime();
+    if (Number.isFinite(at) && at >= cutoff) kept[k] = v;
+  }
+  return kept;
+}
+
+// Rewrites finmovebackup_<groupId> without backups older than 30 days (the row
+// stays, emptied, so nothing is deleted outright). Returns how many it dropped.
+async function pruneMoveBackups(headers, groupId) {
+  const id = `finmovebackup_${groupId}`;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/tableplan_states?id=eq.${encodeURIComponent(id)}&select=state`, { headers, cache: "no-store" });
+  if (!res.ok) return 0;
+  const rows = await res.json();
+  if (!rows.length) return 0;
+  const backups = rows[0]?.state?.backups || {};
+  const kept = keptMoveBackups(backups);
+  const dropped = Object.keys(backups).length - Object.keys(kept).length;
+  if (!dropped) return 0;
+  const up = await fetch(`${SUPABASE_URL}/rest/v1/tableplan_states?on_conflict=id`, {
+    method: "POST",
+    headers: { ...headers, prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({ id, state: { backups: kept }, updated_at: new Date().toISOString() })
+  });
+  if (!up.ok) { console.error(`[fin-move-backup] prune ${up.status}`); return 0; }
+  console.log(`[fin-move-backup] dropped ${dropped} move backup(s) past ${MOVE_BACKUP_DAYS} days`);
+  return dropped;
+}
+
 const numOrNull = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
 
 // → one summary per household: { ok, stoppedAt, bridgeMs, bridgeStatus, accounts,
@@ -157,6 +192,7 @@ export async function snapshotFinanceBalances(serviceKey, { bridgeTimeoutMs = 10
         await snapshotScope(headers, personalScopeId(owner), liveById, (linkedId) => views.map.get(linkedId) === owner, { history });
       }
       run.snapshot = true;
+      try { run.moveBackupsDropped = await pruneMoveBackups(headers, groupId); } catch { /* tomorrow */ }
       run.stoppedAt = "";
       run.ok = history && run.cache;
     } catch (e) {

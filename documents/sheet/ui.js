@@ -151,7 +151,8 @@ export async function openSheetEditor({ store, file, me, deps = {}, host = docum
   const px = createPivotUI({ root, model, engine, st, schedule: (o) => schedule(o), toast, isPhone, openMenu: (items, at) => openMenu(items, at), cellRect: (r, c) => cellRect(r, c), select: (r, c) => select(r, c), regionAround,
     newTabWithName: (name) => { const id = model.addTab({ name, at: model.tabIds().indexOf(st.tab) + 1 }); refreshUndoScope(); switchTab(id); return id; } });
   const hx = createHistoryUI({ root, model, engine, st, schedule: (o) => schedule(o), toast, isPhone, session, me, select: (r, c) => select(r, c), switchTab: (t) => switchTab(t), a1Of });
-  const cx = createChartUI({ root, model, engine, st, schedule: (o) => schedule(o), toast, isPhone, openMenu: (items, at) => openMenu(items, at), share: deps.share, fileName: () => nameInput?.value || file.name, regionAround, scroller });
+  const cx = createChartUI({ root, model, engine, st, schedule: (o) => schedule(o), toast, isPhone, openMenu: (items, at) => openMenu(items, at), share: deps.share, fileName: () => nameInput?.value || file.name, regionAround, scroller,
+    newTabWithName: (name) => { const id = model.addTab({ name, at: model.tabIds().indexOf(st.tab) + 1 }); refreshUndoScope(); switchTab(id); return id; } });
 
   // ---- drawing --------------------------------------------------------------------------------
   function schedule({ geom = true } = {}) {
@@ -1065,9 +1066,23 @@ export async function openSheetEditor({ store, file, me, deps = {}, host = docum
     try { text = await navigator.clipboard?.readText?.(); } catch { /* not allowed: use ours */ }
     doPaste(what, text);
   }
+  // A paste that would put a refused value in a "reject" cell is refused whole, as
+  // typing is (ISSUES 2026-11-10): rx.refuse checks each target cell's text.
+  function pasteRefused(rows, r, c) {
+    for (let i = 0; i < rows.length; i++) {
+      for (let j = 0; j < rows[i].length; j++) {
+        if (c + j >= g.cols.length || r + i >= g.rows.length) continue;
+        const msg = rx.refuse(st.tab, r + i, c + j, rows[i][j]);
+        if (msg) return msg;
+      }
+    }
+    return null;
+  }
   function doPaste(what, text) {
     const { r, c } = st.sel;
     if (internalClip && (text === null || text === undefined || text === internalClip.text)) {
+      const refusedIn = what !== "formats" && internalClip.text ? pasteRefused(parseCsv(internalClip.text, "\t"), r, c) : null;
+      if (refusedIn) { toast(`Not pasted: ${refusedIn}`); return; }
       const vals = what === "values" ? (i, j) => engine.valueAt(internalClip.source.tab, internalClip.source.r1 + i, internalClip.source.c1 + j) : null;
       const res = model.pasteBlock(st.tab, r, c, internalClip.block, { what, values: vals });
       if (!res.ok) { toast(res.error); return; }
@@ -1078,6 +1093,8 @@ export async function openSheetEditor({ store, file, me, deps = {}, host = docum
     }
     if (!text) return;
     const rows = parseCsv(text, "\t");
+    const refusedOut = pasteRefused(rows, r, c);
+    if (refusedOut) { toast(`Not pasted: ${refusedOut}`); return; }
     const need = r + rows.length - g.rows.length;
     if (need > 0) model.insertRows(st.tab, g.rows.length, need);
     session.ydoc.transact(() => { rows.forEach((row, i) => row.forEach((v, j) => { if (c + j < g.cols.length) model.setInput(st.tab, r + i, c + j, v); })); }, LOCAL);

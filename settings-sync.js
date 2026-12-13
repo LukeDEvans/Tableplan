@@ -25,6 +25,7 @@ export const SETTING_STAMP_KEYS = Object.freeze({
   grocery: "grocerySettingStamps",
   recreate: "recreateSettingStamps",
   plan: "planSettingStamps",
+  finance: "financeSettingStamps", // STATE_SCHEMA_VERSION 9 (2026-12-13)
 });
 
 // Section → { stateKey: mode }.
@@ -33,8 +34,9 @@ export const SETTING_STAMP_KEYS = Object.freeze({
 //   "fields" — a settings object whose top-level fields are independent choices
 //              (toggling Mail AI feature A on one device and B on another must
 //              keep both). Each field is stamped as "<stateKey>.<field>".
-// Finance scalars are deliberately absent: adding finance keys needs a
-// STATE_SCHEMA_VERSION bump (server-side finance-protection trigger).
+// Finance scalars joined with STATE_SCHEMA_VERSION 9 (2026-12-13, Luke: "do all"),
+// so a device on older code can't overwrite the finance row with them afterwards
+// (server-side finance-protection trigger).
 export const TRACKED_SETTINGS = Object.freeze({
   config: Object.freeze({
     themeMode: "value",
@@ -69,9 +71,15 @@ export const TRACKED_SETTINGS = Object.freeze({
     viewDisplayPrefs: "fields", // household · business — each view's { mode, theme } (views.js)
     viewLayers: "fields", // household · business — layers on the Personal calendar (views.js)
     languagePrefs: "fields", // newPerDay · showStarter · autoPlay · speechRate (language-progress.js)
+    livPrefs: "fields", // tone · model (assistant-settings-ui.js) — per person
   }),
   plan: Object.freeze({
     planMealPlanCalendars: "fields", // { calendarId: on } — "Show on Meal Plan" per calendar
+  }),
+  finance: Object.freeze({
+    financeEmergencyMonths: "value",
+    financeBirthYear: "value",
+    financeAnnualIncome: "value",
   }),
 });
 

@@ -71,3 +71,16 @@ describe("VoiceService — read helpers for Settings/previews", () => {
     expect(svc.capabilities("bella").model).toBe("kokoro-v1");
   });
 });
+
+describe("VoiceService — provider mode hint", async () => {
+  const { createVoiceService } = await import("../voice-service.js");
+  it("passes mode to the provider only when given", async () => {
+    const calls = [];
+    const fake = { capabilities: () => ({ model: "m", speedInAudio: true }), synthesize: async (r) => { calls.push(r); return { urls: ["u"] }; } };
+    const vs = createVoiceService({ providers: { azure: fake }, getAiSettings: () => ({}) });
+    await vs.synthesize({ text: "Hi", domain: "assistant" });
+    await vs.synthesize({ text: "Hi", domain: "assistant", mode: "prepare" });
+    expect("mode" in calls[0]).toBe(false);
+    expect(calls[1].mode).toBe("prepare");
+  });
+});

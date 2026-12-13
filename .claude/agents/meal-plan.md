@@ -10,6 +10,17 @@ all your work is there. It is the **hub** of the eat/shop cluster (Decision #2 i
 complete). Make focused changes to Meal-plan only.
 
 ## Read first
+- **The week runs Saturday–Friday (Luke, 2026-12-11)** — Meal Plan, Tasks and Exercise alike:
+  seven days, every one with breakfast, lunch and dinner, keyed by the Saturday; day ids are
+  weekday names (`saturday` … `friday`). `week-shape.js` (pure, tested) holds the days, the
+  week start (`weekStartFor` behind app.js `startOfPrepWindow`) and the **move from the old
+  week** (Friday dinner → next Friday lunch, keyed by the first Friday, days `friday-start` …
+  `friday-finish`): app.js `migrateLegacyWeeks` runs it in `normalizeState` and at the end of
+  `mergeStates`, so a stale copy from a device that hasn't caught up only fills gaps; it
+  never overwrites, and old Friday-keyed weeks are dropped. liv-mcp reads old weeks too and
+  moves a row's old weeks before any write. Recurring tasks' and auto-fill rules' day lists
+  map `friday-start`/`friday-finish` → `friday`. QA: `node scripts/qa-week-saturday.mjs`.
+
 - Root **CLAUDE.md** (Decision #1/#2, Supabase cautions, shared-infra rules),
   **ARCHITECTURE.md** (§4 boundaries, §11 state, §19 shared infra), and
   **MEALPLAN_EXTRACTION.md** (the map: what's in the module, injected deps, seam accessors,
@@ -25,6 +36,25 @@ complete). Make focused changes to Meal-plan only.
 - state: `plans`, `publishedWeeks`, `mealPlanConfig`, `memberDiets`, `autoGenerateRules`, `mealPlanSharedEvents`
 
 ## Your scope (edit these)
+- **Top row (Luke, 2026-12-11):** Recipe Book sits left of the day tabs at the bell's size
+  (`recipeBookTopButtonHtml`, badge = recipes to review); the bell stays on the right. The
+  bottom button row is gone: no Groceries button (Shop has the list) and no Nutrition button
+  (Nutrition moved to the Health page — health agent).
+- **Adding and deleting meals (Luke, 2026-12-11):** a meal lists only what's in it — no empty
+  Recipe / Ingredient / Out / Leftovers row (mothballed: `mothballed/meal-plan-choose-row.md`).
+  Its **"+"** opens a small menu of those four (plus Paste meal after a Copy) —
+  `openMealAddChooser`; the choice adds at the end of the meal. **Liv runs the Auto-fill rules** (Luke, 2026-12-12): liv-mcp `get_meal_plan_rules` hands her Settings › Auto-fill rules as text and she fills with `set_meal`; the in-app engine (`autoGenerate*`) stays dormant, unreachable from the planner. **No trash or auto-fill
+  buttons** on a meal, **no Auto-fill button or dialog** for the week, and no Auto-fill day /
+  week in the day-tab menus: filling the plan is Liv the assistant's job now. **Press and
+  hold** (`bindMealPlanLongPress`): on an entry → its menu (Make ahead, Prep ahead, Copy,
+  Copy as leftovers, Delete) — if sortable.js picked it up, the menu opens on a lift without
+  moving, so hold-and-drag still moves it; anywhere else on a meal → Copy / Paste / **Delete
+  meal**, or **Delete and split** on a shared ("Combined") meal, which gives each person their
+  own meal back (`deleteMealSection`, no confirm — the menu is the confirmation). A meal's
+  heading is also the combine drag handle, and phones start that drag on a long press, so a
+  heading let go without being dropped on another meal opens the menu. Right-click still opens
+  both menus. Menu taps swallow the click that follows (`swallowNextPlannerClick`) so it can't
+  land on what was under the menu. QA: `node scripts/qa-meal-plan-hold.mjs`.
 - **Diets & allergies (Luke, 2026-10-13):** each household member's dietary restrictions and
   food allergies live in `state.memberDiets` (eat section), keyed by meal-plan member id, and
   merge per member by `updatedAt` (`food-restrictions.js`, pure + tested). Edited in Profile →
@@ -88,6 +118,12 @@ complete). Make focused changes to Meal-plan only.
 - A calendar event shows **only on the meals its time of day covers** (an 8a–4p
   shift shows on lunch; breakfast and dinner are assumed at home). All-day events
   show on every meal. The logic is `meal-plan-time.js`; don't re-derive it in the UI.
+- **Every event shared to the meal plan goes into an Events & Notes card** (Luke,
+  2026-12-08), and that card is the only place calendar events show on the meal plan
+  (the old strip of every linked Google calendar's events above the meals is gone; the
+  day tabs take their colours from the shared events). An event that takes up no
+  mealtime (a 2–4pm appointment) lands on the one meal whose part of the day it starts
+  in — `mealsForEventSpans` in `meal-plan-time.js`.
 - Events & notes cards are **always open** (Luke, 2026-10-23): no open/close toggle. Where
   the chevron was, a same-size **"+"** offers **Event** (the event editor for that day,
   timed across the meal's mealtime and ticked "Meal Plan", so it lands on that meal) or
@@ -155,3 +191,5 @@ you notice but don't fix to `ISSUES.md`.
 this domain's data shape, slot ids, tombstone keys or view rules, update write-tools.js and
 its tests (test/assistant-liv-mcp.test.js) in the same PR; then `npm run build:liv-mcp`
 and redeploy the liv-mcp Edge Function. DUET_CONNECTOR_DESIGN.md §5.
+
+**Bottom-up layout (2026-12-02 audit):** the day tabs and the bell sit along the window's foot, the sliding underline on their top edge (Finance's arrangement). CSS only, in styles.css's Bottom-up block; `npm run qa:layouts` checks it.

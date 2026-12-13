@@ -15,7 +15,7 @@ import { seal, open, contextBytes } from "./wrap.js";
 
 const KDF_CTX = "LiveEdit"; // 8 bytes; distinct from file.js's "LiveDocs"
 const LABEL = "LiveDocs/editor-part/v1";
-const PART_RE = /^(content|live|cache|v(h\d\d|d\d\d|w\d\d|n[0-9a-f]{32})|i[0-9a-f]{32}|name-(h\d\d|d\d\d|w\d\d|n[0-9a-f]{32}))$/;
+const PART_RE = /^(content|live|cache|gen|v(h\d\d|d\d\d|w\d\d|n[0-9a-f]{32})|i[0-9a-f]{32}|name-(h\d\d|d\d\d|w\d\d|n[0-9a-f]{32}))$/;
 export const MAX_PART = 64 * 1024 * 1024;
 
 function editorKey(fileKey) {

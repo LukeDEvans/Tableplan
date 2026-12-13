@@ -17,7 +17,7 @@
 
 export const FACE_ID_GRACE_MS = 5 * 60 * 1000;
 export const FACE_ID_PREF_KEY = "live_faceid_lock"; // "on" | "off"; unset = on (device setting, not synced)
-export const TOTP_FRIENDLY_NAME = "Live";
+export const TOTP_FRIENDLY_NAME = "Liv";
 
 // The JWT's claims, without verifying it (Supabase already did). null if unreadable.
 export function sessionClaims(session) {
@@ -246,10 +246,14 @@ export function createSecondStepModule(deps) {
         : `
           <div class="second-step-row">
             <div>
-              <strong>Authenticator code</strong>
-              <span class="settings-hint">${st.on
+              <span class="info-head">
+                <strong>Authenticator code</strong>
+                <button type="button" class="settings-info-btn" data-settings-info="second-step-totp" aria-expanded="false" aria-controls="settings-info-second-step-totp" aria-label="About the authenticator code">i</button>
+              </span>
+              ${st.on ? `<span class="settings-hint">On</span>` : ""}
+              <div class="settings-info-pop" id="settings-info-second-step-totp" role="note" hidden>${st.on
                 ? "On. A new sign-in asks for the code from your Passwords app."
-                : "After signing in on a new device, enter a code from your Passwords app."}</span>
+                : "After signing in on a new device, you'll enter a 6-digit code from your Passwords app. Nothing to download."}</div>
               ${st.error ? `<span class="import-status">${escapeHtml(st.error)}</span>` : ""}
             </div>
             <button type="button" class="${st.on ? "secondary-btn" : "primary-btn"}" data-second-step="${st.on ? "totp-off" : "totp-on"}" ${st.on ? `data-factor-id="${escapeHtml(st.factor.id)}"` : ""}>${st.on ? "Turn off" : "Set up"}</button>
@@ -339,7 +343,7 @@ export function createSecondStepModule(deps) {
     const msg = el("faceIdLockMessage");
     if (msg) msg.textContent = "";
     try {
-      await nativeDocumentsLock().unlock({ reason: "Open Live" });
+      await nativeDocumentsLock().unlock({ reason: "Open Liv" });
       lastUnlockedAt = Date.now();
       hiddenAt = 0;
       showFaceIdCover(false);

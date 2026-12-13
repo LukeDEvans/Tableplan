@@ -21,7 +21,7 @@ changes to Mail only.
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `mail-frame.js`, `mail-attachment-view.js`, `mail-attachment-viewers.js`, `html-sanitize.js`, `netlify/functions/gmail*.js`, `netlify/functions/gmail-attachment.mjs`, `netlify/functions/_gmail-shared.js`, `netlify/functions/sweep-background.js`, `netlify/functions/_mail-jobs.js`, `netlify/functions/scheduled-email.js`, `netlify/functions/recipe-digest.js`, `netlify/functions/_recipe-digest.js`
+- files: `mail-frame.js`, `mail-articles.js`, `mail-receipt-ui.js`, `mail-attachment-view.js`, `mail-attachment-viewers.js`, `html-sanitize.js`, `netlify/functions/gmail*.js`, `netlify/functions/gmail-attachment.mjs`, `netlify/functions/_gmail-shared.js`, `netlify/functions/sweep-background.js`, `netlify/functions/_mail-jobs.js`, `netlify/functions/scheduled-email.js`, `netlify/functions/recipe-digest.js`, `netlify/functions/_recipe-digest.js`
 - state: `mail*`
 
 ## Your scope (edit these)
@@ -41,9 +41,18 @@ changes to Mail only.
   (`getValidAccessToken`, `runInboxSweep`), `sweep-background.js`, `_mail-jobs.js`
   (durable processing engine), `scheduled-email.js` (15-minute snooze wake only),
   `recipe-digest.js` / `_recipe-digest.js`.
+- **Send to Finance** (Luke, 2026-11-22): `mail-receipt-ui.js` (`createMailReceiptModule`) —
+  the open email's ⋯ menu → `gmail.js` `readReceipt` (reuses the sweep's `extractReceipt`)
+  → a check sheet → Save puts it in the one receipts list through Shop's
+  `importFinanceInboxReceipts` (id = Gmail message id, the same as the sweep's, so never
+  two receipts) and files the email's text as a PDF (`email-receipt-pdf.js`, finance)
+  in Document › Receipts. **Manual only** (Luke chose the button over auto-filing), so
+  like Send to Explore it has no Automation toggle; the sweep's automatic
+  `receiptExtract` is separate and unchanged.
 - **Data:** tables `mail_accounts` and `mail_sweep_state` (service role only — per-user
   state stays **out of `tableplan_states`** for egress). Client config in the `config`
   section: `mailAiSettings`, `mailMoveMemory`.
+- **(2026-11-30) Bottom-up layout:** Messages | Mail tabs along the window's foot, Mail's bar (☰, search, bell) just above, search box ringed like the buttons; the list reads oldest → newest down the screen and opens at the newest (`scrollMailListToNewest`); the list toolbar sits under the rows.
 
 ## Rules (from CLAUDE.md — do not drift)
 - **Every AI email feature has a toggle** in Mail → gear → Automation: add it to
@@ -65,6 +74,12 @@ changes to Mail only.
   fingers held still, the `.mail-msg-zoom` wrapper scrolling sideways. Layout never
   reflows, only scale changes. While zoomed in, a one-finger sideways drag pans the
   email instead of paging to the next one (the pager walks out of the frame).
+  **On the iPhone the pinch is native** (Luke, 2026-12-11 — it never worked there):
+  WebKit runs no listener inside the sandboxed frame, so `LinkOutPlugin.swift`'s
+  `MailPinchRelay` (a UIPinchGestureRecognizer that recognizes alongside WebKit) sends
+  "mailPinch" { phase, scale, x, y }; app.js `wireMailNativePinch` turns on
+  `useNativeMailPinch` and passes them to `handleNativeMailPinch`, which finds the
+  `.mail-msg-zoom` under the fingers and drives the same zoom (`host.pinchFromOutside`).
 - The Mail suggestions bell follows the notifications-window rules.
 - **Removed (Luke, 2026-10-14):** the weekly review email (Settings › Email, its
   functions and dialogs) — don't rebuild it. `scheduled-email.js` keeps only the
@@ -184,3 +199,29 @@ you notice but don't fix to `ISSUES.md`.
 A Mail search looks through all of the person's mail, as Gmail's does (spam and trash
 excluded), not just the open folder: `loadMailList` sends `labelIds: []` when there's
 a query. Emptying the search box brings the folder back.
+
+## Liv's standing jobs read Mail (Luke, 2026-12-06)
+`gmail.js` lets liv-mcp run a standing job's Mail search as its owner: the service key
+(compared in constant time, or confirmed with Supabase when the Edge Functions hold it
+in another format) plus `x-liv-user`, and **only** `list` or `get` with `peek: true` —
+anything else is 403. liv-mcp checks the household's Mail switch
+(`mailAiSettings.assistantMailRead`) first; the share sheet never gets Mail. Tests:
+`test/mail-liv-jobs.test.js`. Don't widen the allowed actions without Luke.
+
+## Articles linked in an email open in Liv (Luke, 2026-12-07)
+
+Tapping an article link in any email opens it in Liv's reader (News's reader, a
+session-only copy; signed in to the papers on the phone) instead of Safari, with
+**+ Add to Listen**; other links (unsubscribe, accounts, shops) still open in the
+browser. An **"N articles"** button above an email lists every article it links to,
+each with + (Add to Listen). Adding saves it like News › Save (News › Saved and
+Listen's queue). No automatic adds to Listen (Luke, same day). Which links count:
+`mail-articles.js` (`classifyMailLink`, `articleLinksFromAnchors`); wiring: app.js
+"Articles linked in an email". See MAIL_ARTICLE_LINKS_DESIGN.md.
+Holding an article link shows Liv's own menu (Add to Listen · Open in Liv · Open in
+Safari; LinkOutPlugin.swift `LivLinkMenuDelegate`), right-click in a browser (Luke,
+2026-12-07). WebKit runs no listener inside the email frame, so on the iPhone/Mac app
+article links go through LinkOut (`mail-article.liv.invalid` + token), never a click handler.
+Holding any other web link (in an email or anywhere in Liv) shows Liv's Open · Copy Link ·
+Share menu from the same delegate — the empty configuration that was meant to fall back to
+WebKit's menu showed nothing (Luke, 2026-12-11: couldn't copy a link from an email).

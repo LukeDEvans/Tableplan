@@ -243,12 +243,36 @@ export function createDocumentsLibrary({ server, storage, vaults, store, userId,
   async function purge(scope, fileId, row = null) {
     const r = row && row.id === fileId ? row : await server.file(scope, fileId);
     if (!r || !r.deleted_at || Date.parse(r.deleted_at) > now() - RECENTLY_DELETED_DAYS * 24 * 3600 * 1000) return false;
-    await storage.remove(scope, fileId, r.parts);
+    // A Live document or spreadsheet also has sealed version and image parts. If they
+    // can't be listed now, leave the file for the next purge (the version rows go with
+    // the file, so purging without them would orphan the blobs). ISSUES 2026-11-09.
+    let extra;
+    try { extra = await editorParts(scope, r); } catch { return false; }
+    await storage.remove(scope, fileId, [...(r.parts || ["content", "thumb", "text"]), ...extra]);
     await server.purgeFile(fileId);
     await store.remove(`rev:${fileId}`);
     await store.remove(`meta:${fileId}`);
     if (blobCache?.drop) await Promise.resolve(blobCache.drop(`${scope}/${fileId}/`)).catch(() => {});
     return true;
+  }
+
+  // A Safe document's `v<slot>` parts and the `i<hex>` images its content names
+  // (editor/store-safe.js). Other files: nothing. Throws only when the slots can't be read.
+  async function editorParts(scope, r) {
+    const slots = server.versionSlots ? await server.versionSlots(scope, r.id) : [];
+    let meta = null, fileKey = null;
+    try { const u = unwrapRow(scope, r, await keys(scope)); meta = await readMeta(u.k, r); fileKey = u.fileKey; } catch { /* locked here: versions only */ }
+    const isEditor = meta && /^application\/vnd\.live\.(doc|sheet)$/.test(meta.mime || "");
+    let images = [];
+    if (isEditor && fileKey) {
+      try {
+        const { decodeContent } = await import("./editor/doc-model.js");
+        const bytes = decryptBlob(fileKey, r.id, "content", await storage.get(scope, r.id, "content"));
+        const text = new TextDecoder("latin1").decode(decodeContent(bytes));
+        images = [...new Set(text.match(/liveimg:[0-9a-f]{32}/g) || [])].map((x) => `i${x.slice(8)}`);
+      } catch { /* no readable content: versions only */ }
+    }
+    return [...slots.map((x) => `v${x}`), ...images, ...(isEditor ? ["g"] : [])];
   }
 
   // Recently deleted older than 30 days. Called when the page opens; bounded by the scope.

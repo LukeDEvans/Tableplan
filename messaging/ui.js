@@ -394,7 +394,7 @@ export async function mountMessages(root, deps) {
     "remove-device": (el) => guarded(async () => {
       if (!window.confirm("Remove this device? It stops receiving messages and must be linked again to use them. Your other devices are also signed out of Live and sign in again once.")) return;
       await account.removeDevice(el.dataset.id);
-      if (await deps.signOutOtherSessions?.()) deps.toast?.("Removed. Your other devices are signed out of Live.");
+      if (await deps.signOutOtherSessions?.()) deps.toast?.("Removed. Your other devices are signed out of Liv.");
       await refresh();
     }),
     reset: () => guarded(async () => {

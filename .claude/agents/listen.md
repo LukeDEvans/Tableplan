@@ -23,8 +23,17 @@ changes to the Listen page's audio (everything except streaming music) only.
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `media-queue-*.js`, `listen-queue.js`, `media-tier.js`, `media-progress.js`, `media-history.js`, `media-state.js`, `media-sources.js`, `media-model.js`, `media-search.js`, `media-provider.js`, `media-provider-podcast.js`, `media-provider-radio.js`, `media-content.js`, `radio*.js`, `podcast-retention.js`, `podcast-upcoming.js`, `playback-*.js`, `voice-*.js`, `tts-*.js`, `tts-*.mjs`, `kokoro-*.mjs`, `article-body-backfill.mjs`, `netlify/functions/fetch-podcast.js`, `netlify/functions/generate-tts.js`, `netlify/functions/kokoro-tts.mjs`, `netlify/functions/presynth-*.mjs`, `netlify/functions/_presynth-key.mjs`, `netlify/functions/tts-cache-cleanup.js`, `netlify/functions/check-hcl.js`, `media-music-show.js`, `media-music-show-ui.js`, `netlify/functions/_music-show.js`
-- state: `podcast*`, `media*`, `radio*`, `readingItems`, `readingSettings`, `readingProgress`, `libraryKey`, `publicationTiers`
+- files: `media-queue-*.js`, `listen-queue.js`, `media-tier.js`, `media-progress.js`, `media-history.js`, `media-state.js`, `media-sources.js`, `media-model.js`, `media-search.js`, `media-provider.js`, `media-provider-podcast.js`, `media-provider-radio.js`, `media-content.js`, `radio*.js`, `podcast-retention.js`, `podcast-upcoming.js`, `listen-search-rank.js`, `listen-search-sources.js`, `book-links.js`, `book-sources.js`, `audiobooks.js`, `playback-*.js`, `voice-*.js`, `tts-*.js`, `tts-*.mjs`, `kokoro-*.mjs`, `article-body-backfill.mjs`, `netlify/functions/fetch-podcast.js`, `netlify/functions/generate-tts.js`, `netlify/functions/kokoro-tts.mjs`, `netlify/functions/presynth-*.mjs`, `netlify/functions/_presynth-key.mjs`, `netlify/functions/tts-cache-cleanup.js`, `netlify/functions/check-hcl.js`, `media-music-show.js`, `media-music-show-ui.js`, `netlify/functions/_music-show.js`, `publication-logo.js`
+- state: `podcast*`, `media*`, `radio*`, `readingItems`, `readingSettings`, `readingProgress`, `libraryKey`, `publicationTiers`, `listenReadArticleIds`
+
+## Art for articles (Luke, 2026-12-08)
+`publication-logo.js` picks every publication logo (Listen rows, the mini-player, News
+tiles and sidebar): the site's own icon at 256px (never the old 64px, which looked
+blocky), no hand-drawn NYT / Economist tiles, and an icon too small for its box is shown
+smaller and centred (`.logo-low-res`), not stretched. Google only has the Star Tribune at 24px, so it uses its App Store app icon (256px), falling back to Google's if that address dies (`LOGO_OVERRIDES`, 2026-12-10). An emailed article gets its
+**sender's** logo (`senderDomain`, saved by Move to Listen and the newsletter
+conversion; older ones are matched by the paper their author/title names); a personal
+mailbox gets an envelope. No 📰 emoji anywhere — articles without art get a plain icon.
 
 ## Naming — read this first
 The page is **Listen** to Luke, but **internal keys did not change** (decision 6):
@@ -52,15 +61,48 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   `tts-cache-identity.js`, `tts-article-text.mjs`, `tts-cache-sweep.mjs`,
   `kokoro-core.mjs` / `kokoro-store.mjs` / `kokoro-server/`, native
   `ios/App/App/LiveTtsPlugin.swift`; server `generate-tts.js`, `kokoro-tts.mjs`,
-  `presynth-*.mjs`, `_presynth-key.mjs`, `tts-cache-cleanup.js`.
+  `presynth-*.mjs`, `_presynth-key.mjs`, `tts-cache-cleanup.js`; Supabase Edge Function
+  `supabase/functions/azure-tts` (Azure neural voices — key in function secrets
+  `AZURE_SPEECH_KEY` / `AZURE_SPEECH_REGION`, Free F0 tier, audio cached in
+  `article-audio` under the client's cache key).
+- **Liv's voice (Luke, 2026-12-03):** the assistant domain has its own default,
+  **Emily** (`en-IE-EmilyNeural`, Irish English, provider `azure`) —
+  `DEFAULT_ASSISTANT_VOICE_ID`; changing the article voice never changes Liv's.
+  Settings › Voice has a "Liv's voice" card (Emily or the Apple voice), stored as
+  `aiSettings.voice.overrides.assistant` (household). Spoken replies go through
+  `speakAsLiv` in app.js and fall back to the device voice on any failure. Luke
+  won't pay ElevenLabs; a Fish Audio voice may be added later as a second option.
+- **Emily reading articles (Luke, 2026-12-03):** `azure-tts` modes — `file` (short
+  text, Liv's replies), `stream` (an article: the saved `full.mp3`, or a signed GET
+  URL that streams Azure audio as it's made; nothing is spent until it plays) and
+  `prepare` (make a saved article's file ahead; refused past `PREPARE_CEILING` of the
+  month's 500K, counted in `azure_tts_usage`). Audio lives in the public
+  **`voice-audio`** bucket (NOT `article-audio`, whose nightly sweep would delete it);
+  parked text in the private `tts-jobs` bucket. In the iPhone app an Emily article
+  plays on LiveTtsPlugin's AVPlayer as an `audio` item (JS session kind
+  `articleAudio`, `startListenNativeArticleAudio`), so it keeps reading locked; the
+  lookahead queues the next articles the same way. The top 3 saved articles are
+  prepared when the list shows (`prepareEmilyArticles`).
 - **`app.js`:** the Listen sections of `activeAppArea === "media"` other than the
   music tab — `showMediaApp`, `renderMediaAllList` (the queue), podcasts, radio,
-  Books, `renderMediaSearchResults`, the mini-player / Now Playing. Search:
+  Books, the mini-player / Now Playing. The top search bar is shared with the
+  music agent and is the **only** search in Listen (Luke, 2026-11-30;
+  LISTEN_SEARCH_DESIGN.md §5): Podcasts, Radio and Books have **no** search button
+  or bar of their own, and the Podcasts "Add show" card just focuses the bar. It
+  asks Apple Music, podcast shows + episodes (iTunes, `listen-search-sources.js`),
+  radio (`getRadio().search`) and books (Open Library) at once, and one **Best
+  result** is picked across all of them by `rankListenSearch`
+  (`listen-search-rank.js`: name match × kind weight + place in its own list +
+  Apple's top hit + already yours) — "This American Life" → the podcast,
+  "Olivia Rodrigo" → the artist. Sections below are ordered by how well each kind
+  matched (music first on a tie). Subscribing, adding a book (into the custom
+  wishlist you came from), playing a station or episode and pasting a feed link
+  all work from the results. Search:
   `showMediaApp`, `renderMediaAllList`, `podcastQueue`, `mediaQueueAdded`, `miniPlayer`.
 - **One queue and player per person (Luke, 2026-11-13; LISTEN_QUEUE_DESIGN.md):**
   `listen-queue.js` lists the keys that live in the person's own **`listen`** row
   (`u-<uid>:listen`, never swapped by a view switch): `podcastProgress`,
-  `mediaProgress`, `readingProgress`, `mediaQueueAdded`, `mediaQueueRemoved`,
+  `mediaProgress`, `readingProgress`, `mediaQueueAdded`, `mediaQueueRemoved`, `listenReadArticleIds` (articles finished in any view; applyListenReadMarks brings Personal's media row up to date, 2026-12-13),
   `podcastAutoSkipped`, `mediaAllPinnedOrder`, `mediaHistory`. So a position or a
   finished mark is the person's in every view. The shows, articles and books that
   fill the queue automatically are the person's **home library** (`listenLibrary()`
@@ -70,12 +112,21 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   Saved shows/episodes stay per view. Watch is unchanged (shared in Household). A
   one-time move (`seedListenRowOnce`) folds the old per-view copies in. QA:
   `npm run qa:listen-queue`.
+- **Bottom-up queue (Luke, 2026-12-01):** in the Bottom-up layout the queue starts at
+  the bottom, by the bar, and goes up, like Mail: Now Playing lowest, Up Next above it
+  in play order. `#mediaAllList` is a `column-reverse` scroller (styles.css Bottom-up
+  block), so it opens at its bottom and stays anchored there on re-render;
+  `renderMediaAllList` writes each section head after its rows when
+  `data-controls="bottom"`. `sortable.js` reads `column-reverse` lists the right way up
+  (drag and Alt+arrows). Top-down is unchanged. QA: `npm run qa:listen-queue-bottom`.
 - **Data (`media` section — the library; the queue keys above moved to `listen`):** `podcasts`, `podcastProgress`, `podcastQueue`,
   `podcast*` settings and tiers, `mediaProgress`, `mediaHistory`, `mediaSaved`,
   `mediaQueueAdded` / `mediaQueueRemoved` / `mediaQueueFallback`,
   `mediaAllPinnedOrder`, `radioFavorites` / `radioFollowedPrograms` /
   `radioUserStations`, `readingItems` / `readingProgress` (Books),
-  `mediaSettingStamps`. `savedArticles` and the article keys are **News's** (they only
+  `mediaSettingStamps`. `radioFavorites` / `radioFollowedPrograms` merge by union with
+  add/remove stamps in `mediaListStamps` (`stamped-lists.js`, made in persist(); removal
+  stamps pruned after 120 days). `savedArticles` and the article keys are **News's** (they only
   sit in this section); `musicLibrary` is **music's**.
 
 ## Luke's decisions (keep them)
@@ -113,6 +164,27 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   "month".
 - **A podcast whose audio never loads moves the queue on** (`onPodcastLoadFailed`,
   2026-10-26), like music; an error after playback started leaves it for a retry.
+- **Marking the item in the player played / read, or removing it from the queue,
+  replaces it (Luke, 2026-12-12).** If it was playing, it stops and the next item in the
+  queue plays; if it was paused, it just stops. Every manual played / remove action calls
+  `replaceNowPlayingIfLeftQueue(id)` after its change (rule: `afterItemLeftQueue` in
+  `media-queue-order.js`); natural endings keep using the queue's own advance. A new
+  played/remove button must call it too. QA: `npm run qa:listen-replace-playing`.
+- **A paper's own narration beats any voice (Luke, 2026-12-07).** When the phone's
+  signed-in fetch of an article finds the paper's narration (The Economist reads every
+  article), it's saved as `narrationUrl` and Listen plays that file on the native player,
+  whatever voice is picked; a file that won't load is dropped and Liv's voice reads it.
+  NYT too (2026-12-08): its narrated-articles MP3, a person's reading over NYT's
+  automated voice — either beats Liv's voice (Luke). Any other site too (2026-12-08):
+  the phone also loads its page to find narration; a file whose length doesn't fit
+  the article is dropped and Liv's voice reads it (ECONOMIST_AUDIO_DESIGN.md §7).
+  Never let a fetch hold up the queue's hand-off: the page's audio search attaches
+  later, and upcoming articles without text are fetched ahead (`prefetchQueuedArticle`)
+  so the phone's own queue keeps going with the screen locked (2026-12-10, §8).
+  Picker in `article-native-reader.js` (`pickNarrationUrl`). No articles go to Listen
+  automatically (Luke, 2026-12-07); an article linked in an email goes to Listen in a
+  tap instead (MAIL_ARTICLE_LINKS_DESIGN.md). See
+  ECONOMIST_AUDIO_DESIGN.md.
 - **Music shows live under the Listen bell, not in the queue (2026-10-28).** NYT's
   The Amplifier is parsed by the inbox sweep (`netlify/functions/_music-show.js`, no
   AI; Mail → Automation toggle `amplifierToListen`) into a saved article `show-<gmail
@@ -137,6 +209,9 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   normal speed); forward past the end finishes the article. A skip while paused
   stays paused. Every `tts.<method>()` call must be registered in the plugin's
   `pluginMethods` (checked by the same test).
+- **(2026-11-30) Bottom-up layout:** each panel's tab row (`.podcast-playlist-bar`) along the window's foot and Listen's bar (☰, search, bell) floating just above it; the search box is ringed like the buttons.
+
+**Audiobooks (Luke, 2026-12-10; AUDIOBOOKS_DESIGN.md):** stay inside every service's terms, even ones that seem silly — no DRM removal, no unofficial Audible/Libby APIs, never pull audio out of Libby's or Audible's players. Audible and Libby books are **handed off** (Books panel: **Open in Libby** / **Open in Audible**, `book-links.js` → link-out.js, app first; Libby falls back to libbyapp.com in Liv's own browser, not Safari). Liv plays only LibriVox (public domain — search shows an **Audiobooks · LibriVox** section; a book is added like a podcast feed, chapters in order, the first 50 for now) and DRM-free files Luke owns (Libro.fm / Downpour, step 3). Luke is starting a Libro.fm membership for new purchases. **Connecting Libby / Audible (Luke, 2026-12-11):** exactly two ways, for both services — **share a book to Liv** (share sheet › Add to Books; `ShareTokenStore.bookAddAccount` → `LivAudiobooks.takeSharedBooks`) and **import the service's own export** (Libby: Timeline › Export Timeline › Data link; Audible: the account-data library CSV/ZIP). No sign-in, no reading their pages, no extra emails. A book's `sources` (`book-sources.js`) give its exact Open link; the Libby tab lists books with a Libby source, Audible lists Audible-source books plus audiobooks not from Libby.
 
 ## Shared infrastructure you steward (flag cross-domain effects)
 `playback-engine.js`, `playback-coordinator.js`, `playback-speed.js` (one speed for

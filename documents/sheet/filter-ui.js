@@ -14,6 +14,7 @@ import { hiddenRows, valueList, filterBounds, hasCriteria, regionAround, CONDITI
 import { displayOf } from "./grid.js";
 import { compare } from "./engine/values.js";
 import { indexToCol } from "./engine/parser.js";
+import { storedFromText, formulaText } from "./engine/binding.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 const MAX_LIST = 500;
@@ -46,10 +47,41 @@ export function createFilterUI({ root, model, engine, st, schedule, cellRect, sc
   }
   const cellInfo = (r, c) => { const d = displayOf(model, engine, st.tab, r, c); return { text: d.text, value: d.value, fill: d.st?.fill || null, color: d.st?.color || null }; };
 
+  // "Custom formula is": each such column's formula runs in the engine as a rule over the
+  // filter's data rows (written for the first data row, as Sheets), and the rows where it
+  // is TRUE come back as hits. Only re-sent when the spec changes.
+  const formulaRules = new Map(); // rule id → JSON of the spec sent
+  const ruleIdFor = (colId) => `flt:${st.tab}:${owner()}:${colId}`;
+  function syncFormulaRules(sp) {
+    const want = new Map();
+    const b = sp && filterBounds(model, st.tab, sp);
+    if (b && engine.setRule) {
+      const rows = model.rowIds(st.tab);
+      for (const [colId, crit] of Object.entries(sp.criteria || {})) {
+        if (crit?.cond?.op !== "formula" || !crit.cond.f || b.r2 <= b.r1) continue;
+        want.set(ruleIdFor(colId), { tab: st.tab, f: crit.cond.f, ranges: [{ top: rows[b.r1 + 1], bottom: rows[b.r2], left: colId, right: colId }] });
+      }
+    }
+    let sent = false;
+    for (const [id, spec] of want) { const j = JSON.stringify(spec); if (formulaRules.get(id) !== j) { formulaRules.set(id, j); engine.setRule(id, spec); sent = true; } }
+    for (const id of [...formulaRules.keys()]) if (!want.has(id)) { formulaRules.delete(id); engine.setRule?.(id, null); sent = true; }
+    if (sent) setTimeout(() => engine.recalc?.(), 0); // send now; the answer redraws through onChange
+  }
+  function filterInfo(sp) {
+    const rows = model.rowIds(st.tab), cols = model.colIds(st.tab);
+    return (r, c) => {
+      const info = cellInfo(r, c);
+      if (sp.criteria?.[cols[c]]?.cond?.op !== "formula") return info;
+      const hits = engine.ruleHits?.(ruleIdFor(cols[c]));
+      return { ...info, formulaHit: hits ? hits.has(`${rows[r]}.${cols[c]}`) : undefined };
+    };
+  }
+
   function hidden() {
     const sp = spec();
     syncViewBar();
-    return sp ? hiddenRows(model, st.tab, sp, cellInfo) : null;
+    syncFormulaRules(sp);
+    return sp ? hiddenRows(model, st.tab, sp, filterInfo(sp)) : null;
   }
 
   function head() {
@@ -187,7 +219,7 @@ export function createFilterUI({ root, model, engine, st, schedule, cellRect, sc
     panel.className = `sh-filter${isPhone() ? " is-sheet" : ""}`;
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", `Filter column ${indexToCol(c)}`);
-    const opOptions = `<option value="">None</option>${CONDITIONS.map((x) => (x.sep ? `<option disabled>──────────</option>` : `<option value="${x.op}" ${crit.cond?.op === x.op ? "selected" : ""}>${esc(x.label)}</option>`)).join("")}`;
+    const opOptions = `<option value="">None</option>${CONDITIONS.map((x) => (x.sep ? `<option disabled>──────────</option>` : `<option value="${x.op}" ${crit.cond?.op === x.op ? "selected" : ""}>${esc(x.label)}</option>`)).join("")}<option disabled>──────────</option><option value="formula" ${crit.cond?.op === "formula" ? "selected" : ""}>Custom formula is</option>`;
     const colourSel = (key, set, label) => (set.size ? `<label class="sh-f-colour">${label} <select data-f-colour="${key}"><option value="">Any</option>${[...set].map((x) => `<option value="${x}" ${(crit.color?.[key] || "").toLowerCase() === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>` : "");
     panel.innerHTML = `
       <div class="sh-f-head"><strong>${esc(cellInfo(b.r1, c).text || `Column ${indexToCol(c)}`)}</strong></div>
@@ -207,8 +239,16 @@ export function createFilterUI({ root, model, engine, st, schedule, cellRect, sc
     root.appendChild(panel);
     const $ = (s) => panel.querySelector(s);
     const opSel = $("[data-f-op]"), aIn = $("[data-f-a]"), bIn = $("[data-f-b]"), qIn = $("[data-f-q]"), listEl = $("[data-f-list]");
-    aIn.value = crit.cond?.a ?? ""; bIn.value = crit.cond?.b ?? "";
-    const syncInputs = () => { const n = conditionOf(opSel.value)?.n ?? 0; aIn.hidden = n < 1; bIn.hidden = n < 2; aIn.placeholder = conditionOf(opSel.value)?.date ? "today, tomorrow or a date" : "Value"; };
+    const ftext = (stored) => { try { return stored ? formulaText(stored, model.grid, st.tab) : ""; } catch { return ""; } };
+    aIn.value = crit.cond?.op === "formula" ? ftext(crit.cond.f) : crit.cond?.a ?? ""; bIn.value = crit.cond?.b ?? "";
+    const firstRow = b.r1 + 2; // the first data row, as people number rows
+    const syncInputs = () => {
+      const isF = opSel.value === "formula";
+      const n = isF ? 1 : conditionOf(opSel.value)?.n ?? 0;
+      aIn.hidden = n < 1; bIn.hidden = n < 2;
+      aIn.spellcheck = !isF;
+      aIn.placeholder = isF ? `=${indexToCol(c)}${firstRow}>100 (for row ${firstRow})` : conditionOf(opSel.value)?.date ? "today, tomorrow or a date" : "Value";
+    };
     syncInputs();
     opSel.addEventListener("change", () => { syncInputs(); if (!aIn.hidden) aIn.focus(); });
 
@@ -236,7 +276,13 @@ export function createFilterUI({ root, model, engine, st, schedule, cellRect, sc
         const next = {};
         const hide = list.filter((x) => !shown.get(x.text)).map((x) => x.text);
         if (hide.length) next.hide = hide;
-        if (opSel.value) next.cond = { op: opSel.value, ...(aIn.hidden ? {} : { a: aIn.value }), ...(bIn.hidden ? {} : { b: bIn.value }) };
+        if (opSel.value === "formula") {
+          const t = aIn.value.trim();
+          let f = null;
+          try { f = t ? storedFromText(t.startsWith("=") ? t : `=${t}`, model.grid, st.tab) : null; } catch { f = null; }
+          if (!f) { toast("That formula can't be read."); aIn.focus(); return; }
+          next.cond = { op: "formula", f };
+        } else if (opSel.value) next.cond = { op: opSel.value, ...(aIn.hidden ? {} : { a: aIn.value }), ...(bIn.hidden ? {} : { b: bIn.value }) };
         const fillSel = panel.querySelector("[data-f-colour=fill]"), textSel = panel.querySelector("[data-f-colour=text]");
         if (fillSel?.value || textSel?.value) next.color = { ...(fillSel?.value ? { fill: fillSel.value } : {}), ...(textSel?.value ? { text: textSel.value } : {}) };
         model.setCriteria(st.tab, owner(), colId, next);

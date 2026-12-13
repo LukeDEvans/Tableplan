@@ -172,10 +172,10 @@ export function createRulesUI({ root, model, engine, st, schedule, toast = () =>
 
   function ruleSummary(r) {
     const where = (r.ranges || []).map((rg) => rangeToA1(model, st.tab, rg)).join(", ");
-    if (r.kind === "valid") return { what: `${VALID_TYPES.find(([k]) => k === r.type)?.[1] || r.type}${r.type === "list" ? `: ${(r.items || []).slice(0, 4).join(", ")}` : ""}`, where };
+    if (r.kind === "valid") return { what: `${VALID_TYPES.find(([k]) => k === r.type)?.[1] || r.type}${r.type === "list" ? `: ${(r.items || []).slice(0, 4).join(", ")}` : ""}${r.type === "formula" && engine.ruleCapped?.(r.id) ? " · too many cells, not all checked" : ""}`, where };
     if (r.type === "scale") return { what: "Colour scale", where };
     const c = r.cond || {};
-    const what = c.op === "formula" ? `Custom formula: ${ftext(c.f)}` : `${conditionOf(c.op)?.label || c.op}${c.a ? ` ${c.a}` : ""}${c.b ? ` and ${c.b}` : ""}`;
+    const what = c.op === "formula" ? `Custom formula: ${ftext(c.f)}${engine.ruleCapped?.(r.id) ? " · too many cells, not all checked" : ""}` : `${conditionOf(c.op)?.label || c.op}${c.a ? ` ${c.a}` : ""}${c.b ? ` and ${c.b}` : ""}`;
     return { what, where };
   }
   function preview(r) {

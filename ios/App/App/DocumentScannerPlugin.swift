@@ -181,7 +181,7 @@ public class DocumentScannerPlugin: CAPPlugin, CAPBridgedPlugin, VNDocumentCamer
         var thumb: Data?
         var text: [String] = []
         var pages = 0
-        UIGraphicsBeginPDFContextToData(data, .zero, [kCGPDFContextCreator as String: "Live"])
+        UIGraphicsBeginPDFContextToData(data, .zero, [kCGPDFContextCreator as String: "Liv"])
         for index in 0..<count {
             autoreleasepool {
                 let small = shrink(scan.imageOfPage(at: index), maxDimension: maxDimension)

@@ -119,3 +119,24 @@ export function weatherEmphasis({ conditionKey = "clear", alerts = [] } = {}) {
   if (conditionKey === "heavy-rain") return "elevated";
   return "calm";
 }
+
+// The Lock Screen weather widget's data (Luke, 2026-12-05): the place and the
+// dock ticker's latest reading, written to the keychain the widget shares
+// (LivWidget plugin → WidgetSnapshotStore). The widget refreshes from NWS on its
+// own with this place; the reading is what it shows until then.
+export function widgetWeatherPayload({ location, temperatureF, key, isDay, label, at }) {
+  const lat = Number(location?.latitude);
+  const lon = Number(location?.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return {
+    v: 1,
+    lat: Math.round(lat * 10000) / 10000,
+    lon: Math.round(lon * 10000) / 10000,
+    place: String(location?.label || "").slice(0, 60),
+    tempF: Number.isFinite(Number(temperatureF)) && temperatureF !== null ? Math.round(Number(temperatureF)) : null,
+    cond: CONDITIONS.includes(key) ? key : null,
+    day: isDay !== false,
+    text: String(label || "").slice(0, 60),
+    at: new Date(at || Date.now()).toISOString(),
+  };
+}

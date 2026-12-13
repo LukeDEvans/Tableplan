@@ -141,7 +141,7 @@ No database migration: every new key sits in an existing section.
 
 - **Booking** isn't a Scan destination yet (it needs a trip to go into).
 - **No haptic** on hold: the app has no haptics plugin yet.
-- **Timers ring as AlarmKit alerts at the end time**; there's no countdown on the Lock Screen / Dynamic Island yet (that needs a Live Activity widget extension).
+- **Timers ring as AlarmKit alerts at the end time**; there's no countdown on the Lock Screen / Dynamic Island yet (that needs a Live Activity widget extension). *Built 2026-12-13, see §16.*
 - **Wallet:** no `.pkpass` "Add to Apple Wallet" and no ID photos in Wallet itself (IDs stay in the Safe). A scanned PDF417 or Aztec code is redrawn as a QR code, which some scanners won't accept.
 - **Shazam's "Find in Watch"** is left for later.
 - **Chat history** stays on the device as decided, but the existing history log still records chat turns on the server (`logChatTurns`); see ISSUES.md.
@@ -185,3 +185,58 @@ No database migration: every new key sits in an existing section.
   Liv's own wave mark, not Shazam's logo.
 - Icons are Liv's own drawings throughout; nothing of Apple's or Shazam's artwork is used.
 - Client only: no database or server change. Reaches the iPhone by TestFlight.
+
+---
+
+## 13. The Liv button and the tools grid (Luke, 2026-12-03; branch `claude/liv-button-tools-grid`)
+
+- **Settings moved into the tools button.** The top-left gear is gone. The tools panel
+  (nine dots) has **Profile** and **Settings** tiles, and under the tiles the current
+  page's own settings (Meal Plan's Auto-Fill Rules, Meals and so on) under a small
+  heading with the page's name. That part hides on a page with none. Every settings
+  item keeps its id and handler (`#appMenu` now sits inside `#utilitiesMenu`);
+  `closeAppMenu()` closes the panel.
+- **The Liv button takes the old Settings corner** (top left; bottom left in Bottom-up).
+  **Tap = Chat with Liv; press and hold = talk to Liv** (release sends, slide away
+  cancels). Hold-to-talk left the tools button, which is tap only now.
+  `bindHoldToTalk` in utilities-ui.js; `bindLivButton` in app.js.
+- **The Liv mark** (Luke, 2026-12-07) is an outlined speech bubble with a four-point
+  sparkle in the top-right gap, drawn in `--on-accent` on the theme's accent. **While she
+  listens, the sparkle fills, pulses and turns** (this replaces the dots → sound-wave
+  morph). The earlier face drawing (2026-12-03) is mothballed in `mothballed/`.
+- **Tools open as a grid**: tiles four to a row, each a rounded icon with a small label
+  (Scan, Camera, Shazam, Calculator, Clock, Wallet, Profile, Settings): two full rows on
+  the phone, six tiles on a laptop (no Camera or Shazam). Chat with Liv left the list.
+- Client only: no database or server change. Reaches the iPhone by TestFlight.
+
+## 14. Three to a row (Luke, 2026-12-03 evening)
+
+- The tools grid has **three tiles per row** (was four), and the panel is narrower, so a
+  right thumb doesn't reach as far. Eight tiles on the phone make three rows.
+- **Shazam's tile shows Shazam's own icon**: Apple's official artwork from the
+  "Shazam Main Logo Icon" pack Luke downloaded; see §15 for the colour.
+
+## 15. Icons as buttons; Settings holds the page's settings (Luke, 2026-12-03, late)
+
+- **No square tiles**: each icon *is* the button, drawn at the old tile's size (50px) in
+  the theme's accent, with its small label under it.
+- **Shazam** uses Apple's one-colour Shazam icon ("Shazam Main Logo Icon" › Black › SVG,
+  shape unaltered) filled with the theme's accent like the other tools — Luke's choice
+  over Shazam's blue (`SHAZAM_ICON_SVG`).
+- **The page's settings moved inside Settings.** On a page with its own settings, the
+  Settings icon swaps the panel to that list (‹ back arrow and the page's name at the
+  top, the page's items, then **All settings** at the bottom). On a page with none,
+  Settings opens Settings directly. Reopening the panel always starts at the icons.
+
+## 16. Timers on the Lock Screen (Luke, 2026-12-13; branch `claude/timer-live-activity`)
+
+Luke asked for running timers to show on the Lock Screen.
+
+- **Timers are AlarmKit countdowns** (`AlarmConfiguration.timer`), not fixed-time alarms. They have a countdown and a paused look, so iOS shows a Live Activity while each one runs. This covers every timer that `scheduleTimer` makes: Clock, the recipe timer and Liv's `set_timer`.
+- **The view** is `LivWidget/LivTimerActivity.swift`, in the existing widget extension. On the Lock Screen it shows the label, a live countdown, and Pause/Resume and Cancel buttons. In the Dynamic Island it shows an icon and the countdown when compact; expanded, it adds the label, a large countdown and the buttons. Once the timer rings there's a Stop button. The Apple Watch Smart Stack shows the same activity. Tapping it opens Clock › Timers (`liv-widget://clock`).
+- **The buttons** are LiveActivityIntents (pause / resume / cancel) in `Shared/LivClockShared.swift`, which both targets compile. That file also holds `LivAlarmMetadata` and `LivTimerStore`, the label/end/time-left kept beside each alarm. iOS runs the intents in the app, and they update the store.
+- **Pause/resume** is now AlarmKit's own (`AlarmManager.pause` / `resume`), keeping the timer's id. The old approach cancelled the timer and scheduled a new one.
+- **Keeping the Clock sheet in step:** `list()` now returns a timer's `state` (countdown / paused / alerting) along with `endsAt` or `remaining`. `reconcileTimers` (clock-model.js) applies it when Clock opens and when Liv comes back to the screen. A timer cancelled on the Lock Screen disappears from the list, and one paused there shows as paused.
+- `NSSupportsLiveActivities` was added to the app's Info.plist.
+- **Not verified yet:** everything native. It needs the TestFlight build. Swift can't compile in the cloud session, so the iOS compile check on the PR is the first real build.
+

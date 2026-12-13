@@ -27,11 +27,14 @@ function makeStorage(initial = {}) {
 // must be either account-scoped (cleared) or explicitly listed here.
 const DEVICE_NEUTRAL_KEYS = new Set([
   "cadence-view-mode", "cadence-zoom", "live-dev-sw", "live_local_dev",
+  "livBrowserDeviceId", // names this device's row in live_browser_sync (browser-sync.js); rows are per person, so no account data
   "live-device-id-v1", // names this device's Dutch-practice counter slot (language-progress.js); holds no account data
   "live_push_subscribed", "live-playback-speed-v1", "live_signed_out_explicitly",
   "live_migrated_personal", "live-dock-slide-v2",
   "live-link-test-v1", // admin Link Test results — which streaming apps open on this phone; no account data
   "liveMessageTab", // Message page: last tab picked (Messages / Mail) on this device; no account data
+  "watchSideListOpen", // Watch menu: whether the Watch list folder's tabs are shown on this device; no account data
+  "live-clock-timers-v1", // the Clock's running timers on this phone (clock-ui.js; Liv's set_timer adds to it) — device timers, like the alarms they ring with
 ]);
 
 describe("clearLocalAccountState — account-transition boundary", () => {

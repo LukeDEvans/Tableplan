@@ -22,7 +22,9 @@
 export const STAMPED_LISTS = Object.freeze({
   radioFavorites:        { stampsKey: "mediaListStamps", id: (x) => x?.id },
   radioFollowedPrograms: { stampsKey: "mediaListStamps", id: (x) => x?.id },
-  nextStopItems:         { stampsKey: "groceryNextStopStamps",  id: (x) => x?.id },
+  // By name, not by id: two devices adding "milk" before they sync get two random ids,
+  // and buying one must remove both (ISSUES 2026-11-17; fixed 2026-12-12).
+  nextStopItems:         { stampsKey: "groceryNextStopStamps",  id: (x) => (x?.name ? `name:${String(x.name).trim().toLowerCase()}` : x?.id) },
 });
 export const STAMPS_KEYS = Object.freeze(["mediaListStamps", "groceryNextStopStamps"]);
 const KEEP_DAYS = 120; // stamps for ids no longer listed are pruned after this

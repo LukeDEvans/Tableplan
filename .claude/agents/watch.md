@@ -53,6 +53,7 @@ changes to the Watch page only.
   `watchShowtimesData`. Provider config (`jellyfin`, `mediaServices`) is in `config`.
 
 ## Luke's decisions (keep them)
+- **Streaming lists come in through Liv's browser** (Luke, 2026-11-22; built 2026-12-09, BROWSER_DESIGN §9.1): `browser-readers.js` (browser agent) reads a signed-in service's list page in a hidden web view when Watch opens (at most every 4 hours), matches titles to TMDB (`pickTmdbMatch`, exact single match only) and calls `addWatchItemFromTmdb`; unclear titles wait in Watch › Streaming Services › Check these. One sign-in fills one Watch list, chosen in the browser's ⋯ menu on the service's site. Netflix only until each service is tested on the phone.
 - **Gear menu (2026-10-15):** **Streaming Services** (`watch-services` panel, laid out
   like News › Sync Settings: one row per service, status, one Add/Remove button, the
   explanation behind an (i); stored in `state.mediaServices`) and **Theaters** (`watch`
@@ -189,6 +190,7 @@ changes to the Watch page only.
   where-to-watch on view after 7 days; two-line titles + grid/list toggle; hide empty
   Upcoming / In Theaters; Archive window actions; Continue
   watching row; Sort + Filter; "Finished — move to Archive?"; housekeeping.
+- **(2026-11-30) Bottom-up layout:** the bar (☰, search, filter) pinned along the window's foot, search ringed like the buttons; the ☰ menu stops above it.
 
 ## Domain landmines (do NOT change without flagging)
 - **Merges:** `watchItems` is an id-keyed union with tombstones (delete through

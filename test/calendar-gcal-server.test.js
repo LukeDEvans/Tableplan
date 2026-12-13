@@ -52,11 +52,16 @@ describe("chooseLinks (which token reads a calendar)", () => {
   const groupOf = (u) => groups[u] || null;
 
   it("prefers the caller's own link, falls back to a household member's, never a stranger's or a disabled one", () => {
-    const chosen = g.chooseLinks(["cal-a", "cal-b", "cal-c", "cal-d"], links, "wife", groupOf);
+    const chosen = g.chooseLinks(["cal-a", "cal-b", "cal-c", "cal-d"], links, "wife", groupOf, new Set(["cal-a", "cal-b", "cal-c", "cal-d"]));
     expect(chosen["cal-a"].userId).toBe("luke");      // household fallback
     expect(chosen["cal-b"].userId).toBe("wife");      // own link wins
     expect(chosen["cal-c"]).toBeUndefined();          // other household
     expect(chosen["cal-d"]).toBeUndefined();          // removed from the app
+  });
+  it("never shares a calendar the household row doesn't list (one only in a member's Personal plan)", () => {
+    expect(g.chooseLinks(["cal-a"], links, "wife", groupOf, new Set(["cal-b"]))["cal-a"]).toBeUndefined();
+    expect(g.chooseLinks(["cal-a"], links, "wife", groupOf)["cal-a"]).toBeUndefined();
+    expect(g.chooseLinks(["cal-a"], links, "luke", groupOf)["cal-a"].userId).toBe("luke"); // own link needs no listing
   });
   it("a caller with no group only reads their own links", () => {
     const chosen = g.chooseLinks(["cal-a"], links, "loner", () => null);
@@ -123,6 +128,7 @@ describe("gcal-events reminder ownership", () => {
         { user_id: "wife", app_calendar_id: "cal-hers", google_calendar_id: "wife@gmail.com", enabled: true }
       ]);
       if (u.includes("/rest/v1/live_group_members")) return ok([{ group_id: "home" }]);
+      if (u.includes("/rest/v1/tableplan_states") && u.includes("home%3Aplan")) return ok([{ calendars: [{ id: "cal-hers" }], planCalendars: [] }]);
       if (u.includes("/rest/v1/gcal_accounts")) return ok([{ user_id: "x", refresh_token: "r", access_token: "at", expires_at: future }]);
       if (u.includes("calendars/luke%40gmail.com/events")) return ok({ items: [], defaultReminders: [{ method: "popup", minutes: 30 }] });
       if (u.includes("calendars/wife%40gmail.com/events")) return ok({ items: [], defaultReminders: [{ method: "popup", minutes: 10 }] });
@@ -133,6 +139,31 @@ describe("gcal-events reminder ownership", () => {
     const body = JSON.parse(res.body);
     expect(body.results["cal-mine"]).toMatchObject({ status: "ok", own: true, defaultReminders: [{ method: "popup", minutes: 30 }] });
     expect(body.results["cal-hers"]).toMatchObject({ status: "ok", own: false });
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("getAccessToken saves a refreshed token", () => {
+  it("updates the row with PATCH (an upsert without refresh_token never changed it)", async () => {
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "svc";
+    const calls = [];
+    vi.stubGlobal("fetch", vi.fn(async (url, init = {}) => {
+      const u = String(url);
+      calls.push({ u, method: init.method || "GET", body: init.body ? String(init.body) : "" });
+      if (u.includes("oauth2.googleapis.com/token")) return { ok: true, status: 200, json: async () => ({ access_token: "new-at", expires_in: 3600 }) };
+      if (u.includes("/rest/v1/gcal_accounts")) return { ok: true, status: 204, json: async () => null, text: async () => "" };
+      throw new Error(`unexpected fetch ${u}`);
+    }));
+    const past = new Date(Date.now() - 1000).toISOString();
+    const out = await g.getAccessToken({ user_id: "luke", refresh_token: "r", access_token: "old", expires_at: past });
+    expect(out).toEqual({ token: "new-at" });
+    const save = calls.find((c) => c.u.includes("/rest/v1/gcal_accounts"));
+    expect(save.method).toBe("PATCH");
+    expect(save.u).toContain("user_id=eq.luke");
+    const body = JSON.parse(save.body);
+    expect(body.access_token).toBe("new-at");
+    expect(body).not.toHaveProperty("user_id");
+    expect(body).not.toHaveProperty("refresh_token");
     vi.unstubAllGlobals();
   });
 });

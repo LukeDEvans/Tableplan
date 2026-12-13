@@ -245,8 +245,29 @@ export function nativeShareToken() {
   return _shareToken;
 }
 
+// Calendar widget (LivWidget plugin — the keychain group the widget extension
+// shares): set({ view, json }) stores one view's snapshot and redraws the widget,
+// setWeather({ json }) the Lock Screen weather widget's place and reading,
+// clearAll() empties them (sign-out), takePendingOpen() → { url } for a widget tap
+// that launched the app, and a "widgetOpen" event ({ url }) for taps while it runs.
+// null in a browser/PWA or an app build from before the widget existed.
+// calendar/widget-snapshot.js builds the snapshot; app.js decides when.
+let _livWidget;
+export function nativeLivWidget() {
+  if (_livWidget !== undefined) return _livWidget;
+  try {
+    if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
+      _livWidget = null;
+      return _livWidget;
+    }
+    const p = registerPlugin("LivWidget");
+    _livWidget = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LivWidget")) ? p : null;
+  } catch { _livWidget = null; }
+  return _livWidget;
+}
+
 // Home-screen icon (AppIcon plugin): get() → { name }, set({ name }) where name
-// "" = the default icon, "AppIconHalloween" = the seasonal one. null in a
+// "" = the default icon, "AppIconHalloween" / "AppIconChristmas" = a seasonal one. null in a
 // browser/PWA or an app build from before the plugin existed. theme.js decides
 // which icon the chosen theme wants.
 let _appIcon;
@@ -390,6 +411,26 @@ export function nativeLinkOut() {
   return _linkOut;
 }
 
+// Liv's own web browser (LivBrowser plugin, BROWSER_DESIGN.md; browser.js decides
+// what to open): open({ url, profile, private, searchEngine, tint, background, ink }),
+// clearAccount({ account }), agent({ op, … }) — Liv acting in her own browser (step 6,
+// browser-agent.js) — and addListener("browserAction", { action, url, title })
+// for the browser's Liv button. null in a browser or an app build from before the
+// plugin → links keep opening the way they did.
+let _livBrowser;
+export function nativeBrowser() {
+  if (_livBrowser !== undefined) return _livBrowser;
+  try {
+    if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
+      _livBrowser = null;
+      return _livBrowser;
+    }
+    const p = registerPlugin("LivBrowser");
+    _livBrowser = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LivBrowser")) ? p : null;
+  } catch { _livBrowser = null; }
+  return _livBrowser;
+}
+
 // The phone's photo library (PhotoLibrary plugin, PHOTOS_DESIGN.md §2): status(),
 // probe() → counts and sizes (nothing leaves the phone), cancel(), and
 // addListener("photoProbeProgress"). null in a browser or an app build from before
@@ -408,6 +449,60 @@ export function nativePhotoLibrary() {
   return _photoLibrary;
 }
 
+// Push tokens (LivePush plugin, CallCenter.swift; IOS_NOTIFICATIONS_DESIGN.md §6 and
+// CALLS_DESIGN.md §2): tokens() → { voip, alert, alertStatus, onMac }, requestAlerts()
+// → { granted, alert }. push-device.js uploads them. null in a browser or an older build.
+let _livePush;
+export function nativeLivePush() {
+  if (_livePush !== undefined) return _livePush;
+  try {
+    if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
+      _livePush = null;
+      return _livePush;
+    }
+    const p = registerPlugin("LivePush");
+    _livePush = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LivePush")) ? p : null;
+  } catch { _livePush = null; }
+  return _livePush;
+}
+
+// Call Test (CallTest plugin, CALLS_DESIGN.md §3 step 0): the native iOS call
+// screen (CallKit) for the throwaway call check — reportIncoming({ afterSecs, video,
+// name }), startOutgoing({ name, video }), connected(), end(), status() →
+// { thermal, battery, appState, callKit, onMac }, and "callEvent" listeners. null in a
+// browser or an app build from before the plugin.
+let _callTest;
+export function nativeCallTest() {
+  if (_callTest !== undefined) return _callTest;
+  try {
+    if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
+      _callTest = null;
+      return _callTest;
+    }
+    const p = registerPlugin("CallTest");
+    _callTest = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("CallTest")) ? p : null;
+  } catch { _callTest = null; }
+  return _callTest;
+}
+
+// Apple Health (LiveHealth plugin, HEALTH_DESIGN.md §3): available(), status(),
+// authorize(), setup({ endpoint, apiKey, token, name }), sync(), forget(), and
+// addListener("healthSyncDone"). Reads only; Liv never writes to Health. null in a
+// browser or an app build from before the plugin.
+let _health;
+export function nativeHealth() {
+  if (_health !== undefined) return _health;
+  try {
+    if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
+      _health = null;
+      return _health;
+    }
+    const p = registerPlugin("LiveHealth");
+    _health = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LiveHealth")) ? p : null;
+  } catch { _health = null; }
+  return _health;
+}
+
 // A file on the phone (a file:// URL or path from a plugin) as a URL the web view can
 // load (Photos' full-size images).
 export function nativeFileSrc(path) {
@@ -423,6 +518,14 @@ function _registerIfAvailable(name) {
     const p = registerPlugin(name);
     return (CapCore.isPluginAvailable && CapCore.isPluginAvailable(name)) ? p : null;
   } catch { return null; }
+}
+
+// Audiobook files Luke owns, kept on the phone (LivAudiobooksPlugin.swift,
+// AUDIOBOOKS_DESIGN.md §4): pick() → { books }, list() → { books }, remove({ id }).
+let _audiobooks;
+export function nativeAudiobooks() {
+  if (_audiobooks === undefined) _audiobooks = _registerIfAvailable("LivAudiobooks");
+  return _audiobooks;
 }
 
 // Alarms and timers through AlarmKit (LiveClockPlugin.swift, iOS 26+):
@@ -449,4 +552,20 @@ let _songRecognizer;
 export function nativeSongRecognizer() {
   if (_songRecognizer === undefined) _songRecognizer = _registerIfAvailable("SongRecognizer");
   return _songRecognizer;
+}
+
+// The status bar's text colour (StatusBarStylePlugin in MainViewController.swift):
+// "light" (white) over a dark bar, "default" to follow the system. null on the web.
+let _statusBarStyle;
+export function nativeStatusBarStyle() {
+  if (_statusBarStyle !== undefined) return _statusBarStyle;
+  try {
+    if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
+      _statusBarStyle = null;
+      return _statusBarStyle;
+    }
+    const p = registerPlugin("StatusBarStyle");
+    _statusBarStyle = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("StatusBarStyle")) ? p : null;
+  } catch { _statusBarStyle = null; }
+  return _statusBarStyle;
 }

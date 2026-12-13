@@ -13,11 +13,11 @@
 // the restore machinery, and the eat shell (activateEatShell). The legacy week.manualGroceries
 // field is untouched (Decision #2b).
 import * as LiveMealPlanServings from './meal-plan-servings.js';
-import { eventDaySpan, eventRunsPastMidnight, mealColumnIndexForTime, mealtimeForLabel, minutesSinceMidnight, spanCoversMealtime } from './meal-plan-time.js';
+import { eventDaySpan, eventRunsPastMidnight, mealColumnIndexForTime, mealsForEventSpans, mealtimeForLabel, minutesSinceMidnight, spanCoversMealtime } from './meal-plan-time.js';
 import { hasMealAheadTask, restoreWeekPlan, snapshotWeekPlan } from './meal-plan-state.js';
 import { icon as ldeIcon } from './live-icons.js';
 import { attachSwipeGesture } from './swipe-deck.js';
-import { usableViewportBottom, dockInset } from './dock-space.js';
+import { usableViewportBottom, usableViewportTop, dockInset } from './dock-space.js';
 
 function createId(prefix = "id") {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -116,7 +116,7 @@ export function groceryMealSlotId(item, servings = 1) {
 export function createMealplanModule(deps) {
   const groceryPace = deps.groceryPace || (() => null);
   const {
-    state, elements, meals, prepDays, PLAN_COLORS, mealColumnConfigs, combinedMealSections, autoRuleMealKeys, getActiveAppArea, getAuthSession, getCurrentWeek, getMealPlanCalendarEvents, getMealPlanMemberLabel, getDraggedDoTask, getDraggedPlayTask, getActivePlannerDayId, setActivePlannerDayId, getLastMealDragPoint, setLastMealDragPoint, getRestaurantSearchPending, setRestaurantSearchPending, getRestaurantSearchSuggestions, setRestaurantSearchSuggestions, setSuppressNextWeekLabelClick, getPendingMealRecipeSelection, setPendingMealRecipeSelection, getPendingMealIngredientSelection, setPendingMealIngredientSelection, getPendingAutoRuleRecipeSelection, setPendingAutoRuleRecipeSelection, getPendingAutoRuleIngredientSelection, setPendingAutoRuleIngredientSelection, getMealPlanNotifOpen, setMealPlanNotifOpen, getMealPlanRecipes, setMealPlanRecipes, setRestaurantInfoPopoverContext, acquireGroceryStoreSearchLocation, activeDayEventsTemplate, activeRecipes, addDays, bindConfigListDrag, calendarTabStyle, callGmailApi, clearDoTaskDragState, clearPlayTaskDragState, closeFloatingMenus, closeFolderMenu, closeSettingsMenu, closeWeekJumpMenu, combinedMealSectionsForWeek, combinedRecipeTime, compactDayLabel, compactMealSlotEntries, compactSlotEntries, dateKeyFromDate, defaultCollapsedSections, deleteDraggedDoTask, deleteDraggedPlayTask, displayMealName, doBacklogTasks, escapeHtml, focusGroceryLibraryInput, folderName, getAppName, getGroceryStoreSearchLocation, groceryPlacesApiUrl, groceryPlacesRequestOptions, grocerySuggestionItems, importViaGateway, isDescendantFolder, isPlannedRecipeEntry, makeSortable, mealEntryValue, mealKeysForDay, mealSlotsForWeek, minutesOfDay, normalizeAutoGenerateRule, normalizeAutoGenerateRules, normalizeCookLog, normalizeDoTasks, normalizeIngredients, normalizeInstructionSteps, normalizeNutritionFacts, normalizePlannedRecipeEntry, normalizeRecipeTagSelection, normalizeRecipeUrlInput, normalizedFolders, openDailyDozenPage, openGroceriesPage, openPlanEventDialog, openRecipeBoxPage, openRecipeView, persist, planEventOccursOn, plannedEntryAtLocation, plannerDayIdForDate, recipeDefaultServings, recipeForSlot, recipeIdForSlot, recipeTags, recomputeMealPlanLayout, render, renderCollapsedSections, renderDoPlanner, renderFolders, renderGroceries, renderGroceryLibrary, renderPlayPlanner, renderTasksPage, scaledIngredientToText, setCombinedMealSection, setPageNotifCount, setPageTitle, showMailToast, slotEntries, storeDirectionsUrl, syncedCalendarEventsForDate, updateTabIndicator, weekKey, weekState, queueRecipeForReview, recipeReviewCount, getHomeLocation,
+    state, elements, meals, prepDays, PLAN_COLORS, mealColumnConfigs, combinedMealSections, autoRuleMealKeys, getActiveAppArea, getAuthSession, getCurrentWeek, getMealPlanCalendarEvents, getMealPlanMemberLabel, getDraggedDoTask, getDraggedPlayTask, getActivePlannerDayId, setActivePlannerDayId, getLastMealDragPoint, setLastMealDragPoint, getRestaurantSearchPending, setRestaurantSearchPending, getRestaurantSearchSuggestions, setRestaurantSearchSuggestions, setSuppressNextWeekLabelClick, getPendingMealRecipeSelection, setPendingMealRecipeSelection, getPendingMealIngredientSelection, setPendingMealIngredientSelection, getPendingAutoRuleRecipeSelection, setPendingAutoRuleRecipeSelection, getPendingAutoRuleIngredientSelection, setPendingAutoRuleIngredientSelection, getMealPlanNotifOpen, setMealPlanNotifOpen, getMealPlanRecipes, setMealPlanRecipes, setRestaurantInfoPopoverContext, acquireGroceryStoreSearchLocation, activeRecipes, addDays, bindConfigListDrag, calendarTabStyle, callGmailApi, clearDoTaskDragState, clearPlayTaskDragState, closeFloatingMenus, closeFolderMenu, closeSettingsMenu, closeWeekJumpMenu, combinedMealSectionsForWeek, combinedRecipeTime, compactDayLabel, compactMealSlotEntries, compactSlotEntries, dateKeyFromDate, defaultCollapsedSections, deleteDraggedDoTask, deleteDraggedPlayTask, displayMealName, doBacklogTasks, escapeHtml, focusGroceryLibraryInput, folderName, getAppName, getGroceryStoreSearchLocation, groceryPlacesApiUrl, groceryPlacesRequestOptions, grocerySuggestionItems, importViaGateway, isDescendantFolder, isPlannedRecipeEntry, makeSortable, mealEntryValue, mealKeysForDay, mealSlotsForWeek, minutesOfDay, normalizeAutoGenerateRule, normalizeAutoGenerateRules, normalizeCookLog, normalizeDoTasks, normalizeIngredients, normalizeInstructionSteps, normalizeNutritionFacts, normalizePlannedRecipeEntry, normalizeRecipeTagSelection, normalizeRecipeUrlInput, normalizedFolders, openDailyDozenPage, openGroceriesPage, openPlanEventDialog, openRecipeBoxPage, openRecipeView, persist, planEventOccursOn, plannedEntryAtLocation, plannerDayIdForDate, recipeDefaultServings, recipeForSlot, recipeIdForSlot, recipeTags, recomputeMealPlanLayout, render, renderCollapsedSections, renderDoPlanner, renderFolders, renderGroceries, renderGroceryLibrary, renderPlayPlanner, renderTasksPage, scaledIngredientToText, setCombinedMealSection, setPageNotifCount, setPageTitle, showMailToast, slotEntries, storeDirectionsUrl, updateTabIndicator, weekKey, weekState, queueRecipeForReview, recipeReviewCount, getHomeLocation,
   } = deps;
   _appState = state;
 
@@ -354,6 +354,19 @@ function unflipMealPlanCard(cardEl) {
   if (deck && !deck.querySelector(".eat-swipe-flip.is-flipped")) deck.classList.remove("is-card-flipped");
 }
 
+// Recipe Book sits left of the day tabs, the same size as the bell on their right
+// (Luke, 2026-12-11); its badge counts recipes waiting for review.
+function recipeBookTopButtonHtml() {
+  const toReview = recipeReviewCount();
+  return `
+    <div class="eat-notif-wrap">
+      <button class="icon-btn eat-notif-btn eat-recipe-book-btn" type="button" data-open-recipe-box-page title="Recipe Book" aria-label="Recipe Book${toReview ? ` (${toReview} to review)` : ""}">
+        ${ldeIcon("recipeBook", { size: 20 })}
+        ${toReview ? `<span class="eat-notif-badge" aria-hidden="true">${toReview}</span>` : ""}
+      </button>
+    </div>`;
+}
+
 function mealPlanNotifBellHtml() {
   const recipes = getMealPlanRecipes() || [];
   const count = recipes.length;
@@ -430,6 +443,17 @@ function positionMealPlanNotifPanel() {
   const gap = Math.max(8, Math.round(window.innerWidth - r.right)); // current distance from the right edge
   panel.style.left = gap + "px";
   panel.style.right = gap + "px";
+  // Bottom-up layout puts the day tabs and the bell along the window's foot
+  // (styles.css "Bottom-up layout"), so there's no room under the bell — the
+  // window opens upward instead, from just above the bell to under the dock.
+  // (Placing it under the bell there gave it zero height: the bell did nothing.)
+  const roomBottom = usableViewportBottom();
+  if (r.top > roomBottom / 2) {
+    const screenBottom = roomBottom + dockInset(); // the screen's height, by the house helpers
+    panel.style.top = (usableViewportTop() + Math.min(gap, 10)) + "px";
+    panel.style.bottom = Math.round(screenBottom - r.top + 6) + "px";
+    return;
+  }
   // The window stops above the bottom dock, level with the page window behind it.
   panel.style.bottom = (dockInset() + Math.min(gap, 10)) + "px";
   panel.style.top = Math.round(r.bottom + 6) + "px"; // just under the bell = where it opened before
@@ -504,6 +528,7 @@ function openMealEntryMenu(event) {
     suppressMealEntryClick = true;
     const target = makeAheadEvent.currentTarget;
     closeFolderMenu();
+    swallowNextPlannerClick(); // the menu is gone, so the click after this press would land on what was under it
     addMakeAheadTaskForMealEntry(target.dataset.day, target.dataset.meal, Number(target.dataset.index));
     window.setTimeout(() => {
       suppressMealEntryClick = false;
@@ -521,6 +546,7 @@ function openMealEntryMenu(event) {
     suppressMealEntryClick = true;
     const target = e.currentTarget;
     closeFolderMenu();
+    swallowNextPlannerClick(); // the menu is gone, so the click after this press would land on what was under it
     addPrepAheadTaskForMealEntry(target.dataset.day, target.dataset.meal, Number(target.dataset.index));
     window.setTimeout(() => { suppressMealEntryClick = false; }, 120);
   };
@@ -538,6 +564,7 @@ function openMealEntryMenu(event) {
     suppressMealEntryClick = true;
     const target = removeEvent.currentTarget;
     closeFolderMenu();
+    swallowNextPlannerClick(); // the menu is gone, so the click after this press would land on what was under it
     removeMealEntry(target.dataset.day, target.dataset.meal, Number(target.dataset.index));
     window.setTimeout(() => {
       suppressMealEntryClick = false;
@@ -557,6 +584,7 @@ function openMealEntryMenu(event) {
     suppressMealEntryClick = true;
     const target = copyEvent.currentTarget;
     closeFolderMenu();
+    swallowNextPlannerClick(); // the menu is gone, so the click after this press would land on what was under it
     copyMealEntry(target.dataset.day, target.dataset.meal, Number(target.dataset.index));
     window.setTimeout(() => {
       suppressMealEntryClick = false;
@@ -576,6 +604,7 @@ function openMealEntryMenu(event) {
     suppressMealEntryClick = true;
     const target = copyEvent.currentTarget;
     closeFolderMenu();
+    swallowNextPlannerClick(); // the menu is gone, so the click after this press would land on what was under it
     copyMealEntryAsLeftovers(target.dataset.day, target.dataset.meal, Number(target.dataset.index));
     window.setTimeout(() => {
       suppressMealEntryClick = false;
@@ -584,52 +613,6 @@ function openMealEntryMenu(event) {
   copyLeftoversButton?.addEventListener("pointerdown", copyLeftoversFromMenu);
   copyLeftoversButton?.addEventListener("mousedown", copyLeftoversFromMenu);
   copyLeftoversButton?.addEventListener("click", copyLeftoversFromMenu);
-}
-
-function openEmptyMealEntryMenu(event) {
-  if (!copiedMealEntry) return;
-  event.preventDefault();
-  event.stopPropagation();
-  closeFolderMenu();
-
-  const entry = event.currentTarget;
-  const day = entry.dataset.day;
-  const meal = entry.dataset.meal;
-  const index = Number(entry.dataset.index);
-  if (!day || !meal || Number.isNaN(index)) return;
-
-  const menu = document.createElement("div");
-  menu.className = "folder-context-menu meal-entry-context-menu";
-  menu.setAttribute("role", "menu");
-  menu.innerHTML = `
-    <button type="button" role="menuitem" data-paste-meal-entry-menu data-day="${escapeHtml(day)}" data-meal="${escapeHtml(meal)}" data-index="${index}">
-      Paste meal
-    </button>
-  `;
-
-  document.body.append(menu);
-  const sourceRect = event.currentTarget?.getBoundingClientRect?.();
-  const rawX = event.clientX || sourceRect?.right || 10;
-  const rawY = event.clientY || sourceRect?.bottom || 10;
-  const x = Math.min(rawX, window.innerWidth - menu.offsetWidth - 10);
-  const y = Math.min(rawY, usableViewportBottom() - menu.offsetHeight - 10);
-  menu.style.left = `${Math.max(10, x)}px`;
-  menu.style.top = `${Math.max(10, y)}px`;
-
-  const pasteButton = menu.querySelector("[data-paste-meal-entry-menu]");
-  let didPaste = false;
-  const pasteFromMenu = (pasteEvent) => {
-    pasteEvent.preventDefault();
-    pasteEvent.stopPropagation();
-    if (didPaste) return;
-    didPaste = true;
-    const target = pasteEvent.currentTarget;
-    closeFolderMenu();
-    pasteMealEntry(target.dataset.day, target.dataset.meal, Number(target.dataset.index));
-  };
-  pasteButton.addEventListener("pointerdown", pasteFromMenu);
-  pasteButton.addEventListener("mousedown", pasteFromMenu);
-  pasteButton.addEventListener("click", pasteFromMenu);
 }
 
 function openMealSlotMenu(event) {
@@ -645,7 +628,11 @@ function openMealSlotMenu(event) {
   const week = weekState();
   const entries = slotEntries(week.slots?.[day]?.[meal]).filter(Boolean);
   const hasCopied = !!copiedMealSlot;
-  if (!entries.length && !hasCopied) return;
+  // A shared meal can be deleted even when empty — deleting it splits it back into
+  // each person's own meal (Luke, 2026-12-11).
+  const isCombined = isCombinedMealKey(meal);
+  const canDelete = entries.length > 0 || isCombined;
+  if (!entries.length && !hasCopied && !canDelete) return;
 
   const menu = document.createElement("div");
   menu.className = "folder-context-menu meal-entry-context-menu";
@@ -653,6 +640,7 @@ function openMealSlotMenu(event) {
   menu.innerHTML = `
     ${entries.length ? `<button type="button" role="menuitem" data-copy-meal-slot-menu>Copy meal</button>` : ""}
     ${hasCopied ? `<button type="button" role="menuitem" data-paste-meal-slot-menu>Paste meal</button>` : ""}
+    ${canDelete ? `<button type="button" role="menuitem" data-delete-meal-slot-menu>${isCombined ? "Delete and split" : "Delete meal"}</button>` : ""}
   `;
 
   document.body.append(menu);
@@ -664,10 +652,14 @@ function openMealSlotMenu(event) {
   menu.style.left = `${Math.max(10, x)}px`;
   menu.style.top = `${Math.max(10, y)}px`;
 
+  let didRun = false;
   const runAction = (fn) => (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (didRun) return;
+    didRun = true;
     closeFolderMenu();
+    swallowNextPlannerClick();
     fn();
   };
 
@@ -678,6 +670,161 @@ function openMealSlotMenu(event) {
   menu.querySelector("[data-paste-meal-slot-menu]")?.addEventListener("pointerdown", runAction(() => pasteMealSlot(day, meal)));
   menu.querySelector("[data-paste-meal-slot-menu]")?.addEventListener("mousedown", runAction(() => pasteMealSlot(day, meal)));
   menu.querySelector("[data-paste-meal-slot-menu]")?.addEventListener("click", runAction(() => pasteMealSlot(day, meal)));
+
+  menu.querySelector("[data-delete-meal-slot-menu]")?.addEventListener("pointerdown", runAction(() => deleteMealSection(day, meal)));
+  menu.querySelector("[data-delete-meal-slot-menu]")?.addEventListener("mousedown", runAction(() => deleteMealSection(day, meal)));
+  menu.querySelector("[data-delete-meal-slot-menu]")?.addEventListener("click", runAction(() => deleteMealSection(day, meal)));
+}
+
+// "+" on a meal (Luke, 2026-12-11): a small menu picks what to add — the old
+// always-there row of four choices is gone. Adds at the end of the meal's list.
+function openMealAddChooser(button) {
+  closeFolderMenu();
+  const { day, meal } = button.dataset;
+  if (!day || !meal) return;
+  const index = slotEntries(weekState().slots?.[day]?.[meal]).filter(Boolean).length;
+  const menu = document.createElement("div");
+  menu.className = "folder-context-menu meal-add-chooser";
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-label", `Add to ${displayMealName(meal)}`);
+  menu.innerHTML = `
+    <button type="button" role="menuitem" class="safe-item" data-meal-add-choice="recipe"><span class="meal-add-icon">${stackedDishesIconTemplate()}</span>Recipe</button>
+    <button type="button" role="menuitem" class="safe-item" data-meal-add-choice="ingredient"><span class="meal-add-icon">${broccoliIconTemplate()}</span>Ingredient</button>
+    <button type="button" role="menuitem" class="safe-item" data-meal-add-choice="out"><span class="meal-add-icon">${outMealIconTemplate()}</span>Out</button>
+    <button type="button" role="menuitem" class="safe-item" data-meal-add-choice="leftovers"><span class="meal-add-icon">${leftoversIconTemplate()}</span>Leftovers</button>
+    ${copiedMealEntry ? `<button type="button" role="menuitem" class="safe-item" data-meal-add-choice="paste"><span class="meal-add-icon" aria-hidden="true"></span>Paste meal</button>` : ""}`;
+  document.body.append(menu);
+  const rect = button.getBoundingClientRect();
+  menu.style.left = `${Math.max(10, Math.min(rect.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 10))}px`;
+  menu.style.top = `${Math.max(10, Math.min(rect.bottom + 4, usableViewportBottom() - menu.offsetHeight - 10))}px`;
+  menu.querySelector("button")?.focus({ preventScroll: true });
+  menu.querySelectorAll("[data-meal-add-choice]").forEach((item) => {
+    item.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closeFolderMenu();
+      const choice = item.dataset.mealAddChoice;
+      if (choice === "recipe") openMealRecipePicker(day, meal, index);
+      else if (choice === "ingredient") openMealIngredientPicker(day, meal, index);
+      else if (choice === "paste") pasteMealEntry(day, meal, index);
+      else setSpecialMealEntry(day, meal, index, choice);
+    });
+  });
+}
+
+// Deleting a whole meal from its long-press menu: the menu choice is the
+// confirmation, and a shared meal goes back to each person's own (empty) meal.
+function deleteMealSection(dayId, meal) {
+  const day = prepDays.find((item) => item.id === dayId);
+  if (!day || (!day.meals.includes(meal) && !isCombinedMealKey(meal))) return;
+  const week = weekState();
+  week.slots[day.id][meal] = "";
+  if (isCombinedMealKey(meal)) setCombinedMealSection(week, day.id, meal, false);
+  syncMakeAheadTasksForWeek(weekKey(), week);
+  persist();
+  renderPlanner();
+  renderGroceries();
+}
+
+// Press and hold (Luke, 2026-12-11) — the trash buttons are gone:
+//  • on one entry → its menu (Make ahead, Copy, Delete…). A held entry may also be
+//    picked up to drag (sortable.js arms at 450ms); if it was armed, the menu waits
+//    for the finger to lift without moving, so hold-and-drag still moves it.
+//  • anywhere else on a meal → the meal's menu (Copy, Paste, Delete / Delete and split).
+// Right-click (contextmenu) still opens both on a computer. Bound once (delegated).
+const MEAL_HOLD_MS = 520;
+const MEAL_HOLD_SLOP_PX = 10;
+let mealHold = null;
+
+function swallowNextPlannerClick() {
+  suppressMealEntryClick = true;
+  const swallow = (e) => { e.stopPropagation(); e.preventDefault(); window.removeEventListener("click", swallow, true); };
+  window.addEventListener("click", swallow, true);
+  window.setTimeout(() => {
+    window.removeEventListener("click", swallow, true);
+    suppressMealEntryClick = false;
+  }, 450);
+}
+
+function mealHoldEvent(target, x, y) {
+  return { currentTarget: target, clientX: x, clientY: y, preventDefault: () => {}, stopPropagation: () => {} };
+}
+
+function openMealHoldMenu(hold) {
+  if (!hold.target.isConnected) return;
+  window.clearTimeout(mealEntryClickTimer);
+  swallowNextPlannerClick();
+  if (hold.kind === "entry") openMealEntryMenu(mealHoldEvent(hold.target, hold.x, hold.y));
+  else openMealSlotMenu(mealHoldEvent(hold.target, hold.x, hold.y));
+}
+
+function cancelMealHold() {
+  if (!mealHold) return;
+  window.clearTimeout(mealHold.timer);
+  mealHold = null;
+}
+
+function bindMealPlanLongPress() {
+  const grid = elements.plannerGrid;
+  if (!grid || grid.__mealHoldBound) return;
+  grid.__mealHoldBound = true;
+  grid.addEventListener("pointerdown", (event) => {
+    cancelMealHold();
+    if (event.button > 0) return;
+    if (event.target.closest("input, textarea, select, [contenteditable='true'], [data-add-meal-entry], [data-meal-context]")) return;
+    const entry = event.target.closest("[data-meal-entry]");
+    const slot = entry ? null : event.target.closest("[data-meal-slot]");
+    const target = entry || slot;
+    if (!target || !grid.contains(target)) return;
+    const hold = { kind: entry ? "entry" : "slot", target, x: event.clientX, y: event.clientY, pointerId: event.pointerId, startedAt: Date.now(), fired: false, deferred: false };
+    hold.timer = window.setTimeout(() => {
+      // An entry that sortable.js picked up waits for the lift (it may be a drag).
+      if (hold.kind === "entry" && grid.classList.contains("sortable-active")) { hold.deferred = true; return; }
+      hold.fired = true;
+      if (typeof navigator.vibrate === "function") { try { navigator.vibrate(8); } catch { /* not allowed */ } }
+      openMealHoldMenu(hold);
+    }, MEAL_HOLD_MS);
+    mealHold = hold;
+  });
+  window.addEventListener("pointermove", (event) => {
+    if (!mealHold || event.pointerId !== mealHold.pointerId) return;
+    if (Math.hypot(event.clientX - mealHold.x, event.clientY - mealHold.y) > MEAL_HOLD_SLOP_PX) cancelMealHold();
+  }, { passive: true });
+  window.addEventListener("pointerup", (event) => {
+    if (!mealHold || event.pointerId !== mealHold.pointerId) return;
+    const hold = mealHold;
+    if (hold.viaDrag) { window.setTimeout(() => finishMealHoldDrag(hold), 250); return; }
+    mealHold = null;
+    window.clearTimeout(hold.timer);
+    if (hold.fired) { swallowNextPlannerClick(); return; }
+    // Held long enough while picked up, and never moved: a press-and-hold, not a drag.
+    if (hold.deferred) window.setTimeout(() => openMealHoldMenu(hold), 0);
+  });
+  window.addEventListener("pointercancel", (event) => {
+    if (mealHold && !mealHold.viaDrag && event.pointerId === mealHold.pointerId) cancelMealHold();
+  });
+  // A meal's heading can be dragged onto another meal to share it, and a phone starts
+  // that drag on a long press — before the hold timer. So a heading held and let go
+  // without being dropped anywhere is still a press-and-hold: open the meal's menu then.
+  grid.addEventListener("dragstart", () => {
+    if (mealHold?.kind !== "slot" || mealHold.fired) { cancelMealHold(); return; }
+    window.clearTimeout(mealHold.timer);
+    mealHold.viaDrag = true;
+    mealHold.dropped = false;
+  }, true); // capture: the heading's own dragstart handler stops propagation
+  // Let go over its own meal (which is also a drop target) still counts as not dropped.
+  window.addEventListener("drop", (event) => {
+    if (!mealHold?.viaDrag) return;
+    if (event.target?.closest?.("[data-meal-slot]") !== mealHold.target) mealHold.dropped = true;
+  }, true);
+  window.addEventListener("dragend", () => { if (mealHold?.viaDrag) finishMealHoldDrag(mealHold); }, true);
+}
+
+function finishMealHoldDrag(hold) {
+  if (mealHold !== hold) return;
+  mealHold = null;
+  // After the drag's own clean-up (the carousel scrolls back, which closes open menus).
+  if (!hold.dropped && Date.now() - hold.startedAt >= MEAL_HOLD_MS - 120) window.setTimeout(() => openMealHoldMenu(hold), 150);
 }
 
 function copyMealSlot(day, meal) {
@@ -936,11 +1083,9 @@ function openMealPlanContextMenu(event, scope, dayId = "", options = {}) {
   menu.innerHTML = isDay
     ? `
       <button type="button" role="menuitem" data-clear-planner-day="${escapeHtml(day.id)}">Clear day</button>
-      <button type="button" role="menuitem" data-autofill-planner-day="${escapeHtml(day.id)}">Auto-fill day</button>
     `
     : `
       <button type="button" role="menuitem" data-clear-planner-week>Clear week</button>
-      <button type="button" role="menuitem" data-autofill-planner-week>Auto-fill week</button>
     `;
 
   document.body.append(menu);
@@ -960,9 +1105,7 @@ function openMealPlanContextMenu(event, scope, dayId = "", options = {}) {
   };
 
   menu.querySelector("[data-clear-planner-week]")?.addEventListener("click", runMenuAction(clearPlannerWeek));
-  menu.querySelector("[data-autofill-planner-week]")?.addEventListener("click", runMenuAction(autoGenerateMealPlan));
   menu.querySelector("[data-clear-planner-day]")?.addEventListener("click", runMenuAction(() => clearPlannerDay(day.id, { confirm: true })));
-  menu.querySelector("[data-autofill-planner-day]")?.addEventListener("click", runMenuAction(() => autoGeneratePlannerDay(day.id)));
 
   if (options.fromLongPress) {
     window.setTimeout(() => {
@@ -1299,11 +1442,14 @@ function renderPlanner() {
 
   elements.plannerGrid.innerHTML = `
     <div class="eat-top-row">
+    ${recipeBookTopButtonHtml()}
     <div class="day-tabs" role="tablist" aria-label="Meal plan days">
       ${prepDays.map((day) => {
         const date = addDays(getCurrentWeek(), day.offset);
         const isActive = day.id === activeDay.id;
-        const calendarEventsForDay = syncedCalendarEventsForDate(date);
+        // The tab takes the colours of the events shared to the meal plan that day
+        // (the same events the Events & Notes cards show).
+        const calendarEventsForDay = mealPlanEventsForDate(dateKeyFromDate(date));
         const eventClass = calendarEventsForDay.length ? "has-synced-calendar" : "";
         const eventStyle = calendarEventsForDay.length ? ` style="${escapeHtml(calendarTabStyle(calendarEventsForDay))}"` : "";
         const tabLabel = `${day.name} ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
@@ -1329,34 +1475,12 @@ function renderPlanner() {
       return `<div class="meal-budget-note" role="note">Groceries: $${Math.round(pace.spent)} of $${Math.round(pace.budget)} this month${pace.left < 0 ? " (over budget)" : " — ahead of pace"}. Budget-friendly recipes come first when you add a meal.</div>`;
     })()}
     <section class="day-column planner-day-panel" role="tabpanel" id="panel-${activeDay.id}" aria-labelledby="tab-${activeDay.id}">
-      ${activeDayEventsTemplate(activeDay)}
       <div class="day-slots-carousel" style="--meal-column-count: ${mealPlanColumnCount};" aria-label="${escapeHtml(activeDay.name)} meals">
         ${mealPlanColumns.map(({ html, label }) => `
           <div class="meal-plan-column" data-meal-column="${escapeHtml(label)}">
             ${html}
           </div>
         `).join("")}
-      </div>
-      <div class="meal-plan-publish-row">
-        <div class="meal-plan-page-actions">
-          <div class="meal-plan-btns-left">
-            <button class="secondary-btn planner-page-btn" type="button" data-open-recipe-box-page title="Recipe Book" aria-label="Recipe Book${recipeReviewCount() ? ` (${recipeReviewCount()} to review)` : ""}">
-              ${ldeIcon("recipeBook", { size: 20, cls: "planner-icon" })}
-              ${recipeReviewCount() ? `<span class="eat-notif-badge" aria-hidden="true">${recipeReviewCount()}</span>` : ""}
-            </button>
-            <button class="secondary-btn planner-page-btn" type="button" data-open-groceries-page title="Groceries" aria-label="Groceries">
-              ${ldeIcon("groceryList", { size: 20, cls: "planner-icon" })}
-            </button>
-          </div>
-          <div class="meal-plan-btns-right">
-            <button class="secondary-btn planner-page-btn" type="button" data-open-daily-dozen-page title="Nutrition" aria-label="Nutrition">
-              ${ldeIcon("nutrition", { size: 20, cls: "planner-icon" })}
-            </button>
-            <button class="primary-btn icon-primary-btn planner-page-btn" type="button" data-open-meal-autofill title="Auto-fill" aria-label="Auto-fill">
-              ${ldeIcon("autoGenerate", { size: 20, cls: "planner-icon" })}
-            </button>
-          </div>
-        </div>
       </div>
     </section>
   `;
@@ -1400,23 +1524,7 @@ function renderPlanner() {
   });
 
   elements.plannerGrid.querySelectorAll("[data-add-meal-entry]").forEach((button) => {
-    button.addEventListener("click", () => addMealEntry(button.dataset.day, button.dataset.meal));
-  });
-
-  elements.plannerGrid.querySelectorAll("[data-pick-meal-entry]").forEach((button) => {
-    button.addEventListener("click", () => openMealRecipePicker(button.dataset.day, button.dataset.meal, Number(button.dataset.index)));
-  });
-
-  elements.plannerGrid.querySelectorAll("[data-pick-ingredient-entry]").forEach((button) => {
-    button.addEventListener("click", () => openMealIngredientPicker(button.dataset.day, button.dataset.meal, Number(button.dataset.index)));
-  });
-
-  elements.plannerGrid.querySelectorAll("[data-special-meal-choice]").forEach((button) => {
-    button.addEventListener("click", () => setSpecialMealEntry(button.dataset.day, button.dataset.meal, Number(button.dataset.index), button.dataset.specialMealChoice));
-  });
-
-  elements.plannerGrid.querySelectorAll("[data-empty-meal-entry]").forEach((entry) => {
-    entry.addEventListener("contextmenu", openEmptyMealEntryMenu);
+    button.addEventListener("click", (event) => { event.stopPropagation(); openMealAddChooser(button); });
   });
 
   elements.plannerGrid.querySelectorAll("[data-special-meal-note]").forEach((input) => {
@@ -1468,22 +1576,6 @@ function renderPlanner() {
     });
   });
 
-  elements.plannerGrid.querySelectorAll("[data-generate-meal-section]").forEach((button) => {
-    button.addEventListener("click", () => autoGenerateMealSection(button.dataset.day, button.dataset.meal));
-  });
-
-  elements.plannerGrid.querySelectorAll("[data-clear-meal-section]").forEach((button) => {
-    button.addEventListener("click", () => clearMealSection(button.dataset.day, button.dataset.meal));
-  });
-
-  elements.plannerGrid.querySelectorAll("[data-remove-meal-entry]").forEach((button) => {
-    button.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      removeMealEntry(button.dataset.day, button.dataset.meal, Number(button.dataset.index));
-    });
-  });
-
   elements.plannerGrid.querySelectorAll("[data-view-recipe]").forEach((button) => {
     button.addEventListener("click", (event) => {
       if (suppressMealEntryClick) return;
@@ -1502,18 +1594,6 @@ function renderPlanner() {
 
   elements.plannerGrid.querySelectorAll("[data-open-recipe-box-page]").forEach((button) => {
     button.addEventListener("click", openRecipeBoxPage);
-  });
-
-  elements.plannerGrid.querySelectorAll("[data-open-groceries-page]").forEach((button) => {
-    button.addEventListener("click", openGroceriesPage);
-  });
-
-  elements.plannerGrid.querySelectorAll("[data-open-daily-dozen-page]").forEach((button) => {
-    button.addEventListener("click", () => openDailyDozenPage());
-  });
-
-  elements.plannerGrid.querySelector("[data-open-meal-autofill]")?.addEventListener("click", () => {
-    elements.mealAutoFillDialog.showModal();
   });
 
   elements.plannerGrid.querySelectorAll("[data-meal-entry]").forEach((entry) => {
@@ -1546,6 +1626,8 @@ function renderPlanner() {
       itemLabel: (e) => (e.textContent || "meal").trim().slice(0, 40),
     });
   }
+
+  bindMealPlanLongPress();
 
   elements.plannerGrid.querySelectorAll("[data-meal-slot]").forEach((slot) => {
     slot.addEventListener("dragover", handleMealSlotDragOver);
@@ -1697,22 +1779,36 @@ function mealEventTimeLabel(event, span) {
   return end && end !== start ? `${start}–${end}` : start;
 }
 
-// Events shared with the meal plan that land on this meal: the event has to take
-// up the meal's mealtime (see meal-plan-time.js), so an 8–4 workday shows on
-// Lunch only and an evening or overnight shift shows on Dinner.
+// Events shared with the meal plan that land on this meal. The Events & Notes
+// card is the only place calendar events show on the meal plan (Luke,
+// 2026-12-08), so every shared event lands in one: on the meals whose mealtime
+// it takes up (see meal-plan-time.js — an 8–4 workday shows on Lunch only, an
+// evening or overnight shift on Dinner), else on the one meal whose part of the
+// day it starts in (mealsForEventSpans).
 function mealContextEvents(dateKey, meal) {
-  const mealtime = mealtimeForLabel(mealColumnConfigs.map((column) => column.label), meal);
+  const labels = mealColumnConfigs.map((column) => column.label);
+  const mealtime = mealtimeForLabel(labels, meal);
   if (!mealtime) return [];
   // getMealPlanCalendarEvents (app.js) gathers them: events ticked "Meal Plan" and
   // calendars switched to "Show on Meal Plan", from both of this device's Calendar
   // views and from what other household members shared.
   return (getMealPlanCalendarEvents() || [])
     .map((event) => {
-      const span = mealEventSpansOn(event, dateKey).find((candidate) => spanCoversMealtime(candidate, mealtime));
+      const spans = mealEventSpansOn(event, dateKey);
+      if (!mealsForEventSpans(labels, spans).includes(meal)) return null;
+      const span = spans.find((candidate) => spanCoversMealtime(candidate, mealtime)) || spans.find((candidate) => !candidate.allDay) || spans[0];
       return span ? { event, span } : null;
     })
     .filter(Boolean)
     .sort((a, b) => (a.span.allDay ? -1 : a.span.start) - (b.span.allDay ? -1 : b.span.start));
+}
+
+// Every event shared to the meal plan that touches `dateKey`, shaped for the day
+// tab's colour stripe (calendarTabStyle reads calendarColor).
+function mealPlanEventsForDate(dateKey) {
+  return (getMealPlanCalendarEvents() || [])
+    .filter((event) => mealEventSpansOn(event, dateKey).length)
+    .map((event) => ({ ...event, calendarColor: event.color || PLAN_COLORS[0] }));
 }
 
 function autosizeMealNote(textarea) {
@@ -2381,26 +2477,25 @@ function slotTemplate(day, meal, slotValue, options = {}) {
   const entries = slotEntries(slotValue);
   const visibleEntries = mealEntryList(entries, meal);
   const filledEntries = entries.filter(Boolean);
-  const hasOpenEntry = visibleEntries.some((entry) => !entry);
   if (readOnly && !filledEntries.length) return "";
+  // No empty "choose" rows (Luke, 2026-12-11): only real entries are listed, each at
+  // its own index; "+" opens the Recipe / Ingredient / Out / Leftovers chooser.
+  // A long press on an entry (or the whole meal) opens its menu, which holds Delete.
+  const listedEntries = readOnly
+    ? visibleEntries.map((entry, index) => ({ entry, index }))
+    : visibleEntries.map((entry, index) => ({ entry, index })).filter(({ entry, index }) => entry || isEditingMealEntry(day.id, meal, index));
 
   return `
     <div class="slot-card meal-${escapeHtml(mealToken(meal))} ${filledEntries.length ? "filled" : ""} ${readOnly ? "published-slot" : ""}" ${readOnly ? "" : `data-meal-slot data-meal-section-target data-day="${day.id}" data-meal="${escapeHtml(meal)}"`}>
       <div class="slot-topline">
         <div class="slot-label" ${canCombine ? `draggable="true" data-meal-section-drag data-day="${day.id}" data-meal="${escapeHtml(meal)}" title="Drag onto another ${escapeHtml(displayMealName(combineGroupKeyForMeal(meal) || meal).toLowerCase())} section to combine"` : ""}>${escapeHtml(displayMeal)}</div>
         ${readOnly ? "" : `<div class="slot-actions">
-          <button class="slot-delete-btn" type="button" data-clear-meal-section data-day="${day.id}" data-meal="${escapeHtml(meal)}" title="${isCombined ? `Clear and split ${escapeHtml(displayMeal)}` : `Clear ${escapeHtml(displayMeal)}`}" aria-label="${isCombined ? `Clear and split ${escapeHtml(displayMeal)}` : `Clear ${escapeHtml(displayMeal)}`}">
-            ${ldeIcon("trash", { size: 16 })}
-          </button>
-          <button class="slot-generate-btn" type="button" data-generate-meal-section data-day="${day.id}" data-meal="${escapeHtml(meal)}" title="Auto-generate ${escapeHtml(displayMeal)}" aria-label="Auto-generate ${escapeHtml(displayMeal)}">
-            ${ldeIcon("autoGenerate", { size: 16 })}
-          </button>
-          <button class="slot-add-btn" type="button" data-add-meal-entry data-day="${day.id}" data-meal="${escapeHtml(meal)}" title="${hasOpenEntry ? `Fill the open slot before adding another recipe` : `Add another recipe`}" aria-label="Add another recipe to ${escapeHtml(displayMeal)}" ${hasOpenEntry ? "disabled" : ""}>${ldeIcon("add", { size: 16 })}</button>
+          <button class="slot-add-btn" type="button" data-add-meal-entry data-day="${day.id}" data-meal="${escapeHtml(meal)}" title="Add to ${escapeHtml(displayMeal)}" aria-label="Add to ${escapeHtml(displayMeal)}" aria-haspopup="menu">${ldeIcon("add", { size: 16 })}</button>
         </div>`}
       </div>
-      <div class="meal-entry-list">
-        ${visibleEntries.map((entry, index) => mealEntryTemplate(day, meal, entry, index, visibleEntries.length, entries, { readOnly })).join("")}
-      </div>
+      ${listedEntries.length ? `<div class="meal-entry-list">
+        ${listedEntries.map(({ entry, index }) => mealEntryTemplate(day, meal, entry, index, visibleEntries.length, entries, { readOnly })).join("")}
+      </div>` : ""}
     </div>
   `;
 }
@@ -2443,26 +2538,8 @@ function mealEntryTemplate(day, meal, entry, index, entryCount, slotEntries, opt
   }
 
   if (isEditing || !entry) {
-    if (!entry && !isEditing) {
-      return `
-        <div class="meal-entry" data-empty-meal-entry data-day="${day.id}" data-meal="${escapeHtml(meal)}" data-index="${index}">
-          <div class="meal-pick-group">
-            <button class="meal-pick-slot" type="button" data-pick-meal-entry data-day="${day.id}" data-meal="${escapeHtml(meal)}" data-index="${index}" title="Choose recipe" aria-label="Choose recipe">
-              ${stackedDishesIconTemplate()}
-            </button>
-            <button class="meal-special-choice meal-ingredient-choice" type="button" data-pick-ingredient-entry data-day="${day.id}" data-meal="${escapeHtml(meal)}" data-index="${index}" title="Choose ingredient" aria-label="Choose ingredient">
-              ${broccoliIconTemplate()}
-            </button>
-            <button class="meal-special-choice" type="button" data-special-meal-choice="out" data-day="${day.id}" data-meal="${escapeHtml(meal)}" data-index="${index}" title="Out" aria-label="Out">
-              ${outMealIconTemplate()}
-            </button>
-            <button class="meal-special-choice" type="button" data-special-meal-choice="leftovers" data-day="${day.id}" data-meal="${escapeHtml(meal)}" data-index="${index}" title="Leftovers" aria-label="Leftovers">
-              ${leftoversIconTemplate()}
-            </button>
-          </div>
-        </div>
-      `;
-    }
+    // The empty "choose" row was retired (2026-12-11) — see mothballed/meal-plan-choose-row.md.
+    if (!entry && !isEditing) return "";
     return `
       <div class="meal-entry ${entry ? "editing-meal-entry" : ""}" ${draggable}>
         <input class="meal-search" list="${escapeHtml(listId)}" data-meal-input data-day="${day.id}" data-meal="${escapeHtml(meal)}" data-index="${index}" value="${escapeHtml(mealInputValue(entry))}" placeholder="${escapeHtml(mealEntryPlaceholder(meal, index))}" />
@@ -2481,7 +2558,6 @@ function mealEntryTemplate(day, meal, entry, index, entryCount, slotEntries, opt
             ${escapeHtml(recipe.name)}
           </button>
         </div>
-        <button class="meal-swipe-delete" type="button" data-remove-meal-entry data-day="${day.id}" data-meal="${escapeHtml(meal)}" data-index="${index}" aria-label="Delete ${escapeHtml(recipe.name)}">Delete</button>
       </div>
     `;
   }
@@ -2500,7 +2576,6 @@ function mealEntryTemplate(day, meal, entry, index, entryCount, slotEntries, opt
             ${specialMeal.type === "out" ? `<button class="meal-restaurant-pin-btn" type="button" data-link-restaurant data-day="${escapeHtml(day.id)}" data-meal="${escapeHtml(meal)}" data-index="${index}" title="${pinTitle}" aria-label="${pinTitle}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></button>` : ""}
           </div>
         </div>
-        <button class="meal-swipe-delete" type="button" data-remove-meal-entry data-day="${day.id}" data-meal="${escapeHtml(meal)}" data-index="${index}" aria-label="Delete ${escapeHtml(specialMealLabel(specialMeal.type))}">Delete</button>
       </div>
     `;
   }
@@ -2510,7 +2585,6 @@ function mealEntryTemplate(day, meal, entry, index, entryCount, slotEntries, opt
       <button class="recipe-meal-link custom-meal-link" type="button" data-edit-meal-entry data-day="${day.id}" data-meal="${escapeHtml(meal)}" data-index="${index}" title="Double-click to edit">
         ${escapeHtml(mealInputValue(entry))}
       </button>
-      <button class="meal-swipe-delete" type="button" data-remove-meal-entry data-day="${day.id}" data-meal="${escapeHtml(meal)}" data-index="${index}" aria-label="Delete meal entry">Delete</button>
     </div>
   `;
 }
@@ -3304,13 +3378,6 @@ function parseGroceryMealSlot(slotValue) {
   };
 }
 
-function addMealEntry(day, meal) {
-  const week = weekState();
-  const entries = slotEntries(week.slots?.[day]?.[meal]);
-  if (mealEntryList(entries, meal).some((entry) => !entry)) return;
-  setMeal(day, meal, [...entries, ""]);
-}
-
 function openMealRecipePicker(day, meal, index) {
   if (!day || !meal || Number.isNaN(index)) return;
   setPendingMealRecipeSelection({ day, meal, index });
@@ -3479,20 +3546,6 @@ function clearPlannerWeekSlots(week) {
   week.publishedSlots = null;
   week.publishedCombinedMealSections = {};
   if (state.publishedWeeks?.[weekKey()]) delete state.publishedWeeks[weekKey()];
-}
-
-function clearMealSection(dayId, meal) {
-  const day = prepDays.find((item) => item.id === dayId);
-  if (!day || (!day.meals.includes(meal) && !isCombinedMealKey(meal))) return;
-  const displayMeal = displayMealName(meal);
-  if (!window.confirm(isCombinedMealKey(meal) ? `Clear "${displayMeal}" and restore separate sections?` : `Clear all entries in ${displayMeal}?`)) return;
-  const week = weekState();
-  week.slots[day.id][meal] = "";
-  if (isCombinedMealKey(meal)) setCombinedMealSection(week, day.id, meal, false);
-  syncMakeAheadTasksForWeek(weekKey(), week);
-  persist();
-  renderPlanner();
-  renderGroceries();
 }
 
 function autoGenerateMealSection(dayId, meal) {

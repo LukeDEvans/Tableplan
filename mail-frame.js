@@ -309,6 +309,38 @@ const FRAME_END_ID = "liv-mail-frame-end";
 //                   class="mail-msg-zoom"> holding the iframe (wrapper.frame).
 //
 // Returns the iframe, or its zoom wrapper when pinchZoom is on.
+//
+// On the iPhone WebKit runs no listener inside the frame (its sandbox has
+// scripting off), so the two-finger listeners below never fire there. The app
+// turns on useNativeMailPinch() and feeds handleNativeMailPinch() the native
+// recognizer's events (LinkOutPlugin.swift "mailPinch"); the frame's own touch
+// listeners then stand down so a pinch is never handled twice.
+let nativePinch = false;
+let nativePinchHost = null;
+export function useNativeMailPinch(on = true) { nativePinch = Boolean(on); }
+export function handleNativeMailPinch({ phase, scale, x, y } = {}) {
+  const vx = Number(x), vy = Number(y), s = Number(scale);
+  if (phase === "start") {
+    nativePinchHost?.pinchFromOutside?.end();
+    nativePinchHost = null;
+    if (!Number.isFinite(vx) || !Number.isFinite(vy)) return false;
+    // The parent's hit test lands on the iframe itself; its wrapper is the host.
+    const host = document.elementFromPoint(vx, vy)?.closest?.(".mail-msg-zoom");
+    if (!host?.pinchFromOutside || !host.isConnected) return false;
+    nativePinchHost = host;
+    host.pinchFromOutside.start(vx, vy);
+    return true;
+  }
+  const host = nativePinchHost;
+  if (!host) return false;
+  if (phase === "move") {
+    if (host.isConnected && Number.isFinite(s) && s > 0 && Number.isFinite(vx) && Number.isFinite(vy)) host.pinchFromOutside.move(s, vx, vy);
+  } else {
+    nativePinchHost = null;
+    host.pinchFromOutside.end();
+  }
+  return true;
+}
 export function buildMailBodyFrame(html, { showImages = false, onReady = null, inlineImages = null, pinchZoom = false } = {}) {
   const prepared = prepareMailImages(sanitizeMailFrameHtml(html), { block: !showImages });
   const bodyHtml = prepared.html;
@@ -490,6 +522,17 @@ export function buildMailBodyFrame(html, { showImages = false, onReady = null, i
     fitAndSize();
     loadNearImages();
   };
+  // A pinch seen outside the frame (the iPhone's native recognizer — see
+  // handleNativeMailPinch): scale is relative to the pinch's start, (vx, vy)
+  // the viewport point between the fingers.
+  if (host) {
+    let outsideStart = 1;
+    host.pinchFromOutside = {
+      start(vx, vy) { pinching = true; outsideStart = userZoom; anchor = null; setAnchor(vx, vy); },
+      move(scale, vx, vy) { if (pinching) zoomAround(outsideStart * scale, vx, vy); },
+      end() { if (pinching) endPinch(); },
+    };
+  }
   const wirePinch = (doc) => {
     let startDist = 0, startZoom = 1;
     const fingers = (e) => {
@@ -502,7 +545,7 @@ export function buildMailBodyFrame(html, { showImages = false, onReady = null, i
       };
     };
     doc.addEventListener("touchstart", (e) => {
-      if (e.touches.length !== 2) return;
+      if (nativePinch || e.touches.length !== 2) return;
       const f = fingers(e);
       pinching = true;
       startDist = f.dist;
@@ -510,12 +553,12 @@ export function buildMailBodyFrame(html, { showImages = false, onReady = null, i
       setAnchor(f.x, f.y);
     }, { passive: true });
     doc.addEventListener("touchmove", (e) => {
-      if (!pinching || e.touches.length !== 2) return;
+      if (nativePinch || !pinching || e.touches.length !== 2) return;
       if (e.cancelable) e.preventDefault();
       const f = fingers(e);
       zoomAround(startZoom * (f.dist / startDist), f.x, f.y);
     }, { passive: false });
-    const lift = (e) => { if (pinching && e.touches.length < 2) endPinch(); };
+    const lift = (e) => { if (!nativePinch && pinching && e.touches.length < 2) endPinch(); };
     doc.addEventListener("touchend", lift, { passive: true });
     doc.addEventListener("touchcancel", lift, { passive: true });
 

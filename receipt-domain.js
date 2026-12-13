@@ -40,6 +40,9 @@ import { reconcileReceipt } from "./receipt-reconcile.js";
           size: Math.max(0, number(ref.size)),
           mimeType: text(ref.mimeType) || "image/jpeg",
           cloud: cloud && cloud.bucket && cloud.path ? cloud : null,
+          // A photo carried over from a merged duplicate is stored under that
+          // receipt's id (receipt-duplicates.js mergeReceipts, 2026-12-13).
+          ...(text(ref.ownerId) ? { ownerId: text(ref.ownerId) } : {}),
         };
       })
       .filter((r) => r && (r.hash || r.cloud));
@@ -77,12 +80,21 @@ return {
       fees: number(receipt?.fees),
       discounts: number(receipt?.discounts),
       total: number(receipt?.total),
+      // A return or refund receipt (Luke, 2026-12-03): money coming back. Amounts
+      // stay as printed magnitudes (positive); Finance treats the whole receipt as
+      // a credit that fits the bank's refund and nets against its items' categories.
+      // Only present when true, so other receipts' saved shape doesn't change.
+      ...(receipt?.isReturn ? { isReturn: true } : {}),
       // What bookkeeping needs beyond the total (FINANCE_AUDIT D5). All optional:
       // a tip printed on the receipt (not part of `total`), the paying card's last
       // 4 digits when printed, who scanned it, and which view it belongs to
       // ("" = household; "personal" = that person's own purchase).
       tip: Math.max(0, number(receipt?.tip)),
       paymentLast4: /^\d{4}$/.test(text(receipt?.paymentLast4)) ? text(receipt.paymentLast4) : "",
+      // The Finance account that paid, picked in the receipt editor (Luke,
+      // 2026-12-01) — in place of typing the card's last 4. Once the receipt is
+      // matched to its bank charge, the charge's account is the one that counts.
+      accountId: text(receipt?.accountId).slice(0, 200),
       scannedBy: text(receipt?.scannedBy),
       view: text(receipt?.view) === "personal" ? "personal" : "",
       // Last day to return it, and when its warranty ends ("YYYY-MM-DD" or "").
@@ -103,6 +115,12 @@ return {
       source: RECEIPT_SOURCES.includes(text(receipt?.source)) ? text(receipt.source) : "scan",
       // The source's own id (Gmail message id for email receipts) — for links.
       externalId: text(receipt?.externalId),
+      // The store's order number, when an emailed order confirmation printed one
+      // (Send to Finance spots a second email about an order already saved).
+      orderNumber: text(receipt?.orderNumber).slice(0, 60),
+      // Receipts the user said are separate purchases ("Keep both" on a possible
+      // duplicate — receipt-duplicates.js), so the pair isn't asked about again.
+      notDuplicateOf: [...new Set((Array.isArray(receipt?.notDuplicateOf) ? receipt.notDuplicateOf : []).map(text).filter(Boolean))].slice(-20),
       // The Finance transaction this receipt was itemized against, once linked.
       financeTxnId: text(receipt?.financeTxnId),
       lineItems
@@ -138,7 +156,11 @@ return {
       budgetCategory: text(line?.budgetCategory),
       // A personal item on a household-paid receipt: the user id of the person who
       // pays the household back for it (finance-settle.js), or "".
-      owedBy: text(line?.owedBy)
+      owedBy: text(line?.owedBy),
+      // A bought item marked as returned by hand: the bank refund (transaction id)
+      // it came back in, for a refund with no return receipt (Luke, 2026-12-03;
+      // receipt-returns.js). Only present when set, so older receipts don't change.
+      ...(text(line?.returnedIn) ? { returnedIn: text(line.returnedIn).slice(0, 200) } : {})
     };
   }
 
@@ -237,6 +259,7 @@ return {
   }
 
   function feedsPriceHistory(receipt) {
+    if (receipt?.isReturn) return false; // a refund isn't a price paid
     return !receipt?.source || receipt.source === "scan" || receipt.source === "manual";
   }
 
@@ -332,17 +355,37 @@ return {
       merchant: receipt.storeName,
       date: receipt.purchaseDate,
       total: round2(number(receipt.total)),
+      isReturn: Boolean(receipt.isReturn),
       source: receipt.source || "scan",
       externalId: receipt.externalId || "",
       financeTxnId: receipt.financeTxnId || "",
       tip: number(receipt.tip),
+      tax: number(receipt.tax),
       last4: receipt.paymentLast4 || "",
+      accountId: receipt.accountId || "",
+      orderNumber: receipt.orderNumber || "",
+      notDuplicateOf: receipt.notDuplicateOf || [],
+      createdAt: receipt.createdAt || "",
       view: receipt.view || "",
       returnBy: receipt.returnBy || "",
       warrantyUntil: receipt.warrantyUntil || "",
       needsReview: Boolean(receipt.extraction && receipt.extraction.status && receipt.extraction.status !== "ok"),
+      // A scan whose read failed: kept as a receipt (photo, date) so the purchase is
+      // listed anyway; the read is retried, or the total typed in by hand
+      // (FINANCE_EVIDENCE_DESIGN.md §2.3).
+      unread: receipt.extraction?.status === "unread",
       hasImage: (receipt.imageRefs || []).length > 0,
-      items: (receipt.lineItems || []).map((line) => ({ ...(line.owedBy ? { owedBy: line.owedBy } : {}), name: line.normalizedName || line.rawText, price: number(line.totalPrice), category: line.budgetCategory || "" })),
+      items: (receipt.lineItems || []).map((line) => ({
+        ...(line.owedBy ? { owedBy: line.owedBy } : {}),
+        id: line.id || "", name: line.normalizedName || line.rawText, price: number(line.totalPrice), category: line.budgetCategory || "",
+        // Savings and fees aren't items (an exchange's handed-back items are
+        // negative too, so this is how the two are told apart).
+        ...(/^(savings|fee)$/i.test(text(line.category)) ? { notItem: true } : {}),
+        // Returns traced (receipt-returns.js applyReturnTrace; 2026-12-03).
+        ...(line.returnOf ? { returnOf: line.returnOf } : {}),
+        ...(line.returnedBy ? { returnedBy: line.returnedBy } : {}),
+        ...(line.returnedIn ? { returnedIn: line.returnedIn } : {}),
+      })),
       portions: receiptFinancePortions(receipt)
     };
   }
@@ -359,10 +402,18 @@ return {
       id,
       storeName: text(inbound?.merchant) || "Receipt",
       purchaseDate: text(inbound?.date),
-      total: number(inbound?.total),
+      total: Math.abs(number(inbound?.total)),
+      isReturn: Boolean(inbound?.isReturn) || number(inbound?.total) < 0,
       source,
       externalId: source === "email" ? externalId : "",
       createdAt: text(inbound?.at),
+      // Read from an emailed order when printed (all optional).
+      subtotal: number(inbound?.subtotal),
+      tax: number(inbound?.tax),
+      paymentLast4: text(inbound?.cardLast4 || inbound?.last4),
+      orderNumber: text(inbound?.orderNumber),
+      view: text(inbound?.view),
+      notDuplicateOf: Array.isArray(inbound?.notDuplicateOf) ? inbound.notDuplicateOf : [],
       lineItems: (Array.isArray(inbound?.items) ? inbound.items : []).map((it, i) => ({
         id: `${id}-line-${i}`,
         rawText: text(it?.name),

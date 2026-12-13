@@ -6,7 +6,7 @@ import * as clock from "../clock-model.js";
 import { normalizeSong, addToHistory, createSongRecognizer, shazamKitAdapter } from "../song-recognizer.js";
 import { suggestDestination, scanDocumentName, recognizedText } from "../scan-route.js";
 import { searchParts, searchResultsHtml } from "../liv-search.js";
-import { visibleUtilityItems, UTILITY_ITEMS } from "../utilities-ui.js";
+import { visibleUtilityItems, UTILITY_ITEMS, utilityTilesHtml, utilityIcon, SHAZAM_ICON_SVG } from "../utilities-ui.js";
 
 const sum = (p) => p.split("").reduce((a, b) => a + Number(b), 0);
 
@@ -145,8 +145,29 @@ describe("liv search", () => {
 
 describe("utilities menu", () => {
   it("keeps the agreed order and hides phone-only tools on a laptop", () => {
-    expect(UTILITY_ITEMS.map((i) => i.label)).toEqual(["Chat with Liv", "Scan", "Camera", "Shazam", "Calculator", "Clock", "Wallet"]);
-    expect(visibleUtilityItems({}).map((i) => i.id)).toEqual(["chat", "scan", "calculator", "clock", "wallet"]);
-    expect(visibleUtilityItems({ camera: true, shazam: true }).length).toBe(7);
+    // Chat with Liv has its own button (where Settings was); Profile and Settings
+    // moved in as tiles (Luke, 2026-12-03).
+    // Home first (HOME_DESIGN.md, 2026-12-09): the Home Assistant control center.
+    expect(UTILITY_ITEMS.map((i) => i.label)).toEqual(["Home", "Browse", "Scan", "Camera", "Shazam", "Calculator", "Clock", "Wallet", "Profile", "Settings"]);
+    expect(visibleUtilityItems({}).map((i) => i.id)).toEqual(["home", "scan", "calculator", "clock", "wallet", "profile", "settings"]);
+    expect(visibleUtilityItems({ camera: true, shazam: true }).length).toBe(9);
+    expect(visibleUtilityItems({ browser: true, camera: true, shazam: true }).map((i) => i.id).slice(0, 2)).toEqual(["home", "browse"]);
+  });
+  it("draws every tile with an icon and a label", () => {
+    const html = utilityTilesHtml(visibleUtilityItems({ browser: true, camera: true, shazam: true }));
+    expect((html.match(/class="utility-tile"/g) || []).length).toBe(10);
+    for (const it of UTILITY_ITEMS) {
+      expect(utilityIcon(it.id)).toMatch(/<svg[^>]*>.+<\/svg>/);
+      expect(html).toContain(`<span class="utility-tile-label">${it.label}</span>`);
+    }
+  });
+  it("shows Shazam's official one-colour icon, in the theme's colour, on the Shazam tile only", () => {
+    const html = utilityTilesHtml(visibleUtilityItems({ camera: true, shazam: true }));
+    expect((html.match(/is-shazam/g) || []).length).toBe(1);
+    expect(html).toContain(SHAZAM_ICON_SVG);
+    expect(SHAZAM_ICON_SVG).toContain('viewBox="63.2 63.7 72 72"');
+    expect(SHAZAM_ICON_SVG).not.toContain("M50.0024691,0"); // no circle (Luke, 2026-12-07)
+    expect(SHAZAM_ICON_SVG).toContain('fill="currentColor"');
+    expect(SHAZAM_ICON_SVG).not.toMatch(/<script|on\w+=/i);
   });
 });

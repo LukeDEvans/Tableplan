@@ -1,5 +1,5 @@
 // Settings › Beta › Connected Assistants (assistant-connectors-ui.js).
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { createAssistantConnectorsPanel, timeAgo } from "../assistant-connectors-ui.js";
 
@@ -61,8 +61,15 @@ describe("Connected Assistants panel", () => {
     await panel().render(el);
     el.inputs.assistantKeyName.value = "Duet";
     el.click("data-assistant-mint");
-    await settle(); await settle(); await settle();
-    const mint = calls.find((c) => c.url.endsWith("rpc/assistant_connector_mint_mine"));
+    // Minting hashes the secret (Web Crypto) before the request, and the key is
+    // drawn after the reply: wait for both rather than a fixed number of ticks,
+    // which a busy CI machine outran (deploy PR #508).
+    const mint = await vi.waitFor(() => {
+      const c = calls.find((x) => x.url.endsWith("rpc/assistant_connector_mint_mine"));
+      if (!c) throw new Error("mint not called yet");
+      return c;
+    }, { timeout: 3000, interval: 10 });
+    await vi.waitFor(() => { if (!/Bearer 11111111-/.test(el.innerHTML)) throw new Error("key not shown yet"); }, { timeout: 3000, interval: 10 });
     const body = JSON.parse(mint.init.body);
     expect(body).toMatchObject({ p_name: "Duet", p_write: true });
     expect(body.p_secret_hash).toMatch(/^[0-9a-f]{64}$/);

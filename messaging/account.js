@@ -18,11 +18,20 @@ import {
 } from "./crypto/keys.js";
 import { toB64, fromB64, utf8, fromUtf8, equalBytes, concat, u32, readU32, toHex, fromHex } from "./crypto/bytes.js";
 import { withLock } from "./keystore.js";
+import { generatePqPrekey } from "./crypto/pq.js";
+import { signDeviceRemovals, verifyDeviceRemovals, canonicalRemovedIds } from "./crypto/removals.js";
 
 export const OPK_TARGET = 20;
 export const OPK_REFILL_BELOW = 5;
 export const SPK_ROTATE_MS = 30 * 24 * 3600 * 1000;
 export const SPK_KEEP_PREVIOUS_MS = 14 * 24 * 3600 * 1000;
+// PQXDH prekeys (crypto/pq.js): a last-resort key rotated with the signed prekey,
+// and one-time keys topped up like the classic ones.
+export const PQ_ONE_TARGET = 20;
+export const PQ_ONE_REFILL_BELOW = 5;
+const PQ_ONE_KEEP_LOCAL = 200; // unclaimed-but-gone keys are trimmed past this
+// The PQ table isn't there yet (an app ahead of its migration): carry on classic.
+export const pqTableMissing = (e) => e?.status === 404 || /msg_pq_prekeys|msg_claim_pq_prekey|schema cache|does not exist|PGRST20[0-9]/i.test(String(e?.message || e?.code || e));
 export const SEEN_KEEP_MS = SPK_MAX_AGE_MS + 7 * 24 * 3600 * 1000;
 const LINK_PREFIX = "LIVEMSG2:";
 
@@ -100,6 +109,42 @@ export function createMessagingAccount({ server, store, userId, now = () => Date
     return fresh;
   }
 
+  // Publish this device's PQ prekeys: a last-resort key (new, or rotated with the
+  // signed prekey's schedule) and one-time keys when few are left. Each key is stored
+  // here BEFORE it's uploaded, so any message that uses it can be opened. Never fatal:
+  // without the server table (or on a network error) messaging stays classic and this
+  // runs again at the next upkeep.
+  async function ensurePqPrekeys(a, t = now()) {
+    let st;
+    try { st = await server.pqPrekeyState(a.deviceId); } catch (e) { return { pqUnavailable: pqTableMissing(e) ? "table" : "error" }; }
+    const pq = (await store.get("pq")) || { last: { current: null, previous: [] }, one: { nextId: 1, keys: {} } };
+    const wireKey = (k) => ({ kind: k.kind, id: k.id, pub: toB64(k.pub), sig: toB64(k.sig), createdAt: k.createdAt });
+    const out = { pqUploaded: 0, pqRotated: false };
+    const cur = pq.last.current;
+    if (!cur || !st.last.includes(cur.id) || t - cur.createdAt >= SPK_ROTATE_MS) {
+      const next = generatePqPrekey(a.device, "last", (cur ? cur.id : 0) + 1, t);
+      if (cur) pq.last.previous = [{ ...cur, retiredAt: t }, ...pq.last.previous].filter((p) => t - p.retiredAt < SPK_KEEP_PREVIOUS_MS);
+      pq.last.current = next;
+      await store.set("pq", pq);
+      await server.uploadPqPrekeys(a.deviceId, [wireKey(next)]);
+      const stale = st.last.filter((id) => id !== next.id);
+      if (stale.length) await server.removePqPrekeys(a.deviceId, "last", stale).catch(() => {});
+      out.pqRotated = true;
+    }
+    if (st.one < PQ_ONE_REFILL_BELOW) {
+      const fresh = [];
+      for (let i = 0; i < PQ_ONE_TARGET - st.one; i++) fresh.push(generatePqPrekey(a.device, "one", pq.one.nextId + i, t));
+      pq.one.nextId += fresh.length;
+      for (const k of fresh) pq.one.keys[k.id] = { seed: k.seed };
+      const ids = Object.keys(pq.one.keys).map(Number).sort((x, y) => x - y);
+      for (const id of ids.slice(0, Math.max(0, ids.length - PQ_ONE_KEEP_LOCAL))) delete pq.one.keys[id];
+      await store.set("pq", pq);
+      await server.uploadPqPrekeys(a.deviceId, fresh.map(wireKey));
+      out.pqUploaded = fresh.length;
+    }
+    return out;
+  }
+
   // ---- setting up a phone ---------------------------------------------------------------
 
   // replaceExisting: messaging is already set up on another phone; this becomes the
@@ -159,6 +204,7 @@ export function createMessagingAccount({ server, store, userId, now = () => Date
         const opks = await newOneTimePrekeys(OPK_TARGET);
         await server.uploadPrekeys(a.deviceId, opks.map((k) => ({ id: k.id, pub: toB64(k.pub) })));
       }
+      try { await ensurePqPrekeys(a); } catch { /* next upkeep */ }
       a.state = "ready";
       delete a.replacing;
       await store.set("account", a);
@@ -241,6 +287,7 @@ export function createMessagingAccount({ server, store, userId, now = () => Date
       await store.remove("opk");
       const opks = await newOneTimePrekeys(OPK_TARGET);
       await server.uploadPrekeys(a.deviceId, opks.map((k) => ({ id: k.id, pub: toB64(k.pub) })));
+      try { await ensurePqPrekeys(a); } catch { /* next upkeep */ }
       a.state = "ready";
       a.cert = cert;
       a.sigs = sigs;
@@ -258,7 +305,12 @@ export function createMessagingAccount({ server, store, userId, now = () => Date
       if (!a || a.state !== "ready") return { skipped: true };
       const t = now();
       const last = (await store.get("maintainedAt")) || 0;
-      if (!force && t - last < 24 * 3600 * 1000) return { skipped: true };
+      if (!force && t - last < 24 * 3600 * 1000) {
+        // A device that hasn't published PQ prekeys yet (it predates PQXDH) does so
+        // on its next open rather than waiting for the daily upkeep.
+        if (!(await store.get("pq"))?.last?.current) return { skipped: true, ...(await ensurePqPrekeys(a, t)) };
+        return { skipped: true };
+      }
       const out = { uploaded: 0, rotated: false };
       // My row still live? If it was removed (here or by a reset elsewhere), stop.
       const mine = await server.device(a.deviceId);
@@ -267,6 +319,8 @@ export function createMessagingAccount({ server, store, userId, now = () => Date
         await store.set("account", a);
         return { removed: true };
       }
+      // Phone: sign any of my devices removed elsewhere (from a linked device) into my list.
+      if (a.kind === "phone") { try { if (await publishRemovals(a)) out.signedRemovals = true; } catch { /* next upkeep */ } }
       const left = await server.prekeyCount(a.deviceId);
       if (left < OPK_REFILL_BELOW) {
         const opks = await newOneTimePrekeys(OPK_TARGET - left);
@@ -282,6 +336,7 @@ export function createMessagingAccount({ server, store, userId, now = () => Date
         await server.updateSignedPrekey(a.deviceId, { spk_id: next.id, spk_pub: toB64(next.pub), spk_sig: toB64(next.sig), spk_created_at_ms: next.createdAt });
         out.rotated = true;
       }
+      Object.assign(out, await ensurePqPrekeys(a, t));
       const seen = (await store.get("seen")) || {};
       for (const [k, at] of Object.entries(seen)) if (t - at > SEEN_KEEP_MS) delete seen[k];
       await store.set("seen", seen);
@@ -296,25 +351,86 @@ export function createMessagingAccount({ server, store, userId, now = () => Date
     const spks = (await store.get("spk")) || { current: null, previous: [] };
     const opk = (await store.get("opk")) || { nextId: 1, keys: {} };
     const seen = (await store.get("seen")) || {};
+    const pq = (await store.get("pq")) || { last: { current: null, previous: [] }, one: { nextId: 1, keys: {} } };
     const all = [spks.current, ...spks.previous].filter(Boolean);
+    const lasts = [pq.last.current, ...pq.last.previous].filter(Boolean);
     return {
       signed: (id) => all.find((s) => s.id === id) || null,
       oneTime: (id) => (opk.keys[id] ? { id, ...opk.keys[id] } : null),
+      pq: (kind, id) => (kind === "last" ? lasts.find((k) => k.id === id) || null : (pq.one.keys[id] ? { id, ...pq.one.keys[id] } : null)),
       seen: (spkId, ek) => Object.prototype.hasOwnProperty.call(seen, `${spkId}:${ek}`),
     };
   }
 
-  async function commitPrekeyUse({ usedOneTimePrekeyIds = [], newPrekeyMessages = [] }) {
-    if (!usedOneTimePrekeyIds.length && !newPrekeyMessages.length) return;
+  async function commitPrekeyUse({ usedOneTimePrekeyIds = [], usedPqOneTimeIds = [], newPrekeyMessages = [] }) {
+    if (!usedOneTimePrekeyIds.length && !usedPqOneTimeIds.length && !newPrekeyMessages.length) return;
     const opk = (await store.get("opk")) || { nextId: 1, keys: {} };
     for (const id of usedOneTimePrekeyIds) delete opk.keys[id];
     await store.set("opk", opk);
+    if (usedPqOneTimeIds.length) {
+      const pq = await store.get("pq");
+      if (pq) { for (const id of usedPqOneTimeIds) delete pq.one.keys[id]; await store.set("pq", pq); }
+    }
     const seen = (await store.get("seen")) || {};
     for (const m of newPrekeyMessages) seen[`${m.spkId}:${m.ek}`] = now();
     await store.set("seen", seen);
   }
 
   // ---- whose devices are whose ------------------------------------------------------------
+
+  // Fold a person's signed removal list into what this device has seen. Only a list
+  // that verifies against `trusted` (the identity pinned here) counts; a new identity
+  // starts a new list. Never shrinks, so an older list from the server can't undo a
+  // removal. Mutates `removedSeen`; returns { ids, generation, changed }.
+  function noteRemovals(removedSeen, uid, trusted, row) {
+    const pub = toB64(trusted);
+    let entry = removedSeen[uid];
+    let changed = false;
+    if (!entry || entry.signPub !== pub) { entry = removedSeen[uid] = { signPub: pub, generation: 0, ids: [] }; changed = true; }
+    if (row) {
+      const statement = { userId: uid, generation: Number(row.generation), removedDeviceIds: row.removed_device_ids || [] };
+      let ok = false;
+      try { ok = verifyDeviceRemovals(trusted, statement, fromB64(row.sig)); } catch { ok = false; }
+      if (ok) {
+        const ids = canonicalRemovedIds([...entry.ids, ...statement.removedDeviceIds]);
+        if (ids.length !== entry.ids.length || statement.generation > entry.generation) changed = true;
+        entry.ids = ids;
+        entry.generation = Math.max(entry.generation, statement.generation);
+      }
+    }
+    return { ids: entry.ids, generation: entry.generation, changed };
+  }
+
+  // Phone only: sign and publish my full removal list with `extraIds` added (and any
+  // of my devices the server already shows as removed). Returns the published list,
+  // or null when there's nothing new to sign.
+  async function publishRemovals(a, extraIds = []) {
+    if (a.kind !== "phone" || !a.identity) return null;
+    const [rows, serverRemoved] = await Promise.all([server.removals([userId]), server.myRemovedDeviceIds(userId)]);
+    const removedSeen = (await store.get("removedSeen")) || {};
+    const current = noteRemovals(removedSeen, userId, a.identitySignPub, rows[0]);
+    const want = canonicalRemovedIds([...current.ids, ...serverRemoved, ...extraIds].filter((d) => String(d).toLowerCase() !== String(a.deviceId).toLowerCase()));
+    const serverGen = Number(rows[0]?.generation) || 0;
+    // Nothing to do when the server already holds a list signed by this identity that
+    // names every one of them (or there's nothing removed at all and no list yet).
+    const serverIds = (() => {
+      const r = rows[0];
+      if (!r) return null;
+      const st = { userId, generation: serverGen, removedDeviceIds: r.removed_device_ids || [] };
+      try { return verifyDeviceRemovals(a.identitySignPub, st, fromB64(r.sig)) ? new Set(canonicalRemovedIds(st.removedDeviceIds)) : null; } catch { return null; }
+    })();
+    if ((!want.length && !rows[0]) || (serverIds && want.every((d) => serverIds.has(d)))) {
+      if (current.changed) await store.set("removedSeen", removedSeen);
+      return null;
+    }
+    const generation = Math.max(serverGen, current.generation) + 1;
+    const statement = { userId, generation, removedDeviceIds: want };
+    const sig = signDeviceRemovals(a.identity, statement);
+    await server.publishRemovals(userId, { generation, removed_device_ids: want, sig: toB64(sig) });
+    removedSeen[userId] = { signPub: toB64(a.identitySignPub), generation, ids: want };
+    await store.set("removedSeen", removedSeen);
+    return statement;
+  }
 
   // Returns { people: { [userId]: { identitySignPub, verified, changed, devices: [descriptor + spk] } } }
   // using pinned identities: the first key seen for a person is pinned; a different
@@ -326,8 +442,11 @@ export function createMessagingAccount({ server, store, userId, now = () => Date
     const a = await account();
     if (!a || a.state !== "ready") throw new MessagingError("NOT_READY", "Messaging isn't set up on this device.");
     const ids = [...new Set(userIds)];
-    const [idents, rows] = await Promise.all([server.identities(ids), server.devices(ids)]);
+    // A failed removals read counts as "no list": what this device already verified still applies.
+    const [idents, rows, removalRows] = await Promise.all([server.identities(ids), server.devices(ids), server.removals(ids).catch(() => [])]);
     const pins = (await store.get("pins")) || {};
+    const removedSeen = (await store.get("removedSeen")) || {};
+    let removedChanged = false;
     const people = {};
     let pinsChanged = false;
     for (const uid of ids) {
@@ -352,8 +471,14 @@ export function createMessagingAccount({ server, store, userId, now = () => Date
         pinsChanged = true;
       }
       const trusted = uid === userId ? a.identitySignPub : pin.signPub;
+      // Devices this person's identity says are removed: never sent to, whatever the
+      // server's revoked_at says (crypto/removals.js). Kept per identity, as a union.
+      const seen = noteRemovals(removedSeen, uid, trusted, removalRows.find((r) => r.user_id === uid));
+      if (seen.changed) removedChanged = true;
+      const removed = new Set(seen.ids);
       const devices = [];
       for (const row of rows.filter((r) => r.user_id === uid)) {
+        if (removed.has(String(row.device_id).toLowerCase())) continue;
         const cert = certFromRow(row, trusted);
         const sigs = { identitySig: fromB64(row.identity_sig), deviceSig: fromB64(row.device_sig) };
         if (!verifyDeviceCert(trusted, cert, sigs)) continue; // forged or stale: never used
@@ -366,6 +491,7 @@ export function createMessagingAccount({ server, store, userId, now = () => Date
       people[uid] = { identitySignPub: trusted, verified: uid === userId || Boolean(pin?.verified), changed: Boolean(pin?.changed), blocked: uid !== userId && Boolean(pin?.blocked), devices };
     }
     if (pinsChanged) await store.set("pins", pins);
+    if (removedChanged) await store.set("removedSeen", removedSeen);
     return { people };
   }
 
@@ -436,6 +562,11 @@ export function createMessagingAccount({ server, store, userId, now = () => Date
       const row = await server.device(deviceId);
       if (row?.kind === "phone") throw new MessagingError("NOT_PHONE", "Only your phone can remove your phone — use Reset messaging there.");
     }
+    // The phone signs the removal first, so senders skip the device even if the
+    // server's mark were cleared. A linked device can only ask the server; the phone
+    // signs that removal at its next upkeep (maintain).
+    // (If publishing fails, the removal still goes through; upkeep signs it later.)
+    if (a.kind === "phone") { try { await publishRemovals(a, [deviceId]); } catch { /* maintain retries */ } }
     await server.removeDevice(deviceId);
     if (deviceId === a.deviceId) { a.state = "removed"; await store.set("account", a); }
   }

@@ -128,6 +128,14 @@ describe("mealPlanDisplayEvents", () => {
     expect(events[0].sharedBy).toBeUndefined();
   });
 
+  it("one shift once, when two members subscribe to the same feed and both share it", () => {
+    const mine = { ...shift, id: "cal-mine:s1", external: true, calendarId: "cal-mine" };
+    const live = [{ events: [mine], uncachedCalendarIds: [] }];
+    const events = mealPlanDisplayEvents(live, shared, "mj");
+    expect(events.filter((e) => e.title === shift.title)).toHaveLength(1);
+    expect(events.find((e) => e.title === shift.title).id).toBe("cal-mine:s1"); // the device's own copy wins
+  });
+
   it("fills in the owner's own feed from the snapshot only where this device has no copy", () => {
     const live = [{ events: [work], uncachedCalendarIds: ["cal-mj"] }];
     expect(mealPlanDisplayEvents(live, shared, "luke").map((e) => e.id)).toEqual(["work", "cal-mj:s1"]);

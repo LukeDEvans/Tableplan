@@ -17,8 +17,9 @@ import {
   normalizeInstacartResponse,
   INSTACART_MAX_LINE_ITEMS
 } from "../../instacart.js";
-import { createRequire } from "node:module";
-const { authUserFetch } = createRequire(import.meta.url)("./_auth-user.js");
+// Static import, never createRequire(import.meta.url) — see ics-proxy.mjs.
+import authUser from "./_auth-user.js";
+const { authUserFetch } = authUser;
 
 const DEFAULT_SUPABASE_URL = "https://noyocjcltrenwdovqrql.supabase.co";
 const DEV_BASE_URL = "https://connect.dev.instacart.tools";

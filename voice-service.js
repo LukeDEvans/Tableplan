@@ -38,7 +38,8 @@ export function createVoiceService({ providers = {}, getAiSettings } = {}) {
     // Request speech. `voiceId` overrides the domain preference (used by voice
     // previews in Phase 3). Throws — never silently swaps providers — so no
     // private content is routed to an unintended provider (design §7/§26).
-    async synthesize({ text, domain = "article", refId, voiceId: explicit } = {}) {
+    // `mode` is a provider hint (Azure: "file" | "stream" | "prepare"); others ignore it.
+    async synthesize({ text, domain = "article", refId, voiceId: explicit, mode } = {}) {
       const prefs = resolveVoicePrefs(getAiSettings ? getAiSettings() : {}, domain);
       const voiceId = explicit || prefs.voiceId;
       const voice = getVoice(voiceId);
@@ -59,6 +60,7 @@ export function createVoiceService({ providers = {}, getAiSettings } = {}) {
 
       const result = await provider.synthesize({
         text, refId, providerVoiceId: voice.providerVoiceId, cacheKey, speed: prefs.speed,
+        ...(mode ? { mode } : {}),
       });
       return { ...result, voiceId, provider: voice.provider, cacheKey };
     },

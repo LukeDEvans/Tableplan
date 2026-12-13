@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#2C9993" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Live" />
-    <title>Live</title>
+    <meta name="apple-mobile-web-app-title" content="Liv" />
+    <title>Liv</title>
     <link rel="icon" href="./favicon-32.png?v=8" type="image/png" sizes="32x32" />
     <link rel="icon" href="./favicon-16.png?v=8" type="image/png" sizes="16x16" />
     <link rel="icon" href="./favicon.svg?v=7" type="image/svg+xml" />
@@ -48,6 +48,7 @@
           }
           document.documentElement.style.colorScheme = scheme;
         }
+        if (d && d.prefs && d.prefs.controls === "bottom") document.body.dataset.controls = "bottom";
       } catch { /* classic until app.js loads */ }
     </script>
     <!-- Portrait lock fallback: the pages are portrait-only. The manifest's
@@ -63,7 +64,7 @@
     <!-- Sign-in gate: visible until a session is confirmed (body.app-authed) -->
     <div id="appLockScreen">
       <div class="lock-card">
-        <img class="lock-logo" src="./lock-logo.png" alt="Live" width="280" height="280" />
+        <img class="lock-logo" src="./lock-logo.png" alt="Liv" width="280" height="280" />
         <p id="lockStatus">Checking sign-in…</p>
         <button class="primary-btn" id="lockSignInBtn" type="button" hidden>Sign in</button>
         <button class="secondary-btn" id="lockDevSignInBtn" type="button" hidden>Continue in local dev mode</button>
@@ -72,7 +73,7 @@
     <!-- iPhone app: Face ID to open (auth-second-step.js) -->
     <div id="faceIdLock" hidden>
       <div class="lock-card">
-        <img class="lock-logo" src="./lock-logo.png" alt="Live" width="280" height="280" />
+        <img class="lock-logo" src="./lock-logo.png" alt="Liv" width="280" height="280" />
         <p id="faceIdLockMessage"></p>
         <button class="primary-btn" id="faceIdUnlockBtn" type="button">Unlock</button>
       </div>
@@ -90,46 +91,14 @@
         <div class="header-main">
           <div class="brand">
             <div class="brand-directory">
-              <button class="brand-mark" id="appMenuBtn" type="button" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="appMenu">
-                <svg class="settings-mark-icon" viewBox="0 0 32 32" role="img" aria-hidden="true">
-                  <path d="M13.7 4.8h4.6l.7 3.2c.8.3 1.5.7 2.1 1.2l3.1-1 2.3 4-2.4 2.2c.1.5.2 1.1.2 1.6s-.1 1.1-.2 1.6l2.4 2.2-2.3 4-3.1-1c-.6.5-1.3.9-2.1 1.2l-.7 3.2h-4.6L13 24c-.8-.3-1.5-.7-2.1-1.2l-3.1 1-2.3-4 2.4-2.2c-.1-.5-.2-1.1-.2-1.6s.1-1.1.2-1.6l-2.4-2.2 2.3-4 3.1 1c.6-.5 1.3-.9 2.1-1.2l.7-3.2Z" />
-                  <path d="M16 12.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6Z" />
-                </svg>
-                <svg class="directory-mark-icon" viewBox="0 0 32 32" role="img" aria-hidden="true">
-                  <path d="M7 9c0-2.2 1.8-4 4-4h10c2.2 0 4 1.8 4 4v14c0 2.2-1.8 4-4 4H11c-2.2 0-4-1.8-4-4V9Z" />
-                  <path d="M11 10h10M11 16h10M11 22h6" />
-                </svg>
+              <button class="brand-mark liv-btn" id="livBtn" type="button" title="Chat with Liv" aria-label="Chat with Liv — hold to talk">
+                <svg class="liv-mark" viewBox="0 0 24 24" aria-hidden="true"><path class="liv-bubble" d="M12.8 4.6H6.2A3 3 0 0 0 3.2 7.6V20.4L7.2 17H17.4A3 3 0 0 0 20.4 14V11.6"/><path class="liv-spark" d="M18.6 1.2Q19.2 4.8 22.8 5.4Q19.2 6 18.6 9.6Q18 6 14.4 5.4Q18 4.8 18.6 1.2Z"/></svg>
               </button>
-              <div class="app-menu" id="appMenu" hidden>
-                <button type="button" id="menuUserBtn">User Profile</button>
-                <button type="button" id="generalSettingsMenuBtn">Settings</button>
-                <button type="button" id="menuAutoRulesBtn">Auto-Fill Rules</button>
-                <button type="button" id="menuInventoryRoomsBtn">Default Rooms</button>
-                <button type="button" id="menuGroceryItemsBtn">Grocery Items</button>
-                <button type="button" id="menuIngredientOptionsBtn">Ingredient Options</button>
-                <button type="button" id="menuMealPlanSettingsBtn">Meals</button>
-                <button type="button" id="menuWatchServicesBtn">Streaming Services</button>
-                <button type="button" id="menuWatchTheatersBtn">Theaters</button>
-                <button type="button" id="menuMailAutomationBtn">Automation</button>
-                <button type="button" id="menuFoodHealthSettingsBtn">Nutrition</button>
-                <button type="button" id="menuGroceryListBtn">Preferred Stores</button>
-                <button type="button" id="menuShopReceiptsBtn">Receipts</button>
-                <button type="button" id="menuGroceryPricingBtn">Price History</button>
-                <button type="button" id="menuTagsBtn">Recipe Tags</button>
-                <button type="button" id="menuRecurringTasksBtn">Recurring Tasks</button>
-                <button type="button" id="menuWorkoutLogsBtn">Workout Logs</button>
-                <button type="button" id="menuWorkoutLibraryBtn">Workouts</button>
-                <button type="button" id="menuPodcastSettingsBtn">Podcasts</button>
-                <button type="button" id="menuPodcastPriorityBtn">Queue</button>
-                <button type="button" id="menuReadSyncBtn">Sync Settings</button>
-                <button type="button" id="menuContactsImportBtn">Import contacts…</button>
-                <button type="button" id="menuContactsExportBtn">Export contacts…</button>
-              </div>
             </div>
             <div class="page-title-wrap" id="pageTitleWrap" hidden>
               <h1 id="pageTitle">
                 <button class="page-title-button" id="pageTitleBtn" type="button" aria-expanded="false" aria-controls="pageTitleMenu">
-                  <span id="pageTitleText">Live</span>
+                  <span id="pageTitleText">Liv</span>
                 </button>
               </h1>
               <div class="view-band view-band-header" id="headerViewBand" role="group" aria-roledescription="view switcher" aria-label="View" hidden>
@@ -138,7 +107,6 @@
                 <button type="button" class="view-band-step" data-view-step="1" aria-label="Next view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button>
               </div>
               <div class="page-title-menu page-groups" id="pageTitleMenu" hidden>
-                <button type="button" class="page-overview-btn" id="titleOverviewBtn" hidden>Overview</button>
                 <div class="page-group" data-page-group="plan">
                   <button type="button" class="page-group-head" aria-expanded="false" aria-controls="titleGroupPlan"><span>Plan</span></button>
                   <div class="page-group-pages" id="titleGroupPlan" hidden>
@@ -178,7 +146,7 @@
                   <button type="button" class="page-group-head" aria-expanded="false" aria-controls="titleGroupRecreate"><span>Recreate</span></button>
                   <div class="page-group-pages" id="titleGroupRecreate" hidden>
                     <button type="button" id="titleExploreBtn">Explore</button>
-                    <button type="button" id="titleExerciseBtn">Exercise</button>
+                    <button type="button" id="titleExerciseBtn">Health</button>
                     <button type="button" id="titleLeisureBtn">Leisure</button>
                   </div>
                 </div>
@@ -186,17 +154,53 @@
             </div>
           </div>
           <div class="account-tools">
-            <button class="auth-profile-btn utilities-btn" id="utilitiesBtn" type="button" title="Tools" aria-label="Tools" aria-haspopup="menu" aria-expanded="false" aria-controls="utilitiesMenu">
+            <button class="auth-profile-btn utilities-btn" id="utilitiesBtn" type="button" title="Tools" aria-label="Tools and settings" aria-haspopup="true" aria-expanded="false" aria-controls="utilitiesMenu">
               <svg class="utilities-dots" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/>
                 <circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>
                 <circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/>
               </svg>
-              <svg class="utilities-wave" viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="2" y="9" width="2.6" height="6" rx="1.3"/><rect x="6.4" y="5" width="2.6" height="14" rx="1.3"/><rect x="10.7" y="2" width="2.6" height="20" rx="1.3"/><rect x="15" y="6" width="2.6" height="12" rx="1.3"/><rect x="19.4" y="9" width="2.6" height="6" rx="1.3"/>
-              </svg>
             </button>
-            <div class="app-menu utilities-menu" id="utilitiesMenu" role="menu" hidden></div>
+            <div class="app-menu utilities-menu" id="utilitiesMenu" hidden>
+              <div class="utilities-grid" id="utilitiesGrid" role="menu" aria-label="Tools"></div>
+              <div class="utilities-settings-wrap" id="utilitiesSettingsWrap" data-settings-view hidden>
+                <div class="utilities-settings-head">
+                  <button type="button" class="utilities-settings-back" data-tools-back aria-label="Back to tools">‹</button>
+                  <p class="utilities-settings-title" id="utilitiesSettingsTitle"></p>
+                </div>
+                <div class="utilities-settings" id="appMenu">
+                  <button type="button" id="menuUserBtn">User Profile</button>
+                  <button type="button" id="menuAutoRulesBtn">Auto-Fill Rules</button>
+                  <button type="button" id="menuInventoryRoomsBtn">Default Rooms</button>
+                  <button type="button" id="menuGroceryItemsBtn">Grocery Items</button>
+                  <button type="button" id="menuIngredientOptionsBtn">Ingredient Options</button>
+                  <button type="button" id="menuMealPlanSettingsBtn">Meals</button>
+                  <button type="button" id="menuWatchServicesBtn">Streaming Services</button>
+                  <button type="button" id="menuWatchTheatersBtn">Theaters</button>
+                  <button type="button" id="menuMailAutomationBtn">Automation</button>
+                  <button type="button" id="menuFinanceBankLinkBtn" hidden>Bank Link</button>
+                  <button type="button" id="menuFinancePersonalBtn" hidden>Personal Accounts</button>
+                  <button type="button" id="menuFinanceAlertsBtn" hidden>Alerts</button>
+                  <button type="button" id="menuFoodHealthSettingsBtn">Nutrition</button>
+                  <button type="button" id="menuGroceryListBtn">Preferred Stores</button>
+                  <button type="button" id="menuShopReceiptsBtn">Receipts</button>
+                  <button type="button" id="menuGroceryPricingBtn">Price History</button>
+                  <button type="button" id="menuTagsBtn">Recipe Tags</button>
+                  <button type="button" id="menuRecurringTasksBtn">Recurring Tasks</button>
+                  <button type="button" id="menuWorkoutLogsBtn">Workout Logs</button>
+                  <button type="button" id="menuWorkoutLibraryBtn">Workouts</button>
+                  <button type="button" id="menuAppleHealthBtn" hidden>Apple Health</button>
+                  <button type="button" id="menuPodcastSettingsBtn">Podcasts</button>
+                  <button type="button" id="menuPodcastPriorityBtn">Queue</button>
+                  <button type="button" id="menuReadSyncBtn">Sync Settings</button>
+                  <button type="button" id="menuScoresBtn" hidden>Scores</button>
+                  <button type="button" id="menuWeatherAlertsBtn" hidden>Weather alerts</button>
+                  <button type="button" id="menuContactsImportBtn">Import contacts…</button>
+                  <button type="button" id="menuContactsExportBtn">Export contacts…</button>
+                  <button type="button" id="generalSettingsMenuBtn">All settings</button>
+                </div>
+              </div>
+            </div>
             <input type="file" id="receiptScannerCameraInput" accept="image/*" capture="environment" hidden />
             <input type="file" id="receiptScannerPhotoInput" accept="image/*" multiple hidden />
           </div>
@@ -251,7 +255,20 @@
           <div class="ai-chat-messages" id="aiChatMessages" aria-live="polite"></div>
           <p class="ai-chat-talk-status" id="aiChatTalkStatus" aria-live="polite" hidden></p>
           <div class="ai-chat-search" id="aiChatSearch" role="listbox" aria-label="Search results" hidden></div>
+          <div id="aiChatAttachTray" class="ai-attach-tray" hidden></div>
+          <div id="aiChatAttachMenu" class="ai-attach-menu" role="menu" hidden>
+            <button type="button" role="menuitem" data-attach-pick="camera">Take photo</button>
+            <button type="button" role="menuitem" data-attach-pick="photos">Photo library</button>
+            <button type="button" role="menuitem" data-attach-pick="file">File (PDF, Word, Excel, PowerPoint)</button>
+            <button type="button" role="menuitem" data-attach-pick="document" id="aiChatAttachDocument">From Document</button>
+          </div>
+          <input type="file" id="aiChatCameraInput" accept="image/*" capture="environment" hidden>
+          <input type="file" id="aiChatPhotoInput" accept="image/*" multiple hidden>
+          <input type="file" id="aiChatFileInput" accept=".pdf,.docx,.xlsx,.pptx,.csv,.txt,.md,.json,application/pdf" multiple hidden>
           <div class="ai-chat-input-row">
+            <button type="button" id="aiChatAttachBtn" class="ai-chat-attach-btn" aria-label="Attach a photo or file" aria-haspopup="menu" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
             <button type="button" id="aiChatMicBtn" class="ai-chat-mic-btn" aria-label="Voice input">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="9" y="2" width="6" height="11" rx="3" />
@@ -283,15 +300,18 @@
       </section>
 
       <main class="workspace">
-        <section class="home-page" id="homeMainPage" aria-label="Live home">
+        <section class="home-page" id="homeMainPage" aria-label="Liv home">
           <div class="home-center">
             <div class="home-hero">
-              <img class="home-logo" src="./home-logo.png" alt="Live" width="1023" height="836" />
+              <!-- The sailboat takes the theme's colours outside Classic (home-logo-tint; Luke 2026-12-03). -->
+              <span class="home-logo-art">
+                <img class="home-logo" src="./home-logo.png" alt="Liv" width="1023" height="836" />
+                <span class="home-logo-tint" aria-hidden="true"><i class="tint-sail"></i><i class="tint-waves"></i><i class="tint-cloud"></i></span>
+              </span>
               <div class="view-band" id="homeViewBand" role="group" aria-roledescription="view switcher" aria-label="View" hidden>
                 <span class="view-band-name" aria-live="polite"></span>
               </div>
               <nav class="home-links page-groups" id="homePageGroups" aria-label="App pages">
-                <button type="button" class="page-overview-btn" id="homeOverviewBtn" hidden>Overview</button>
                 <div class="page-group" data-page-group="plan">
                   <button type="button" class="page-group-head" aria-expanded="false" aria-controls="homeGroupPlan"><span>Plan</span></button>
                   <div class="page-group-pages" id="homeGroupPlan" hidden>
@@ -331,7 +351,7 @@
                   <button type="button" class="page-group-head" aria-expanded="false" aria-controls="homeGroupRecreate"><span>Recreate</span></button>
                   <div class="page-group-pages" id="homeGroupRecreate" hidden>
                     <button type="button" id="homeExploreBtn">Explore</button>
-                    <button type="button" id="homeExerciseBtn">Exercise</button>
+                    <button type="button" id="homeExerciseBtn">Health</button>
                     <button type="button" id="homeLeisureBtn">Leisure</button>
                   </div>
                 </div>
@@ -347,8 +367,46 @@
         <section class="planner-column do-column" id="doMainPage" aria-label="Tasks" hidden>
           <div class="planner-grid" id="doPlannerGrid"></div>
         </section>
-        <section class="planner-column do-column" id="playMainPage" aria-label="Exercise plan" hidden>
-          <div class="planner-grid" id="playPlannerGrid"></div>
+        <!-- Health (Luke, 2026-12-11; was Exercise): Exercise and Nutrition tabs.
+             Nutrition moved here from the Meal Plan's Nutrition window. -->
+        <section class="planner-column do-column health-page" id="playMainPage" aria-label="Health" hidden>
+          <div class="health-tabs" role="tablist" aria-label="Health">
+            <button class="health-tab is-active" type="button" role="tab" id="healthTabExercise" data-health-tab="exercise" aria-selected="true" aria-controls="playPlannerGrid">Exercise</button>
+            <button class="health-tab" type="button" role="tab" id="healthTabNutrition" data-health-tab="nutrition" aria-selected="false" aria-controls="healthNutritionPane">Nutrition</button>
+          </div>
+          <div class="planner-grid" id="playPlannerGrid" role="tabpanel" aria-labelledby="healthTabExercise"></div>
+          <div class="health-nutrition-pane" id="healthNutritionPane" role="tabpanel" aria-labelledby="healthTabNutrition" hidden>
+            <section class="daily-dozen-page food-health-page health-nutrition" aria-label="Nutrition">
+              <div class="daily-dozen-toolbar">
+                <button class="secondary-btn" type="button" id="dailyDozenTodayBtn">Today</button>
+                <span class="health-nutrition-info" id="healthNutritionInfo"></span>
+                <label>
+                  Date
+                  <input id="dailyDozenDate" type="date" />
+                </label>
+              </div>
+              <div class="daily-dozen-members" id="dailyDozenMembers" role="tablist" aria-label="Family member"></div>
+              <div class="daily-dozen-suggestion" id="dailyDozenSuggestion" hidden></div>
+              <div class="food-health-actions">
+                <button class="primary-btn" type="button" id="addFoodLogBtn">Add food</button>
+                <button class="secondary-btn" type="button" id="ateRecipeBtn">Ate recipe</button>
+              </div>
+              <div id="dailyDozenGoals"></div>
+              <section class="food-health-section">
+                <div class="food-health-section-head">
+                  <div>
+                    <h3>Estimated nutrition</h3>
+                    <small id="foodHealthTargetNote">Estimated from logged foods; actual values vary.</small>
+                  </div>
+                </div>
+                <div class="food-health-nutrition" id="foodHealthNutrition"></div>
+              </section>
+              <section class="food-health-section">
+                <div class="food-health-section-head"><h3>Food log</h3></div>
+                <div class="food-health-meals" id="foodHealthMeals"></div>
+              </section>
+            </section>
+          </div>
         </section>
         <section class="planner-column do-column article-read-page" id="mediaMainPage" aria-label="Listen" hidden>
           <div class="article-page-inner">
@@ -358,7 +416,7 @@
               </button>
               <div class="mail-search-wrap">
                 <svg class="mail-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                <input class="mail-search-input" id="mediaSearchInput" type="search" placeholder="Search Listen" aria-label="Search podcasts, music and books" />
+                <input class="mail-search-input" id="mediaSearchInput" type="search" placeholder="Search Listen" aria-label="Search music, podcasts, radio and books" />
               </div>
               <div class="mail-topbar-right">
                 <button class="icon-btn mail-notifications-btn" type="button" id="mediaNotificationsBtn" title="Notifications" aria-label="Notifications">
@@ -391,16 +449,10 @@
                 </button>
               </div>
               <div class="article-content" id="mediaContent">
-                <div class="article-list-panel" id="mediaSearchPanel" hidden>
-                  <div class="article-list" id="mediaSearchList"></div>
-                </div>
                 <div class="article-books-panel" id="articleBooksPanel">
                   <div class="podcast-playlist-bar article-pub-bar">
                     <div class="watch-category-tabs" id="bookTabs" role="tablist" aria-label="Books"></div>
                     <div class="podcast-tabs-actions">
-                      <button class="podcast-tabs-action-btn" type="button" id="bookSearchBtn" title="Add a book" aria-label="Search for a book to add">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                      </button>
                       <button class="podcast-tabs-action-btn" type="button" id="bookArchiveBtn" title="Archived books" aria-label="Archived books">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
                       </button>
@@ -480,9 +532,19 @@
           <div class="article-page-inner">
             <div class="article-layout watch-layout">
             <nav class="article-sidebar watch-sidebar" id="watchSidebar" aria-label="Watch menu">
-              <button class="article-sidebar-tab is-active" type="button" data-watch-side="list" aria-current="true">
-                <svg class="article-sidebar-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg><span>Watch list</span>
-              </button>
+              <!-- Watch list is a folder (Luke, 2026-11-20): its tabs (All, Upcoming,
+                   In Theaters and his own) nest under it like Mail's subfolders. -->
+              <div class="watch-side-folder is-open" id="watchSideFolder">
+                <div class="watch-side-folder-row">
+                  <button class="watch-side-chevron" type="button" data-watch-side-toggle aria-expanded="true" aria-controls="watchSideChildren" aria-label="Collapse Watch list tabs">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                  </button>
+                  <button class="article-sidebar-tab watch-side-parent" type="button" data-watch-side="list">
+                    <svg class="article-sidebar-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg><span>Watch list</span>
+                  </button>
+                </div>
+                <div class="watch-side-children" id="watchSideChildren" role="group" aria-label="Watch list tabs"></div>
+              </div>
               <button class="article-sidebar-tab" type="button" data-watch-side="youtube">
                 <svg class="article-sidebar-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="m10 9.2 5 2.8-5 2.8z"/></svg><span>YouTube</span>
               </button>
@@ -711,10 +773,16 @@
                 <button class="icon-btn plan-sidebar-toggle" type="button" id="planSidebarToggle" title="Calendars" aria-label="Toggle calendars">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
                 </button>
+                <!-- Phones: search is a magnifier button; tapping it turns the bar into
+                     the search box (Luke, 2026-11-29). Wider screens keep the box. -->
+                <button class="icon-btn plan-search-btn" type="button" id="planSearchBtn" title="Search" aria-label="Search or quick-add an event" aria-controls="planSearchInput" aria-expanded="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+                </button>
                 <div class="plan-search-wrap">
                   <input type="search" id="planSearchInput" class="plan-search-input" placeholder="Search or add…" aria-label="Search or quick-add an event" title="Search events, or press Enter to add one — e.g. &quot;standup every weekday 9am&quot; or &quot;dentist 8/14 2pm&quot;" autocomplete="off" />
                   <div class="plan-search-results" id="planSearchResults" hidden></div>
                 </div>
+                <button class="plan-view-tab plan-search-cancel" type="button" id="planSearchCancelBtn">Cancel</button>
                 <div class="plan-view-actions">
                   <select class="plan-view-select" id="planViewSelect" aria-label="Calendar view">
                     <option value="month">Month</option>
@@ -723,6 +791,10 @@
                     <option value="agenda">Agenda</option>
                   </select>
                   <button class="plan-view-tab" id="planTodayBtn" type="button">Today</button>
+                  <!-- Bottom-up layout only (Luke, 2026-11-30): add an event, just left of the bell. -->
+                  <button class="icon-btn plan-bar-add" id="planBarAddBtn" type="button" title="Add event" aria-label="Add event">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                  </button>
                   <button class="icon-btn plan-tasks-btn" id="planTasksBtn" type="button" title="Tasks" aria-label="Tasks — due, overdue and chores">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
                   </button>
@@ -747,16 +819,21 @@
         <section class="planner-column do-column article-read-page news-page" id="newsMainPage" aria-label="News" hidden>
           <div class="article-page-inner">
             <div class="mail-topbar media-topbar news-topbar">
-              <button class="icon-btn mail-sidebar-toggle" type="button" id="newsSidebarToggle" title="Toggle sections" aria-label="Toggle sections menu">
+              <button class="icon-btn mail-sidebar-toggle" type="button" id="newsSidebarToggle" title="Saved articles" aria-label="Saved articles" aria-controls="newsSidebar" aria-expanded="false">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
               </button>
-              <div class="mail-search-wrap">
+              <!-- Search is a button mirroring the ☰ (Luke, 2026-11-29); the box only
+                   opens over the header row while searching. -->
+              <div class="mail-search-wrap news-search-wrap" id="newsSearchWrap" hidden>
                 <svg class="mail-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
                 <input class="mail-search-input" id="newsSearchInput" type="search" placeholder="Search news" aria-label="Search news" />
               </div>
+              <button class="icon-btn news-search-toggle" type="button" id="newsSearchToggle" title="Search news" aria-label="Search news" aria-controls="newsSearchWrap" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+              </button>
             </div>
             <div class="article-layout">
-              <nav class="article-sidebar news-sidebar" id="newsSidebar" aria-label="News sections"></nav>
+              <nav class="article-sidebar news-sidebar" id="newsSidebar" aria-label="Saved articles"></nav>
               <div class="article-content news-content" id="newsContent"></div>
               <div class="article-reader-panel" id="articleReaderPanel" hidden>
                 <div class="article-reader-topbar">
@@ -764,6 +841,10 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
                   </button>
                   <div class="article-reader-actions">
+                    <button class="article-add-listen-btn" type="button" id="articleAddToListenBtn" aria-label="Add to Listen" title="Add to Listen" hidden>+ Listen</button>
+                    <button class="icon-btn" type="button" id="articleOpenInBrowserBtn" aria-label="Open in browser" title="Open in browser" hidden>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m15.6 8.4-2.1 5.1-5.1 2.1 2.1-5.1 5.1-2.1Z"/></svg>
+                    </button>
                     <button class="icon-btn listen-play-btn" type="button" id="listenPlayPauseBtn" aria-label="Play / pause">
                       <svg viewBox="0 0 24 24" aria-hidden="true" id="listenBtnIcon" width="20" height="20"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                     </button>
@@ -946,7 +1027,7 @@
         </section>
       </main>
 
-      <dialog class="recipe-dialog auth-dialog context-settings-dialog" id="contextSettingsDialog">
+      <dialog class="recipe-dialog auth-dialog context-settings-dialog settings-window" id="contextSettingsDialog">
         <div class="recipe-form">
           <div class="dialog-head">
             <div class="dialog-head-title-row">
@@ -954,18 +1035,13 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
               </button>
               <h2 id="contextSettingsTitle">Settings</h2>
+              <span class="dialog-head-info" id="contextSettingsTitleInfo"></span>
             </div>
             <button class="icon-btn" id="closeContextSettingsBtn" type="button" title="Close" aria-label="Close">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
             </button>
           </div>
           <div class="context-settings-body" id="contextSettingsBody"></div>
-          <div class="dialog-actions">
-            <span></span>
-            <div>
-              <button class="primary-btn" type="button" id="doneContextSettingsBtn">Done</button>
-            </div>
-          </div>
         </div>
       </dialog>
 
@@ -1018,34 +1094,6 @@
             <button class="text-btn recently-deleted-link" type="button" id="recentlyDeletedRecipesBtn" hidden>Recently deleted</button>
           </div>
         </aside>
-      </dialog>
-
-      <dialog class="recipe-dialog watch-search-dialog" id="podcastAddDialog" aria-label="Add podcast">
-        <div class="recipe-form watch-search-form">
-          <div class="dialog-head">
-            <h2>Add Podcast</h2>
-            <button class="icon-btn" id="closePodcastAddBtn" type="button" aria-label="Close">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-            </button>
-          </div>
-          <div class="watch-search-body">
-            <div id="podcastSearchMode">
-              <input class="watch-search-dialog-input" id="podcastSearchInput" placeholder="Search podcasts…" autocomplete="off" />
-              <div class="watch-tmdb-results podcast-search-results" id="podcastSearchResults" hidden></div>
-            </div>
-            <div id="podcastUrlMode" hidden>
-              <input class="watch-search-dialog-input" id="podcastFeedUrlInput" type="url" placeholder="https://feeds.simplecast.com/…" autocomplete="off" />
-              <p class="article-save-hint podcast-add-status" id="podcastAddStatus"></p>
-            </div>
-            <div class="podcast-mode-toggle">
-              <button class="link-btn" type="button" id="podcastModeToggleBtn">Paste RSS URL instead</button>
-            </div>
-          </div>
-          <div class="dialog-actions" id="podcastUrlActions" hidden>
-            <button class="secondary-btn" type="button" id="cancelPodcastAddBtn">Cancel</button>
-            <button class="primary-btn" type="button" id="confirmPodcastAddBtn">Add Podcast</button>
-          </div>
-        </div>
       </dialog>
 
       <dialog class="recipe-dialog std-form-dialog article-scan-dialog" id="articleScanDialog">
@@ -1190,27 +1238,6 @@
             <button class="secondary-btn" type="button" id="watchLogSkipBtn">Skip</button>
             <button class="primary-btn" type="button" id="watchLogSaveBtn">Save &amp; Archive</button>
           </div>
-        </div>
-      </dialog>
-
-      <dialog class="recipe-dialog auth-dialog overview-dialog" id="overviewDialog" aria-labelledby="overviewDialogTitle">
-        <div class="recipe-form home-briefing" id="homeBriefing">
-          <div class="dialog-head">
-            <div>
-              <p class="muted-label" id="homeBriefingDate"></p>
-              <h2 id="overviewDialogTitle">Overview</h2>
-            </div>
-            <div class="dialog-head-actions">
-              <button class="icon-btn" id="homeBriefingRefresh" type="button" aria-label="Refresh overview">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-              </button>
-              <button class="icon-btn" id="closeOverviewBtn" type="button" aria-label="Close">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
-              </button>
-            </div>
-          </div>
-          <div class="home-briefing-ai" id="homeBriefingAi"></div>
-          <div class="home-briefing-panels" id="homeBriefingPanels"></div>
         </div>
       </dialog>
 
@@ -1625,6 +1652,23 @@
         </div>
       </dialog>
 
+      <!-- Apple Health inbox (HEALTH_DESIGN.md §5): Watch workouts that matched no workout. -->
+      <dialog class="recipe-dialog auth-dialog" id="healthInboxDialog">
+        <div class="recipe-form">
+          <div class="dialog-head">
+            <div>
+              <p class="muted-label">Exercise</p>
+              <h2>From Apple Watch</h2>
+            </div>
+            <button class="icon-btn" id="closeHealthInboxBtn" type="button" title="Close" aria-label="Close">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+            </button>
+          </div>
+          <p class="settings-panel-note">File each kind once and Liv files the rest of that kind by itself.</p>
+          <div class="health-inbox-list" id="healthInboxList"></div>
+        </div>
+      </dialog>
+
       <dialog class="recipe-dialog auto-rules-dialog" id="playAutoRulesDialog">
         <div class="recipe-form">
           <div class="dialog-head">
@@ -1826,48 +1870,6 @@
       <dialog id="groceriesPageDialog"></dialog>
 
 
-      <dialog class="page-dialog" id="dailyDozenPageDialog">
-        <section class="panel app-page-panel daily-dozen-page food-health-page" aria-label="Nutrition">
-          <div class="panel-head">
-            <div class="section-heading">
-              <div>
-                <h2>Nutrition</h2>
-                <p>Nutrition and checklist values are estimates for personal tracking, not medical advice.</p>
-              </div>
-            </div>
-            <button class="icon-btn" type="button" id="closeDailyDozenPageBtn" title="Close Nutrition" aria-label="Close Nutrition">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
-            </button>
-          </div>
-          <div class="daily-dozen-toolbar">
-            <button class="secondary-btn" type="button" id="dailyDozenTodayBtn">Today</button>
-            <label>
-              Date
-              <input id="dailyDozenDate" type="date" />
-            </label>
-          </div>
-          <div class="daily-dozen-members" id="dailyDozenMembers" role="tablist" aria-label="Family member"></div>
-          <div class="daily-dozen-suggestion" id="dailyDozenSuggestion" hidden></div>
-          <div class="food-health-actions">
-            <button class="primary-btn" type="button" id="addFoodLogBtn">Add food</button>
-            <button class="secondary-btn" type="button" id="ateRecipeBtn">Ate recipe</button>
-          </div>
-          <div id="dailyDozenGoals"></div>
-          <section class="food-health-section">
-            <div class="food-health-section-head">
-              <div>
-                <h3>Estimated nutrition</h3>
-                <small id="foodHealthTargetNote">Estimated from logged foods; actual values vary.</small>
-              </div>
-            </div>
-            <div class="food-health-nutrition" id="foodHealthNutrition"></div>
-          </section>
-          <section class="food-health-section">
-            <div class="food-health-section-head"><h3>Food log</h3></div>
-            <div class="food-health-meals" id="foodHealthMeals"></div>
-          </section>
-        </section>
-      </dialog>
 
     </div>
 
@@ -2165,7 +2167,7 @@
       </div>
     </dialog>
 
-    <dialog class="recipe-dialog admin-data-dialog" id="adminUsersDialog">
+    <dialog class="recipe-dialog admin-data-dialog settings-window" id="adminUsersDialog">
       <div class="recipe-form">
         <div class="dialog-head">
           <div class="dialog-head-title-row">
@@ -2182,7 +2184,7 @@
       </div>
     </dialog>
 
-    <dialog class="recipe-dialog admin-data-dialog" id="adminHouseholdsDialog">
+    <dialog class="recipe-dialog admin-data-dialog settings-window" id="adminHouseholdsDialog">
       <div class="recipe-form">
         <div class="dialog-head">
           <div class="dialog-head-title-row">
@@ -2196,23 +2198,6 @@
           </button>
         </div>
         <div id="adminHouseholdsBody" class="admin-data-body"></div>
-      </div>
-    </dialog>
-
-    <dialog class="recipe-dialog" id="mealAutoFillDialog">
-      <div class="recipe-form">
-        <div class="dialog-head">
-          <div>
-            <h2>Auto-Fill Week</h2>
-          </div>
-          <button class="icon-btn" id="closeMealAutoFillBtn" type="button" title="Close" aria-label="Close">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
-          </button>
-        </div>
-        <div class="meal-autofill-choices">
-          <button class="secondary-btn" type="button" id="mealAutoFillRulesBtn">Auto-fill rules</button>
-          <button class="primary-btn" type="button" id="mealAutoFillAiBtn">Auto-fill rules + AI</button>
-        </div>
       </div>
     </dialog>
 
@@ -2705,7 +2690,7 @@
           <div id="shopReceiptsList"></div>
         </div>
         <div id="shopReceiptsEditView" hidden>
-          <div class="panel-head">
+          <div class="panel-head rcpt-edit-head">
             <button class="icon-btn" type="button" id="shopReceiptEditBackBtn" title="Back to receipts" aria-label="Back to receipts">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
             </button>
@@ -2714,46 +2699,113 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
             </button>
           </div>
-          <form class="receipt-review" id="receiptEditForm">
+          <form class="receipt-review rcpt-edit" id="receiptEditForm" novalidate>
+            <div class="receipt-dup-banner" id="editReceiptDuplicateBanner" hidden></div>
             <div class="receipt-reconcile" id="editReceiptReconcileBanner" hidden></div>
-            <div class="receipt-review-meta">
-              <label>Store <input id="editReceiptStoreName" required /></label>
-              <label>Linked store <select id="editReceiptStoreId"></select></label>
-              <label>Date <input id="editReceiptPurchaseDate" type="date" required /></label>
-              <label>Subtotal <input id="editReceiptSubtotal" type="number" min="0" step="0.01" /></label>
-              <label>Discounts <input id="editReceiptDiscounts" type="number" min="0" step="0.01" /></label>
-              <label>Tax <input id="editReceiptTax" type="number" min="0" step="0.01" /></label>
-              <label>Fees <input id="editReceiptFees" type="number" min="0" step="0.01" /></label>
-              <label>Total <input id="editReceiptTotal" type="number" min="0" step="0.01" /></label>
-              <label>Tip <input id="editReceiptTip" type="number" min="0" step="0.01" /></label>
-              <label>Card (last 4) <input id="editReceiptLast4" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" /></label>
-              <label>Return by <input id="editReceiptReturnBy" type="date" /> <button class="secondary-btn compact-btn" id="editReceiptReturnSuggest" type="button" hidden></button></label>
-              <label>Warranty until <input id="editReceiptWarranty" type="date" /></label>
-              <button class="secondary-btn compact-btn" id="editReceiptPantryBtn" type="button" hidden>Add items to Inventory</button>
-              <label class="receipt-personal-toggle" id="editReceiptPersonalRow" hidden><input id="editReceiptPersonal" type="checkbox" /> Personal purchase <span class="hint">only in your Personal view</span></label>
+            <div class="rcpt-edit-fields">
+              <div class="rcpt-edit-row">
+                <label class="rcpt-edit-key" for="editReceiptStoreName">Store</label>
+                <div class="rcpt-edit-val rcpt-edit-store">
+                  <input id="editReceiptStoreName" required autocomplete="off" />
+                  <button class="rcpt-edit-link" id="editReceiptStoreLinkBtn" type="button" aria-haspopup="dialog"></button>
+                </div>
+                <input type="hidden" id="editReceiptStoreId" />
+              </div>
+              <div class="rcpt-edit-row">
+                <label class="rcpt-edit-key" for="editReceiptPurchaseDate">Date</label>
+                <div class="rcpt-edit-val"><input id="editReceiptPurchaseDate" type="date" required /></div>
+              </div>
+              <div class="rcpt-edit-row">
+                <span class="rcpt-edit-key rcpt-edit-key-info"><label for="editReceiptTotal">Total</label><button class="settings-info-btn" id="editReceiptTotalInfoBtn" type="button" aria-haspopup="dialog" aria-label="What makes up the total" title="What makes up the total">i</button></span>
+                <div class="rcpt-edit-val"><input id="editReceiptTotal" type="number" min="0" step="0.01" inputmode="decimal" /></div>
+              </div>
+              <div class="rcpt-edit-row">
+                <label class="rcpt-edit-key" for="editReceiptIsReturn">Return</label>
+                <div class="rcpt-edit-val"><input id="editReceiptIsReturn" type="checkbox" class="live-toggle" aria-label="This receipt is a return or refund" /></div>
+              </div>
+              <div class="rcpt-edit-row">
+                <label class="rcpt-edit-key" for="editReceiptAccount">Account</label>
+                <div class="rcpt-edit-val rcpt-edit-account" id="editReceiptAccountCell">
+                  <select id="editReceiptAccount"></select>
+                  <span class="rcpt-edit-account-fixed" id="editReceiptAccountFixed" hidden></span>
+                </div>
+              </div>
+              <button class="secondary-btn compact-btn rcpt-edit-pantry" id="editReceiptPantryBtn" type="button" hidden>Add items to Inventory</button>
             </div>
-            <div class="receipt-line-heading">
-              <strong>Items</strong>
-              <button class="secondary-btn compact-btn" id="addEditReceiptLineBtn" type="button">Add line</button>
+            <div class="receipt-line-heading rcpt-edit-items-head">
+              <strong id="editReceiptItemsTitle">Items</strong>
+              <button class="icon-btn rcpt-edit-add" id="addEditReceiptLineBtn" type="button" title="Add item" aria-label="Add item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
             </div>
-            <div class="receipt-line-row receipt-line-row-head" aria-hidden="true">
-              <span>Original text</span>
-              <span>Item name</span>
-              <span>Category</span>
-              <span>Qty</span>
-              <span>Unit</span>
-              <span>Price</span>
-              <span>Discount</span>
-              <span></span>
-            </div>
-            <div class="receipt-line-list" id="editReceiptLineList"></div>
-            <div class="dialog-actions">
+            <div class="rcpt-edit-items" id="editReceiptLineList"></div>
+            <div class="dialog-actions rcpt-edit-foot">
               <button class="danger-btn" id="deleteReceiptBtn" type="button">Delete receipt</button>
               <button class="primary-btn" type="submit">Save changes</button>
             </div>
+
+            <dialog class="recipe-dialog auth-dialog rcpt-edit-pop" id="receiptStoreLinkDialog">
+              <div class="recipe-form">
+                <div class="dialog-head">
+                  <h2>Link to a store</h2>
+                  <button class="icon-btn" type="button" data-rcpt-pop-close title="Close" aria-label="Close">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                  </button>
+                </div>
+                <div class="info-head rcpt-edit-pop-sub"><span>One of your Shop stores</span><button class="settings-info-btn" type="button" data-settings-info="receipt-store-link" aria-expanded="false" aria-controls="settings-info-receipt-store-link" aria-label="About linking a store">i</button></div>
+                <div class="settings-info-pop" id="settings-info-receipt-store-link" role="note" hidden>Linking the receipt to a store on your Shop list saves its prices under that store, for the cheapest-store pick on the shopping list, and lets its items go into Inventory. The name above stays as printed.</div>
+                <div class="rcpt-edit-store-list" id="receiptStoreLinkList"></div>
+              </div>
+            </dialog>
+            <dialog class="recipe-dialog auth-dialog rcpt-edit-pop" id="receiptTotalDialog">
+              <div class="recipe-form">
+                <div class="dialog-head">
+                  <h2>What makes up the total</h2>
+                  <button class="icon-btn" type="button" data-rcpt-pop-close title="Close" aria-label="Close">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                  </button>
+                </div>
+                <div class="rcpt-edit-fields">
+                  <div class="rcpt-edit-row"><label class="rcpt-edit-key" for="editReceiptSubtotal">Subtotal</label><div class="rcpt-edit-val"><input id="editReceiptSubtotal" type="number" min="0" step="0.01" inputmode="decimal" /></div></div>
+                  <div class="rcpt-edit-row"><label class="rcpt-edit-key" for="editReceiptDiscounts">Discounts</label><div class="rcpt-edit-val"><input id="editReceiptDiscounts" type="number" min="0" step="0.01" inputmode="decimal" /></div></div>
+                  <div class="rcpt-edit-row"><label class="rcpt-edit-key" for="editReceiptTax">Tax</label><div class="rcpt-edit-val"><input id="editReceiptTax" type="number" min="0" step="0.01" inputmode="decimal" /></div></div>
+                  <div class="rcpt-edit-row"><label class="rcpt-edit-key" for="editReceiptFees">Fees</label><div class="rcpt-edit-val"><input id="editReceiptFees" type="number" min="0" step="0.01" inputmode="decimal" /></div></div>
+                  <div class="rcpt-edit-row"><label class="rcpt-edit-key" for="editReceiptTip">Tip</label><div class="rcpt-edit-val"><input id="editReceiptTip" type="number" min="0" step="0.01" inputmode="decimal" /></div></div>
+                </div>
+                <div class="rcpt-edit-sum" id="receiptTotalSum"></div>
+                <div class="rcpt-edit-pop-foot"><button class="primary-btn" type="button" data-rcpt-pop-close>Done</button></div>
+              </div>
+            </dialog>
           </form>
         </div>
       </section>
+    </dialog>
+
+    <!-- One item of a receipt; opens over the receipt editor, or on its own from Finance (Luke, 2026-12-01). -->
+    <dialog class="recipe-dialog auth-dialog rcpt-edit-pop" id="receiptItemDialog">
+      <div class="recipe-form">
+        <div class="dialog-head">
+          <h2 id="receiptItemTitle">Item</h2>
+          <button class="icon-btn" type="button" data-rcpt-pop-close title="Close" aria-label="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
+        </div>
+        <div class="rcpt-edit-fields" id="receiptItemFields"></div>
+        <div class="rcpt-edit-pop-foot">
+          <button class="danger-btn" type="button" id="receiptItemDeleteBtn">Remove item</button>
+          <button class="primary-btn" type="button" id="receiptItemDoneBtn">Done</button>
+        </div>
+      </div>
+    </dialog>
+    <!-- A receipt's own picture or email, opened from a transaction's receipt mark (Luke, 2026-12-01). -->
+    <dialog class="recipe-dialog rcpt-view-dialog" id="receiptViewerDialog">
+      <div class="recipe-form">
+        <div class="dialog-head">
+          <h2 id="receiptViewerTitle">Receipt</h2>
+          <button class="icon-btn" type="button" id="receiptViewerCloseBtn" title="Close" aria-label="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
+        </div>
+        <div class="rcpt-view-body" id="receiptViewerBody"></div>
+      </div>
     </dialog>
 
     <dialog class="recipe-dialog auth-dialog" id="ingredientOptionsDialog">
@@ -2893,37 +2945,27 @@
       </div>
     </dialog>
 
-    <dialog class="recipe-dialog restore-dialog" id="restoreDialog">
+    <dialog class="recipe-dialog restore-dialog settings-window" id="restoreDialog">
       <div class="recipe-form">
         <div class="dialog-head">
           <div class="dialog-head-title-row">
             <button class="icon-btn context-settings-back-btn" data-settings-back type="button" title="Back to Settings" aria-label="Back to Settings" hidden>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
             </button>
-            <div>
-              <p class="muted-label">Backup</p>
-              <h2>Restore backup</h2>
-            </div>
+            <h2>Restore Backup</h2>
+            <button type="button" class="settings-info-btn" data-settings-info="restore" aria-expanded="false" aria-controls="settings-info-restore" aria-label="About backups">i</button>
           </div>
           <button class="icon-btn" id="closeRestoreBtn" type="button" title="Close" aria-label="Close">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
           </button>
+          <div class="settings-info-pop" id="settings-info-restore" role="note" hidden>The app saves a cloud backup about once an hour while it's open. It keeps every hour for the last few days, one a day for a month, and one a week for about 3 months. Tap a backup to see what it would bring back. "Merge missing" only adds back things you no longer have; "Replace all" swaps everything for the backup.</div>
         </div>
-        <div id="restoreCloudList" hidden></div>
-        <div id="restoreBackupList" hidden></div>
-        <label id="restoreFileLabel">
-          Choose a backup file
-          <input id="restoreFileInput" type="file" accept="application/json,.json" />
-        </label>
-        <div class="restore-preview" id="restorePreview">
-          Select a backup above to preview what will be restored.
-        </div>
-        <div class="dialog-actions">
-          <span></span>
-          <div>
-            <button class="secondary-btn" type="button" id="cancelRestoreBtn">Cancel</button>
-            <button class="secondary-btn" type="button" id="fullRestoreBtn" disabled>Replace all data</button>
-            <button class="primary-btn" type="button" id="mergeRestoreBtn" disabled>Merge missing items</button>
+        <div id="restoreCloudList"></div>
+        <div class="restore-detail" id="restoreDetail" hidden>
+          <div class="restore-preview" id="restorePreview" hidden></div>
+          <div class="restore-actions">
+            <button class="primary-btn" type="button" id="mergeRestoreBtn" disabled>Merge missing</button>
+            <button class="secondary-btn" type="button" id="fullRestoreBtn" disabled>Replace all</button>
           </div>
         </div>
       </div>
@@ -2934,7 +2976,7 @@
         <div class="dialog-head">
           <div>
             <p class="muted-label">Cloud sync</p>
-            <h2>Sign in to Live</h2>
+            <h2>Sign in to Liv</h2>
           </div>
           <button class="icon-btn" type="button" id="closeAuthBtn" title="Close" aria-label="Close">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
@@ -3017,7 +3059,7 @@
         <div class="dialog-head">
           <div>
             <p class="muted-label">Family setup</p>
-            <h2 data-setup-title>Welcome to Live</h2>
+            <h2 data-setup-title>Welcome to Liv</h2>
           </div>
         </div>
         <p style="margin-bottom:12px;" data-setup-desc>Enter your name to set up your group.</p>
@@ -3251,6 +3293,7 @@
           <div class="reminder-device-panel" data-reminder-device-panel hidden></div>
           <input type="text" id="planNewCalName" class="plan-title-input" placeholder="Name" autocomplete="off" maxlength="60" />
           <input type="url" id="planNewCalUrl" class="plan-title-input plan-cal-url-input" placeholder="Subscription URL (optional)" autocomplete="off" />
+          <div class="plan-cal-links" id="planCalLinks" hidden></div>
           <div class="plan-cal-colors" id="planNewCalColorPicker"></div>
           <label class="plan-todo-toggle plan-cal-mealplan-toggle" id="planCalMealPlanRow">
             <span>Show on Meal Plan</span>

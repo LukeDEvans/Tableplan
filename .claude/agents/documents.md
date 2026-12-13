@@ -22,6 +22,11 @@ as security-critical. Everything below about vaults, keys and the lock is the Sa
 
 ## Decisions (Luke, 2026-11-03 — see DOCUMENTS_DESIGN.md §0)
 - **Two pages:** Household Documents (shared) and Personal Documents (Luke only).
+- **Business Document (Luke, 2026-12-05):** a third, everyday-only page in the Business
+  view, scoped to the business space's id (`documentsScopeForView`, kind `business`);
+  `doc_scope_allows` lets the space's members in (`migrations/2026-12-05-documents-business.sql`).
+  It has a Receipts folder but **no Safe** (the Safe's device grants are household-only).
+  Scanned receipts are filed into the page picked at Scan (`receiptFilingScopes`).
 - **Recovery:** a printed recovery code for Personal; Household is also backed up by
   the other person's devices. Marijane already has the TestFlight app.
 - **Receipts:** every receipt image is kept, encrypted, in Household › Receipts.
@@ -54,6 +59,19 @@ as security-critical. Everything below about vaults, keys and the lock is the Sa
 - **Never hand-roll a primitive.** libsodium comes from `messaging/crypto/sodium.js`
   (pinned 0.7.15). Shared helpers (`bytes.js`, `keys.js`, `padding.js`) are
   messaging's; a change there is a messaging change too.
+  The one other crypto library is **`@noble/post-quantum`** (pinned 0.8.0), used only
+  through `documents/crypto/pq.js` for X-Wing (ML-KEM-768 + X25519); its test rebuilds
+  X-Wing from the two halves to check the library.
+- **Post-quantum vault keys (Luke, 2026-12-09; PQ_MIGRATION_DESIGN.md).** Every device
+  has a hybrid X-Wing key beside its box key (`doc_device_kems`, signed by the device,
+  bound to its box key). A device with a valid hybrid key is granted **only** by hybrid
+  grants (`doc_vault_pq_grants`); once it opens one at its version it deletes its own
+  classic grants. A device that once showed a hybrid key and now shows none waits for
+  an Allow (no quiet downgrade). The recovery sheet gets a hybrid key with each new code
+  (`doc_recovery_kems`, identity-signed at the generation; newer keys go to
+  `doc_recovery_pq_wraps`); an older code keeps working and the phone suggests a new
+  one. Classic tables stay readable so older builds work during the switch. Messaging
+  (PQXDH) and Liv's memory facts are still X25519-only — later steps.
 - Every wrapped value names its **context** (vault, scope, file/folder id, key
   version) — never wrap without one.
 - **Trust = me + VERIFIED people** (safety-number scan) whose identity hasn't
@@ -148,6 +166,21 @@ as security-critical. Everything below about vaults, keys and the lock is the Sa
   (no `pdf`) is unchanged and stays capped at 10 pages; it belongs to Shop.
 - The Scan button exists only when the scanner does (iPhone). A scan goes into the
   open folder and opens for renaming; its text is the encrypted `text` part.
+- **Everyday page (Luke, 2026-12-12): no Scan button** — Scan lives in the tools panel
+  (it asks where a scan goes). The Safe keeps its own Scan button for now.
+
+## Everyday page layout (Luke, 2026-12-12)
+- The + button is gone: its items (New document, New spreadsheet, Upload a file, Import
+  a Word / CSV / Excel file, Import from Google) are an **Add** section in the sidebar,
+  after the folders. On the phone, picking one closes the drawer.
+- A **sort-and-filter** button (`data-act=sort`) sits where + was. Sort: Date newest /
+  oldest first, Recently added, Name; Show: Everything, Documents, Spreadsheets, PDFs,
+  Images. **Receipts default to date, newest first** (the receipt's date, else the
+  document date, else when it was added); other folders default to Recently added. The
+  pick is per folder on this device (`liv-docs-sort` in localStorage, not synced); the
+  filter lasts the visit. The button is accent-coloured when either isn't the default.
+- Phone: the ☰ stays visible above the open drawer (drawer padded below it), so a
+  second tap closes the drawer without picking anything.
 
 ## Receipts hook (step 6 — DOCUMENTS_DESIGN.md §23)
 - Decision (Luke, 2026-11-03): **file next time I open** — a receipt scan never asks for
@@ -156,6 +189,12 @@ as security-critical. Everything below about vaults, keys and the lock is the Sa
   100 / 80 MB / 60 days); opening Household Documents files them into Receipts
   ("<store> · <date>" from the receipt's read, one PDF for several JPEG pages).
 - An entry leaves the outbox only after it's stored. Sign-out deletes the outbox.
+- Other routes file the same way (2026-11-22): Mail's Send to Finance queues the email's
+  text as a PDF (`email-receipt-pdf.js`). When two duplicate receipts are merged
+  (receipt-duplicates.js), app.js `relinkMergedReceiptFiles` points the dropped receipt's
+  file at the kept one with `everyday.relinkReceipt` (updates `source` only), or trashes
+  it (Recently deleted) when the kept receipt already has a file. Document shows
+  "Possible duplicate" from `receiptInfo().status === "duplicate"` (`.docs-chip.is-duplicate`).
 
 ## The web lock, sign-out, Quick Look, cache (DOCUMENTS_DESIGN.md §24)
 - **Web lock (Luke, 2026-11-03: passkey, real encryption):** `documents/web-lock.js`. A
@@ -203,6 +242,8 @@ as security-critical. Everything below about vaults, keys and the lock is the Sa
 
 ## The word processor (WORD_PROCESSOR_DESIGN.md; Luke, 2026-11-08)
 
+- **2026-12-12:** Pages mode honours keep-with-next / keep-lines-together; per-document paragraph style definitions live in `settings.styleDefs` ("Update … to match"); @mentions push through the push function's `mention` op (sender's name only, household members only); Safe documents seal live presence (only a random client id is tracked in clear), cap named versions at 50, and write a sealed save counter (part `g`, checked against the highest a device has seen) — doc-storage, `storage.js` `EDITOR_PART_RE` and `crypto/editor-parts.js` accept it, and purge removes it.
+
 Everyday files with `kind = 'doc'` are Live documents, edited in `documents/editor/` (Tiptap 3 open-source core + Yjs; Tiptap's paid platform is NOT used). Decisions: pages by default with a Pageless toggle (the phone opens reflowed, Print layout in ⋯ is per device); live co-editing; comments and suggestions; version history; Word/PDF in and out; one-time Google Docs import; full editing on the iPhone (most-used buttons on the right); curated ~30 fonts; the Safe from the start (not built yet — see ISSUES.md); offline; export only for outside sharing; smart chips tied to Live items; no templates / AI / voice in v1.
 - Content = the file's `content` part: "LDOC" + deflate(Yjs update) (`doc-model.js`). Saving merges what's stored first (`mergeAndSave`), so offline edits and races converge; never write a document without merging.
 - Images are parts `i<32 hex>`, version snapshots `v<slot>` parts with a `doc_pversions` row (slots h00–h23 / d01–d31 / w00–w52 / n<hex>, overwritten in place — storage stays bounded). `doc-storage` and `documents/storage.js` both accept these parts (EDITOR_PART_RE); keep them in step.
@@ -218,11 +259,33 @@ Everyday files with `kind = 'doc'` are Live documents, edited in `documents/edit
   `addConverted(converted, name)` is how Mail's "Save to Document" makes it a real document.
   Keep preview mode unable to write: anything new that saves must check `preview` first.
 
+## Passwords in the Safe (Luke, 2026-11-21; phase 1 built 2026-11-22 — PASSWORDS_DESIGN.md)
+- **Passwords** is the first entry in the Safe's sidebar, Household and Personal, behind the
+  Safe's unlock. Decisions: import from iCloud Passwords and Chrome first (iCloud wins a
+  disagreement; the other password goes to history, tagged `Check password`, until "mark it
+  checked"); leak check on (Have I Been Pwned range API, 5 hash characters, padded, straight
+  from the device, at most weekly per password); QuickType suggestions on, passkeys in Liv
+  (phase 3), Marijane's AutoFill only after the independent review, laptop unlock = passkey
+  else approve on the phone. Never for Duet, the assistant or universal search.
+- **Keys:** a scope's Logins key is DERIVED from its vault key per version
+  (`deriveLoginsKey`, keyed BLAKE2b over the context) — one-way, so the coming AutoFill and
+  Chrome extensions hold only Logins keys and can't open documents; grants, rotation and
+  recovery need nothing new. Each login is sealed with its vault, scope, login id and key
+  version as context. `vaults.rotate` re-seals every login; keep that step when touching it.
+- `documents/crypto/logins.js` (`parseLogin` keeps known fields only; sites http(s) only),
+  `documents/passwords/` (`site.js` matching via `tldts` with private suffixes, `totp.js`,
+  `generator.js`, `transfer.js`, `checks.js`, `library.js`, `ui.js`); table `safe_logins`
+  (`migrations/2026-11-22-safe-logins.sql`: `doc_can_access`, MFA policy, no hard delete,
+  `safe_purge_login` after 30 days). Rows below the settled version are never shown; the
+  highest `rev` per login wins over a replayed row.
+- Tests: `test/documents-passwords.test.js`, `test/documents-logins-migration.test.js`,
+  `npm run qa:documents-ui` (section "Passwords in the Safe").
+
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `documents/*.js`, `documents/crypto/*.js`, `documents/editor/*.js`, `netlify/functions/gdocs.js`
+- files: `documents/*.js`, `documents/crypto/*.js`, `documents/editor/*.js`, `documents/passwords/*.js`, `netlify/functions/gdocs.js`
 - state: none — documents never go in tableplan_states; they live in the doc_ tables, R2 and on each device
 
 ## Uploads from the iPhone (2026-11-16)
@@ -231,3 +294,14 @@ Byte uploads to R2 must use `bytesUploadFetch` (documents/storage.js), which pre
 decodes a Uint8Array body as text, so a binary PUT through the patched `fetch`
 arrives changed and fails the signed length. `createDocumentsStorage` does this by
 default; pass `putFetch` only in tests.
+
+## Hand-offs from other pages
+- `openSafeWith(files)` (documents/page.js) opens the Safe and, once it's unlocked, adds the files (ui.js `queueAdd`) — used by Taxes to keep an imported past return in the Safe (TAX_DESIGN.md).
+
+## Liv's memory keys (Luke, 2026-12-05)
+- `documents/liv-keys.js` opens Documents' store the way `ui.js unlock()` does (Face ID /
+  passkey lock), reads the **Personal** vault's key ring and returns only Liv's keys,
+  derived one-way per version (`assistant-memory-crypto.js`, like Passwords' logins key);
+  then closes the store. The vault keys never leave it. Keep its database name equal to
+  `DOCUMENTS_DB` (test/documents-liv-keys.test.js) and its open logic in step with `unlock()`.
+- A vault rotation needs nothing extra: older Liv key versions stay derivable from the ring.

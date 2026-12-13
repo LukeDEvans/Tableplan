@@ -20,23 +20,32 @@
 //
 // Pure apart from the injected `db` and `newId`: no fetch, no clock reads.
 
+import { migrateMealPlans, migrateDayPlans, migrateTaskList, migrateDayIdList, migratePublishedWeeks, weekKeyForDateKey, dayIdForDateKey } from "../../../week-shape.js";
 import { normalizePlanEvents } from "../../../calendar/model.js";
+import { normalizeJob, nextRunAt, scheduleText, JOB_LIMITS, JOB_STATUS_WORDS } from "../../../assistant-jobs.js";
 import { scopeForView, rowIdForScope, VIEW_LABELS, VIEW_TOGGLE_SECTIONS, availableViews } from "../../../views.js";
-import { addTombstone } from "../../../state-sync.js";
+import { addTombstone, tombstoneIdsFor } from "../../../state-sync.js";
 import { stampGroceryAdd, stampGroceryRemove, groceryKey } from "../../../grocery-list-stamps.js";
 import { resetBoughtMarks } from "../../../grocery-bought.js";
 import { addDaysKey, weekdayLabel } from "../../../assistant-queries.js";
+import { normalizeCategories, normalizeFamilyMembers } from "../../../daily-dozen.js";
+import { mealPeople } from "../../../assistant-meals.js";
+import { closestByName } from "../../../assistant-soundalike.js";
+import * as Review from "../../../recipe-review-queue.js";
 
 // Sections whose rows differ per view; their deletes are recorded per owner.
 const TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
 const MAX_TOMBSTONES_PER_KEY = 200; // app.js MAX_TOMBSTONES_PER_KEY
 
+// The planner week runs Saturday–Friday (week-shape.js; app.js prepDays), keyed by its Saturday.
 const PREP_DAYS = [
-  ["friday-start", 0], ["saturday", 1], ["sunday", 2], ["monday", 3],
-  ["tuesday", 4], ["wednesday", 5], ["thursday", 6], ["friday-finish", 7],
+  ["saturday", 0], ["sunday", 1], ["monday", 2], ["tuesday", 3],
+  ["wednesday", 4], ["thursday", 5], ["friday", 6],
 ];
 const MEAL_MEMBERS = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner" };
-const PEOPLE = { luke: "Luke", mj: "MJ", marijane: "MJ", sophia: "Sophia" };
+// What people call each other → how the planner names them ("MJ" is Marijane).
+const PERSON_ALIASES = { mj: "marijane" };
+const DEFAULT_PEOPLE = ["Marijane", "Luke", "Sophia"];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -44,20 +53,38 @@ const clean = (v, max = 300) => String(v ?? "").replace(/\s+/g, " ").trim().slic
 const norm = (v) => clean(v).toLowerCase();
 
 function weekdayOf(key) { const [y, m, d] = key.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); }
-// The meal-plan / task week starts on Friday (tools.js prepWeekKey).
-function prepWeekKey(dateKey) { const day = weekdayOf(dateKey); return addDaysKey(dateKey, day >= 5 ? 5 - day : -(day + 2)); }
+// The meal-plan / task week (tools.js prepWeekKey): the Saturday on or before.
+function prepWeekKey(dateKey) { return weekKeyForDateKey(dateKey); }
 function dayIdFor(dateKey) {
-  const week = prepWeekKey(dateKey);
-  const hit = PREP_DAYS.find(([, off]) => addDaysKey(week, off) === dateKey);
-  return { week, dayId: hit ? hit[0] : null };
+  return { week: weekKeyForDateKey(dateKey), dayId: dayIdForDateKey(dateKey) || null };
+}
+function mealDayFor(dateKey) {
+  return dayIdFor(dateKey);
 }
 
-// The meal plan's Friday is split across two weeks (app.js prepDays): the new week's
-// "friday-start" holds only dinner; Friday breakfast and lunch are the previous
-// week's "friday-finish".
-function mealDayFor(dateKey, meal) {
-  if (weekdayOf(dateKey) === 5 && norm(meal) !== "dinner") return { week: addDaysKey(dateKey, -7), dayId: "friday-finish" };
-  return dayIdFor(dateKey);
+// Rows saved before the Saturday–Friday week (2026-12-11): move their old Friday
+// weeks first, as the app does on load (app.js migrateLegacyWeeks), so a write here
+// lands in the same week the app shows. Only fills gaps; old weeks are dropped.
+export function migrateStateWeeks(state, owner = null) {
+  if (!state || typeof state !== "object") return state;
+  if (state.plans && typeof state.plans === "object") state.plans = migrateMealPlans(state.plans).plans;
+  if (state.publishedWeeks && typeof state.publishedWeeks === "object" && !Array.isArray(state.publishedWeeks)) state.publishedWeeks = migratePublishedWeeks(state.publishedWeeks);
+  if (state.doPlans && typeof state.doPlans === "object") state.doPlans = migrateDayPlans(state.doPlans, { tombstoned: tombstoneIdsFor(state.tombstones, "doPlanTasks", owner) }).plans;
+  if (state.playPlans && typeof state.playPlans === "object") state.playPlans = migrateDayPlans(state.playPlans, { tombstoned: tombstoneIdsFor(state.tombstones, "playPlanTasks", owner) }).plans;
+  for (const key of ["doBacklog", "playBacklog"]) if (Array.isArray(state[key])) state[key] = migrateTaskList(state[key]);
+  for (const key of ["recurringTasks", "autoGenerateRules", "playAutoRules"]) {
+    if (Array.isArray(state[key])) state[key] = state[key].map((r) => (r && Array.isArray(r.dayIds) ? { ...r, dayIds: migrateDayIdList(r.dayIds) } : r));
+  }
+  return state;
+}
+
+// A db whose writes move old weeks first.
+function weekSafeDb(db) {
+  if (!db || typeof db.update !== "function" || db.__weekSafe) return db;
+  return Object.assign(Object.create(db), {
+    __weekSafe: true,
+    update: (id, mutate) => db.update(id, (state) => mutate(migrateStateWeeks(state, String(id).slice(0, String(id).lastIndexOf(":")) || null))),
+  });
 }
 
 function viewsFor(ctx) { return availableViews({ isAdmin: ctx.role === "admin" }).filter((v) => v !== "business" || ctx.spaceId); }
@@ -91,7 +118,13 @@ function findOne(list, title, extra = () => true, label = "item") {
   const pool = list.filter((x) => x && extra(x));
   const exact = pool.filter((x) => norm(x.title || x.name) === q);
   const hits = exact.length ? exact : pool.filter((x) => norm(x.title || x.name).includes(q));
-  if (!hits.length) return { error: `No ${label} matching "${clean(title)}".` };
+  if (!hits.length) {
+    // A misheard name (voice) finds what it sounds like — as a question, never acted
+    // on: Liv calls again with the real name, so any Approve card shows it too.
+    const near = closestByName(title, pool, (x) => x.title || x.name);
+    const ask = near.length ? ` Did you mean ${near.map((x) => `"${clean(x.item.title || x.item.name, 60)}"`).join(" or ")}? (It sounds alike — call again with that name.)` : "";
+    return { error: `No ${label} matching "${clean(title)}".${ask}` };
+  }
   if (hits.length > 1) return { error: `${hits.length} ${label}s match "${clean(title)}": ${hits.slice(0, 6).map((x) => `"${clean(x.title || x.name, 60)}"${x.date ? ` (${x.date})` : ""}`).join(", ")}. Be more specific${label === "event" ? " or give the date" : ""}.` };
   return { item: hits[0] };
 }
@@ -176,9 +209,7 @@ async function addTask(db, ctx, args, { newId, now, today }) {
   const task = { id: newId("task"), title, done: false, createdAt: now.toISOString() };
   if (args.date && args.date !== "backlog") {
     if (!DATE_RE.test(args.date)) return { text: "date is YYYY-MM-DD, or \"backlog\"." };
-    const { week, dayId } = dayIdFor(args.date);
-    const day = dayId === "friday-finish" ? "friday-start" : dayId;
-    const wk = dayId === "friday-finish" ? addDaysKey(week, 7) : week;
+    const { week: wk, dayId: day } = dayIdFor(args.date);
     await db.update(ref.id, (state) => {
       if (!state.doPlans || typeof state.doPlans !== "object") state.doPlans = {};
       const w = state.doPlans[wk] && typeof state.doPlans[wk] === "object" ? state.doPlans[wk] : (state.doPlans[wk] = {});
@@ -290,19 +321,27 @@ async function shopping(db, ctx, args, { now }, add) {
 }
 
 // ── Meal plan ───────────────────────────────────────────────────────────────
-function slotNames(meal, who) {
-  const m = MEAL_MEMBERS[norm(meal)];
-  if (!m) return { error: "meal is breakfast, lunch or dinner." };
-  const w = norm(who || "all");
-  if (w === "all" || w === "everyone") return { slots: ["MJ", "Luke", "Sophia"].map((p) => `${p} ${m}`) };
-  const p = PEOPLE[w];
-  return p ? { slots: [`${p} ${m}`] } : { error: "who is all, Luke, MJ or Sophia." };
+// The planner's people for a week: read from the slot keys (assistant-meals.js),
+// never a fixed list; the household's usual three when the week is still empty.
+function weekPeople(week) {
+  const seen = [];
+  for (const day of Object.values(week?.slots || {})) for (const p of mealPeople(day)) if (!seen.includes(p)) seen.push(p);
+  return seen.length ? seen : DEFAULT_PEOPLE;
 }
-
+function pickPerson(people, who) {
+  const w = PERSON_ALIASES[norm(who)] || norm(who);
+  return people.find((p) => norm(p) === w) || people.find((p) => norm(p).startsWith(w) || w.startsWith(norm(p))) || null;
+}
+// A meal several people share is one "Combined <Meal>" slot plus the week's
+// combinedMealSections[day]["Combined <Meal>"] list of whose it is (the planner's
+// setCombinedMealSection: two or more, else false). "who: all" sets the shared
+// meal for everyone; one person gets their own slot and leaves the shared one.
 async function setMeal(db, ctx, args, _env, clear = false) {
   if (!viewsFor(ctx).includes("household")) return { text: "The meal plan is a Household page, and Household isn't available." };
   if (!DATE_RE.test(args.date || "")) return { text: "date is YYYY-MM-DD." };
-  const s = slotNames(args.meal, args.who); if (s.error) return { text: s.error };
+  const meal = MEAL_MEMBERS[norm(args.meal)];
+  if (!meal) return { text: "meal is breakfast, lunch or dinner." };
+  const everyone = ["all", "everyone", ""].includes(norm(args.who || "all"));
   let value = "";
   let label = "";
   if (!clear) {
@@ -319,25 +358,51 @@ async function setMeal(db, ctx, args, _env, clear = false) {
       value = `grocery-item::${encodeURIComponent(clean(args.text, 120))}::1`; label = clean(args.text, 120);
     } else return { text: "Give a recipe (name from the recipe box), text, or special: out / leftovers." };
   }
-  const { week, dayId } = mealDayFor(args.date, args.meal);
+  const { week, dayId } = mealDayFor(args.date);
   const ref = { id: `${ctx.groupId}:eat` };
-  let before = {};
+  const ckey = `Combined ${meal}`;
+  let before = {}; let beforeCombined; let whoText = ""; let err = "";
   await db.update(ref.id, (state) => {
     if (!state.plans || typeof state.plans !== "object") state.plans = {};
     const w = state.plans[week] && typeof state.plans[week] === "object"
       ? state.plans[week]
       : (state.plans[week] = { notes: "", manualGroceries: [], mealPlanView: "edit", publishedSlots: null, combinedMealSections: {}, publishedCombinedMealSections: {}, mealNotes: {}, slots: {} });
     if (!w.slots || typeof w.slots !== "object") w.slots = {};
+    if (!w.combinedMealSections || typeof w.combinedMealSections !== "object") w.combinedMealSections = {};
     const day = w.slots[dayId] && typeof w.slots[dayId] === "object" ? w.slots[dayId] : (w.slots[dayId] = {});
-    before = Object.fromEntries(s.slots.map((k) => [k, day[k] ?? ""]));
-    for (const k of s.slots) day[k] = value;
+    const combined = w.combinedMealSections[dayId] && typeof w.combinedMealSections[dayId] === "object" ? w.combinedMealSections[dayId] : (w.combinedMealSections[dayId] = {});
+    const people = weekPeople(w);
+    const keys = [ckey, ...people.map((p) => `${p} ${meal}`)];
+    before = Object.fromEntries(keys.map((k) => [k, day[k] ?? ""]));
+    beforeCombined = combined[ckey] ?? false;
+    if (everyone) {
+      // Everyone shares it: one combined slot, everyone listed; their own slots cleared
+      // so nothing stale shows if the meal is split up later.
+      day[ckey] = value;
+      for (const p of people) day[`${p} ${meal}`] = "";
+      combined[ckey] = clear ? false : people.map((p) => `${p} ${meal}`);
+      whoText = "everyone";
+      return { changed: true };
+    }
+    const person = pickPerson(people, args.who);
+    if (!person) { err = `who is all or one of ${people.join(", ")}.`; return { changed: false }; }
+    const mine = `${person} ${meal}`;
+    const shared = Array.isArray(combined[ckey]) ? combined[ckey] : [];
+    if (shared.includes(mine)) {
+      // Leaving a shared meal: whoever's left keeps it; one left gets it as their own.
+      const rest = shared.filter((k) => k !== mine);
+      if (rest.length >= 2) combined[ckey] = rest;
+      else { for (const k of rest) day[k] = day[ckey]; combined[ckey] = false; }
+    }
+    day[mine] = value;
+    whoText = person;
     return { changed: true };
   });
-  const whoText = s.slots.length > 1 ? "everyone" : s.slots[0].split(" ")[0];
+  if (err) return { text: err };
   const text = clear
     ? `Cleared ${norm(args.meal)} on ${weekdayLabel(args.date)} for ${whoText}. (A phone that still shows the old meal can put it back; clearing is safest in the app.)`
-    : `${MEAL_MEMBERS[norm(args.meal)]} on ${weekdayLabel(args.date)} for ${whoText}: ${label}.`;
-  return { text, undo: { kind: "slots", row: ref.id, week, dayId, before } };
+    : `${meal} on ${weekdayLabel(args.date)} for ${whoText}: ${label}.`;
+  return { text, undo: { kind: "slots", row: ref.id, week, dayId, before, combinedKey: ckey, beforeCombined } };
 }
 
 // ── Watch ───────────────────────────────────────────────────────────────────
@@ -405,9 +470,347 @@ async function addTrip(db, ctx, args, { newId, now }) {
   return { text: `Trip added to Explore: "${name}"${trip.destination ? ` — ${trip.destination}` : ""}${trip.startDate ? `, ${trip.startDate}${trip.endDate ? ` to ${trip.endDate}` : ""}` : ""} (${status}).`, undo: { kind: "remove", row: ref.id, key: "trips", id: trip.id, owner: ref.owner } };
 }
 
+
+// ── Moved from the app (AI_ASSISTANT_DESIGN.md step 3) ─────────────────────
+// The app's own versions of these ran only while the app was open; here they run
+// for standing jobs, the share sheet's server tools and away replies too. Same
+// data, same shapes as the app writes (app.js runAssistantTool), so the app's
+// normalizers read them as their own. Nested edits (a trip's days, a workout's
+// logs) undo by putting the whole item back (undo kind "replace").
+
+const PREP_DAY_IDS = PREP_DAYS.map(([id]) => id);
+
+// Reading list (media section; Personal by default, like the Watch list's view).
+async function addBook(db, ctx, args, { newId, now }) {
+  const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
+  const bad = checkView(ctx, view, ["personal", "household"]); if (bad) return { text: bad };
+  const title = clean(args.title, 200); if (!title) return { text: "A book needs a title." };
+  const authors = (Array.isArray(args.authors) ? args.authors : []).map((a) => clean(a, 120)).filter(Boolean).slice(0, 6);
+  const ref = rowRef(ctx, view, "media");
+  const book = {
+    id: newId("book"), title, authors, status: "want", googleBooksId: null, coverUrl: null, year: null, pageCount: null,
+    overview: null, format: null, readDate: null, rating: null, readNotes: null, categories: [], createdAt: now.toISOString(),
+  };
+  let dup = false;
+  await db.update(ref.id, (state) => {
+    const list = Array.isArray(state.readingItems) ? state.readingItems : [];
+    if (list.some((b) => norm(b?.title) === norm(title))) { dup = true; return { changed: false }; }
+    state.readingItems = [...list, book];
+    return { changed: true };
+  });
+  if (dup) return { text: `"${title}" is already on the ${VIEW_LABELS[view]} reading list.` };
+  return { text: `Added "${title}" to the ${VIEW_LABELS[view]} reading list.`, undo: { kind: "remove", row: ref.id, key: "readingItems", id: book.id, owner: ref.owner } };
+}
+
+async function setBookStatus(db, ctx, args, { today }) {
+  const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
+  const bad = checkView(ctx, view, ["personal", "household"]); if (bad) return { text: bad };
+  const status = ["want", "reading", "read"].includes(args.status) ? args.status : null;
+  if (!status) return { text: "status is want, reading or read." };
+  const ref = rowRef(ctx, view, "media");
+  let text = ""; let undo = null;
+  await db.update(ref.id, (state) => {
+    const list = Array.isArray(state.readingItems) ? state.readingItems : [];
+    const m = findOne(list, args.title, () => true, "book");
+    if (m.error) { text = m.error; return { changed: false }; }
+    undo = { kind: "replace", row: ref.id, key: "readingItems", id: m.item.id, before: structuredClone(m.item) };
+    m.item.status = status;
+    if (status === "read" && !m.item.readDate) m.item.readDate = today;
+    text = `Marked "${m.item.title}" as ${status === "read" ? "finished" : status === "reading" ? "reading now" : "want to read"}.`;
+    return { changed: true };
+  });
+  return { text, undo };
+}
+
+// Food log and daily-dozen servings (health section: the household's row, one
+// entry per person). `person` is a family member's name; default the person asking.
+async function memberFor(db, ctx, state, person) {
+  const members = normalizeFamilyMembers(state.familyMembers);
+  const want = norm(person);
+  if (want) return members.find((m) => norm(m.name) === want) || members.find((m) => norm(m.name).includes(want) || want.includes(norm(m.name))) || null;
+  const me = ((await db.householdMembers(ctx.groupId)) || []).find((r) => r.user_id === ctx.userId);
+  const first = norm(String(me?.display_name || "").split(" ")[0]);
+  return (first && members.find((m) => norm(m.name).startsWith(first) || first.startsWith(norm(m.name)))) || members[0] || null;
+}
+
+async function logMeal(db, ctx, args, { newId, today }) {
+  const name = clean(args.name, 200); if (!name) return { text: "Say what was eaten." };
+  const mealType = ["breakfast", "lunch", "dinner", "snack"].includes(args.meal_type) ? args.meal_type : "snack";
+  const date = args.date ? args.date : today;
+  if (!DATE_RE.test(date)) return { text: "date is YYYY-MM-DD." };
+  const ref = rowRef(ctx, "household", "health");
+  let text = ""; let undo = null;
+  const rows = await db.row(ref.id, ["familyMembers"]).catch(() => null);
+  const member = await memberFor(db, ctx, rows || {}, args.person);
+  if (!member) return { text: `No family member called "${clean(args.person, 40)}".` };
+  const entry = { id: newId("food-log"), familyMemberId: member.id, date, sourceType: "manual", sourceId: "", displayName: name,
+    servingMultiplier: 1, mealType, notes: "", leftovers: false, nutritionSnapshot: {}, checklistContributions: [] };
+  await db.update(ref.id, (state) => {
+    state.foodLogEntries = [...(Array.isArray(state.foodLogEntries) ? state.foodLogEntries : []), entry];
+    return { changed: true };
+  });
+  text = `Logged "${name}" as ${mealType} for ${member.name} on ${weekdayLabel(date)}.`;
+  undo = { kind: "remove", row: ref.id, key: "foodLogEntries", id: entry.id, owner: null };
+  return { text, undo };
+}
+
+async function logChecklistEntry(db, ctx, args, { newId, today }) {
+  const date = args.date ? args.date : today;
+  if (!DATE_RE.test(date)) return { text: "date is YYYY-MM-DD." };
+  const servings = Math.min(20, Math.max(0.5, Number(args.servings) || 1));
+  const ref = rowRef(ctx, "household", "health");
+  const read = (await db.row(ref.id, ["familyMembers", "dailyDozenCategories"]).catch(() => null)) || {};
+  const member = await memberFor(db, ctx, read, args.person);
+  if (!member) return { text: `No family member called "${clean(args.person, 40)}".` };
+  const cats = normalizeCategories(read.dailyDozenCategories);
+  const want = norm(args.category);
+  const cat = want && (cats.find((c) => norm(c.name) === want) || cats.find((c) => norm(c.name).includes(want) || want.includes(norm(c.name))));
+  if (!cat) return { text: `No daily dozen category matching "${clean(args.category, 40)}". Categories: ${cats.map((c) => c.name).join(", ")}.` };
+  const entry = { id: newId("dd-entry"), personId: member.id, checklistItemId: `daily-dozen:${cat.id}`, date, completedAmount: servings, notes: "", sourceType: "manual", sourceId: "" };
+  await db.update(ref.id, (state) => {
+    state.dailyChecklistEntries = [...(Array.isArray(state.dailyChecklistEntries) ? state.dailyChecklistEntries : []), entry];
+    return { changed: true };
+  });
+  return { text: `Logged ${servings} serving${servings === 1 ? "" : "s"} of ${cat.name} for ${member.name} on ${weekdayLabel(date)}.`, undo: { kind: "remove", row: ref.id, key: "dailyChecklistEntries", id: entry.id, owner: null } };
+}
+
+// Exercise (play section: always the person's own row).
+async function logWorkout(db, ctx, args, { newId, now, today }) {
+  const q = norm(args.workout_name); if (!q) return { text: "Say which workout." };
+  const date = args.date ? args.date : today;
+  if (!DATE_RE.test(date)) return { text: "date is YYYY-MM-DD." };
+  const ref = rowRef(ctx, "personal", "play");
+  let text = ""; let undo = null;
+  await db.update(ref.id, (state) => {
+    const list = Array.isArray(state.workouts) ? state.workouts : [];
+    const w = list.find((x) => norm(x?.title || x?.name) === q) || list.find((x) => norm(x?.title || x?.name).includes(q));
+    if (!w) { text = `No workout matching "${clean(args.workout_name, 60)}". The library: ${list.slice(0, 10).map((x) => x?.title || x?.name).filter(Boolean).join(", ") || "empty"}.`; return { changed: false }; }
+    undo = { kind: "replace", row: ref.id, key: "workouts", id: w.id, before: structuredClone(w) };
+    const log = { id: newId("workout-log"), date, createdAt: now.toISOString(), gameNotes: clean(args.notes, 1000), distanceUnit: args.distance_unit === "mi" ? "mi" : "km" };
+    const mins = Math.round(Number(args.duration_minutes) || 0);
+    if (mins > 0) { log.timedHours = String(Math.floor(mins / 60) || ""); log.timedMinutes = String(mins % 60 || ""); log.timedSeconds = ""; }
+    const dist = Number(args.distance) || 0;
+    if (dist > 0) { const [whole, dec] = dist.toFixed(2).split("."); log.distanceWhole = whole; log.distanceDecimal = dec || ""; }
+    w.logs = [...(Array.isArray(w.logs) ? w.logs : []), log];
+    text = [`Logged "${w.title || w.name}" on ${weekdayLabel(date)}`, mins > 0 ? `${mins} min` : "", dist > 0 ? `${dist} ${log.distanceUnit}` : ""].filter(Boolean).join(" · ") + ".";
+    return { changed: true };
+  });
+  return { text, undo };
+}
+
+async function addWorkout(db, ctx, args, { newId, now }) {
+  const title = clean(args.title, 120); if (!title) return { text: "A workout needs a name." };
+  const ref = rowRef(ctx, "personal", "play");
+  const w = { id: newId("workout"), title, type: "timed",
+    exerciseDetails: { type: "timed", timed: { hours: "0", minutes: "30", seconds: "00", distanceWhole: "16", distanceDecimal: "00", distanceUnit: "km" }, reps: [], gameNotes: "" },
+    notes: "", logs: [], createdAt: now.toISOString() };
+  let dup = false;
+  await db.update(ref.id, (state) => {
+    const list = Array.isArray(state.workouts) ? state.workouts : [];
+    if (list.some((x) => norm(x?.title || x?.name) === norm(title))) { dup = true; return { changed: false }; }
+    state.workouts = [...list, w];
+    return { changed: true };
+  });
+  if (dup) return { text: `"${title}" is already in the exercise library.` };
+  return { text: `Added "${title}" to the exercise library.`, undo: { kind: "remove", row: ref.id, key: "workouts", id: w.id, owner: null } };
+}
+
+async function addPianoSong(db, ctx, args, { newId }) {
+  const title = clean(args.title, 160); if (!title) return { text: "A song needs a title." };
+  const ref = rowRef(ctx, "personal", "recreate");
+  const song = { id: newId("piano"), title, learned: false, sheetMusicUrl: "" };
+  await db.update(ref.id, (state) => { state.pianoSongs = [...(Array.isArray(state.pianoSongs) ? state.pianoSongs : []), song]; return { changed: true }; });
+  return { text: `Added "${title}" to the piano practice list.`, undo: { kind: "remove", row: ref.id, key: "pianoSongs", id: song.id, owner: null } };
+}
+
+// Rename a task, move it to another day or the backlog, or mark it not done.
+// A move re-ids the task and tombstones the old id (app.js update_task), or a
+// device's sync would bring it back where it was.
+async function updateTask(db, ctx, args, { newId, today }) {
+  const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
+  const bad = checkView(ctx, view, ["personal", "household"]); if (bad) return { text: bad };
+  let target = null;
+  if (args.date) {
+    if (!DATE_RE.test(args.date)) return { text: "date is YYYY-MM-DD." };
+    const { week, dayId } = dayIdFor(args.date);
+    target = [week, dayId];
+  } else if (args.day_id) {
+    if (args.day_id === "backlog") target = "backlog";
+    else if (PREP_DAY_IDS.includes(migrateDayIdList([args.day_id])[0])) target = [prepWeekKey(today), migrateDayIdList([args.day_id])[0]];
+    else return { text: `day_id is one of ${PREP_DAY_IDS.join(", ")} or backlog.` };
+  }
+  const ref = rowRef(ctx, view, "do");
+  let text = ""; let undo = null; let movedFrom = null;
+  await db.update(ref.id, (state) => {
+    const entries = allTasks(state);
+    const m = findOne(entries.map((e) => e.task), args.title, () => true, "task");
+    if (m.error) { text = m.error; return { changed: false }; }
+    const entry = entries.find((e) => e.task === m.item);
+    const before = structuredClone(m.item);
+    const changes = [];
+    if (args.new_title != null && clean(args.new_title, 200)) { m.item.title = clean(args.new_title, 200); changes.push("renamed"); }
+    if (typeof args.done === "boolean" && Boolean(m.item.done) !== args.done) {
+      m.item.done = args.done; if (args.done) m.item.completedAt = new Date().toISOString(); else delete m.item.completedAt;
+      changes.push(args.done ? "marked done" : "marked not done");
+    }
+    const same = target === "backlog" ? entry.where === "backlog" : (target && entry.where !== "backlog" && entry.where[0] === target[0] && entry.where[1] === target[1]);
+    if (target && !same) {
+      if (entry.where === "backlog") state.doBacklog = state.doBacklog.filter((t) => t !== m.item);
+      else { const [wk, day] = entry.where; state.doPlans[wk][day] = state.doPlans[wk][day].filter((t) => t !== m.item); }
+      const moved = { ...m.item, id: newId("task") };
+      if (target === "backlog") { moved.weekKey = prepWeekKey(today); state.doBacklog = [...(Array.isArray(state.doBacklog) ? state.doBacklog : []), moved]; }
+      else {
+        if (!state.doPlans || typeof state.doPlans !== "object") state.doPlans = {};
+        const w = state.doPlans[target[0]] && typeof state.doPlans[target[0]] === "object" ? state.doPlans[target[0]] : (state.doPlans[target[0]] = {});
+        w[target[1]] = [...(Array.isArray(w[target[1]]) ? w[target[1]] : []), moved];
+      }
+      movedFrom = entry;
+      changes.push(target === "backlog" ? "moved to the backlog" : `moved to ${weekdayLabel(addDaysKey(target[0], PREP_DAYS.find(([id]) => id === target[1])[1]))}`);
+      undo = { kind: "multi", steps: [
+        target === "backlog" ? { kind: "remove", row: ref.id, key: "doBacklog", id: moved.id, owner: ref.owner } : { kind: "removeTask", row: ref.id, id: moved.id, owner: ref.owner },
+        { kind: "restoreTask", row: ref.id, task: before, where: entry.where },
+      ] };
+    } else if (changes.length) {
+      undo = { kind: "taskReplace", row: ref.id, id: m.item.id, before };
+    }
+    if (!changes.length) { text = `Nothing to change on "${m.item.title}".`; return { changed: false }; }
+    text = `Task "${m.item.title}": ${changes.join(", ")}.`;
+    return { changed: true };
+  });
+  if (movedFrom) await tombstone(db, ctx, movedFrom.where === "backlog" ? "doBacklog" : "doPlanTasks", [movedFrom.task.id], ref.owner);
+  return { text, undo };
+}
+
+async function removeFromList(db, ctx, args) {
+  const view = args.view || (args.list === "watchlist" ? "household" : (viewsFor(ctx).includes("personal") ? "personal" : "household"));
+  const bad = checkView(ctx, view, ["personal", "household"]); if (bad) return { text: bad };
+  if (args.list === "watchlist") return deleteFrom(db, ctx, { view, section: "watch", key: "watchItems", title: args.title, label: "title", describe: (w) => `Removed "${w.title}" from the ${VIEW_LABELS[view]} Watch list.` });
+  if (args.list === "reading") return deleteFrom(db, ctx, { view, section: "media", key: "readingItems", title: args.title, label: "book", describe: (b) => `Removed "${b.title}" from the ${VIEW_LABELS[view]} reading list.` });
+  return { text: 'list is "watchlist" or "reading".' };
+}
+
+// Explore extras (the household's travel row).
+async function addTravelIdea(db, ctx, args, { newId, now }) {
+  if (!viewsFor(ctx).includes("household")) return { text: "Explore is a Household page, and Household isn't available." };
+  const destination = clean(args.destination, 160); if (!destination) return { text: "Give a destination." };
+  const ref = rowRef(ctx, "household", "travel");
+  const idea = { id: newId("tidea"), destination, description: clean(args.description, 2000), tags: [], createdAt: now.toISOString() };
+  await db.update(ref.id, (state) => { state.travelIdeas = [...(Array.isArray(state.travelIdeas) ? state.travelIdeas : []), idea]; return { changed: true }; });
+  return { text: `Added the travel idea "${destination}".`, undo: { kind: "remove", row: ref.id, key: "travelIdeas", id: idea.id, owner: ref.owner } };
+}
+
+// Change one trip in place; `edit(trip)` returns the text, or { error }.
+async function editTrip(db, ctx, tripName, edit, now) {
+  if (!viewsFor(ctx).includes("household")) return { text: "Explore is a Household page, and Household isn't available." };
+  const ref = rowRef(ctx, "household", "travel");
+  let text = ""; let undo = null;
+  await db.update(ref.id, (state) => {
+    const list = Array.isArray(state.trips) ? state.trips : [];
+    const m = findOne(list.map((t) => ({ ...t, title: t.name })), tripName, () => true, "trip");
+    if (m.error) { text = m.error; return { changed: false }; }
+    const trip = list.find((t) => t.id === m.item.id);
+    const before = structuredClone(trip);
+    const out = edit(trip);
+    if (out?.error) { text = out.error; return { changed: false }; }
+    trip.updatedAt = now.toISOString();
+    undo = { kind: "replace", row: ref.id, key: "trips", id: trip.id, before };
+    text = out;
+    return { changed: true };
+  });
+  return { text, undo };
+}
+
+const addItineraryDay = (db, ctx, args, { newId, now }) => {
+  if (!DATE_RE.test(args.date || "")) return { text: "date is YYYY-MM-DD." };
+  const activities = (Array.isArray(args.activities) ? args.activities : []).slice(0, 20).map((a) => ({
+    id: newId("tact"), time: clean(a?.time, 20), title: clean(a?.title, 160),
+    type: ["activity", "meal", "accommodation", "transport", "rest"].includes(a?.type) ? a.type : "activity", notes: clean(a?.notes, 1000), estimatedCost: 0,
+  })).filter((a) => a.title);
+  return editTrip(db, ctx, args.trip_name, (trip) => {
+    trip.itinerary = [...(Array.isArray(trip.itinerary) ? trip.itinerary : []), { date: args.date, location: clean(args.location, 160), activities }]
+      .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+    return `Added ${weekdayLabel(args.date)}${clean(args.location) ? ` in ${clean(args.location, 80)}` : ""} to "${trip.name}" (${activities.length} plan${activities.length === 1 ? "" : "s"}).`;
+  }, now);
+};
+
+const addTripExpense = (db, ctx, args, { newId, now, today }) => {
+  const amount = Math.round((Number(args.amount) || 0) * 100) / 100;
+  if (!(amount > 0)) return { text: "Give an amount above zero." };
+  const date = args.date || today;
+  if (!DATE_RE.test(date)) return { text: "date is YYYY-MM-DD." };
+  const category = ["flights", "accommodation", "food", "activities", "transport", "other"].includes(args.category) ? args.category : "other";
+  const description = clean(args.description, 200);
+  return editTrip(db, ctx, args.trip_name, (trip) => {
+    trip.expenses = [...(Array.isArray(trip.expenses) ? trip.expenses : []), { id: newId("texp"), date, description, amount, category }];
+    return `Logged $${amount.toFixed(2)}${description ? ` for ${description}` : ""} on "${trip.name}".`;
+  }, now);
+};
+
+const PACK_CATS = ["documents", "clothing", "electronics", "health", "toiletries", "other"];
+const addPackingItems = (db, ctx, args, { newId, now }) => editTrip(db, ctx, args.trip_name, (trip) => {
+  const list = Array.isArray(trip.packingList) ? trip.packingList : [];
+  const added = [];
+  for (const raw of (Array.isArray(args.items) ? args.items : []).slice(0, 80)) {
+    const item = clean(raw?.item ?? raw, 120);
+    if (!item || list.some((p) => norm(p?.item) === norm(item)) || added.some((p) => norm(p.item) === norm(item))) continue;
+    added.push({ id: newId("tpack"), item, category: PACK_CATS.includes(raw?.category) ? raw.category : "other", packed: false });
+  }
+  if (!added.length) return { error: `Nothing new to add to "${trip.name}"'s packing list.` };
+  trip.packingList = [...list, ...added];
+  return `Added ${added.length} item${added.length === 1 ? "" : "s"} to "${trip.name}"'s packing list.`;
+}, now);
+
 // ── Undo ────────────────────────────────────────────────────────────────────
+// A recipe into the person's own Recipe Box review queue (the bell in the Recipe
+// Box) — never straight into the book: it gets there when they open it and save,
+// as with every recipe that wasn't typed in by hand (Luke, 2026-12-06). Same row
+// and rules as netlify/functions/recipe-review.js (both use recipe-review-queue.js).
+async function saveRecipe(db, ctx, args, { newId, now }) {
+  const lines = (v, max) => (Array.isArray(v) ? v : String(v ?? "").split(/\n+/)).map((x) => String(x ?? "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, max);
+  const recipe = {
+    name: clean(args.name, 300),
+    ingredients: lines(args.ingredients, 200).map((x) => x.slice(0, 300)),
+    steps: lines(args.steps, 100).map((x) => x.slice(0, 4000)),
+    servings: Number(args.servings) || 0,
+    prepTime: clean(args.prep_time, 60), cookTime: clean(args.cook_time, 60),
+    sourceUrl: /^https?:\/\//i.test(String(args.source_url || "")) ? clean(args.source_url, 2000) : "",
+    photoUrl: /^https:\/\//i.test(String(args.photo_url || "")) ? clean(args.photo_url, 2000) : "",
+    tags: lines(args.tags, 20).map((x) => x.slice(0, 60)),
+  };
+  if (!recipe.name) return { text: "A recipe needs a name." };
+  if (!recipe.ingredients.length && !recipe.steps.length) return { text: `I don't have the ingredients or steps for "${recipe.name}" — read the recipe first (read_web_page for a link).` };
+  const item = Review.normalizeQueueItem({ recipe, source: "liv" }, { now: now.toISOString(), createId: () => newId("review") });
+  const row = Review.reviewRowId(ctx.userId);
+  let ok = false;
+  await db.update(row, (state) => {
+    const next = Review.addToQueue(state, item);
+    if (!next) return { changed: false };
+    ok = true;
+    state.items = next.items;
+    return { changed: true };
+  });
+  if (!ok) return { text: "Couldn't put that recipe in the review queue." };
+  const n = recipe.ingredients.length;
+  return {
+    text: `Put "${recipe.name}" (${n} ingredient${n === 1 ? "" : "s"}, ${recipe.steps.length} step${recipe.steps.length === 1 ? "" : "s"}) in the Recipe Box's review queue — it reaches the recipe book once it's opened and saved.`,
+    undo: { kind: "removeQueued", row, id: item.id },
+  };
+}
+
 export async function applyUndo(db, ctx, undo, { newId }) {
   switch (undo?.kind) {
+    case "removeQueued": {
+      // The Recipe Box review queue: no tombstone (it isn't synced state).
+      let found = false;
+      await db.update(undo.row, (state) => {
+        const next = Review.removeFromQueue(state, [undo.id]);
+        if (!next) return { changed: false };
+        found = true;
+        state.items = next.items;
+        return { changed: true };
+      });
+      return found ? "Took the recipe out of the review queue." : "It was already out of the review queue.";
+    }
     case "remove": {
       let found = false;
       await db.update(undo.row, (state) => {
@@ -477,12 +880,35 @@ export async function applyUndo(db, ctx, undo, { newId }) {
     }
     case "slots": {
       await db.update(undo.row, (state) => {
-        const day = state.plans?.[undo.week]?.slots?.[undo.dayId];
+        const w = state.plans?.[undo.week];
+        const day = w?.slots?.[undo.dayId];
         if (!day) return { changed: false };
         Object.assign(day, undo.before);
+        if (undo.combinedKey) {
+          if (!w.combinedMealSections || typeof w.combinedMealSections !== "object") w.combinedMealSections = {};
+          if (!w.combinedMealSections[undo.dayId] || typeof w.combinedMealSections[undo.dayId] !== "object") w.combinedMealSections[undo.dayId] = {};
+          w.combinedMealSections[undo.dayId][undo.combinedKey] = undo.beforeCombined ?? false;
+        }
         return { changed: true };
       });
       return "Put the meal plan back as it was.";
+    }
+    case "taskReplace": {
+      let found = false;
+      await db.update(undo.row, (state) => {
+        const e = allTasks(state).find((x) => x.task?.id === undo.id);
+        if (!e) return { changed: false };
+        found = true;
+        for (const k of Object.keys(e.task)) delete e.task[k];
+        Object.assign(e.task, undo.before);
+        return { changed: true };
+      });
+      return found ? "Changed the task back." : "The task is gone now.";
+    }
+    case "multi": {
+      const out = [];
+      for (const step of Array.isArray(undo.steps) ? undo.steps.slice(0, 4) : []) if (step?.kind !== "multi") out.push(await applyUndo(db, ctx, step, { newId }));
+      return out.join(" ") || "Nothing to undo.";
     }
     default: return "That change can't be undone.";
   }
@@ -528,7 +954,7 @@ export const WRITE_TOOLS = [
     description: "Remove items from the hand-added shopping list (bought, or not needed).",
     inputSchema: { type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", items: { type: "string" }, maxItems: 50 } } } },
   { name: "set_meal", title: "Plan a meal", annotations: WRITE,
-    description: "Put a meal on the household meal plan: a recipe from the recipe box (by name), free text, or out / leftovers. who: all (default), Luke, MJ or Sophia.",
+    description: "Put a meal on the household meal plan: a recipe from the recipe box (by name — a misheard name finds the closest-sounding recipe), free text, or out / leftovers. who: all (default — one meal the family shares) or one person (Luke, Marijane / MJ, Sophia).",
     inputSchema: { type: "object", additionalProperties: false, required: ["date", "meal"], properties: {
       date: dateP("Day, YYYY-MM-DD."), meal: { type: "string", enum: ["breakfast", "lunch", "dinner"] }, who: { type: "string", enum: ["all", "Luke", "MJ", "Sophia"] },
       recipe: { type: "string", description: "Recipe name (exact or part)." }, text: { type: "string", description: "Something not in the recipe box, e.g. \"Frozen pizza\"." },
@@ -548,6 +974,113 @@ export const WRITE_TOOLS = [
   { name: "add_trip", title: "Add trip", annotations: WRITE,
     description: "Add a trip to Explore (the household's shared trips).",
     inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: { type: "string" }, destination: { type: "string" }, start_date: dateP("YYYY-MM-DD."), end_date: dateP("YYYY-MM-DD."), status: { type: "string", enum: ["idea", "planning", "booked"] }, notes: { type: "string" } } } },
+  { name: "add_travel_idea", title: "Add travel idea", annotations: WRITE,
+    description: "Save a destination as a travel idea in Explore (the household's shared list).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["destination"], properties: { destination: { type: "string" }, description: { type: "string", description: "Why, when to go, what to do." } } } },
+  { name: "add_trip_itinerary_day", title: "Add a day to a trip", annotations: WRITE,
+    description: "Add a day (with plans) to a trip's itinerary in Explore. Undo with undo_change.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["trip_name", "date"], properties: { trip_name: { type: "string", description: "The trip (partial name is fine)." }, date: dateP("YYYY-MM-DD."), location: { type: "string" },
+      activities: { type: "array", items: { type: "object", additionalProperties: false, required: ["title"], properties: { time: { type: "string", description: "e.g. 9:00 AM" }, title: { type: "string" }, type: { type: "string", enum: ["activity", "meal", "accommodation", "transport", "rest"] }, notes: { type: "string" } } } } } } },
+  { name: "add_trip_expense", title: "Log a trip expense", annotations: WRITE,
+    description: "Log money spent on a trip (its budget in Explore). Not Finance.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["trip_name", "amount"], properties: { trip_name: { type: "string" }, description: { type: "string" }, amount: { type: "number" }, category: { type: "string", enum: ["flights", "accommodation", "food", "activities", "transport", "other"] }, date: dateP("YYYY-MM-DD; default today.") } } },
+  { name: "generate_packing_list", title: "Add to a packing list", annotations: WRITE,
+    description: "Add items to a trip's packing list in Explore (items already there are skipped).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["trip_name", "items"], properties: { trip_name: { type: "string" },
+      items: { type: "array", items: { type: "object", additionalProperties: false, required: ["item"], properties: { item: { type: "string" }, category: { type: "string", enum: PACK_CATS } } } } } } },
+  { name: "update_task", title: "Change a task", annotations: WRITE,
+    description: "Rename a task, move it to another day (date, or day_id in this week) or the backlog, or mark it not done. Undo with undo_change.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string", description: "The task now (partial is fine)." }, new_title: { type: "string" }, date: dateP("Move to this day, YYYY-MM-DD."),
+      day_id: { type: "string", enum: [...PREP_DAY_IDS, "backlog"], description: "Or move to this day of this week, or the backlog." }, done: { type: "boolean" }, view: taskView } } },
+  { name: "save_recipe", title: "Save a recipe for review", annotations: WRITE,
+    description: "Put a recipe into the person's Recipe Box review queue (the bell in the Recipe Box); it reaches the recipe book once they open and save it. Fill it from recipe text you have — a shared page, a photo, a pasted recipe — copying ingredients and steps as written; never make them up. With only a link, read it with read_web_page first. Undo with undo_change.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: {
+      name: { type: "string" },
+      ingredients: { type: "array", items: { type: "string" }, description: "One line each, as written, e.g. \"1 (15 oz) can chickpeas, drained\"." },
+      steps: { type: "array", items: { type: "string" }, description: "One step each, in order." },
+      servings: { type: "number" }, prep_time: { type: "string", description: "e.g. \"15 min\"" }, cook_time: { type: "string" },
+      source_url: { type: "string", description: "The page it came from." }, photo_url: { type: "string", description: "The recipe's own photo (https), if the page gave one." },
+      tags: { type: "array", items: { type: "string" } } } } },
+  { name: "add_book", title: "Add a book", annotations: WRITE,
+    description: "Add a book to the reading list (Listen › Books).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" }, authors: { type: "array", items: { type: "string" } }, view: { type: "string", enum: ["personal", "household"], description: "Default personal." } } } },
+  { name: "update_book_status", title: "Change a book's status", annotations: WRITE,
+    description: "Mark a book on the reading list as want to read, reading or read.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title", "status"], properties: { title: { type: "string" }, status: { type: "string", enum: ["want", "reading", "read"] }, view: { type: "string", enum: ["personal", "household"] } } } },
+  { name: "remove_from_list", title: "Remove a book or title", annotations: DESTRUCTIVE,
+    description: "Remove a book from the reading list or a title from the Watch list. Undo with undo_change.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title", "list"], properties: { title: { type: "string" }, list: { type: "string", enum: ["watchlist", "reading"] }, view: { type: "string", enum: ["personal", "household"] } } } },
+  { name: "log_meal", title: "Log what someone ate", annotations: WRITE,
+    description: "Log a meal or food someone actually ate (the food log, not the meal plan). Default: the person asking, today.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: { type: "string" }, meal_type: { type: "string", enum: ["breakfast", "lunch", "dinner", "snack"] }, date: dateP("YYYY-MM-DD; default today."), person: { type: "string", description: "A family member's name; default the person asking." } } } },
+  { name: "log_checklist_entry", title: "Log a daily dozen serving", annotations: WRITE,
+    description: "Log daily dozen servings (Berries, Beans, Greens, Water, Exercise…). Default: the person asking, today, 1 serving.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["category"], properties: { category: { type: "string" }, servings: { type: "number" }, date: dateP("YYYY-MM-DD; default today."), person: { type: "string" } } } },
+  { name: "log_workout", title: "Log a workout", annotations: WRITE,
+    description: "Log a session of a workout in the person's exercise library (matched by name).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["workout_name"], properties: { workout_name: { type: "string" }, date: dateP("YYYY-MM-DD; default today."), duration_minutes: { type: "number" }, distance: { type: "number" }, distance_unit: { type: "string", enum: ["km", "mi"] }, notes: { type: "string" } } } },
+  { name: "add_workout", title: "Add a workout", annotations: WRITE,
+    description: "Add a new workout or exercise to the person's exercise library (to log a session, use log_workout).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" } } } },
+  { name: "add_piano_song", title: "Add a piano song", annotations: WRITE,
+    description: "Add a song to the person's piano practice list (Leisure).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" } } } },
+  { name: "mark_improvement_done", title: "Mark improvement done", annotations: WRITE,
+    description: "Close an entry in Liv's improvement log (id from list_improvements) once its fix is merged — or dismiss it if it isn't worth doing. Say what was done in note (e.g. the PR). Luke only. Entries can't be deleted here.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["id", "note"], properties: {
+      id: { type: "string" }, note: { type: "string", description: "What was done, e.g. \"Fixed in PR #372\"." },
+      status: { type: "string", enum: ["done", "dismissed"], description: "Default done." } } } },
+  { name: "log_improvement", title: "Add to improvement log", annotations: WRITE,
+    description: "Add an entry to Liv's improvement log — something to fix or build later that you noticed while working with Liv. Luke only.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["kind", "summary"], properties: {
+      kind: { type: "string", enum: ["bug", "feature", "instructions", "eval"] }, summary: { type: "string", description: "One line." },
+      detail: { type: "string" }, priority: { type: "integer", minimum: 1, maximum: 3, description: "1 high – 3 low; default 2." } } } },
+  { name: "post_status", title: "Post a status card to Liv",
+    description: "Post or update a status card in Luke's Liv chat for a job you're doing for him (decision #30): working, needs_you (you're waiting on him) or done / failed, with a short summary. Use the same job_id for every update of one job so the card updates in place. When done, put the outcome in summary — he can carry on the conversation in Liv.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["job_id", "title", "status"], properties: {
+      job_id: { type: "string", description: "Your id for this job (letters, digits, - or _), the same on every update." },
+      title: { type: "string", description: "What the job is, e.g. \"Next week's meal plan + Shipt cart\"." },
+      status: { type: "string", enum: ["working", "needs_you", "done", "failed"] },
+      summary: { type: "string", description: "Progress, what you need from him, or the result (a few lines)." } } } },
+  { name: "ask_household", title: "Ask someone in the household",
+    description: "Ask another member of the household a question (decision #31) — e.g. \"Ask Marijane if Wednesday's dinner swap works\". It appears as a card in their Liv chat with quick answers and a notification; their answer comes back to the person's chat. Household matters only; give quick answers when the question has them (default Yes / No).",
+    annotations: WRITE,
+    inputSchema: { type: "object", additionalProperties: false, required: ["to", "question"], properties: {
+      to: { type: "string", description: "Who to ask: their name as the household knows it." },
+      question: { type: "string", description: "The question, written to them, e.g. \"Does swapping Wednesday's dinner to tacos work for you?\"" },
+      answers: { type: "array", items: { type: "string" }, maxItems: 4, description: "2–4 quick answers (they can also type a reply). Default Yes / No." } } } },
+  { name: "answer_household_question", title: "Answer a household question",
+    description: "Answer a question someone in the household asked through Liv (the card in this chat). The answer goes back to them.",
+    annotations: WRITE,
+    inputSchema: { type: "object", additionalProperties: false, required: ["question_id", "answer"], properties: {
+      question_id: { type: "string", description: "The question card's id." },
+      answer: { type: "string", description: "The answer, e.g. \"Yes\" or a short reply." } } } },
+  { name: "create_job", title: "Set up a standing job",
+    description: "Set up a standing job (decision #28): something Liv does on a schedule — e.g. \"Fridays at noon, build the shop list from next week's meal plan\" (days + time) — or whenever a calendar changes — e.g. \"when MJ Work changes, check planned dinners\" (calendar, instead of days and time; checked every 2 hours, runs only on a change, and is told what changed). It runs on the server while the person may be away; anything that needs their OK waits for them as an Approve card. Write the instruction as the full task in their words. The person approves it first.",
+    annotations: WRITE,
+    inputSchema: { type: "object", additionalProperties: false, required: ["title", "instruction"], properties: {
+      calendar: { type: "string", description: "For a job that runs when a calendar changes: the calendar's name, e.g. \"MJ Work\"." },
+      view: { type: "string", enum: ["household", "personal", "business"], description: "Which view's calendar list it's in (default household)." },
+      title: { type: "string", description: "A short name, e.g. \"Friday shop list\"." },
+      instruction: { type: "string", description: "What to do each time, in full." },
+      days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] }, description: "Days it runs." },
+      time: { type: "string", description: "Time of day, 24-hour HH:MM, in the person's time zone." } } } },
+  { name: "list_jobs", title: "Standing jobs", annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: "The person's standing jobs: name, schedule, next run, paused or not, how the last run went, with ids.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {} } },
+  { name: "update_job", title: "Change a standing job", annotations: WRITE,
+    description: "Pause, resume, rename, change the instruction or the schedule of one of the person's standing jobs (id from list_jobs).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["job_id"], properties: {
+      job_id: { type: "string" },
+      paused: { type: "boolean" },
+      title: { type: "string" },
+      instruction: { type: "string" },
+      days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } },
+      time: { type: "string", description: "HH:MM" } } } },
+  { name: "delete_job", title: "Delete a standing job",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    description: "Delete one of the person's standing jobs (id from list_jobs).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["job_id"], properties: { job_id: { type: "string" } } } },
   { name: "list_recent_changes", title: "Recent changes", annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     description: "The last changes made through this connector, newest first, with ids for undo_change.",
     inputSchema: { type: "object", additionalProperties: false, properties: { limit: { type: "integer", minimum: 1, maximum: 30 } } } },
@@ -582,15 +1115,202 @@ const WRITE_HANDLERS = {
       describe: (w) => `Removed "${w.title}" from the ${VIEW_LABELS[view]} Watch list.` });
   },
   add_trip: addTrip,
+  add_travel_idea: addTravelIdea,
+  add_trip_itinerary_day: addItineraryDay,
+  add_trip_expense: addTripExpense,
+  generate_packing_list: addPackingItems,
+  update_task: updateTask,
+  add_book: addBook,
+  save_recipe: saveRecipe,
+  update_book_status: setBookStatus,
+  remove_from_list: removeFromList,
+  log_meal: logMeal,
+  log_checklist_entry: logChecklistEntry,
+  log_workout: logWorkout,
+  add_workout: addWorkout,
+  add_piano_song: addPianoSong,
 };
 
 // Runs a write tool: the change, then its log line. Returns the text for Duet.
-export async function runWriteTool(name, db, ctx, args, env) {
+// ── Household questions (decision #31) ───────────────────────────────────────
+// Cards in assistant_inbox: the question on the other person's row (kind
+// "question", from_user, answers), the answer back on the asker's (a status card).
+// Same household only; a push with fixed words tells each side.
+export const HOUSEHOLD_LIMITS = Object.freeze({ open: 10, question: 500, answer: 500, answers: 4, answerWord: 40 });
+
+// The member `to` names: exact display name first, then a unique first-word / prefix
+// match, never the person asking. → { member } or { error }.
+export function pickMember(members = [], to = "", selfId = "") {
+  const want = clean(to, 60).toLowerCase();
+  if (!want) return { error: "Say who to ask." };
+  const others = members.filter((m) => m.user_id !== selfId && m.display_name);
+  const exact = others.filter((m) => m.display_name.toLowerCase() === want);
+  if (exact.length === 1) return { member: exact[0] };
+  const loose = others.filter((m) => {
+    const n = m.display_name.toLowerCase();
+    return n.startsWith(want) || n.split(/\s+/)[0] === want.split(/\s+/)[0];
+  });
+  if (loose.length === 1) return { member: loose[0] };
+  const names = others.map((m) => m.display_name).join(", ");
+  if (!others.length) return { error: "There's no one else in the household to ask." };
+  return { error: loose.length > 1 ? `More than one person matches "${to}": ${names}. Which one?` : `No one in the household is called "${to}". The household: ${names}.` };
+}
+
+export function cleanAnswers(list) {
+  const out = [];
+  for (const a of Array.isArray(list) ? list : []) {
+    const t = clean(a, HOUSEHOLD_LIMITS.answerWord);
+    if (t && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
+    if (out.length >= HOUSEHOLD_LIMITS.answers) break;
+  }
+  return out.length >= 2 ? out : ["Yes", "No"];
+}
+
+async function askHousehold(db, ctx, args) {
+  const question = clean(args.question, HOUSEHOLD_LIMITS.question);
+  if (question.length < 3) return "Write the question to ask.";
+  const members = (await db.householdMembers(ctx.groupId)) || [];
+  const { member, error } = pickMember(members, args.to, ctx.userId);
+  if (error) return error;
+  if ((await db.openQuestionsFrom(ctx.userId)) >= HOUSEHOLD_LIMITS.open) return "You already have 10 questions waiting for answers — wait for some to come back first.";
+  const me = members.find((m) => m.user_id === ctx.userId)?.display_name || "Someone";
+  const row = await db.insertInbox({
+    user_id: member.user_id, source: "household", kind: "question", ref: db.newId(),
+    title: clean(`${me}: ${question}`, 120), body: question.length > 100 ? question : null,
+    from_user: ctx.userId, answers: cleanAnswers(args.answers), status: "needs_you",
+  });
+  if (!row) return "Couldn't send the question.";
+  await db.notify(member.user_id, "household_question", me);
+  return `Asked ${member.display_name}: "${question}" — their answer will show up in this chat.`;
+}
+
+async function answerHouseholdQuestion(db, ctx, args) {
+  const id = String(args.question_id || "");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return "That isn't a question id.";
+  const answer = clean(args.answer, HOUSEHOLD_LIMITS.answer);
+  if (!answer) return "Give an answer.";
+  const q = await db.inboxRow(id);
+  if (!q || q.user_id !== ctx.userId || q.kind !== "question") return "No question with that id for you.";
+  if (q.answered_at) return `You already answered: "${q.answer}".`;
+  if (!(await db.answerQuestion(id, answer))) return `You already answered that.`;
+  const members = (await db.householdMembers(ctx.groupId)) || [];
+  const me = members.find((m) => m.user_id === ctx.userId)?.display_name || "They";
+  // Only back to someone still in the same household.
+  if (q.from_user && members.some((m) => m.user_id === q.from_user)) {
+    const asked = String(q.title || "").replace(/^[^:]{1,60}:\s*/, "");
+    await db.insertInbox({
+      user_id: q.from_user, source: "household", kind: "status", ref: `ans-${id}`,
+      title: clean(`${me} answered: ${asked}`, 120), body: answer, status: "done", from_user: ctx.userId,
+    });
+    await db.notify(q.from_user, "household_answer", me);
+  }
+  return `Answered "${answer}".`;
+}
+
+// ── Standing jobs (decision #28; assistant-jobs.js) ──────────────────────────
+const JOB_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const whenText = (ms, tz) => (ms ? new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(ms)) : "not scheduled");
+
+async function createJob(db, ctx, args, env) {
+  const { job, error } = normalizeJob({ ...args, tz: ctx.tz });
+  if (error) return error;
+  if ((await db.countJobs(ctx.userId)) >= JOB_LIMITS.perPerson) return `You already have ${JOB_LIMITS.perPerson} standing jobs — delete or change one first.`;
+  if (job.kind === "event") {
+    // The calendar has to exist in that view, with an outside link to watch.
+    const rowId = rowIdForScope({ stateId: ctx.groupId, userId: ctx.userId, businessId: ctx.spaceId }, "plan", job.schedule.view);
+    const cals = rowId ? (await db.row(rowId, ["planCalendars"]))?.planCalendars : null;
+    const cal = (Array.isArray(cals) ? cals : []).find((c) => String(c?.name || "").trim().toLowerCase() === job.schedule.calendar.toLowerCase());
+    const names = (Array.isArray(cals) ? cals : []).filter((c) => c?.url).map((c) => c.name).join(", ");
+    if (!cal) return `There's no calendar called "${job.schedule.calendar}" in ${job.schedule.view}${names ? ` (subscribed calendars there: ${names})` : ""}.`;
+    if (!cal.url) return `"${cal.name}" isn't a subscribed calendar, so there's nothing to watch — only calendars with outside links can start a job.`;
+    job.schedule.calendar = cal.name;
+    const row = await db.insertJob({ ...job, user_id: ctx.userId, next_run_at: env.now.toISOString() });
+    if (!row) return "Couldn't set up the job.";
+    return `Set up "${job.title}" — runs when ${cal.name} changes (checked every 2 hours; the first look just takes note). It's under Settings › Assistant › Jobs to pause, edit or delete.`;
+  }
+  const next = nextRunAt(job.schedule, job.tz, env.now.getTime());
+  const row = await db.insertJob({ ...job, user_id: ctx.userId, next_run_at: next ? new Date(next).toISOString() : null });
+  if (!row) return "Couldn't set up the job.";
+  return `Set up "${job.title}" — ${scheduleText(job.schedule)}. First run: ${whenText(next, job.tz)}. It's under Settings › Assistant › Jobs to pause, edit or delete.`;
+}
+
+async function listJobs(db, ctx) {
+  const rows = (await db.jobsFor(ctx.userId)) || [];
+  if (!rows.length) return "No standing jobs.";
+  return rows.map((j) => {
+    const next = j.paused ? "paused" : j.schedule?.watch === "calendar" ? "watching" : `next ${whenText(Date.parse(j.next_run_at), j.tz)}`;
+    const last = j.last_status ? `; last run: ${JOB_STATUS_WORDS[j.last_status] || j.last_status}` : "";
+    return `- ${j.title} [${j.id}] — ${scheduleText(j.schedule)} (${next}${last}): ${String(j.instruction).slice(0, 160)}`;
+  }).join("\n");
+}
+
+async function updateJob(db, ctx, args, env) {
+  const id = String(args.job_id || "");
+  if (!JOB_ID_RE.test(id)) return "That isn't a job id (see list_jobs).";
+  const cur = await db.job(id, ctx.userId);
+  if (!cur) return "No job with that id.";
+  const schedule = cur.schedule?.watch === "calendar" ? { schedule: cur.schedule } : {
+    days: args.days !== undefined ? args.days : cur.schedule?.days,
+    time: args.time !== undefined ? args.time : cur.schedule?.time,
+  };
+  const { job, error } = normalizeJob({ title: args.title ?? cur.title, instruction: args.instruction ?? cur.instruction, ...schedule, tz: cur.tz });
+  if (error) return error;
+  const paused = typeof args.paused === "boolean" ? args.paused : cur.paused;
+  const next = paused ? null : job.kind === "event" ? env.now.getTime() : nextRunAt(job.schedule, job.tz, env.now.getTime());
+  const row = await db.patchJob(id, ctx.userId, { title: job.title, instruction: job.instruction, schedule: job.schedule, paused, next_run_at: next ? new Date(next).toISOString() : null, updated_at: env.now.toISOString() });
+  if (!row) return "Couldn't change the job.";
+  return paused ? `Paused "${job.title}".` : job.kind === "event" ? `"${job.title}" — ${scheduleText(job.schedule)}.` : `"${job.title}" — ${scheduleText(job.schedule)}. Next run: ${whenText(next, job.tz)}.`;
+}
+
+async function deleteJob(db, ctx, args) {
+  const id = String(args.job_id || "");
+  if (!JOB_ID_RE.test(id)) return "That isn't a job id (see list_jobs).";
+  const row = await db.deleteJob(id, ctx.userId);
+  return row ? `Deleted the job "${row.title}".` : "No job with that id.";
+}
+
+export async function runWriteTool(name, dbIn, ctx, args, env) {
+  const db = weekSafeDb(dbIn);
   if (name === "list_recent_changes") {
     const rows = await db.changes(Math.min(30, Math.max(1, Number(args.limit) || 10)));
     if (!rows?.length) return "No changes made through this connector yet.";
     return ["Recent changes (newest first):", ...rows.map((r) => `  - [${r.id}] ${r.created_at.slice(0, 16).replace("T", " ")} UTC · ${r.summary}${r.undone_at ? " (undone)" : r.undo ? "" : " (can't be undone)"}`)].join("\n");
   }
+  if (name === "mark_improvement_done" || name === "log_improvement") {
+    // The improvement log isn't the person's data: no undo record (AI_ASSISTANT_DESIGN.md).
+    if (ctx.role !== "admin") return "The improvement log is for Luke only.";
+    if (name === "log_improvement") {
+      const kind = ["bug", "feature", "instructions", "eval"].includes(args.kind) ? args.kind : null;
+      const summary = clean(args.summary, 300);
+      if (!kind || summary.length < 3) return "Give a kind and a one-line summary.";
+      const priority = [1, 2, 3].includes(Number(args.priority)) ? Number(args.priority) : 2;
+      const row = await db.addImprovement({ kind, summary, detail: clean(args.detail, 2000) || null, priority, source: "assistant", reporter: ctx.userId });
+      return row?.id ? `Added to the improvement log [${row.id}]: ${summary}` : "Couldn't add it.";
+    }
+    const id = String(args.id || "");
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return "That isn't an improvement id (see list_improvements).";
+    const note = clean(args.note, 1000);
+    if (!note) return "Say what was done in note.";
+    const status = args.status === "dismissed" ? "dismissed" : "done";
+    const row = await db.closeImprovement(id, { status, note, at: env.now.toISOString() });
+    return row ? `Marked ${status}: ${row.summary}` : "No open entry with that id.";
+  }
+  if (name === "post_status") {
+    // A card in the person's Liv chat (assistant_inbox); not their data, so no undo.
+    const jobId = String(args.job_id || "").trim();
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) return "job_id must be 1–64 letters, digits, - or _.";
+    const status = ["working", "needs_you", "done", "failed"].includes(args.status) ? args.status : null;
+    const title = clean(args.title, 120);
+    if (!status || title.length < 2) return "Give a title and a status (working, needs_you, done or failed).";
+    const row = await db.postInbox({ ref: jobId, title, status, body: clean(args.summary, 4000) || null });
+    return row ? `Status card ${status === "done" ? "updated: done" : `posted: ${status.replace("_", " ")}`} — "${title}".` : "Couldn't post the card.";
+  }
+  if (name === "ask_household") return askHousehold(db, ctx, args);
+  if (name === "create_job") return createJob(db, ctx, args, env);
+  if (name === "list_jobs") return listJobs(db, ctx, env);
+  if (name === "update_job") return updateJob(db, ctx, args, env);
+  if (name === "delete_job") return deleteJob(db, ctx, args);
+  if (name === "answer_household_question") return answerHouseholdQuestion(db, ctx, args);
   if (name === "undo_change") {
     // No id: the latest change that can still be undone (not an undo itself).
     const row = args.change_id

@@ -8,11 +8,12 @@
 // and the legacy week.manualGroceries fold-in normalizer (normalizePersistentManual-
 // Groceries). manualGroceries storage is unchanged (Decision #2b) — the live list is
 // state.persistentManualGroceries (grocery section), which this module reads via `state`.
-import { storeReturnDays, addDays } from "./receipt-returns.js";
 import { isGroceryReceipt, receiptIntoPantry, undoPantry, PANTRY_ROOMS } from "./receipt-pantry.js";
 import * as LiveGroceryCatalog from './grocery-catalog.js';
 import * as LiveGrocerySources from './grocery-sources.js';
 import * as LiveReceiptDomain from './receipt-domain.js';
+import { traceReturns, applyReturnTrace } from './receipt-returns.js';
+import { findDuplicate, duplicateMap, mergeKeeper, mergeReceipts, keepBoth } from './receipt-duplicates.js';
 import * as ReceiptQueue from './receipt-scan-queue.js';
 import * as LiveDailyDozen from './daily-dozen.js';
 import * as LiveMealPlanServings from './meal-plan-servings.js';
@@ -457,8 +458,23 @@ export function baseGroceryItemKey(item) {
 export function createGroceriesModule(deps) {
   const canMarkPersonal = deps.canMarkPersonal || (() => false);
   const showPersonalReceipts = deps.showPersonalReceipts || (() => true);
+  const onReceiptsMerged = deps.onReceiptsMerged || (() => {});
+  // The deleted receipt ids for the view on screen (app.js deletedIdsFor), so a second
+  // Shop row someday reads its own deletes; the plain list is the fallback.
+  const deletedReceiptIds = () => (deps.deletedIdsFor ? deps.deletedIdsFor("receipts") : (state.tombstones?.receipts || []));
+  // Finance's accounts and what it knows of a receipt (its matched charge), for
+  // the receipt editor's Account line. Both empty until Finance has loaded.
+  const financeAccountChoices = deps.financeAccountChoices || (() => []);
+  const financeReceiptInfo = deps.financeReceiptInfo || (() => null);
+  const householdMemberList = deps.householdMemberList || (() => []);
+  // Where items were put by hand, remembered by Finance so they sort themselves next time.
+  const rememberItemCategories = deps.rememberItemCategories || (() => 0);
+  const afterReceiptSaved = deps.afterReceiptSaved || (() => {});
+  // The receipt itself: its email in Mail, its file from Document › Receipts.
+  const openReceiptEmail = deps.openReceiptEmail || null;
+  const loadReceiptDocumentFile = deps.loadReceiptDocumentFile || null;
   const {
-    state, elements, persist, meals, prepDays, getActiveAppArea, getAuthSession, getPendingMealIngredientSelection, getPendingAutoRuleIngredientSelection, clearPendingMealIngredientSelection, clearPendingAutoRuleIngredientSelection, activeRecipes, applyScanImageAction, canUseLocalBackend, isLocalDevHost, chooseIngredientForPendingAutoRule, chooseIngredientForPendingMeal, closeFloatingMenus, closeFloatingMenusOnPageScroll, closeFolderMenu, closeSettingsMenu, combinedMealSectionsForWeek, dailyDozenCategories, dailyDozenItemKey, dateFromWeekKey, dateKeyFromDate, escapeHtml, fileToDataUrl, formatShortDate, formatWeekRange, getScanContent, groceryRecipeForSlot, maybeWriteCloudSnapshot, mealKeysForDay, mealSlotsForWeek, normalizeIngredients, openRecipeDialog, parseIngredientLine, prepareScanImage, priceObservationAgeDays, recipeForSlot, recordDeletion, renderDailyDozen, renderIngredientSuggestions, renderScanImagePreviews, retainScanImageEdits, scaleIngredientAmount, scaledIngredientToText, sectionScope, setWeekToolsMode, showInventoryApp, showMailToast, showShopApp, slotEntries, storeDirectionsUrl, trackUsage, updateTabIndicator, weekKey, weekState, inventoryItemList, renderInventoryPage, isNativeApp, getHomeLocation, getFreshAccessToken, recognizeReceiptText, isStateReady, handOff,
+    state, elements, persist, meals, prepDays, isNutritionShown, getActiveAppArea, getAuthSession, getPendingMealIngredientSelection, getPendingAutoRuleIngredientSelection, clearPendingMealIngredientSelection, clearPendingAutoRuleIngredientSelection, activeRecipes, applyScanImageAction, canUseLocalBackend, isLocalDevHost, chooseIngredientForPendingAutoRule, chooseIngredientForPendingMeal, closeFloatingMenus, closeFloatingMenusOnPageScroll, closeFolderMenu, closeSettingsMenu, combinedMealSectionsForWeek, dailyDozenCategories, dailyDozenItemKey, dateFromWeekKey, dateKeyFromDate, escapeHtml, fileToDataUrl, formatShortDate, formatWeekRange, getScanContent, groceryRecipeForSlot, maybeWriteCloudSnapshot, mealKeysForDay, mealSlotsForWeek, normalizeIngredients, openRecipeDialog, parseIngredientLine, prepareScanImage, priceObservationAgeDays, recipeForSlot, recordDeletion, renderDailyDozen, renderIngredientSuggestions, renderScanImagePreviews, retainScanImageEdits, scaleIngredientAmount, scaledIngredientToText, sectionScope, setWeekToolsMode, showInventoryApp, showMailToast, showShopApp, slotEntries, storeDirectionsUrl, trackUsage, updateTabIndicator, weekKey, weekState, inventoryItemList, renderInventoryPage, isNativeApp, getHomeLocation, getFreshAccessToken, recognizeReceiptText, isStateReady, handOff, loadReceiptDocumentBytes,
   } = deps;
   _appState = state; // wire the module-scope live-state ref used by pure exports
 
@@ -1307,16 +1323,105 @@ function closeShopReceiptsDialog() {
   elements.shopReceiptsDialog.close();
 }
 
-function openReceiptEditView(receiptId) {
+// ── The receipt editor (Luke, 2026-12-01) ─────────────────────────────────
+// One field per line with its label beside it. The store is one text box with a
+// chain link at its right: whether the receipt is tied to a store on the Shop
+// list (red and broken when it isn't); tapping the link picks the store. Subtotal,
+// discounts, tax, fees and tip sit behind the (i) beside Total. Items are one line
+// each; tapping one opens a small window to edit just that item. The "does it add
+// up" line shows only when something doesn't.
+let editReceiptLines = []; // the open receipt's items, edited one at a time
+let editReceiptStoreAuto = false; // the store link follows the name until picked by hand
+let editingReceiptLineId = null;
+let editingReceiptLineIsNew = false;
+// An item opened from Finance on its own (no editor behind it): closing its window
+// saves the receipt (Luke, 2026-12-01).
+let editReceiptItemOnly = false;
+
+const RECEIPT_LINK_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg>`;
+const RECEIPT_UNLINK_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/><path d="M3 3l18 18"/></svg>`;
+
+function receiptStoreById(id) {
+  return id ? groceryStores().find((s) => s.id === id) || null : null;
+}
+
+function renderEditReceiptStoreLink() {
+  const btn = document.getElementById("editReceiptStoreLinkBtn");
+  if (!btn) return;
+  const store = receiptStoreById(elements.editReceiptStoreId.value);
+  btn.classList.toggle("is-unlinked", !store);
+  btn.innerHTML = store ? RECEIPT_LINK_SVG : RECEIPT_UNLINK_SVG;
+  const label = store ? `Linked to ${store.name} on your Shop list — change` : "Not linked to a store on your Shop list — link it";
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+}
+
+function openReceiptStoreLinkPicker() {
+  const dialog = document.getElementById("receiptStoreLinkDialog");
+  const list = document.getElementById("receiptStoreLinkList");
+  if (!dialog || !list) return;
+  const current = elements.editReceiptStoreId.value;
+  const stores = groceryStores();
+  const row = (id, name, cls = "") => `<button class="rcpt-edit-store-opt${cls}${id === current ? " is-current" : ""}" type="button" data-receipt-store-pick="${escapeHtml(id)}" aria-pressed="${id === current}"><span>${escapeHtml(name)}</span>${id === current ? `<span class="rcpt-edit-check" aria-hidden="true">✓</span>` : ""}</button>`;
+  list.innerHTML = [
+    ...stores.map((s) => row(s.id, s.name)),
+    row("", "Not one of my stores", " is-none"),
+    stores.length ? "" : `<p class="rcpt-edit-empty">No stores on your Shop list yet.</p>`
+  ].join("");
+  list.querySelectorAll("[data-receipt-store-pick]").forEach((b) => b.addEventListener("click", () => {
+    elements.editReceiptStoreId.value = b.dataset.receiptStorePick;
+    editReceiptStoreAuto = false;
+    renderEditReceiptStoreLink();
+    dialog.close();
+  }));
+  dialog.showModal();
+}
+
+// Accounts to pick from (Finance's accounts); [] before Finance has loaded.
+function receiptAccountChoices() {
+  try { return financeAccountChoices() || []; } catch { return []; }
+}
+
+function renderEditReceiptAccount(receipt) {
+  const select = document.getElementById("editReceiptAccount");
+  const fixed = document.getElementById("editReceiptAccountFixed");
+  if (!select || !fixed) return;
+  // A receipt matched to its bank charge is paid from that charge's account.
+  let info = null;
+  try { info = financeReceiptInfo(receipt.id); } catch { info = null; }
+  const chargeAccount = info?.txn?.account || "";
+  if (chargeAccount) {
+    select.hidden = true;
+    select.dataset.fixedAccountId = info.txn.accountId || "";
+    fixed.hidden = false;
+    fixed.textContent = chargeAccount;
+    fixed.title = "From the bank charge this receipt is matched to";
+    return;
+  }
+  delete select.dataset.fixedAccountId;
+  fixed.hidden = true;
+  select.hidden = false;
+  const choices = receiptAccountChoices();
+  let chosen = receipt.accountId || "";
+  // An older receipt with only the card's last 4: the account whose name has them.
+  if (!chosen && receipt.paymentLast4) chosen = choices.find((a) => String(a.name).includes(receipt.paymentLast4))?.id || "";
+  const known = choices.some((a) => a.id === chosen);
+  select.innerHTML = [
+    `<option value="">${choices.length ? "Not set" : "No accounts in Finance"}</option>`,
+    ...choices.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`),
+    chosen && !known ? `<option value="${escapeHtml(chosen)}">${escapeHtml(receipt.paymentLast4 ? `Card ··${receipt.paymentLast4}` : "An account not loaded")}</option>` : ""
+  ].join("");
+  select.value = chosen;
+}
+
+function openReceiptEditView(receiptId, { lineId = "" } = {}) {
   const receipt = (state.receipts || []).find((r) => r.id === receiptId);
   if (!receipt) return;
   editingReceiptId = receiptId;
   elements.editReceiptStoreName.value = receipt.storeName || "";
-  elements.editReceiptStoreId.innerHTML = [
-    `<option value="">Unlinked store</option>`,
-    ...groceryStores().map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`)
-  ].join("");
-  elements.editReceiptStoreId.value = receipt.storeId || "";
+  editReceiptStoreAuto = !receipt.storeId;
+  elements.editReceiptStoreId.value = receipt.storeId || matchReceiptStoreId(receipt.storeName);
+  renderEditReceiptStoreLink();
   elements.editReceiptPurchaseDate.value = receipt.purchaseDate || "";
   elements.editReceiptSubtotal.value = receipt.subtotal || "";
   elements.editReceiptDiscounts.value = receipt.discounts || "";
@@ -1324,46 +1429,338 @@ function openReceiptEditView(receiptId) {
   elements.editReceiptFees.value = receipt.fees || "";
   elements.editReceiptTotal.value = receipt.total || "";
   const tipEl = document.getElementById("editReceiptTip");
-  const last4El = document.getElementById("editReceiptLast4");
-  const personalRow = document.getElementById("editReceiptPersonalRow");
-  const personalEl = document.getElementById("editReceiptPersonal");
   if (tipEl) tipEl.value = receipt.tip || "";
-  if (last4El) last4El.value = receipt.paymentLast4 || "";
-  if (personalRow) personalRow.hidden = !canMarkPersonal() && receipt.view !== "personal";
-  if (personalEl) personalEl.checked = receipt.view === "personal";
+  const returnEl = document.getElementById("editReceiptIsReturn");
+  if (returnEl) returnEl.checked = Boolean(receipt.isReturn);
+  renderEditReceiptAccount(receipt);
   const pantryBtn = document.getElementById("editReceiptPantryBtn");
   if (pantryBtn) {
-    pantryBtn.hidden = Boolean(receipt.pantryAddedAt) || receipt.view === "personal" || !(receipt.lineItems || []).length;
+    pantryBtn.hidden = Boolean(receipt.pantryAddedAt) || receipt.view === "personal" || Boolean(receipt.isReturn) || !(receipt.lineItems || []).length;
     pantryBtn.onclick = () => { if (addReceiptsToPantry([receipt.id], { force: true })) pantryBtn.hidden = true; };
   }
-  const returnEl = document.getElementById("editReceiptReturnBy");
-  const warrantyEl = document.getElementById("editReceiptWarranty");
-  const suggestEl = document.getElementById("editReceiptReturnSuggest");
-  if (returnEl) returnEl.value = receipt.returnBy || "";
-  if (warrantyEl) warrantyEl.value = receipt.warrantyUntil || "";
-  if (suggestEl) {
-    // The store's usual return window, as a one-tap fill (receipt-returns.js).
-    const days = storeReturnDays(receipt.storeName);
-    suggestEl.hidden = !days || !receipt.purchaseDate || Boolean(receipt.returnBy);
-    suggestEl.textContent = days ? `${days} days` : "";
-    suggestEl.title = days ? `${receipt.storeName}'s usual return window — check the receipt for this item` : "";
-    suggestEl.onclick = () => { if (returnEl) returnEl.value = addDays(receipt.purchaseDate, days); suggestEl.hidden = true; };
-  }
-  elements.editReceiptLineList.innerHTML = "";
-  (receipt.lineItems || []).forEach((line) => addEditReceiptLine(line));
+  editReceiptLines = (receipt.lineItems || []).map((line) => ({ ...line }));
+  renderEditReceiptLines();
+  renderReceiptDuplicateBanner(receipt);
   elements.shopReceiptsListView.hidden = true;
   elements.shopReceiptsEditView.hidden = false;
-  if (elements.receiptEditForm && !elements.receiptEditForm.dataset.reconcileWired) {
-    elements.receiptEditForm.dataset.reconcileWired = "1";
-    let timer = null;
-    const refresh = () => { clearTimeout(timer); timer = setTimeout(refreshEditReceiptValidation, 250); };
-    elements.receiptEditForm.addEventListener("input", refresh);
-    elements.receiptEditForm.addEventListener("click", (e) => { if (e.target.closest("[data-remove-receipt-line]")) refresh(); });
-  }
+  wireReceiptEditForm();
   refreshEditReceiptValidation();
+  // Opened from an item on a Finance card: straight to that item.
+  if (lineId && editReceiptLines.some((l) => l.id === lineId)) openReceiptLineEditor(lineId);
+}
+
+// Once per page: the form's own listeners (its windows live inside it).
+function wireReceiptEditForm() {
+  const form = elements.receiptEditForm;
+  if (!form || form.dataset.reconcileWired) return;
+  form.dataset.reconcileWired = "1";
+  let timer = null;
+  const refresh = () => { clearTimeout(timer); timer = setTimeout(refreshEditReceiptValidation, 250); };
+  form.addEventListener("input", (e) => {
+    if (e.target === elements.editReceiptStoreName && editReceiptStoreAuto) {
+      elements.editReceiptStoreId.value = matchReceiptStoreId(elements.editReceiptStoreName.value);
+      renderEditReceiptStoreLink();
+    }
+    if (e.target.closest("#receiptItemDialog")) return; // an item applies when its window closes
+    refresh();
+  });
+  document.getElementById("editReceiptStoreLinkBtn")?.addEventListener("click", openReceiptStoreLinkPicker);
+  document.getElementById("editReceiptTotalInfoBtn")?.addEventListener("click", () => {
+    renderReceiptTotalSum();
+    document.getElementById("receiptTotalDialog")?.showModal();
+  });
+  elements.editReceiptLineList.addEventListener("click", (e) => {
+    const trace = e.target.closest("[data-receipt-trace]");
+    if (trace) { e.stopPropagation(); openReceiptEditView(trace.dataset.receiptTrace, { lineId: trace.dataset.traceLine || "" }); return; }
+    const row = e.target.closest("[data-receipt-line-open]");
+    if (row) openReceiptLineEditor(row.dataset.receiptLineOpen);
+  });
+  [...form.querySelectorAll(".rcpt-edit-pop"), document.getElementById("receiptItemDialog")].filter(Boolean).forEach((dialog) => {
+    dialog.addEventListener("click", (e) => {
+      if (e.target.closest("[data-rcpt-pop-close]") || e.target === dialog) dialog.close();
+    });
+    // Enter in a window's box closes the window rather than saving the receipt.
+    dialog.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); dialog.close(); }
+    });
+  });
+  const totalDialog = document.getElementById("receiptTotalDialog");
+  totalDialog?.addEventListener("input", renderReceiptTotalSum);
+  totalDialog?.addEventListener("close", refreshEditReceiptValidation);
+  const itemDialog = document.getElementById("receiptItemDialog");
+  itemDialog?.addEventListener("close", () => {
+    const changed = commitReceiptLineEditor();
+    if (!editReceiptItemOnly) return;
+    editReceiptItemOnly = false;
+    // On its own: save straight away (nothing else on screen has a Save button).
+    if (changed) saveReceiptEdit(null, { pantry: false });
+    else closeReceiptEditView();
+  });
+  document.getElementById("receiptItemDoneBtn")?.addEventListener("click", () => itemDialog.close());
+  document.getElementById("receiptItemDeleteBtn")?.addEventListener("click", () => {
+    editReceiptLines = editReceiptLines.filter((l) => l.id !== editingReceiptLineId);
+    editingReceiptLineId = "__removed__"; // nothing to apply on close, but the receipt changed
+    itemDialog.close();
+    renderEditReceiptLines();
+    refreshEditReceiptValidation();
+  });
+}
+
+// The total window's own check: the same verdict as the banner, shown in place.
+function renderReceiptTotalSum() {
+  const el = document.getElementById("receiptTotalSum");
+  if (!el || !editingReceiptId) return;
+  const v = LiveReceiptDomain.validateReceipt(editedReceiptFromForm());
+  const tip = Number(document.getElementById("editReceiptTip")?.value) || 0;
+  const tipNote = tip > 0 ? ` The ${formatCurrency(tip)} tip is paid on top.` : "";
+  el.className = `rcpt-edit-sum${v.checked ? (v.ok ? " is-ok" : " is-warn") : ""}`;
+  el.textContent = !v.checked ? `Total ${formatCurrency(elements.editReceiptTotal.value)}.${tipNote}`
+    : v.ok ? `✓ The items and these come to the ${formatCurrency(elements.editReceiptTotal.value)} total.${tipNote}`
+    : `⚠ ${v.message}`;
+}
+
+// People an item can belong to: everyone in the household, you first.
+function receiptMemberChoices() {
+  try {
+    const me = getAuthSession()?.user?.id;
+    const list = (householdMemberList() || []).filter((m) => m?.id).map((m) => ({ id: m.id, name: (String(m.name || "").trim() || "Someone") + (m.id === me ? " (you)" : "") }));
+    return list.sort((a, b) => (a.id === me ? -1 : b.id === me ? 1 : 0));
+  } catch { return []; }
+}
+// The app's (i) button and its note (bindInfoButtons in app.js opens them).
+function settingsInfoBtn(id, label) {
+  return `<button type="button" class="settings-info-btn" data-settings-info="${escapeHtml(id)}" aria-expanded="false" aria-controls="settings-info-${escapeHtml(id)}" aria-label="About ${escapeHtml(label)}">i</button>`;
+}
+function settingsInfoPop(id, text) {
+  return `<div class="settings-info-pop" id="settings-info-${escapeHtml(id)}" role="note" hidden>${escapeHtml(text)}</div>`;
+}
+
+function receiptLineName(line) {
+  return String(line.normalizedName || line.rawText || "").trim() || "Item";
+}
+
+function receiptOwnerShort(uid) {
+  if (uid && uid === getAuthSession()?.user?.id) return "Mine";
+  const m = (householdMemberList() || []).find((x) => x.id === uid);
+  const first = String(m?.name || "").trim().split(/\s+/)[0];
+  return first ? `${first}'s` : "Someone's";
+}
+
+function renderEditReceiptLines() {
+  const list = elements.editReceiptLineList;
+  if (!list) return;
+  const title = document.getElementById("editReceiptItemsTitle");
+  if (title) title.textContent = editReceiptLines.length ? `Items · ${editReceiptLines.length}` : "Items";
+  // Returns traced both ways (Luke, 2026-12-03; receipt-returns.js): a returned
+  // item says where it was bought, a bought item says when it came back. Each
+  // opens the other receipt.
+  const traced = new Map(((tracedReceipts().find((r) => r.id === editingReceiptId) || {}).lineItems || []).map((l) => [l.id, l]));
+  const shortDate = (d) => { const t = Date.parse(`${String(d || "").slice(0, 10)}T12:00:00`); return Number.isFinite(t) ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""; };
+  const traceHtml = (line) => {
+    const t = traced.get(line.id);
+    if (t?.returnOf?.receiptId) return `<span class="rcpt-edit-item-trace" role="link" tabindex="0" data-receipt-trace="${escapeHtml(t.returnOf.receiptId)}" data-trace-line="${escapeHtml(t.returnOf.lineId || "")}">Bought ${escapeHtml([shortDate(t.returnOf.date), t.returnOf.store].filter(Boolean).join(" · "))} ›</span>`;
+    if (t?.returnedBy?.receiptId) return `<span class="rcpt-edit-item-trace" role="link" tabindex="0" data-receipt-trace="${escapeHtml(t.returnedBy.receiptId)}" data-trace-line="${escapeHtml(t.returnedBy.lineId || "")}">Returned ${escapeHtml(shortDate(t.returnedBy.date))} ›</span>`;
+    if (line.returnedIn || t?.returnedBy?.txnId) return `<span class="rcpt-edit-item-trace is-plain">Returned · refunded</span>`;
+    return "";
+  };
+  list.innerHTML = editReceiptLines.length
+    ? editReceiptLines.map((line) => {
+      const price = Number(line.totalPrice) || 0;
+      const qty = Number(line.quantity) || 1;
+      return `<button class="rcpt-edit-item" type="button" data-receipt-line-open="${escapeHtml(line.id)}" data-receipt-line-id="${escapeHtml(line.id)}">
+          <span class="rcpt-edit-item-main"><span class="rcpt-edit-item-name">${escapeHtml(receiptLineName(line))}${qty !== 1 ? `<span class="rcpt-edit-item-qty"> × ${escapeHtml(String(+qty.toFixed(3)))}</span>` : ""}${line.owedBy ? `<span class="rcpt-edit-item-tag">${escapeHtml(receiptOwnerShort(line.owedBy))}</span>` : ""}</span>${traceHtml(line)}</span>
+          <span class="rcpt-edit-item-price${price < 0 ? " is-credit" : ""}">${price < 0 ? "−" : ""}${formatCurrency(Math.abs(price))}</span>
+        </button>`;
+    }).join("")
+    : `<p class="rcpt-edit-empty">No items yet.</p>`;
+}
+
+// The item window: every field the item has, one per line.
+function openReceiptLineEditor(lineId) {
+  const line = editReceiptLines.find((l) => l.id === lineId);
+  const dialog = document.getElementById("receiptItemDialog");
+  const fields = document.getElementById("receiptItemFields");
+  if (!line || !dialog || !fields) return;
+  editingReceiptLineId = lineId;
+  const row = (label, id, control) => `<div class="rcpt-edit-row"><label class="rcpt-edit-key" for="${id}">${label}</label><div class="rcpt-edit-val">${control}</div></div>`;
+  const budget = receiptBudgetSelectHtml(line.budgetCategory || "").replace('class="receipt-line-budget"', 'class="receipt-line-budget" id="receiptItemBudget"');
+  // Whose it is (Luke, 2026-12-01): the household's, or one person's — anyone in the
+  // household, not only you. One person's item paid with household money leaves the
+  // household budget and counts toward what they owe (finance-settle.js).
+  const members = receiptMemberChoices();
+  const showWhose = members.length > 0 || line.owedBy;
+  const whose = (() => {
+    const known = members.some((m) => m.id === line.owedBy);
+    return `<select id="receiptItemWhose" data-receipt-whose aria-label="Whose item">
+      <option value="">Household</option>
+      ${members.map((m) => `<option value="${escapeHtml(m.id)}" ${m.id === line.owedBy ? "selected" : ""}>${escapeHtml(m.name)}</option>`).join("")}
+      ${line.owedBy && !known ? `<option value="${escapeHtml(line.owedBy)}" selected>Someone in the household</option>` : ""}
+    </select>`;
+  })();
+  fields.innerHTML = [
+    row("Name", "receiptItemName", `<input id="receiptItemName" data-receipt-name value="${escapeHtml(line.normalizedName || "")}" placeholder="Item name" autocomplete="off" />`),
+    row("Printed as", "receiptItemRaw", `<input id="receiptItemRaw" data-receipt-raw value="${escapeHtml(line.rawText || "")}" placeholder="Text on the receipt" autocomplete="off" />`),
+    row("Price", "receiptItemPrice", `<input id="receiptItemPrice" data-receipt-price type="number" step="0.01" inputmode="decimal" value="${escapeHtml(String(line.totalPrice ?? ""))}" />`),
+    row("Quantity", "receiptItemQty", `<span class="rcpt-edit-pair"><input id="receiptItemQty" data-receipt-quantity type="number" min="0.001" step="0.001" inputmode="decimal" value="${escapeHtml(String(line.quantity ?? 1))}" /><select data-receipt-unit aria-label="Unit">${receiptUnitOptionsHtml(line.unit)}</select></span>`),
+    row("Discount", "receiptItemDiscount", `<input id="receiptItemDiscount" data-receipt-discount type="number" min="0" step="0.01" inputmode="decimal" value="${escapeHtml(String(line.discountAmount ?? 0))}" />`),
+    // One Category: the budget's (Luke, 2026-12-01).
+    row("Category", "receiptItemBudget", budget || `<select id="receiptItemBudget" disabled><option>No budget categories yet</option></select>`),
+    showWhose ? `<div class="rcpt-edit-row"><span class="rcpt-edit-key rcpt-edit-key-info"><label for="receiptItemWhose">Whose</label>${settingsInfoBtn("receipt-item-whose", "whose item")}</span><div class="rcpt-edit-val">${whose}</div></div>${settingsInfoPop("receipt-item-whose", "An item that belongs to one person and was paid with household money leaves the household budget, and that person pays the household back. Finance › Budget keeps the running total.")}` : "",
+  ].join("");
+  document.getElementById("receiptItemTitle").textContent = editingReceiptLineIsNew ? "New item" : receiptLineName(line);
+  dialog.showModal();
+  if (editingReceiptLineIsNew) document.getElementById("receiptItemName")?.focus();
+}
+
+// → true when the receipt's items changed.
+function commitReceiptLineEditor() {
+  const id = editingReceiptLineId;
+  const isNew = editingReceiptLineIsNew;
+  editingReceiptLineId = null;
+  editingReceiptLineIsNew = false;
+  if (id === "__removed__") return true;
+  if (!id) return false;
+  const fields = document.getElementById("receiptItemFields");
+  const line = editReceiptLines.find((l) => l.id === id);
+  if (!fields || !line) return false;
+  const val = (sel) => fields.querySelector(sel)?.value ?? "";
+  const quantity = Math.max(0.001, Number(val("[data-receipt-quantity]")) || 1);
+  // Refund / coupon lines keep their negative sign (receipt-domain sums them into
+  // the line total and flags them for review; price history ignores <= 0 lines).
+  const totalPrice = Number(val("[data-receipt-price]")) || 0;
+  const whose = fields.querySelector("[data-receipt-whose]");
+  const next = {
+    ...line,
+    rawText: val("[data-receipt-raw]").trim(),
+    normalizedName: val("[data-receipt-name]").trim(),
+    // The grocery category (Inventory rooms, the catalog) isn't edited here any
+    // more — one Category, the budget's (Luke, 2026-12-01) — so it's kept as read.
+    category: line.category || "",
+    quantity,
+    unit: val("[data-receipt-unit]") || line.unit || "each",
+    totalPrice,
+    unitPrice: quantity ? totalPrice / quantity : 0,
+    discountAmount: Math.max(0, Number(val("[data-receipt-discount]")) || 0),
+    budgetCategory: fields.querySelector("[data-receipt-budget]") ? val("[data-receipt-budget]") : (line.budgetCategory || ""),
+    owedBy: whose ? whose.value : (line.owedBy || ""),
+  };
+  const changed = ["rawText", "normalizedName", "category", "quantity", "unit", "totalPrice", "discountAmount", "budgetCategory", "owedBy"]
+    .some((k) => String(next[k] ?? "") !== String(line[k] ?? ""));
+  let edited = false;
+  if (isNew && !next.normalizedName && !next.rawText && !totalPrice) {
+    editReceiptLines = editReceiptLines.filter((l) => l.id !== id); // an empty new item isn't kept
+  } else if (changed || isNew) {
+    editReceiptLines = editReceiptLines.map((l) => (l.id === id ? { ...next, userCorrected: true } : l));
+    edited = true;
+  }
+  renderEditReceiptLines();
+  refreshEditReceiptValidation();
+  return edited;
+}
+
+// An item opened from a Finance card: just its window, saved when it closes.
+function openReceiptItemOnly(receiptId, lineId) {
+  openReceiptEditView(receiptId); // fills the editor's fields (its window stays closed)
+  if (!editingReceiptId || !editReceiptLines.some((l) => l.id === lineId)) return;
+  editReceiptItemOnly = true;
+  openReceiptLineEditor(lineId);
+}
+
+// "Add item": a new line, opened in the item window.
+function addEditReceiptLine(line = {}) {
+  const added = { quantity: 1, unit: "each", totalPrice: 0, discountAmount: 0, confidenceScore: 0.9, ...line, id: line.id || createId("rl") };
+  editReceiptLines = [...editReceiptLines, added];
+  renderEditReceiptLines();
+  if (line.id) return;
+  editingReceiptLineIsNew = true;
+  openReceiptLineEditor(added.id);
+}
+
+// ── Possible duplicates (receipt-duplicates.js; Luke, 2026-11-22) ──────────
+// The same purchase saved twice (scanned twice, emailed and scanned, shared and
+// emailed). The app always asks: Merge or Keep both, never on its own.
+function visibleReceipts() {
+  return (state.receipts || []).filter((r) => r.view !== "personal" || showPersonalReceipts());
+}
+function receiptDuplicateOf(receipt) {
+  return receipt ? findDuplicate(visibleReceipts(), receipt) : null;
+}
+function receiptLabel(r) {
+  const date = r.purchaseDate ? new Date(`${r.purchaseDate}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+  const total = Number(r.total) ? Number(r.total).toLocaleString("en-US", { style: "currency", currency: "USD" }) : "";
+  const how = { email: "from email", share: "shared order", extension: "online order", manual: "entered by hand" }[r.source] || "scanned";
+  return [r.storeName || "Receipt", date, total, how].filter(Boolean).join(" · ");
+}
+function renderReceiptDuplicateBanner(receipt) {
+  const el = document.getElementById("editReceiptDuplicateBanner");
+  if (!el) return;
+  const twin = receiptDuplicateOf(receipt);
+  el.hidden = !twin;
+  if (!twin) { el.innerHTML = ""; return; }
+  const lines = (r) => (r.lineItems || []).length;
+  el.innerHTML = `<div class="receipt-dup-head">Possible duplicate</div>
+    <div class="receipt-dup-text">This looks like the same purchase as another receipt: ${escapeHtml(receiptLabel(twin))}${lines(twin) ? ` (${lines(twin)} item${lines(twin) === 1 ? "" : "s"})` : ""}.</div>
+    <div class="receipt-dup-actions">
+      <button class="primary-btn compact-btn" type="button" data-dup-merge>Merge into one</button>
+      <button class="secondary-btn compact-btn" type="button" data-dup-keep>Keep both</button>
+      <button class="secondary-btn compact-btn" type="button" data-dup-open>Open the other</button>
+    </div>
+    <div class="receipt-dup-hint">Merging keeps the more detailed read, with the charge link and categories; Document keeps one file.</div>`;
+  el.querySelector("[data-dup-merge]").onclick = () => {
+    const kept = mergeReceiptPair(receipt.id, twin.id);
+    if (kept) { showMailToast("Merged into one receipt."); openReceiptEditView(kept); renderShopReceipts(); }
+  };
+  el.querySelector("[data-dup-keep]").onclick = () => { keepReceiptsApart(receipt.id, twin.id); el.hidden = true; showMailToast("Kept both receipts."); renderShopReceipts(); };
+  el.querySelector("[data-dup-open]").onclick = () => openReceiptEditView(twin.id);
+}
+
+// Merges two receipts into one; → the kept receipt's id, or "".
+// hasFile(id) (optional) says whether Document holds a file for that receipt.
+function mergeReceiptPair(aId, bId, { hasFile } = {}) {
+  const list = state.receipts || [];
+  const a = list.find((r) => r.id === aId), b = list.find((r) => r.id === bId);
+  if (!a || !b || a.id === b.id) return "";
+  const keep = mergeKeeper(a, b, hasFile);
+  const other = keep === a ? b : a;
+  const merged = LiveReceiptDomain.normalizeReceipt(mergeReceipts(keep, other), createId);
+  const surviving = new Set((merged.lineItems || []).map((l) => l.id));
+  const goneLines = new Set([...(a.lineItems || []), ...(b.lineItems || [])].map((l) => l.id).filter((id) => !surviving.has(id)));
+  const goneHistory = receiptPriceHistory().filter((ph) => goneLines.has(ph.sourceReceiptLineItemId));
+  goneHistory.forEach((ph) => recordDeletion("priceHistory", ph.id));
+  if (goneHistory.length) {
+    state.priceHistory = normalizePriceHistory(receiptPriceHistory().filter((ph) => !goneLines.has(ph.sourceReceiptLineItemId)), groceryStores());
+  }
+  recordDeletion("receipts", other.id);
+  state.receipts = normalizeReceipts(list.filter((r) => r.id !== other.id).map((r) => (r.id === keep.id ? merged : r)));
+  persist();
+  try { onReceiptsMerged(keep.id, other.id); } catch { /* Document follows best-effort */ }
+  return keep.id;
+}
+
+function keepReceiptsApart(aId, bId) {
+  const list = state.receipts || [];
+  const a = list.find((r) => r.id === aId), b = list.find((r) => r.id === bId);
+  if (!a || !b) return;
+  const [na, nb] = keepBoth(a, b);
+  state.receipts = normalizeReceipts(list.map((r) => (r.id === a.id ? na : r.id === b.id ? nb : r)));
+  persist();
+}
+
+// After receipts arrive (a scan read, an email, a shared order): if one is a
+// possible duplicate, say so with a Review button that opens it.
+// → the ids among them that are possible duplicates.
+function noticeReceiptDuplicates(addedIds) {
+  const ids = new Set(addedIds || []);
+  if (!ids.size) return [];
+  const dupes = [...duplicateMap(visibleReceipts()).keys()].filter((id) => ids.has(id));
+  if (!dupes.length) return [];
+  showMailToast(dupes.length === 1 ? "A new receipt looks like one you already have." : `${dupes.length} new receipts look like ones you already have.`,
+    () => { openShopReceiptsDialog(); openReceiptEditView(dupes[0]); }, { actionLabel: "Review", durationMs: 8000 });
+  return dupes;
 }
 
 function closeReceiptEditView() {
+  elements.receiptEditForm?.querySelectorAll("dialog[open]").forEach((d) => d.close());
   editingReceiptId = null;
   if (elements.shopReceiptsListView) elements.shopReceiptsListView.hidden = false;
   if (elements.shopReceiptsEditView) elements.shopReceiptsEditView.hidden = true;
@@ -1399,63 +1796,10 @@ function receiptBudgetSelectHtml(selected) {
     </select>`;
 }
 
-function addEditReceiptLine(line = {}) {
-  const id = line.id || createId("rl");
-  const row = document.createElement("div");
-  row.className = "receipt-line-row";
-  row.dataset.receiptLineId = id;
-  row.dataset.originalName = line.normalizedName || "";
-  row.dataset.originalCategory = line.category || "";
-  row.innerHTML = `
-    <input data-receipt-raw value="${escapeHtml(line.rawText || "")}" aria-label="Raw receipt text" />
-    <input data-receipt-name value="${escapeHtml(line.normalizedName || "")}" placeholder="Item name" aria-label="Item name" />
-    <input data-receipt-category value="${escapeHtml(line.category || "")}" placeholder="Category" aria-label="Category" />
-    <input data-receipt-quantity type="number" min="0.001" step="0.001" value="${escapeHtml(String(line.quantity ?? 1))}" aria-label="Quantity" />
-    <select data-receipt-unit aria-label="Unit">
-      ${receiptUnitOptionsHtml(line.unit)}
-    </select>
-    <input data-receipt-price type="number" step="0.01" value="${escapeHtml(String(line.totalPrice ?? 0))}" aria-label="Total price" />
-    <input data-receipt-discount type="number" min="0" step="0.01" value="${escapeHtml(String(line.discountAmount ?? 0))}" aria-label="Discount" />
-    <button class="icon-btn" type="button" data-remove-receipt-line title="Remove" aria-label="Remove line">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13" /></svg>
-    </button>
-    <input type="hidden" data-receipt-confidence value="${escapeHtml(String(line.confidenceScore ?? 0.9))}" />
-    ${receiptBudgetSelectHtml(line.budgetCategory || "")}
-    ${canMarkPersonal() || line.owedBy ? `<label class="receipt-line-mine" title="A personal item the household paid for: you pay the household back"><input type="checkbox" data-receipt-mine ${line.owedBy ? "checked" : ""} data-owed-by="${escapeHtml(line.owedBy || "")}" /> Mine · pay back</label>` : ""}
-  `;
-  row.querySelector("[data-remove-receipt-line]").addEventListener("click", () => row.remove());
-  elements.editReceiptLineList.append(row);
-}
-
 function editedReceiptFromForm() {
   const original = (state.receipts || []).find((r) => r.id === editingReceiptId) || {};
-  const lineItems = [...elements.editReceiptLineList.querySelectorAll("[data-receipt-line-id]")].map((row) => {
-    const normalizedName = row.querySelector("[data-receipt-name]").value.trim();
-    const category = row.querySelector("[data-receipt-category]").value.trim();
-    const quantity = Math.max(0.001, Number(row.querySelector("[data-receipt-quantity]").value) || 1);
-    // Refund / coupon lines keep their negative sign (receipt-domain sums them into
-    // the line total and flags them for review; price history ignores <= 0 lines).
-    const totalPrice = Number(row.querySelector("[data-receipt-price]").value) || 0;
-    return {
-      id: row.dataset.receiptLineId,
-      rawText: row.querySelector("[data-receipt-raw]").value.trim(),
-      normalizedName,
-      category,
-      quantity,
-      unit: row.querySelector("[data-receipt-unit]").value,
-      totalPrice,
-      unitPrice: quantity ? totalPrice / quantity : 0,
-      discountAmount: Math.max(0, Number(row.querySelector("[data-receipt-discount]").value) || 0),
-      confidenceScore: Number(row.querySelector("[data-receipt-confidence]").value) || 0.9,
-      userCorrected: true,
-      budgetCategory: row.querySelector("[data-receipt-budget]")?.value || "",
-      owedBy: (() => {
-        const box = row.querySelector("[data-receipt-mine]");
-        if (!box) return "";
-        return box.checked ? (box.dataset.owedBy || getAuthSession()?.user?.id || "") : "";
-      })()
-    };
-  });
+  const accountSelect = document.getElementById("editReceiptAccount");
+  const accountId = accountSelect && !accountSelect.hidden ? accountSelect.value : (original.accountId || "");
   return LiveReceiptDomain.normalizeReceipt({
     ...original,
     storeName: elements.editReceiptStoreName.value.trim(),
@@ -1467,13 +1811,9 @@ function editedReceiptFromForm() {
     fees: elements.editReceiptFees.value,
     total: elements.editReceiptTotal.value,
     tip: document.getElementById("editReceiptTip")?.value ?? original.tip,
-    paymentLast4: (document.getElementById("editReceiptLast4")?.value ?? original.paymentLast4 ?? "").replace(/\D/g, ""),
-    returnBy: document.getElementById("editReceiptReturnBy")?.value ?? original.returnBy,
-    warrantyUntil: document.getElementById("editReceiptWarranty")?.value ?? original.warrantyUntil,
-    view: document.getElementById("editReceiptPersonalRow")?.hidden === false
-      ? (document.getElementById("editReceiptPersonal")?.checked ? "personal" : "")
-      : original.view,
-    lineItems
+    isReturn: document.getElementById("editReceiptIsReturn")?.checked ?? Boolean(original.isReturn),
+    accountId,
+    lineItems: editReceiptLines.map((line) => ({ ...line }))
   }, createId);
 }
 
@@ -1483,13 +1823,21 @@ function markReceiptReviewed(receipt) {
   return { ...receipt, extraction: { ...receipt.extraction, status: "reviewed" } };
 }
 
-function saveReceiptEdit(event) {
-  event.preventDefault();
+function saveReceiptEdit(event, { pantry = true } = {}) {
+  event?.preventDefault();
   const receipt = markReceiptReviewed(editedReceiptFromForm());
-  if (!receipt.storeName || !receipt.purchaseDate) return;
+  if (!elements.editReceiptStoreName.value.trim() || !elements.editReceiptPurchaseDate.value) {
+    showMailToast(!elements.editReceiptStoreName.value.trim() ? "Add the store's name first." : "Add the date first.");
+    return;
+  }
   const oldLineItemIds = new Set(
     ((state.receipts || []).find((r) => r.id === editingReceiptId)?.lineItems || []).map((li) => li.id)
   );
+  // Items given a budget category here are remembered (Luke, 2026-12-01).
+  const before = new Map(((state.receipts || []).find((r) => r.id === editingReceiptId)?.lineItems || []).map((li) => [li.id, li.budgetCategory || ""]));
+  const placed = receipt.lineItems
+    .filter((li) => li.budgetCategory && li.budgetCategory !== before.get(li.id))
+    .map((li) => ({ name: li.normalizedName || li.rawText, label: li.budgetCategory }));
   state.receipts = normalizeReceipts((state.receipts || []).map((r) => r.id === editingReceiptId ? receipt : r));
   // Email / browser-extension receipts (Amazon orders etc.) live in the same list
   // for Finance but don't teach the grocery catalog or price history.
@@ -1514,12 +1862,14 @@ function saveReceiptEdit(event) {
       ...receipt.lineItems.map((li) => li.normalizedName)
     ]);
   }
+  try { if (placed.length) rememberItemCategories(placed); } catch { /* Finance not loaded */ }
   persist();
   maybeWriteCloudSnapshot({ force: true }).catch(() => {});
   renderShopReceipts();
   closeReceiptEditView();
+  try { afterReceiptSaved(); } catch { /* the page behind redraws on its own later */ }
   // A receipt that needed a look goes into Inventory once it's been saved.
-  addReceiptsToPantry([receipt.id]);
+  if (pantry) addReceiptsToPantry([receipt.id]);
 }
 
 function deleteReceipt() {
@@ -1574,12 +1924,14 @@ function receiptScanIntro() {
 // Returns the id the receipt will have when the read comes back ("" when the scan
 // goes through the review dialog instead, where the id isn't known yet), so the
 // copy kept in Document can point at it.
-function openReceiptScanWithFiles(files, { ocrPages = null } = {}) {
+// view: the page picked at Scan (Luke, 2026-12-05) — "personal" makes it a
+// Personal purchase when the read arrives; anything else stays Household's.
+function openReceiptScanWithFiles(files, { ocrPages = null, view = "" } = {}) {
   const list = [...(files || [])].filter((f) => f && /^image\//.test(f.type || "")).slice(0, 6);
   if (!list.length) return "";
   if (scanAndGoAvailable()) {
     const id = createId("receipt");
-    sendReceiptForReading(list, { ocrPages, id }).catch(() => {});
+    sendReceiptForReading(list, { ocrPages, id, view }).catch(() => {});
     return id;
   }
   openReceiptScanDialog();
@@ -1721,7 +2073,7 @@ function boundedOcrPages(pages) {
   return out.some((rows) => rows.length) ? out : null;
 }
 
-async function sendReceiptForReading(files, { ocrPages = null, edits = null, id: presetId = "" } = {}) {
+async function sendReceiptForReading(files, { ocrPages = null, edits = null, id: presetId = "", view = "" } = {}) {
   const list = [...(files || [])].filter((f) => f && /^image\//.test(f.type || "")).slice(0, 6);
   if (!list.length) return false;
   trackUsage("claude_receipt_scan");
@@ -1732,6 +2084,7 @@ async function sendReceiptForReading(files, { ocrPages = null, edits = null, id:
     state: "uploading",
     pages: list.length,
     fileRef: list.map((f) => f.name).join(", ").slice(0, 200),
+    ...(view === "personal" ? { view: "personal" } : {}),
   }));
   showMailToast("Sending receipt…");
   try {
@@ -1752,10 +2105,17 @@ async function sendReceiptForReading(files, { ocrPages = null, edits = null, id:
 
 // Upload any photo that didn't reach the backstop yet (from this phone's copy),
 // then start the background read. Used for the first send and every retry.
-async function postReceiptForReading(id, { announce = false } = {}) {
+// repair: upload every photo again from this phone's copy, replacing the cloud
+// copy (it arrived damaged; receipt-scan-queue.js isDamagedPhotoError).
+async function postReceiptForReading(id, { announce = false, repair = false } = {}) {
   let item = readReceiptQueue().items.find((i) => i.id === id);
   if (!item) return false;
   let refs = Array.isArray(item.refs) ? item.refs : [];
+  if (repair) {
+    const fixed = await repairReceiptPhotos(id, item).catch(() => null);
+    item = patchReceiptQueue(id, { repairs: (Number(item.repairs) || 0) + 1, ...(fixed ? { refs: fixed } : {}) });
+    if (fixed) refs = fixed;
+  }
   if (refs.length < (item.pages || 1) || refs.some((r) => !r?.cloud)) {
     try {
       const sc = await getScanContent();
@@ -1802,6 +2162,26 @@ async function postReceiptForReading(id, { announce = false } = {}) {
   return true;
 }
 
+// Every page again from the phone's own copy (or, when this phone has none, the
+// receipt's file in Document), replacing the damaged cloud copy. Returns the new
+// refs, or null when a page has no good copy anywhere.
+async function repairReceiptPhotos(id, item) {
+  const sc = await getScanContent();
+  if (!sc) return null;
+  const pages = Math.max(1, item?.pages || (item?.refs || []).length || 1);
+  const out = [];
+  for (let i = 0; i < pages; i++) {
+    const existing = (item?.refs || []).find((r) => r?.index === i) || null;
+    let bytes = await sc.store.getBytes(`receipt:${id}:${i}`).catch(() => null);
+    if (!bytes && i === 0 && typeof loadReceiptDocumentBytes === "function") bytes = await loadReceiptDocumentBytes(id).catch(() => null);
+    if (!bytes || !bytes.length) return null;
+    const ref = await sc.saveImage(id, i, bytes, existing?.mimeType || "image/jpeg", { overwrite: true });
+    if (!ref?.cloud) return null;
+    out.push(ref);
+  }
+  return out;
+}
+
 function scheduleReceiptResultChecks() {
   receiptCheckTimers.forEach((t) => clearTimeout(t));
   receiptCheckTimers = RECEIPT_CHECK_DELAYS_MS.map((delay) => setTimeout(() => {
@@ -1835,28 +2215,71 @@ async function refreshReceiptScanResults({ force = false } = {}) {
 
 // { scans, latest } from receipt-scans → the queue and the receipts list.
 function handleReceiptScanResults(data) {
+  // The page each scan was sorted into at Scan, read before the queue drops it.
+  const queuedViews = new Map((readReceiptQueue().items || []).filter((i) => i.view === "personal").map((i) => [i.id, i.view]));
   const out = ReceiptQueue.applyScanResults(readReceiptQueue(), data?.scans || [], {
     existingIds: new Set((state.receipts || []).map((r) => r.id)),
-    deletedIds: new Set((state.tombstones?.receipts || []).map(String)),
+    deletedIds: new Set(deletedReceiptIds().map(String)),
+    unreadIds: new Set((state.receipts || []).filter(ReceiptQueue.isUnreadReceipt).map((r) => r.id)),
     latest: data?.latest || "",
   });
   writeReceiptQueue(out.queue);
-  const added = importScannedReceipts(out.imports, out.attach);
-  if (out.failed.length) showMailToast(`${out.failed.length === 1 ? "A receipt" : `${out.failed.length} receipts`} couldn't be read — open Receipts to try again`);
-  return { added: added.map((r) => r.id), failed: out.failed };
+  const added = importScannedReceipts(out.imports, out.attach, queuedViews);
+  const unread = addUnreadReceipts();
+  if (out.failed.length) {
+    // A damaged photo is repaired on its own (photos again from this phone); say so
+    // rather than asking for a Retry. Either way the purchase is already listed.
+    const damaged = out.failed.filter((id) => ReceiptQueue.isDamagedPhotoError(out.queue.items.find((i) => i.id === id)?.error));
+    if (damaged.length) resumeReceiptQueue().catch(() => {});
+    showMailToast(damaged.length === out.failed.length
+      ? `${out.failed.length === 1 ? "A receipt photo" : `${out.failed.length} receipt photos`} didn't arrive right — sending again. It's listed in Finance meanwhile`
+      : `${out.failed.length === 1 ? "A receipt" : `${out.failed.length} receipts`} couldn't be read — it's listed in Finance; open Receipts to try again or type the total`);
+  }
+  return { added: added.map((r) => r.id), failed: out.failed, unread };
+}
+
+// Failed reads become unread receipts in the one list, so the purchase shows in
+// Finance at once (FINANCE_EVIDENCE_DESIGN.md §2.3). Returns the ids added.
+function addUnreadReceipts() {
+  const toAdd = ReceiptQueue.unreadReceiptsToAdd(
+    readReceiptQueue(),
+    new Set((state.receipts || []).map((r) => r.id)),
+    new Set(deletedReceiptIds().map(String)),
+    { scannedBy: getAuthSession()?.user?.id || "" },
+  );
+  if (!toAdd.length) return [];
+  state.receipts = normalizeReceipts([...(state.receipts || []), ...toAdd]);
+  persist();
+  renderShopReceipts();
+  return toAdd.map((r) => r.id);
 }
 
 // Finished reads join the one list. A receipt that adds up feeds price history
 // right away; one marked for a look does when it's saved from Receipts.
-function importScannedReceipts(imports, attach = []) {
+function importScannedReceipts(imports, attach = [], queuedViews = new Map()) {
   const attachById = new Map((attach || []).map((a) => [a.id, a.refs]));
   if (!(imports || []).length && !attachById.size) return [];
+  // A read that replaces an unread receipt keeps what was decided on it meanwhile:
+  // its bank link, its view, Keep-both pairs, and the photos already shown.
+  const replaced = new Map((imports || []).filter((i) => i.replace)
+    .map((i) => [i.scan.id, (state.receipts || []).find((r) => r.id === i.scan.id)]).filter(([, r]) => r));
   const added = (imports || []).map(({ scan, refs }) => {
-    const receipt = LiveReceiptDomain.normalizeReceipt(ReceiptQueue.receiptFromScanResult(scan, refs), createId);
+    const before = replaced.get(scan.id);
+    const receipt = LiveReceiptDomain.normalizeReceipt(ReceiptQueue.receiptFromScanResult(scan, refs || before?.imageRefs || null), createId);
+    if (before) {
+      if (before.financeTxnId) receipt.financeTxnId = before.financeTxnId;
+      if (before.view) receipt.view = before.view;
+      if ((before.notDuplicateOf || []).length) receipt.notDuplicateOf = before.notDuplicateOf;
+      if (before.createdAt) receipt.createdAt = before.createdAt;
+    }
+    if (!receipt.view && queuedViews.get(scan.id) === "personal") receipt.view = "personal";
     if (!receipt.storeId) receipt.storeId = matchReceiptStoreId(receipt.storeName);
+    if (!receipt.scannedBy) receipt.scannedBy = before?.scannedBy || getAuthSession()?.user?.id || ""; // who scanned it (FINANCE_AUDIT D5)
     return LiveReceiptDomain.applyReceiptMappings(receipt, receiptItemMappings());
   });
-  const current = (state.receipts || []).map((r) => (attachById.has(r.id) && !(r.imageRefs || []).length ? { ...r, imageRefs: attachById.get(r.id) } : r));
+  const current = (state.receipts || [])
+    .filter((r) => !replaced.has(r.id))
+    .map((r) => (attachById.has(r.id) && !(r.imageRefs || []).length ? { ...r, imageRefs: attachById.get(r.id) } : r));
   state.receipts = normalizeReceipts([...current, ...added]);
   const ready = added.filter((r) => r.extraction?.status === "ok" && LiveReceiptDomain.feedsPriceHistory(r));
   if (ready.length) {
@@ -1873,10 +2296,14 @@ function importScannedReceipts(imports, attach = []) {
   renderShopReceipts();
   if (added.length) {
     renderGroceries();
-    showMailToast(ReceiptQueue.resultsToast(added));
+    // A possible duplicate is said instead of the usual "is in" line, and its
+    // items wait for the answer rather than going into Inventory twice.
+    const dupes = noticeReceiptDuplicates(added.map((r) => r.id));
+    if (!dupes.length) showMailToast(ReceiptQueue.resultsToast(added));
     // Groceries that read cleanly go into Inventory (after the results toast, so
     // its Undo is the one left on screen).
-    if (ready.length) setTimeout(() => addReceiptsToPantry(ready.map((r) => r.id)), 2500);
+    const toPantry = ready.filter((r) => !dupes.includes(r.id));
+    if (toPantry.length) setTimeout(() => addReceiptsToPantry(toPantry.map((r) => r.id)), 2500);
   }
   return added;
 }
@@ -1896,7 +2323,7 @@ function addReceiptsToPantry(receiptIds, { force = false } = {}) {
   let added = 0, updated = 0;
   for (const id of receiptIds || []) {
     const r = (state.receipts || []).find((x) => x.id === id);
-    if (!r || r.pantryAddedAt || r.view === "personal") continue;
+    if (!r || r.pantryAddedAt || r.view === "personal" || r.isReturn) continue; // a return takes things out, never in
     if (!force && (!isGroceryReceipt(r) || (r.purchaseDate || "") < cutoff)) continue;
     const out = receiptIntoPantry(r, items, { createId, roomsAvailable: rooms });
     if (!out.added && !out.updated) continue;
@@ -1926,6 +2353,14 @@ async function resumeReceiptQueue() {
   for (const item of ReceiptQueue.itemsToResend(readReceiptQueue())) {
     await postReceiptForReading(item.id).catch(() => {});
   }
+  addUnreadReceipts();
+  // Reads that failed on a damaged photo get one automatic repair (photos again
+  // from this phone's copy). This is how the receipts scanned before the upload
+  // fix come back once the new build opens.
+  for (const item of ReceiptQueue.itemsToRepair(readReceiptQueue())) {
+    patchReceiptQueue(item.id, { state: "uploading", at: new Date().toISOString(), error: "" });
+    await postReceiptForReading(item.id, { repair: true }).catch(() => {});
+  }
   await refreshReceiptScanResults().catch(() => {});
 }
 
@@ -1940,9 +2375,13 @@ function startReceiptScanQueue() {
 }
 
 function retryReceiptScan(id) {
+  const before = readReceiptQueue().items.find((i) => i.id === id);
+  // A Retry always repairs: sending the same damaged photo again can't help, and
+  // uploading this phone's copy over a good one changes nothing.
+  const repair = !!before && (ReceiptQueue.isDamagedPhotoError(before.error) || before.state === "failed");
   patchReceiptQueue(id, { state: "uploading", at: new Date().toISOString(), error: "" });
   showMailToast("Sending receipt again…");
-  postReceiptForReading(id, { announce: true }).catch(() => {});
+  postReceiptForReading(id, { announce: true, repair }).catch(() => {});
 }
 
 function removeReceiptScan(id) {
@@ -1974,18 +2413,14 @@ function receiptQueueCardsHtml() {
   }).join("");
 }
 
-// The edit view's "does it add up" line, refreshed as numbers are changed.
+// The edit view's "doesn't add up" line, refreshed as numbers are changed.
 function refreshEditReceiptValidation() {
   const banner = elements.editReceiptReconcileBanner;
   if (!banner || !editingReceiptId) return;
   const v = LiveReceiptDomain.validateReceipt(editedReceiptFromForm());
-  if (!v.checked) { banner.hidden = true; return; }
+  // Adding up is the normal case and goes unsaid; only a problem shows (Luke, 2026-12-01).
+  if (!v.checked || v.ok) { banner.hidden = true; banner.className = "receipt-reconcile"; banner.textContent = ""; return; }
   banner.hidden = false;
-  if (v.ok) {
-    banner.className = "receipt-reconcile is-ok";
-    banner.textContent = "✓ Adds up — the items, savings, fees and tax come to the total.";
-    return;
-  }
   banner.className = "receipt-reconcile is-warn";
   banner.textContent = `⚠ ${v.message}`;
 }
@@ -2115,7 +2550,7 @@ async function renderReceiptSourceImages(receipt) {
     const sc = await getScanContent();
     if (!sc) { container.hidden = true; return; }
     for (const ref of refs) {
-      const bytes = await sc.loadImage(receipt.id, ref.index, { ref });
+      const bytes = await sc.loadImage(ref.ownerId || receipt.id, ref.index, { ref });
       if (!bytes) continue;
       const url = URL.createObjectURL(new Blob([bytes], { type: ref.mimeType || "image/jpeg" }));
       _receiptThumbUrls.push(url);
@@ -2200,9 +2635,23 @@ function addReceiptReviewLine(line = {}) {
     </button>
     <input type="hidden" data-receipt-confidence value="${escapeHtml(normalized.confidenceScore)}" />
     ${receiptBudgetSelectHtml(normalized.budgetCategory)}
+    ${receiptReviewWhoseHtml(normalized.owedBy)}
   `;
   row.querySelector("[data-remove-receipt-line]").addEventListener("click", () => row.remove());
   elements.receiptLineList.append(row);
+}
+
+// Whose an item is, on a new scan's review lines too — anyone in the household, as in
+// the receipt editor (Luke, 2026-12-01; ISSUES 2026-12-01). Empty = the household's.
+function receiptReviewWhoseHtml(owedBy = "") {
+  const members = receiptMemberChoices();
+  if (!members.length && !owedBy) return "";
+  const known = members.some((m) => m.id === owedBy);
+  return `<select class="receipt-line-whose" data-receipt-whose aria-label="Whose item">
+      <option value="">Household</option>
+      ${members.map((m) => `<option value="${escapeHtml(m.id)}" ${m.id === owedBy ? "selected" : ""}>${escapeHtml(m.name)}</option>`).join("")}
+      ${owedBy && !known ? `<option value="${escapeHtml(owedBy)}" selected>Someone in the household</option>` : ""}
+    </select>`;
 }
 
 function reviewedReceiptFromForm() {
@@ -2227,11 +2676,7 @@ function reviewedReceiptFromForm() {
       confidenceScore: Number(row.querySelector("[data-receipt-confidence]").value) || 0.7,
       userCorrected: normalizedName !== row.dataset.originalName || category !== row.dataset.originalCategory,
       budgetCategory: row.querySelector("[data-receipt-budget]")?.value || "",
-      owedBy: (() => {
-        const box = row.querySelector("[data-receipt-mine]");
-        if (!box) return "";
-        return box.checked ? (box.dataset.owedBy || getAuthSession()?.user?.id || "") : "";
-      })()
+      owedBy: row.querySelector("[data-receipt-whose]")?.value || ""
     };
   });
   return LiveReceiptDomain.normalizeReceipt({
@@ -2252,7 +2697,9 @@ function saveReviewedReceipt(event) {
   event.preventDefault();
   const receipt = markReceiptReviewed(reviewedReceiptFromForm());
   if (!receipt.storeName || !receipt.purchaseDate || !receipt.lineItems.length) return;
+  if (!receipt.scannedBy) receipt.scannedBy = getAuthSession()?.user?.id || "";
   state.receipts = normalizeReceipts([...(state.receipts || []), receipt]);
+  noticeReceiptDuplicates([receipt.id]);
   state.receiptItemMappings = LiveReceiptDomain.correctedMappingsFromReceipt(receipt, receiptItemMappings());
   state.priceHistory = normalizePriceHistory([
     ...receiptPriceHistory(),
@@ -2554,7 +3001,7 @@ function saveDailyDozenTagEditor() {
   state.groceryDailyDozenTags = LiveDailyDozen.normalizeTagMap(tagMap, dailyDozenCategories());
   persist();
   closeDailyDozenTagEditor();
-  if (elements.dailyDozenPageDialog.open) renderDailyDozen();
+  if (isNutritionShown()) renderDailyDozen();
 }
 
 function toggleGroceryLibrarySplitPreference(item) {
@@ -4503,7 +4950,7 @@ function deleteGroceryItem(key) {
     const ws = dateFromWeekKey(planKey);
     if (isNaN(ws.getTime())) return;
     const wsISO = dateKeyFromDate(ws);
-    const weDate = new Date(ws); weDate.setDate(ws.getDate() + 7);
+    const weDate = new Date(ws); weDate.setDate(ws.getDate() + 6); // Saturday → Friday
     const weISO = dateKeyFromDate(weDate);
     if (weISO < groceryRangeStart || wsISO > groceryRangeEnd) return;
     weekPlan.skippedGroceryKeys = [...new Set([...(weekPlan.skippedGroceryKeys || []), key])];
@@ -5378,7 +5825,8 @@ function addNextStopItem(name, quantity = "") {
   if (!clean) return false;
   const list = nextStopItemsList();
   if (list.some((it) => normalize(it.name) === normalize(clean))) return false;
-  list.push({ id: `ns_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`, name: clean, quantity: String(quantity || "").trim() });
+  // A name-derived id, so the same item added on two devices is one item (stamped-lists.js).
+  list.push({ id: `ns_${clean.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, name: clean, quantity: String(quantity || "").trim() });
   state.nextStopItems = LiveGrocerySources.normalizeNextStopItems(list);
   return true;
 }
@@ -5556,7 +6004,7 @@ function plannedSkippedGroceryKeys() {
     const ws = dateFromWeekKey(key);
     if (isNaN(ws.getTime())) return;
     const wsISO = dateKeyFromDate(ws);
-    const weDate = new Date(ws); weDate.setDate(ws.getDate() + 7);
+    const weDate = new Date(ws); weDate.setDate(ws.getDate() + 6); // Saturday → Friday
     const weISO = dateKeyFromDate(weDate);
     if (weISO < groceryRangeStart || wsISO > groceryRangeEnd) return;
     (weekPlan.skippedGroceryKeys || []).forEach((k) => skippedKeys.add(k));
@@ -5755,6 +6203,7 @@ function renderShopReceipts() {
     el.innerHTML = `<div class="empty-state">No receipts yet. Scan a receipt to start tracking prices.</div>`;
     return;
   }
+  const dupes = duplicateMap(receipts);
   el.innerHTML = queued + receipts.map((r) => {
     const date = r.purchaseDate
       ? new Date(r.purchaseDate + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
@@ -5767,7 +6216,9 @@ function renderShopReceipts() {
         <div class="shop-receipt-store">${escapeHtml(r.storeName || "Unknown store")}</div>
         <div class="shop-receipt-meta">
           ${sourceTag ? `<span class="shop-receipt-source">${sourceTag}</span>` : ""}
+          ${dupes.has(r.id) ? `<span class="shop-receipt-source is-check">Possible duplicate</span>` : ""}
           ${r.extraction?.status === "check" ? `<span class="shop-receipt-source is-check">Needs a look</span>` : ""}
+          ${r.extraction?.status === "unread" ? `<span class="shop-receipt-source is-check">Needs a read</span>` : ""}
           ${r.financeTxnId ? `<span class="shop-receipt-source">In Finance</span>` : ""}
           ${date ? `<span>${escapeHtml(date)}</span>` : ""}
           ${itemCount ? `<span>${itemCount} item${itemCount !== 1 ? "s" : ""}</span>` : ""}
@@ -5789,16 +6240,30 @@ function renderShopReceipts() {
 
   // ── Receipts → Finance interface (one list, RECEIPTS.md) ──────────────────
   // Finance reads receipts only through these; state.receipts stays Shop-owned.
+  // Receipts with returns traced (receipt-returns.js): returned items carry
+  // returnOf, bought items that came back carry returnedBy. Cached per list.
+  let tracedCache = { src: null, list: [] };
+  function tracedReceipts() {
+    if (tracedCache.src === state.receipts) return tracedCache.list;
+    const list = normalizeReceipts(state.receipts);
+    const trace = traceReturns(list);
+    tracedCache = { src: state.receipts, list: list.map((r) => applyReturnTrace(r, trace)) };
+    return tracedCache.list;
+  }
   function receiptsForFinance() {
-    return normalizeReceipts(state.receipts).map(LiveReceiptDomain.receiptForFinance);
+    // A return's items take the category and owner of the purchase they came
+    // back from (receipt-returns.js), worked out each read so a later change to
+    // the purchase follows through.
+    const list = tracedReceipts();
+    return list.map((r) => LiveReceiptDomain.receiptForFinance(r));
   }
   // Email / extension receipts from the server inbox (finreceipts_) join the
   // list once; a receipt deleted here stays deleted (tombstone check).
   // Returns how many receipts were added or upgraded (share-sheet re-reads —
   // LiveReceiptDomain.shareReceiptUpgrade).
-  function importFinanceInboxReceipts(inbound) {
+  function importFinanceInboxReceipts(inbound, { quiet = false } = {}) {
     const byId = new Map((state.receipts || []).map((r) => [r.id, r]));
-    const deleted = new Set((state.tombstones?.receipts || []).map(String));
+    const deleted = new Set(deletedReceiptIds().map(String));
     const incoming = (Array.isArray(inbound) ? inbound : [])
       .filter((r) => r && r.id && Number(r.total))
       .map((r) => LiveReceiptDomain.receiptFromFinanceInbox(r, createId))
@@ -5816,6 +6281,7 @@ function renderShopReceipts() {
       ...fresh,
     ]);
     persist();
+    if (!quiet) noticeReceiptDuplicates(fresh.map((r) => r.id));
     return fresh.length + upgrades.size;
   }
   function linkReceiptToFinanceTxn(receiptId, txnId) {
@@ -5824,9 +6290,123 @@ function renderShopReceipts() {
     state.receipts = normalizeReceipts((state.receipts || []).map((r) => r.id === receiptId ? { ...r, financeTxnId: txnId } : r));
     persist();
   }
-  function openReceiptDetail(receiptId) {
+  // Finance's review card categorizes a receipt item by item; the chosen
+  // categories are saved on the receipt's lines (byLineId: { lineId: label }).
+  function setReceiptLineCategories(receiptId, byLineId) {
+    const receipt = (state.receipts || []).find((r) => r.id === receiptId);
+    if (!receipt || !byLineId || typeof byLineId !== "object") return false;
+    let changed = false;
+    const lineItems = (receipt.lineItems || []).map((line) => {
+      if (!Object.prototype.hasOwnProperty.call(byLineId, line.id)) return line;
+      const label = String(byLineId[line.id] || "");
+      // "owe:<uid>": that person's own item, paid by the household (Luke,
+      // 2026-11-23) — saved as owedBy; the line keeps its category.
+      const next = label.startsWith("owe:")
+        ? { ...line, owedBy: label.slice(4) }
+        : { ...line, budgetCategory: label, owedBy: "" };
+      if ((next.budgetCategory || "") === (line.budgetCategory || "") && (next.owedBy || "") === (line.owedBy || "")) return line;
+      changed = true;
+      return next;
+    });
+    if (!changed) return false;
+    state.receipts = normalizeReceipts((state.receipts || []).map((r) => r.id === receiptId ? { ...r, lineItems } : r));
+    persist();
+    return true;
+  }
+  // A refund with no return receipt (Luke, 2026-12-03): the bought items picked
+  // as having come back in it carry its transaction id (returnedIn). Toggling a
+  // line marks or clears it; clearReceiptReturnedIn clears every mark for a refund
+  // (the link was removed).
+  function setReceiptLineReturnedIn(receiptId, lineId, txnId) {
+    const receipt = (state.receipts || []).find((r) => r.id === receiptId);
+    if (!receipt) return false;
+    let changed = false;
+    const lineItems = (receipt.lineItems || []).map((line) => {
+      if (line.id !== lineId) return line;
+      const next = { ...line };
+      if (txnId) next.returnedIn = String(txnId); else delete next.returnedIn;
+      if ((next.returnedIn || "") === (line.returnedIn || "")) return line;
+      changed = true;
+      return next;
+    });
+    if (!changed) return false;
+    state.receipts = normalizeReceipts((state.receipts || []).map((r) => r.id === receiptId ? { ...r, lineItems } : r));
+    persist();
+    return true;
+  }
+  function clearReceiptReturnedIn(txnId) {
+    if (!txnId) return false;
+    let changed = false;
+    const next = (state.receipts || []).map((r) => {
+      if (!(r.lineItems || []).some((l) => l.returnedIn === txnId)) return r;
+      changed = true;
+      return { ...r, lineItems: r.lineItems.map((l) => { if (l.returnedIn !== txnId) return l; const c = { ...l }; delete c.returnedIn; return c; }) };
+    });
+    if (!changed) return false;
+    state.receipts = normalizeReceipts(next);
+    persist();
+    return true;
+  }
+  function openReceiptDetail(receiptId, opts = {}) {
+    // An item from a Finance card opens on its own, not over the editor (Luke, 2026-12-01).
+    if (opts.lineId) { openReceiptItemOnly(receiptId, opts.lineId); return; }
     openShopReceiptsDialog();
-    openReceiptEditView(receiptId);
+    openReceiptEditView(receiptId, opts);
+  }
+
+  // The receipt itself (Luke, 2026-12-01): an emailed one opens its email in Mail;
+  // a scan shows its photos (this device's copy, else Document's), or the PDF
+  // Document keeps for a receipt sent from Mail.
+  let receiptViewerUrls = [];
+  async function viewReceiptSource(receiptId) {
+    const receipt = (state.receipts || []).find((r) => r.id === receiptId);
+    if (!receipt) return;
+    if (receipt.source === "email" && receipt.externalId && openReceiptEmail) { openReceiptEmail(receipt.externalId); return; }
+    const dialog = document.getElementById("receiptViewerDialog");
+    const body = document.getElementById("receiptViewerBody");
+    if (!dialog || !body) return;
+    receiptViewerUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch { /* noop */ } });
+    receiptViewerUrls = [];
+    document.getElementById("receiptViewerTitle").textContent = receipt.storeName || "Receipt";
+    body.innerHTML = `<p class="rcpt-edit-empty">Loading…</p>`;
+    if (!dialog.dataset.wired) {
+      dialog.dataset.wired = "1";
+      document.getElementById("receiptViewerCloseBtn")?.addEventListener("click", () => dialog.close());
+      dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+    }
+    if (!dialog.open) dialog.showModal();
+    const shown = [];
+    try {
+      const sc = await getScanContent();
+      for (const ref of (Array.isArray(receipt.imageRefs) ? receipt.imageRefs : [])) {
+        const bytes = sc && await sc.loadImage(ref.ownerId || receipt.id, ref.index, { ref }).catch(() => null);
+        if (bytes) shown.push({ bytes, mime: ref.mimeType || "image/jpeg" });
+      }
+    } catch { /* fall through to Document */ }
+    if (!shown.length && loadReceiptDocumentFile) {
+      const file = await loadReceiptDocumentFile(receipt.id).catch(() => null);
+      if (file?.bytes?.length) shown.push(file);
+    }
+    if (!dialog.open) return;
+    if (!shown.length) { body.innerHTML = `<p class="rcpt-edit-empty">No picture of this receipt is saved.</p>`; return; }
+    body.innerHTML = "";
+    for (const f of shown) {
+      const url = URL.createObjectURL(new Blob([f.bytes], { type: f.mime }));
+      receiptViewerUrls.push(url);
+      if (/pdf/.test(f.mime)) {
+        const frame = document.createElement("iframe");
+        frame.className = "rcpt-view-pdf";
+        frame.src = url;
+        frame.title = "Receipt";
+        body.appendChild(frame);
+      } else {
+        const img = document.createElement("img");
+        img.className = "rcpt-view-img";
+        img.src = url;
+        img.alt = "Receipt photo";
+        body.appendChild(img);
+      }
+    }
   }
 
   // ── seam accessors (state shared with app.js nav / settings / bindEvents) ──
@@ -5852,6 +6432,7 @@ function renderShopReceipts() {
     acquireGroceryStoreSearchLocation,
     addCurrentGroceryReviewItem,
     addEditReceiptLine,
+    viewReceiptSource,
     addGroceryLibraryItem,
     addGroceryStore,
     addGroceryStoreSection,
@@ -5911,8 +6492,14 @@ function renderShopReceipts() {
     receiptsForFinance,
     importFinanceInboxReceipts,
     linkReceiptToFinanceTxn,
+    setReceiptLineCategories,
+    setReceiptLineReturnedIn,
+    clearReceiptReturnedIn,
     openReceiptDetail,
     openShopReceiptsDialog,
+    mergeReceiptPair,
+    keepReceiptsApart,
+    receiptDuplicateOf,
     receiptItemMappings,
     receiptPriceHistory,
     refreshReceiptValidation,

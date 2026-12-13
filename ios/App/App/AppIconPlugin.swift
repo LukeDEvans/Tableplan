@@ -6,7 +6,7 @@ import Capacitor
 //   • get()               → { name: String? }   nil = the default icon
 //   • set({ name })       → name nil/"" = default; else an alternate icon set
 //                           listed in ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES
-//                           (AppIconHalloween). iOS always shows its own
+//                           (AppIconHalloween, AppIconChristmas). iOS always shows its own
 //                           "You have changed the icon" alert; it can't be hidden.
 //   Resolves without calling iOS when the icon is already the one asked for, so
 //   the alert never shows twice.
@@ -19,7 +19,7 @@ public class AppIconPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "set", returnType: CAPPluginReturnPromise)
     ]
 
-    private static let allowed: Set<String> = ["AppIconHalloween"]
+    private static let allowed: Set<String> = ["AppIconHalloween", "AppIconChristmas"]
 
     @objc func get(_ call: CAPPluginCall) {
         DispatchQueue.main.async {

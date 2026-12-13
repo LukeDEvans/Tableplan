@@ -38,6 +38,7 @@ __export(finance_transactions_exports, {
   FINANCE_TXN_ID_MAPS: () => FINANCE_TXN_ID_MAPS,
   carrySupersededAnnotations: () => carrySupersededAnnotations,
   feedToStoreRows: () => feedToStoreRows,
+  financeMemoryKey: () => financeMemoryKey,
   financeMerchantKey: () => financeMerchantKey,
   financeMerchantTokens: () => financeMerchantTokens,
   hideCsvDuplicatesOfBank: () => hideCsvDuplicatesOfBank,
@@ -365,7 +366,13 @@ function carrySupersededAnnotations(state, storeRows) {
   }
   return moved;
 }
-var FIN_MERCHANT_STOPWORDS, DAY_MS, round2, time, REMAP_WINDOW_DAYS, activeSimplefin, FINANCE_TXN_ID_MAPS;
+function financeMemoryKey(desc) {
+  const s = String(desc || "");
+  if (/\b(?:pmts?|payments?|autopay)\b/i.test(s)) return financeMerchantKey(s);
+  for (const [re, key] of ORDER_CODE_MERCHANTS) if (re.test(s)) return key;
+  return financeMerchantKey(s);
+}
+var FIN_MERCHANT_STOPWORDS, DAY_MS, round2, time, REMAP_WINDOW_DAYS, activeSimplefin, FINANCE_TXN_ID_MAPS, ORDER_CODE_MERCHANTS;
 var init_finance_transactions = __esm({
   "finance-transactions.js"() {
     FIN_MERCHANT_STOPWORDS = /* @__PURE__ */ new Set(["pos", "debit", "credit", "card", "purchase", "ach", "web", "id", "des", "co", "the", "of", "and", "inc", "llc", "com"]);
@@ -385,6 +392,10 @@ var init_finance_transactions = __esm({
       "financeTxnConfirmed",
       "financeNotifDismissed",
       "financeTxnLinks"
+    ];
+    ORDER_CODE_MERCHANTS = [
+      [/\bamazon\b|\bamzn\b/i, "amazon"],
+      [/\bairbnb\b/i, "airbnb"]
     ];
   }
 });
@@ -594,6 +605,38 @@ function splitAccessUrl(accessUrl) {
     return { url: accessUrl, auth: null };
   }
 }
+var MOVE_BACKUP_DAYS = 30;
+function keptMoveBackups(backups, nowMs = Date.now()) {
+  const cutoff = nowMs - MOVE_BACKUP_DAYS * 864e5;
+  const kept = {};
+  for (const [k, v] of Object.entries(backups && typeof backups === "object" ? backups : {})) {
+    const at = new Date(k).getTime();
+    if (Number.isFinite(at) && at >= cutoff) kept[k] = v;
+  }
+  return kept;
+}
+async function pruneMoveBackups(headers, groupId) {
+  const id = `finmovebackup_${groupId}`;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/tableplan_states?id=eq.${encodeURIComponent(id)}&select=state`, { headers, cache: "no-store" });
+  if (!res.ok) return 0;
+  const rows = await res.json();
+  if (!rows.length) return 0;
+  const backups = rows[0]?.state?.backups || {};
+  const kept = keptMoveBackups(backups);
+  const dropped = Object.keys(backups).length - Object.keys(kept).length;
+  if (!dropped) return 0;
+  const up = await fetch(`${SUPABASE_URL}/rest/v1/tableplan_states?on_conflict=id`, {
+    method: "POST",
+    headers: { ...headers, prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({ id, state: { backups: kept }, updated_at: (/* @__PURE__ */ new Date()).toISOString() })
+  });
+  if (!up.ok) {
+    console.error(`[fin-move-backup] prune ${up.status}`);
+    return 0;
+  }
+  console.log(`[fin-move-backup] dropped ${dropped} move backup(s) past ${MOVE_BACKUP_DAYS} days`);
+  return dropped;
+}
 var numOrNull = (v) => {
   const n = parseFloat(v);
   return Number.isFinite(n) ? n : null;
@@ -694,6 +737,10 @@ async function snapshotFinanceBalances(serviceKey, { bridgeTimeoutMs = 1e5 } = {
         await snapshotScope(headers, personalScopeId(owner), liveById, (linkedId) => views.map.get(linkedId) === owner, { history });
       }
       run.snapshot = true;
+      try {
+        run.moveBackupsDropped = await pruneMoveBackups(headers, groupId);
+      } catch {
+      }
       run.stoppedAt = "";
       run.ok = history && run.cache;
     } catch (e) {
@@ -790,5 +837,7 @@ async function backupFinanceSection(headers, groupId, finState) {
   else console.log(`[fin-backup] stored ${today} (richness ${todayRichness}, ${Object.keys(snaps).length} days kept)`);
 }
 export {
+  MOVE_BACKUP_DAYS,
+  keptMoveBackups,
   snapshotFinanceBalances
 };

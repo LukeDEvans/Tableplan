@@ -9,6 +9,8 @@
 import * as Y from "yjs";
 import { Awareness } from "y-protocols/awareness";
 import { mergeAndSave, docFromContent, docToContent, slotsFor, liveVersions, namedSlot, SNAPSHOT_EVERY_MS, restoreInto } from "./doc-model.js";
+
+export const MAX_NAMED_VERSIONS = 50;
 import { connectLive, LIVE_ORIGIN, colorFor } from "./live.js";
 
 const SAVE_IDLE_MS = 2000;
@@ -124,10 +126,15 @@ export function createDocSession({ store, me, liveOpen = null, cache = null, get
   ydoc.on("update", onUpdate);
 
   // ---- versions ------------------------------------------------------------------------------
-  async function snapshot(name = null) {
+  async function snapshot(name = null, { force = false } = {}) {
     const bytes = docToContent(ydoc);
     const t = now();
     if (name) {
+      // Named versions are kept until deleted; a cap keeps one document's history bounded.
+      const rows = store.versions.cached() || (await store.versions.list().catch(() => []));
+      if (!force && rows.filter((r) => String(r.slot || "").startsWith("n")).length >= MAX_NAMED_VERSIONS) {
+        throw new Error(`This document already has ${MAX_NAMED_VERSIONS} named versions. Delete one in Version history first.`);
+      }
       const slot = namedSlot();
       await store.versions.put(slot, bytes, { name });
       return slot;
@@ -153,7 +160,7 @@ export function createDocSession({ store, me, liveOpen = null, cache = null, get
     // Read the version first: the "before restore" copy below may go in the very slot
     // being restored (this hour's, today's, this week's), so it's kept as a named version.
     const v = await loadVersion(slot);
-    await snapshot(`Before restoring ${new Date().toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`).catch(() => {});
+    await snapshot(`Before restoring ${new Date().toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`, { force: true }).catch(() => {});
     restoreInto(ydoc, v, { copyFragment });
     await save();
   }

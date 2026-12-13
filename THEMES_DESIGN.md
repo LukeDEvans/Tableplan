@@ -19,7 +19,8 @@ Decisions (Luke, 2026-10-14):
   every new theme goes in that list. Danger red must also differ from the accent hue by at
   least 25°, so a warning never reads as decoration.
 - **Seasonal app icon (iPhone).** Halloween uses an all-orange logo on black
-  (`AppIconHalloween`). The icon follows the active theme unless the person turns off
+  (`AppIconHalloween`); Christmas the logo in metallic gold with a few glints on
+  evergreen (`AppIconChristmas`, 2026-11-29). The icon follows the active theme unless the person turns off
   "Change the app icon too". iOS always shows its own short notice when the icon changes,
   so the app only asks when the icon really differs.
 - **Halloween is orange, black and purple** (Luke, 2026-10-14). Orange stays the accent
@@ -36,10 +37,13 @@ Decisions (Luke, 2026-10-14):
     outlines are black (light) / gray (dark). Dock: black with a logo-green edge.
   - No alternate iPhone icon or favicon for either yet.
 - **Thanksgiving** (Luke, 2026-11-03), in the Holiday row, from the "Feast" palette: brown
-  `#4e2d0a`, pumpkin `#dd5705`, gold `#ecb206`, olive `#5b540e`, cranberry `#ac2411`. Light:
-  brown buttons, olive window outlines, pumpkin secondary, harvest-cream backdrop. Dark: gold
-  accent, pumpkin outlines, olive secondary. Warnings use a deeper cranberry (`#b01c2e`) because
-  `#ac2411` sits within 25° of the brown accent's hue. Dock: brown with a pumpkin edge. No app icon.
+  `#4e2d0a`, pumpkin `#dd5705`, gold `#ecb206`, olive `#5b540e`, cranberry `#ac2411`.
+  **Recolored 2026-11-24** (Luke: light was too heavy on browns, with no reds, oranges, yellows
+  or greens). Light: burnt-pumpkin buttons, tabs and links (`#b4470a`, the readable shade of
+  pumpkin), harvest-green window and button outlines (`#3f6b21`), gold highlights, cranberry
+  warnings (`#b01c2e`), harvest-cream backdrop; brown stays for text. Dock: pumpkin → cranberry
+  with a gold edge. Dark: gold accent, pumpkin outlines, sage-green secondary (`#a8bf5a`), dock
+  cranberry → near-black with a gold edge. No app icon.
 - **Display rows** (Luke, 2026-10-25). Settings › Display lists themes like the Leisure
   page: a heading over a sideways-scrolling row of cards for each group in `THEME_GROUPS`
   (`theme.js`) — **General** (Classic, Household), **Holiday** (Halloween, Thanksgiving,
@@ -77,8 +81,15 @@ Decisions (Luke, 2026-10-14):
 - **The mail reading surface stays white in dark mode** and carries the light version of
   the theme's tokens (`.mail-thread-panel` in `styles.css`), so chips and buttons on it
   read on white. The contrast test checks it.
-- Theme extras that aren't tokens (the orange home logo, the dock) sit right under the
-  theme's blocks in `styles.css`.
+- Theme extras that aren't tokens (the dock) sit right under the theme's blocks in
+  `styles.css`.
+- **The landing sailboat takes the theme's colours** (Luke, 2026-12-03). Classic shows
+  `home-logo.png` as drawn; every other theme lays three masks over it
+  (`home-logo-sail.png`, `-waves.png`, `-cloud.png`) filled with `--logo-sail` /
+  `--logo-waves` / `--logo-cloud`, set per theme and mode in styles.css "Landing logo in
+  the theme's colours" (Halloween stays all orange). A new theme needs that line — each
+  colour at least 3:1 on its page (`test/theme-home-logo.test.js`); without one it falls back
+  to accent / window-border / muted. A view's uploaded logo is never tinted.
 - Browser chrome follows the theme through `<meta name="theme-color">`, and the browser tab
   through the favicon. A home-screen web app's icon can't change; only the iPhone app's can.
 - iPhone: `ios/App/App/AppIconPlugin.swift` (`AppIcon` plugin: `get` / `set`), registered in

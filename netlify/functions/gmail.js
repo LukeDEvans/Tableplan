@@ -4,12 +4,14 @@ const {
   loadUserGmailTokens, saveUserGmailTokens, deleteUserGmailTokens,
   getUserId, getValidAccessToken, gFetch, gBatchGet, headersMap, extractBody,
   htmlToText, cleanSnippet, loadMailSuggestions, saveMailSuggestions, runInboxSweep,
-  loadSnoozes, saveSnoozes, findOrCreateSnoozedLabel, modifyWholeThread, loadAppConfig
+  loadSnoozes, saveSnoozes, findOrCreateSnoozedLabel, modifyWholeThread, loadAppConfig,
+  loadReceiptContext, extractReceipt
 } = require("./_gmail-shared");
 const { loadMailAiRow, dismissPendingRecipe } = require("./_recipe-digest");
 const NewsLinks = require("./_news-links");
 const NewsStore = require("./_news-store");
 const { saveArticleToMediaSection } = require("./_news-articles");
+const TaxInbox = require("./_tax-inbox.js");
 
 // Domains that send travel booking confirmations, used by listBookingEmails
 const TRAVEL_SENDERS = [
@@ -32,6 +34,23 @@ function buildBookingSearchQuery(monthsBack) {
   return `(${fromQ}) (confirmation OR confirmed OR reservation OR itinerary OR "e-ticket" OR booking) newer_than:${monthsBack}m`;
 }
 
+// Constant-time compare (the service key is a credential).
+function sameSecret(a, b) {
+  const x = Buffer.from(String(a)); const y = Buffer.from(String(b));
+  return x.length === y.length && require("node:crypto").timingSafeEqual(x, y);
+}
+
+// The Edge Functions' copy of the service key may be a different format from this
+// one (legacy JWT vs secret key): ask Supabase — only a service key may list users.
+async function isServiceKey(token) {
+  if (!/^[A-Za-z0-9._-]{20,}$/.test(String(token))) return false;
+  try {
+    const base = require("./_gmail-shared").SUPABASE_URL;
+    const res = await fetch(`${base}/auth/v1/admin/users?per_page=1`, { headers: { apikey: token, authorization: `Bearer ${token}` } });
+    return res.ok;
+  } catch { return false; }
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
 
@@ -40,12 +59,21 @@ exports.handler = async (event) => {
   const accessToken = authHeader.replace(/^Bearer\s+/i, "").trim();
   if (!accessToken) return json(401, { error: "Not authenticated." });
 
-  const userId = await getUserId(accessToken, serviceKey);
-  if (!userId) return json(401, { error: "Invalid session." });
-
   let body;
   try { body = JSON.parse(event.body || "{}"); } catch { return json(400, { error: "Invalid JSON" }); }
   const { action } = body;
+
+  // Liv's standing jobs (AI_ASSISTANT_DESIGN.md step 3; Luke, 2026-12-06): liv-mcp
+  // runs a job as its owner with the service key and x-liv-user, and may only READ —
+  // search ("list") and open a conversation without marking it read ("get" + peek).
+  // Only while that household's Mail switch is on (liv-mcp checks it first).
+  const livUser = String(event.headers["x-liv-user"] || event.headers["X-Liv-User"] || "");
+  const asLiv = Boolean(livUser && serviceKey && (sameSecret(accessToken, serviceKey) || await isServiceKey(accessToken)));
+  if (asLiv && !(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(livUser) && (action === "list" || (action === "get" && body.peek === true)))) {
+    return json(403, { error: "Liv's jobs can only search and read Mail." });
+  }
+  const userId = asLiv ? livUser : await getUserId(accessToken, serviceKey);
+  if (!userId) return json(401, { error: "Invalid session." });
 
   if (action === "status") {
     const tokens = await loadUserGmailTokens(serviceKey, userId);
@@ -80,6 +108,15 @@ exports.handler = async (event) => {
   // Recipes collected by the recipe-digest Mail AI features (NYT Cooking,
   // Bon Appétit) — the Meal Plan page's notification bell reads this list
   // directly instead of waiting for a digest email.
+  // Tax forms the sweep noted (TAX_DESIGN.md §2 #4); the app files them, then drops them.
+  if (action === "taxInbox") {
+    return json(200, { items: await TaxInbox.listTaxItems(serviceKey, userId) });
+  }
+  if (action === "taxInboxDone") {
+    const ids = Array.isArray(body.ids) ? body.ids.slice(0, 100) : [];
+    return json(200, { items: await TaxInbox.removeTaxItems(serviceKey, userId, ids) });
+  }
+
   if (action === "pendingRecipes") {
     const row = await loadMailAiRow(serviceKey, userId);
     return json(200, { recipes: row.recipesPending || [] });
@@ -112,7 +149,10 @@ exports.handler = async (event) => {
     // app knows whether to send its Scores favourites.
     const forYou = await NewsStore.forYouReady(serviceKey).catch(() => false);
     if (view.kind === "foryou" && !forYou) view.kind = "front";
-    const wantsWeights = forYou && view.kind === "foryou" && !q;
+    // The blended Front page (NEWS_FRONT_PAGE_DESIGN.md §12): builds that ask for
+    // it get Top stories + For you in one list; paging and search stay newest first.
+    const blend = forYou && body.blend === true && view.kind === "front" && !before && !NewsStore.searchTerm(q);
+    const wantsWeights = forYou && (view.kind === "foryou" || blend) && !q;
     const interest = forYou ? await NewsStore.loadInterest(serviceKey, userId, { cols: wantsWeights ? "all" : "teams" }).catch(() => null) : null;
     // Opening the Front page (or the app: its dock ticker asks for the Front page)
     // checks the papers' top feeds if nothing has in the last ten minutes, so a
@@ -124,7 +164,11 @@ exports.handler = async (event) => {
         new Promise((resolve) => setTimeout(resolve, 3500))
       ]);
     }
-    const pageP = wantsWeights && interest
+    const plainPage = () => NewsStore.loadFeedPage(serviceKey, userId, { view: view.kind === "foryou" ? { kind: "front" } : view, before, q, limit: body.limit, athleticTagged: forYou });
+    const pageP = blend && interest
+      // A failed blend falls back to the plain Front page, never an error.
+      ? NewsStore.loadBlendedFront(serviceKey, userId, interest, { limit: body.limit }).catch((e) => { console.warn("[news] blend:", e.message); return plainPage(); })
+      : wantsWeights && interest
       ? NewsStore.loadForYou(serviceKey, userId, interest)
       : NewsStore.loadFeedPage(serviceKey, userId, { view: view.kind === "foryou" ? { kind: "front" } : view, before, q, limit: body.limit, athleticTagged: forYou });
     const [page, counts, signIns] = await Promise.all([
@@ -499,6 +543,34 @@ exports.handler = async (event) => {
     } catch (e) {
       console.error("Travel thread interpretation failed:", e.message);
       return json(502, { error: e.message || "Interpretation failed." });
+    }
+  }
+
+  // Send to Finance (Luke, 2026-11-22): read one email the user picked as a
+  // receipt. Unlike the inbox sweep's receiptExtract this runs only on a tap,
+  // so it doesn't depend on that Mail AI switch or the subject hint. Nothing is
+  // stored here: the app saves the receipt (and files the email's text in
+  // Document › Receipts) once the user confirms. The id is the Gmail message
+  // id, the same one the sweep uses, so the two never make two receipts.
+  if (action === "readReceipt") {
+    const { messageId } = body;
+    if (!messageId || !/^[A-Za-z0-9_-]{6,64}$/.test(String(messageId))) return json(400, { error: "messageId required" });
+    const anthropicKey = (process.env.ANTHROPIC_API_KEY || "").trim();
+    if (!anthropicKey) return json(503, { error: "ANTHROPIC_API_KEY not configured." });
+    const r = await gFetch(gToken, `/messages/${messageId}?format=full`);
+    if (!r.ok) return json(502, { error: "Couldn't open that email." });
+    const msg = await r.json();
+    const hdrs = headersMap(msg.payload?.headers);
+    const meta = { subject: hdrs.subject || "(no subject)", from: hdrs.from || "", date: hdrs.date || "" };
+    const text = htmlToText(extractBody(msg.payload)).slice(0, 60000);
+    const ctx = await loadReceiptContext(serviceKey, userId, {});
+    try {
+      const receipt = await extractReceipt(anthropicKey, { ...meta, bodyText: text, categories: ctx?.categories || [] });
+      if (receipt) receipt.id = messageId;
+      return json(200, { receipt, meta, text });
+    } catch (e) {
+      console.error("[receipt] Send to Finance read failed:", e.message);
+      return json(502, { error: "Couldn't read a receipt from that email right now." });
     }
   }
 

@@ -7,12 +7,15 @@
 // authenticated user (i.e. the app's owner) can call it — and (b) fetched through
 // the shared SSRF-guarded safeFetch (_import-fetch.js: DNS-resolved blocked-IP
 // checks on every redirect hop, timeout, size cap) — SRV-10 / CAL-5.
-import { createRequire } from "node:module";
 import { parsePlanIcs } from "../../calendar/ics.mjs";
+// Static imports, never createRequire(import.meta.url): Netlify bundles this
+// handler to CommonJS with esbuild, where import.meta is empty and createRequire
+// throws at load — every call then fails with Netlify's own 502 (audit 2026-12-02).
+import authUser from "./_auth-user.js";
+import importFetch from "./_import-fetch.js";
 
-const require = createRequire(import.meta.url);
-const { authUserFetch } = require("./_auth-user.js");
-const { safeFetch, statusForImportError } = require("./_import-fetch.js");
+const { authUserFetch } = authUser;
+const { safeFetch, statusForImportError } = importFetch;
 
 // Test seam only: lets tests inject fetchImpl / lookupImpl into safeFetch.
 let testDeps = {};
@@ -50,7 +53,10 @@ export const handler = async (event) => {
     if (!res.ok) return jsonResponse(res.status >= 400 ? res.status : 502, { error: `Calendar returned ${res.status}.` });
     // Convert Z/TZID times into the viewer's zone (the function itself runs in UTC).
     // parsePlanIcs validates the name via Intl and falls back when it's unusable.
-    const tz = String(event.queryStringParameters?.tz || "").slice(0, 64);
+    // An app build from before 2026-12-02 sends no zone from the iPhone; without
+    // one every time came back in UTC (a 1–5p shift read 7–11p). Fall back to the
+    // household's zone rather than the function's.
+    const tz = String(event.queryStringParameters?.tz || process.env.ICS_DEFAULT_TZ || "America/Chicago").slice(0, 64);
     return jsonResponse(200, { events: parsePlanIcs(res.body, { timeZone: tz }) });
   } catch (error) {
     if (error && (error.isImportFetchError || error.isImportUrlError)) {

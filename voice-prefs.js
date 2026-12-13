@@ -13,7 +13,7 @@
 //
 // Pure and DOM-free so inheritance/override behaviour is unit-tested directly.
 
-import { DEFAULT_VOICE_ID } from "./voice-registry.js";
+import { DEFAULT_VOICE_ID, DEFAULT_ASSISTANT_VOICE_ID } from "./voice-registry.js";
 
 export const VOICE_DOMAINS = Object.freeze(["assistant", "article", "email", "notification"]);
 
@@ -30,7 +30,10 @@ export function resolveVoicePrefs(aiSettings, domain) {
   const override = (voice.overrides && typeof voice.overrides === "object") ? voice.overrides[domain] : null;
   const ov = (override && typeof override === "object") ? override : {};
 
-  const voiceId = ov.voiceId || def.voiceId || DEFAULT_VOICE_ID;
+  // The assistant has its own default (Liv's voice), so changing the article
+  // voice never changes how Liv sounds; only an assistant override does.
+  const domainDefault = domain === "assistant" ? DEFAULT_ASSISTANT_VOICE_ID : null;
+  const voiceId = ov.voiceId || domainDefault || def.voiceId || DEFAULT_VOICE_ID;
   const speed = positiveNumOr(ov.speed, positiveNumOr(def.speed, 1));
   return { voiceId, speed };
 }

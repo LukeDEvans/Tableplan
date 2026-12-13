@@ -34,14 +34,17 @@ const SHARED_FILES = {
   "app.js": "the shared shell; each agent owns only its domain's sections",
   "server.js": "local dev server",
   "sw.js": "service worker",
+  "week-shape.js": "the Saturday–Friday planning week (and the move from the old Friday weeks) shared by Meal Plan, Tasks, Exercise and liv-mcp",
   "build-info.js": "app-wide build stamp + newer-build check (Settings version line)",
   "vite.config.mjs": "build config",
   "vitest.config.mjs": "test config",
   "supabase-config.js": "Supabase client config",
+  "binary-safe-fetch.js": "the Supabase client's fetch: byte uploads bypass CapacitorHttp (every domain's storage uploads)",
   "state-sync.js": "state + sync",
   "stamped-lists.js": "state + sync: add/remove stamps for small union-merged lists (radio, Next Stop)",
   "settings-sync.js": "synced-settings stamps",
   "native-bridge.js": "Capacitor bridge",
+  "push-device.js": "notifications/push (shared infra): this iPhone's alert + VoIP push tokens, used by reminders and calls",
   "link-out.js": "the one hand-off to streaming apps, used by Watch and Scores (STREAMING_HANDOFF_DESIGN.md)",
   "out-catalog.js": "banks, stores, billers, papers, travel and maps opened through link-out.js, used by Finance, Shop, News, Calendar, Contacts and Explore (APP_LINKS_DESIGN.md)",
   "platform-capabilities.js": "platform detection",
@@ -61,11 +64,14 @@ const SHARED_FILES = {
   "assistant-queries.js": "assistant",
   "assistant-suggestions.js": "assistant",
   "assistant-tools.js": "assistant",
+  "assistant-gateway.js": "assistant (model gateway, AI_ASSISTANT_DESIGN.md)",
+  "assistant-web.js": "assistant (read-only web: search + page reader, liv-web Edge Function)",
   "assistant-undo.js": "assistant",
   "diagnostics.js": "app diagnostics",
   "data-export.js": "whole-app export",
   "auth-account-reset.js": "auth",
   "auth-second-step.js": "auth (authenticator code + iPhone Face ID lock)",
+  "apple-signin.js": "auth (Sign in with Apple on the iPhone, native)",
   "profile.js": "the user's own profile window + photo (account-level, every domain reads it)",
   "device-location.js": "shared location (weather, travel, stores)",
   "save-file.js": "shared file hand-off",
@@ -77,12 +83,14 @@ const SHARED_FILES = {
   "netlify/functions/_oauth-state.js": "signed OAuth state (Gmail + Google Calendar)",
   "netlify/functions/_auth-user.js": "every function's sign-in check; refuses a token that skipped the authenticator code (auth)",
   "netlify/functions/chat.js": "assistant",
-  "netlify/functions/daily-briefing.js": "daily maintenance (TTS cleanup, finance snapshot) + the briefing push until notifications Phase 2 retires it",
+  "netlify/functions/daily-briefing.js": "daily housekeeping (TTS audio cleanup, secure-message pruning); the briefing was stopped 2026-12-02",
   "netlify/functions/push-subscribe.js": "notifications/push",
   "netlify/functions/accept-invite.js": "household invites (auth)",
   "netlify/functions/send-invite.js": "household invites (auth)",
   "netlify/functions/household-role.js": "household roles (auth): admin-checked role change",
-  "netlify/functions/admin-data.js": "admin",
+  "netlify/functions/admin-data.js": "admin: app owner's Users / Households tools",
+  "netlify/functions/_app-owner.js": "app owner check (auth): who may use the Admin tools",
+  "netlify/functions/_invite.js": "household invites (auth): shared by send-invite and admin-data",
 };
 
 // Cross-domain or agent-less state keys.
@@ -103,7 +111,7 @@ function listFiles(dir, re) {
   return readdirSync(join(root, dir)).filter((f) => re.test(f) && statSync(join(root, dir, f)).isFile()).map((f) => (dir === "." ? f : `${dir}/${f}`));
 }
 const CODE = /\.(js|mjs)$/;
-const candidateFiles = [...listFiles(".", CODE), ...listFiles("calendar", CODE), ...listFiles("music", CODE), ...listFiles("messaging", CODE), ...listFiles("messaging/crypto", CODE), ...listFiles("documents", CODE), ...listFiles("documents/crypto", CODE), ...listFiles("documents/editor", CODE), ...listFiles("documents/sheet", CODE), ...listFiles("documents/sheet/engine", CODE), ...listFiles("documents/sheet/engine/functions", CODE), ...listFiles("photos", CODE), ...listFiles("netlify/functions", CODE)];
+const candidateFiles = [...listFiles(".", CODE), ...listFiles("calendar", CODE), ...listFiles("music", CODE), ...listFiles("messaging", CODE), ...listFiles("messaging/crypto", CODE), ...listFiles("documents", CODE), ...listFiles("documents/crypto", CODE), ...listFiles("documents/editor", CODE), ...listFiles("documents/passwords", CODE), ...listFiles("documents/sheet", CODE), ...listFiles("documents/sheet/engine", CODE), ...listFiles("documents/sheet/engine/functions", CODE), ...listFiles("photos", CODE), ...listFiles("taxes", CODE), ...listFiles("taxes/rules", CODE), ...listFiles("netlify/functions", CODE)];
 
 function stateKeys() {
   const src = readFileSync(join(root, "app.js"), "utf8");

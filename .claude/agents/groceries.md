@@ -66,6 +66,52 @@ almost all your work is there. Make focused changes to the Groceries domain only
   groceryDailyDozenTags, groceryReviewDismissed, groceryChecklist, nextStopItems,
   persistentManualGroceryStamps, instacartOrders`.
   New keys follow "New synced state" below.
+  **`nextStopItems` merges by union with add/remove stamps** (`stamped-lists.js`, stamps in
+  `groceryNextStopStamps`, made in persist() against the baseline), keyed by the item's
+  **name** (2026-12-12), so the same item added on two devices is one item. Removal stamps
+  for items no longer listed are pruned after 120 days; a device away longer can bring an
+  old item back (accepted, same bound as the grocery-list stamps).
+
+- **The receipt editor (Luke, 2026-12-01).** One field per line, the label to its left, every
+  box starting at the same point (`.rcpt-edit-row`, a fixed label column). **Store is one text
+  box** with a chain link at its right: linked to a Shop store (`receipt.storeId`) or red and
+  broken when not; tapping it opens the store picker (`#receiptStoreLinkDialog`). The link
+  follows the name (`matchReceiptStoreId`) until picked by hand. **Total** has an (i) beside
+  its label that opens Subtotal / Discounts / Tax / Fees / Tip (`#receiptTotalDialog`) with
+  the add-up verdict; those boxes aren't on the page. **No Return by, Warranty or receipt-wide
+  Personal rows** (Luke, 2026-12-01; saved values are kept, just not shown). **Whose is per
+  item**: the item window's Whose select is Household or anyone in the household
+  (`householdMemberList`), saved as the line's `owedBy`; the list tags it ("Mine", "Marijane's").
+  An item tapped on a Finance card opens **on its own** (`openReceiptItemOnly`): the editor's
+  fields are filled but its window stays closed, and closing the item window saves the receipt
+  (no Inventory step). `#receiptItemDialog` therefore lives outside the form, after
+  `#shopReceiptsDialog`. **One Category** in the item window (Luke, 2026-12-01): the budget's
+  dropdown; the grocery category text box is gone (the read value is kept for Inventory rooms).
+  **View receipt** (`viewReceiptSource`, `#receiptViewerDialog`): the email in Mail
+  (`openReceiptEmail`), else the photos (scan-content, then Document via
+  `loadReceiptDocumentFile`) or Document's PDF. **Account** (Finance's accounts,
+  `receipt.accountId`) replaces typing the card's last 4; a receipt matched to its charge
+  shows that charge's account, fixed. Items are **one line each** (name · price); tapping one
+  opens `#receiptItemDialog` with all its fields; Add item opens it empty. The items are held
+  in `editReceiptLines` while the editor is open. The "adds up" box is gone: the banner shows
+  **only when something doesn't add up**. The windows live inside `#receiptEditForm`, so their
+  boxes count as the form's; Enter in one closes the window instead of saving.
+  **Pinned bars (Luke, 2026-12-01):** ‹ Edit receipt ✕ sticks to the top; Delete receipt (left)
+  and Save changes (right) stick to the bottom, even on a short receipt; Add item is a "+".
+  Saving remembers each item's new Budget category for Finance (`rememberItemCategories`).
+  `npm run qa:receipts` checks it at 390 and 360 px.
+- **Returns in the receipt editor (Luke, 2026-12-03; RETURNS_DESIGN.md).** A **Return** switch (`isReturn`, saved only when true). Item rows show the return trace from `receipt-returns.js` (`tracedReceipts()` → `traceReturns` / `applyReturnTrace`): "Bought Nov 2 · Costco ›" on a returned item, "Returned Nov 21 ›" on a bought item that came back (each opens the other receipt), "Returned · refunded" for a line marked from a bank refund (`returnedIn`, set through `setReceiptLineReturnedIn` / `clearReceiptReturnedIn`). Returns never go into Inventory or price history. `receiptsForFinance()` hands Finance the traced list.
+
+- **Possible duplicate receipts (Luke, 2026-11-22): the app always asks.** `receipt-duplicates.js`
+  (finance-owned, pure) finds the same purchase saved twice: same order number, or same total
+  (±2¢) within 2 days at a store whose name starts with the same word. A new arrival (scan
+  result, email, shared order, a reviewed scan) that has a twin gets a "looks like one you
+  already have" toast with Review instead of the usual "is in" line, and its items wait
+  instead of going into Inventory. The list marks both **Possible duplicate**; the editor's
+  banner offers **Merge into one** (`mergeReceiptPair`: keeps the more detailed read, the
+  charge link and categories; price history of dropped lines tombstoned; Document's file
+  relinked or trashed through the injected `onReceiptsMerged`) or **Keep both**
+  (`keepReceiptsApart` → `notDuplicateOf` on each, never asked again). Never merged on its own.
 
 ## Module contract & seams (preserve — the entanglement is real)
 - **Injected deps** (from app.js — add to the deps object, never reach for an app.js global):
@@ -177,3 +223,5 @@ you notice but don't fix to `ISSUES.md`.
 this domain's data shape, slot ids, tombstone keys or view rules, update write-tools.js and
 its tests (test/assistant-liv-mcp.test.js) in the same PR; then `npm run build:liv-mcp`
 and redeploy the liv-mcp Edge Function. DUET_CONNECTOR_DESIGN.md §5.
+
+**Bottom-up layout (2026-12-02 audit):** Shop's Checklist · List · Inventory tabs sit along the window's foot with the Add item bar just above them and the list above that (Message's arrangement); Inventory's tab row sits at its foot too. CSS only, in styles.css's Bottom-up block; `npm run qa:layouts` checks it.

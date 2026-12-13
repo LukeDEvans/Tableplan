@@ -1,0 +1,8 @@
+Liv's browser block list (LivBlocklist.deflate) is built from EasyList and
+EasyPrivacy by The EasyList authors (https://easylist.to/), used under the
+Creative Commons Attribution-ShareAlike 3.0 licence (dual-licensed GPLv3).
+Built by scripts/build-browser-blocklist.mjs from:
+  easyprivacy/easyprivacy_trackingservers_thirdparty.txt
+  easyprivacy/easyprivacy_trackingservers.txt
+  easylist/easylist_adservers.txt
+(https://github.com/easylist/easylist), 2026-12-09.

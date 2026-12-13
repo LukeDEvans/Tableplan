@@ -4,7 +4,8 @@
 
 import { describe, it, expect } from "vitest";
 import * as Y from "yjs";
-import { computePivot } from "../documents/sheet/pivot.js";
+import { computePivot, compileCalc, dateGroup } from "../documents/sheet/pivot.js";
+import { displayOf } from "../documents/sheet/grid.js";
 import { book } from "./documents-sheet-helpers.js";
 import { createSheetModel } from "../documents/sheet/model.js";
 import { connectEngine } from "../documents/sheet/bridge.js";
@@ -74,5 +75,42 @@ describe("PIVOT.TABLE in the engine", () => {
     model.sortRows(t, 1, 6, [{ col: 3, asc: true }], (r, c) => engine.valueAt(t, r, c), (a, b) => (a > b ? 1 : a < b ? -1 : 0));
     expect(model.inputText(t, 0, 7)).toMatch(/A1:E7/);
     expect(engine.valueAt(t, 4, 8)).toBe(385);
+  });
+});
+
+describe("pivot extras (ISSUES 2026-11-10)", () => {
+  // 2026-01-15, 2026-02-03, 2026-04-20, 2025-12-31 as date serials
+  const serial = (y, m, d) => (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000;
+  const D = [["Date", "Sales", "Cost"], [serial(2026, 1, 15), 100, 60], [serial(2026, 2, 3), 50, 20], [serial(2026, 4, 20), 80, 70], [serial(2025, 12, 31), 10, 5]];
+  it("groups a date field by year, quarter or month", () => {
+    expect(dateGroup(serial(2026, 4, 20), "quarter")).toBe("2026-Q2");
+    expect(computePivot(D, { rows: [{ f: 0, group: "year" }], values: [{ f: 1, fn: "SUM" }] }).slice(1).map((r) => r[0])).toEqual([2025, 2026, "Grand Total"]);
+    expect(computePivot(D, { rows: [{ f: 0, group: "quarter" }], values: [{ f: 1, fn: "SUM" }] }).slice(1)).toEqual([["2025-Q4", 10], ["2026-Q1", 150], ["2026-Q2", 80], ["Grand Total", 240]]);
+    expect(computePivot(D, { rows: [{ f: 0, group: "month" }], values: [{ f: 1, fn: "SUM" }] }).slice(1, 3).map((r) => r[0])).toEqual(["2025-12", "2026-01"]);
+  });
+  it("a calculated field works out each row, then summarizes", () => {
+    const out = computePivot(D, { rows: [{ f: 0, group: "year" }], values: [{ f: 1, fn: "SUM", calc: "Sales - Cost" }] });
+    expect(out).toEqual([["Date", "SUM of Sales - Cost"], [2025, 5], [2026, 80], ["Grand Total", 85]]);
+    expect(compileCalc("'Sales' * (1 + 0.5) / 2", ["Date", "Sales"])([0, 10])).toBe(7.5);
+    expect(() => compileCalc("Profit * 2", ["Sales"])).toThrow(/No column named/);
+    expect(() => compileCalc("alert(1)", ["alert"])).toThrow();
+  });
+  it("draws a pivot's header and total rows bold", () => {
+    const settings = JSON.stringify({ rows: [{ f: 0 }], values: [{ f: 1, fn: "SUM" }] }).replace(/"/g, '""');
+    const ydoc = new Y.Doc();
+    const model = createSheetModel(ydoc);
+    model.init({ rows: 30, cols: 10 });
+    const engine = createEngine({ functions: functionCatalog() });
+    connectEngine(model, engine);
+    const t = model.tabIds()[0];
+    T.slice(0, 7).forEach((row, r) => row.forEach((v, c) => model.setInput(t, r, c, String(v))));
+    model.setInput(t, 0, 6, `=PIVOT.TABLE(A1:D7, "${settings}", B1, C1)`);
+    const bold = (r, c) => Boolean(displayOf(model, engine, t, r, c).st.bold);
+    expect(bold(0, 6)).toBe(true);   // the header row
+    expect(bold(0, 7)).toBe(true);
+    expect(bold(1, 6)).toBe(false);  // an item
+    expect(bold(4, 6)).toBe(true);   // Grand Total
+    expect(bold(4, 7)).toBe(true);
+    expect(bold(1, 0)).toBe(false);  // the source
   });
 });

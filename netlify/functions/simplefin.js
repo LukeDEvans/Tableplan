@@ -16,7 +16,7 @@ const { authUserFetch } = require("./_auth-user.js");
 const { ingestFeed, remapAccount, bridgeErrorsForDisplay, SIMPLEFIN_PULL_DAYS } = require("./_finance-ingest.js");
 const { loadFinanceCategories } = require("./_finance-categories.js");
 const { personalScopeId, loadAccountViews, splitAccounts, accountsForMember, ownsAny } = require("./_finance-split.js");
-const { moveFinanceAccounts } = require("./_finance-move.js");
+const { moveFinanceAccounts, claimRelinkedAccount } = require("./_finance-move.js");
 const { receiptPrompt, modelText, receiptFromModel, receiptFingerprint, saveImportedReceipt } = require("./_receipt-extract.js");
 
 exports.handler = async (event) => {
@@ -165,6 +165,62 @@ exports.handler = async (event) => {
       return cors(json(200, { ok: true, receipt: { merchant: receipt.merchant, date: receipt.date, total: receipt.total, items: receipt.items.length } }));
     }
 
+    if (action === "guessMerchants") {
+      // A first guess for merchants the app has never seen (FINANCE_JOURNEY_AUDIT.md,
+      // Luke 2026-11-23): bank text in, a budget category key (or null) out. Only
+      // asked for merchants with no history and no built-in match; the app keeps
+      // the answers, so each merchant is asked once. Nothing is filed from this:
+      // it only pre-fills the review card.
+      const anthropicKey = (process.env.ANTHROPIC_API_KEY || "").trim();
+      if (!anthropicKey) return cors(json(200, { guesses: {} }));
+      const merchants = (Array.isArray(body.merchants) ? body.merchants : []).slice(0, body.kind === "items" ? 40 : 20)
+        .map((m) => ({ key: String(m?.key || "").slice(0, 80), text: String(m?.text || "").slice(0, 120) }))
+        .filter((m) => m.key && m.text);
+      if (!merchants.length) return cors(json(200, { guesses: {} }));
+      const categories = await loadFinanceCategories(serviceKey, groupId);
+      if (!categories.length) return cors(json(200, { guesses: {} }));
+      // kind "items": item names from store receipts (Luke, 2026-12-01) — food,
+      // drinks, household goods — asked the same way, one category each.
+      const items = body.kind === "items";
+      const prompt = [
+        items
+          ? "Each line below is an item name as printed on a store receipt (often abbreviated) from a US household (Minneapolis)."
+          : "Each line below is a card or bank charge's description from a US household's statement (Minneapolis).",
+        items
+          ? "Pick the budget category key the item most likely belongs to (food to eat at home, alcohol, household supplies, personal care, clothing…), or null when you can't tell what it is."
+          : "Pick the budget category key it most likely belongs to, or null when you can't tell (a person's name, a generic payment, an unknown business).",
+        'Reply with JSON only: {"<id>": "<category key>" or null, ...}',
+        "",
+        "Categories:",
+        categories.map((c) => `${c.key} = ${c.name}`).join("\n"),
+        "",
+        items ? "Items:" : "Charges:",
+        merchants.map((m, i) => `${i + 1}. ${m.text}`).join("\n"),
+        "",
+        items ? "Use the item numbers as ids." : "Use the charge numbers as ids.",
+      ].join("\n");
+      const ai = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "x-api-key": anthropicKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({
+          model: process.env.ANTHROPIC_RECEIPT_SCAN_MODEL || "claude-haiku-4-5-20251001",
+          max_tokens: items ? 1400 : 800,
+          temperature: 0,
+          messages: [{ role: "user", content: [{ type: "text", text: prompt }] }]
+        })
+      });
+      if (!ai.ok) return cors(json(200, { guesses: {} }));
+      const valid = new Set(categories.map((c) => c.key));
+      let parsed = {};
+      try { parsed = JSON.parse((String(await modelText(ai)).match(/\{[\s\S]*\}/) || ["{}"])[0]) || {}; } catch { parsed = {}; }
+      const guesses = {};
+      merchants.forEach((m, i) => {
+        const k = parsed[String(i + 1)];
+        guesses[m.key] = typeof k === "string" && valid.has(k) ? k : null;
+      });
+      return cors(json(200, { guesses }));
+    }
+
     if (action === "receipts") {
       // Email receipts extracted by the mail sweep (finreceipts_ is a
       // service-only row; this is the sole client-facing read path).
@@ -279,19 +335,25 @@ exports.handler = async (event) => {
       // Merge an old account (left over from a SimpleFIN relink) into the account
       // that replaced it — FINANCE_TRANSACTIONS_DESIGN.md §12. "Live" accounts come
       // from the finaccts_ cache, so this never calls the bridge.
-      // Personal accounts (FINANCE_SPLIT_DESIGN.md §5): after a relink the new
-      // account id isn't assigned yet, so its rows sit in the household store.
-      // Merging one needs the account move (step 3), which marks the new id
-      // and moves its rows first — until then, refuse rather than half-merge.
+      // Personal accounts (FINANCE_SPLIT_DESIGN.md §5, §8.5): after a relink the
+      // new account id isn't assigned yet, so its rows sit in the household store.
+      // The owner's merge first claims the new id (assignment, store rows, cache —
+      // claimRelinkedAccount), then merges in their personal scope.
       const views = await loadAccountViews({ serviceKey, groupId });
       if (!views.ok) return cors(json(503, { error: "Couldn't load your accounts right now — try again in a moment." }));
-      if (views.map.has(String(body.oldAccountId || "")) || views.map.has(String(body.newAccountId || ""))) {
-        return cors(json(409, { error: "Merging a personal account isn't available yet." }));
+      const oldOwner = views.map.get(String(body.oldAccountId || "")) || null;
+      const newOwner = views.map.get(String(body.newAccountId || "")) || null;
+      let scope = groupId;
+      if (oldOwner || newOwner) {
+        if (!oldOwner || (newOwner && newOwner !== oldOwner)) return cors(json(409, { error: "These two accounts belong to different people's finances." }));
+        if (oldOwner !== userId) return cors(json(403, { error: "Only the account's owner can merge it." }));
+        if (!newOwner) await claimRelinkedAccount({ serviceKey, groupId, ownerId: userId, linkedId: body.newAccountId });
+        scope = personalScopeId(userId);
       }
-      const cache = await loadRawCache(serviceKey, `finaccts_${groupId}`);
+      const cache = await loadRawCache(serviceKey, `finaccts_${scope}`);
       const liveAccountIds = (cache?.accounts || []).map((a) => String(a?.id || "")).filter(Boolean);
       if (!liveAccountIds.length) return cors(json(409, { error: "No bank data yet — refresh first." }));
-      const result = await remapAccount({ serviceKey, groupId, oldAccountId: body.oldAccountId, newAccountId: body.newAccountId, liveAccountIds });
+      const result = await remapAccount({ serviceKey, groupId: scope, oldAccountId: body.oldAccountId, newAccountId: body.newAccountId, liveAccountIds });
       if (result.error) return cors(json(400, { error: result.error }));
       return cors(json(200, result));
     }

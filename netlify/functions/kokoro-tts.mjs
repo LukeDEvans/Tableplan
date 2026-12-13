@@ -17,8 +17,9 @@
 import {
   validateKokoroRequest, chunkText, sanitizeKey, errorForStatus, categorizeFetchError, KOKORO_ERRORS, KOKORO_VOICES,
 } from "../../kokoro-core.mjs";
-import { createRequire } from "node:module";
-const { authUserFetch } = createRequire(import.meta.url)("./_auth-user.js");
+// Static import, never createRequire(import.meta.url) — see ics-proxy.mjs.
+import authUser from "./_auth-user.js";
+const { authUserFetch } = authUser;
 
 const SUPABASE_URL = "https://noyocjcltrenwdovqrql.supabase.co";
 // Reuse the existing article-audio bucket: the cache key already namespaces by

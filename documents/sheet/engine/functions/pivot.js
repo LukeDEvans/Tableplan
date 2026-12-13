@@ -26,7 +26,7 @@ export function pivotFunctions() {
       const table = m.rows.map((row) => row.map((v) => (v === EMPTY ? null : v)));
       let out;
       try { out = computePivot(table, { rows: map(settings.rows), cols: map(settings.cols), values: map(settings.values), filters: map(settings.filters) }); }
-      catch (e) { if (e instanceof RangeError) return err(ERR.REF, e.message); throw e; }
+      catch (e) { if (e instanceof RangeError) return err(ERR.REF, e.message); if (e instanceof SyntaxError) return VAL_ERR(e.message); throw e; }
       return new Matrix(out.map((row) => row.map((v) => (v === null || v === undefined ? EMPTY : v))));
     }),
   ];

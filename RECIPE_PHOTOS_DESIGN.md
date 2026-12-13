@@ -197,7 +197,7 @@ Nothing here needs a migration. The profile photo (USER_PROFILE redesign) can re
 
 ## 9. As built (branch `claude/recipe-photos`, 2026-10-16)
 
-Steps 1–4 of §6 are built. Step 5 (orphan sweep, retiring `recipe-photo`) is not.
+Steps 1–4 of §6 are built. Of step 5, `recipe-photo` was retired 2026-12-12 (no current build calls it); the orphan sweep is not built.
 
 - **`recipe-photos.js`** (pure, client): `recipePhotoKind`, `recipePhotoStoragePath` (path, public URL or signed URL → path), `recipePhotoThumbPath`, `recipePhotoDisplayUrl`, `pickImageUrl`, and the backfill helpers `recipesNeedingWebsitePhoto` / `applyWebsitePhotos` (never overwrites a photo; only applies a real https URL).
 - **`netlify/functions/_recipe-photo.js`** (pure, server): `websitePhotoFromHtml` — the Recipe node's JSON-LD `image` (incl. `@graph`, arrays, `ImageObject`), else `og:image` / `twitter:image`; relative URLs resolved, http upgraded to https, `data:` refused. `_recipe-extract.js` now returns `photoUrl` with every extracted recipe, so URL import and the Gmail path carry the site's photo.
@@ -210,7 +210,7 @@ Steps 1–4 of §6 are built. Step 5 (orphan sweep, retiring `recipe-photo`) is 
   - the client-side `parseRecipeHtml` (used only when there's no import gateway) also picks up the page photo.
 - **Backfill — deviation from §4.5:** it runs **in the app, not as a server batch job**. About 15 s after recipe rows load, each device (once, marked in `localStorage`) sends recipe source URLs to `recipe-website-photo` in batches of 6 and saves found photos through the normal row-save path (`saveRecipeRows`, `return=minimal`). Why: it reuses the existing write path and permissions instead of adding service-role writes to `eat_recipes`. It's idempotent, so a second device only looks up what the first couldn't fill. It stops at the first failed call and tries again next app open.
 - **`sw.js`**: recipe-photo public URLs are served cache-first from `live-recipe-photos-v1` (capped at 400, oldest out), which survives app-version bumps. The worker re-asks in CORS mode so it can store a real response; if CORS fails it falls back to the page's own request, uncached.
-- **Not built:** "Refresh website photo" button (§4.6, optional); orphan sweep (§4.7); retiring `recipe-photo.js` (older TestFlight builds still call it).
+- **Not built:** "Refresh website photo" button (§4.6, optional); orphan sweep (§4.7); (`recipe-photo.js` retired 2026-12-12).
 - **Tests:** `test/recipe-photos.test.js` (36: helpers, client/server twin parity, extractor, function, service-worker cache in a sandbox). **QA:** `npm run qa:recipe-photos` (14 checks through the real recipe view and editor, with Storage and website images mocked).
 - **Post-deploy checks:**
   - an own photo's request goes to `…/storage/v1/object/public/recipe-photos/…` and a reload serves it from the service worker (DevTools → Network: "(ServiceWorker)");

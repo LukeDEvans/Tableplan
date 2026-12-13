@@ -34,6 +34,7 @@ import { requireKey, generateDhKeyPair, dh } from "../../messaging/crypto/keys.j
 import { contextBytes, seal, openKey } from "./wrap.js";
 import { unlockKeyring } from "./vault.js";
 import { checkRecoveryParams } from "./recovery-params.js";
+import { pqSeal, pqOpen, kemPubFromSeed, requireKemPub } from "./pq.js";
 
 export { newRecoveryParams, encodeRecoveryParams, decodeRecoveryParams, DEFAULT_PARAMS } from "./recovery-params.js";
 
@@ -42,6 +43,7 @@ const RANDOM_CHARS = 28;
 const CHECK_CHARS = 4;
 const CODE_LEN = RANDOM_CHARS + CHECK_CHARS;
 const CHECK_LABEL = utf8("LiveDocs/recovery-check/v1");
+const KEM_SEED_LABEL = utf8("LiveDocs/recovery-kem-seed/v1");
 const CODE_RE = new RegExp(`^[${ALPHABET}]{${CODE_LEN}}$`);
 
 // ---- the code ---------------------------------------------------------------------
@@ -91,7 +93,11 @@ export function deriveRecoveryKeys(code, params) {
   const s = sodium();
   const out = s.crypto_pwhash(64, utf8(normalized), params.salt, params.ops, params.memKiB * 1024, s.crypto_pwhash_ALG_ARGON2ID13);
   const kp = s.crypto_box_seed_keypair(out.subarray(32, 64));
-  return { anchorKey: out.slice(0, 32), recoveryPub: kp.publicKey, recoveryPriv: kp.privateKey };
+  // The hybrid (X-Wing) recovery key comes from the same 64 bytes through a labelled
+  // hash, so codes printed before it existed still derive the same anchor and X25519
+  // keys (PQ_MIGRATION_DESIGN.md). Its public key is published only when a code is made.
+  const kemSeed = s.crypto_generichash(32, KEM_SEED_LABEL, out.subarray(32, 64));
+  return { anchorKey: out.slice(0, 32), recoveryPub: kp.publicKey, recoveryPriv: kp.privateKey, kemSeed, kemPub: kemPubFromSeed(kemSeed) };
 }
 
 // ---- wraps --------------------------------------------------------------------------
@@ -117,6 +123,31 @@ export function sealToRecovery(recoveryPub, vaultKey, ctx) {
   dh(generateDhKeyPair().priv, recoveryPub);
   const context = sealedCtx(ctx, recoveryPub);
   return sodium().crypto_box_seal(concat(field(context), vaultKey), recoveryPub);
+}
+
+// The hybrid version of sealToRecovery: sealed to the recovery KEM key, which the
+// person's identity signed (statements.js signRecoveryKem) at the same generation.
+const pqSealedCtx = ({ userId, vaultId, scope, keyVersion }, kemPub) => concat(
+  contextBytes("LiveDocs/recovery-pq-sealed/v1", [["userId", userId], ["vaultId", vaultId], ["scope", scope], ["keyVersion", keyVersion]]),
+  field(kemPub),
+);
+
+export function sealToRecoveryPq(kemPub, vaultKey, ctx) {
+  requireKey("vault key", vaultKey);
+  requireKemPub(kemPub);
+  return pqSeal(kemPub, vaultKey, pqSealedCtx(ctx, kemPub));
+}
+
+function openPqSealed(keys, sealedBytes, ctx) {
+  if (!keys.kemSeed || !keys.kemPub) throw new Error("recovery: no hybrid key");
+  let key;
+  try {
+    key = pqOpen(keys.kemSeed, keys.kemPub, sealedBytes, pqSealedCtx(ctx, keys.kemPub));
+  } catch {
+    throw new Error("recovery: can't open");
+  }
+  if (key.length !== 32) throw new Error("recovery: not a key");
+  return key;
 }
 
 function openSealed(keys, sealedBytes, ctx) {
@@ -148,21 +179,27 @@ function openSealed(keys, sealedBytes, ctx) {
 // Throws if the anchor won't open (wrong code, or a damaged or substituted record
 // — the message says so without claiming which), or if two different chains both
 // reach the anchor (a sign of tampering).
-export function restoreVaultKey({ keys, base, anchor, sealed = [], oldRows = [] }) {
+// pqSealed = [{ keyVersion, sealed }] made by sealToRecoveryPq; treated exactly like
+// `sealed` (each must prove its chain down to the anchor).
+export function restoreVaultKey({ keys, base, anchor, sealed = [], pqSealed = [], oldRows = [] }) {
   let anchorVaultKey;
   try {
     anchorVaultKey = openKey(keys.anchorKey, anchor.wrapped, anchorCtx({ ...base, keyVersion: anchor.keyVersion }));
   } catch {
     throw new Error("recovery: couldn't open the recovery record with this code");
   }
-  const offered = sealed.filter((r) => r && typeof r.keyVersion === "number" && Number.isInteger(r.keyVersion) && r.keyVersion > anchor.keyVersion);
+  const valid = (r) => r && typeof r.keyVersion === "number" && Number.isInteger(r.keyVersion) && r.keyVersion > anchor.keyVersion;
+  const offered = [
+    ...sealed.filter(valid).map((r) => ({ ...r, pq: false })),
+    ...pqSealed.filter(valid).map((r) => ({ ...r, pq: true })),
+  ];
   const newestOffered = offered.reduce((m, r) => Math.max(m, r.keyVersion), anchor.keyVersion);
   const proven = [];
   const rejected = [];
   for (const r of offered) {
     let key, ring;
     try {
-      key = openSealed(keys, r.sealed, { ...base, keyVersion: r.keyVersion });
+      key = (r.pq ? openPqSealed : openSealed)(keys, r.sealed, { ...base, keyVersion: r.keyVersion });
       ring = unlockKeyring({ vaultId: base.vaultId, scope: base.scope, current: { key, version: r.keyVersion }, oldRows });
     } catch {
       rejected.push(r.keyVersion);

@@ -17,8 +17,11 @@ section like a newspaper.
 - Each article has a **⋯ menu**. **Send to Media** saves it to Media → Publications,
   as Mail's ⋯ → Send to Media does for an email.
 - In Media's Playlist settings, the per-paper tiles become **one Publications tile**.
-- **Sports** has an ESPN-style **Scores** tab beside its stories (built
-  2026-10-07: [SPORTS_SCORES_DESIGN.md](SPORTS_SCORES_DESIGN.md)).
+- **Scores** is its own section, one swipe right of the Front page (Luke,
+  2026-11-20; it was a tab of Sports from 2026-10-07: [SPORTS_SCORES_DESIGN.md](SPORTS_SCORES_DESIGN.md)).
+  **Sports** holds only its stories, after Culture. News fills its window edge to
+  edge (no margin inside the border), and the top-left ☰ (Saved) turns into a square
+  ‹ while Scores has a page to go back to.
 
 ## 2. Decisions (2026-10-06)
 
@@ -36,7 +39,7 @@ section like a newspaper.
 
 ## 3. Layout
 
-Same shell as Mail and Media: top bar (sidebar toggle, "Search news"), a **sidebar
+Same shell as Mail and Media: top bar (sidebar toggle, and since 2026-11-29 a search button on the right with the section title between them), a **sidebar
 directory**, content on the right. Coloring takes after Weather's hero moods.
 
 - **Sidebar:** Front page · Briefings · Sent to Media · *Sections* (each with a color
@@ -228,3 +231,30 @@ that row and remove dead URLs. The Star Tribune is the least certain.
 
 **Client** — each view loads its own page from the server (`newsFeed { view, before,
 q }`), counts come from the server, "Load more" pages on, search is server-side.
+
+## Section header and Saved sidebar (Luke, 2026-11-20)
+
+- **Header.** One section title, centered on the window and pinned above the stories
+  (it sits outside `.news-scroll`). The neighbouring sections' names show faintly at
+  the edges and step to them when tapped. A swipe on the header (touch: a mostly
+  sideways drag of 40 px+; laptop: a sideways two-finger swipe; or ←/→) changes
+  section; a tap on the title opens the list of sections — the page menu's look —
+  with the papers at its foot. The "N stories · N unread" line is gone (a search still
+  says what matched; For you keeps its "What News has learned" link).
+- **Order** (`headerViews`): (For you, until the server blends it into the Front page —
+  NEWS_FRONT_PAGE_DESIGN.md §12) · **Front page** (default) · Sports · World · U.S. ·
+  Politics · Minnesota · Business · Science & Health · Opinion · Culture · More. A swipe
+  left from the Front page goes to Sports; For you sits one swipe right of it. The order
+  is a cycle (Luke, 2026-12-01): past the last section the first comes round again,
+  so swiping one way never stops. Every section is always in the order, so swipes are predictable.
+- **At the foot of the window (Luke, 2026-12-01).** The header row — ☰/‹, the section
+  title and search — sits along the bottom of News's window in both layouts (easier to
+  reach one-handed); the Saved list fills the window above it and the section list opens
+  upward.
+- **Sidebar = Saved.** The sections and papers left the sidebar; it now holds the
+  Saved list (the former Saved view, which is gone — old links to it open the
+  sidebar). Closed by default on every screen; the menu button slides it in over the
+  page; a tap beside it, ×, Escape or opening an article closes it. The desktop icon
+  rail no longer applies to News.
+- Client only (news-ui.js, styles.css, index.html): reaches the iPhone by TestFlight.
+  Checks: `test/news-section-header.test.js`, `scripts/qa-news-header.mjs`.

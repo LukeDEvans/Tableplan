@@ -71,8 +71,8 @@ describe("views: pages", () => {
   it("Household holds Calendar, Meal Plan, Finance, Shop, Watch, Listen", () => {
     expect(menuPages.filter((p) => viewHasPage("household", p))).toEqual(["plan", "eat", "finance", "shop", "documents", "watch", "read", "explore"]);
   });
-  it("Business holds the Calendar only", () => {
-    expect(menuPages.filter((p) => viewHasPage("business", p))).toEqual(["plan"]);
+  it("Business holds the Calendar and Document (Luke, 2026-12-05)", () => {
+    expect(menuPages.filter((p) => viewHasPage("business", p))).toEqual(["plan", "documents"]);
   });
   it("every view lists its pages flat (no group headings)", () => {
     expect(isFlatView("personal")).toBe(true);

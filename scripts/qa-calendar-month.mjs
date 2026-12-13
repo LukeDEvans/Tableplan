@@ -85,8 +85,46 @@ async function run(width) {
     const titles = [...cell.querySelectorAll(".plan-month-chip-title")].filter((c) => getComputedStyle(c).display !== "none");
     return { dots: visible.length, titles: titles.length, height: cell.getBoundingClientRect().height };
   }, key(busy));
-  check(busyCell.dots === 3, "a busy day shows at most three dots", String(busyCell.dots));
+  check(busyCell.dots === 6, "a busy day shows a dot per event (up to ten)", String(busyCell.dots));
   check(busyCell.titles === 0, "cells show no titles", String(busyCell.titles));
+  // Cells (Luke, 2026-11-29): no circle behind the date; ten slots with a "+"
+  // when more won't fit; the day list above the grid; the bar at the window's foot.
+  const layout = await page.evaluate(() => {
+    const num = document.querySelector(".plan-month-day.is-today .plan-day-number");
+    const grid = document.querySelector(".plan-month-grid").getBoundingClientRect();
+    const list = document.querySelector(".plan-month-daylist").getBoundingClientRect();
+    const bar = document.querySelector(".plan-cal-toolbar").getBoundingClientRect();
+    return {
+      numBg: num ? getComputedStyle(num).backgroundColor : "",
+      listAbove: list.bottom <= grid.top + 1,
+      barBelow: bar.top >= grid.bottom - 1,
+      searchBox: getComputedStyle(document.querySelector(".plan-search-wrap")).display,
+      searchBtn: getComputedStyle(document.getElementById("planSearchBtn")).display,
+    };
+  });
+  check(/rgba\(0, 0, 0, 0\)|transparent/.test(layout.numBg), "today's date has no circle behind it", layout.numBg);
+  check(layout.listAbove, "the selected day's list sits above the month");
+  check(layout.barBelow, "the bar sits under the month");
+  check(layout.searchBox === "none" && layout.searchBtn !== "none", "search is a magnifier button", JSON.stringify(layout));
+  const crowded = new Date(today.getFullYear(), today.getMonth(), [24, 25, 26].find((d) => d !== busy.getDate() && d !== today.getDate()));
+  const haveC = new Set(await page.evaluate(() => window.__liveQA.planEventIds() || []));
+  for (let i = 0; i < 12; i++) {
+    const id = `qa-c${i}`;
+    if (haveC.has(id)) continue;
+    await page.evaluate((e) => window.__liveQA.reminderSeedLegacy({ ...e, createdAt: new Date().toISOString() }), { id, title: `Busy ${i}`, date: key(crowded), startTime: `${pad(7 + i)}:00`, endTime: `${pad(7 + i)}:30`, allDay: false });
+  }
+  await page.evaluate(() => { document.getElementById("homePlanBtn")?.click(); });
+  await page.waitForTimeout(400);
+  const crowdedCell = await page.evaluate((k) => {
+    const cell = document.querySelector(`.plan-month-day[data-plan-day="${k}"]`);
+    const dots = [...cell.querySelectorAll(".plan-month-chip")].filter((c) => getComputedStyle(c).display !== "none");
+    const plus = cell.querySelector(".plan-month-more-dot");
+    const r = cell.getBoundingClientRect();
+    const inside = dots.every((d) => { const b = d.getBoundingClientRect(); return b.bottom <= r.bottom && b.right <= r.right; });
+    return { dots: dots.length, plus: !!plus && getComputedStyle(plus).display !== "none", inside };
+  }, key(crowded));
+  check(crowdedCell.dots === 9 && crowdedCell.plus, "twelve events: nine dots and a +", JSON.stringify(crowdedCell));
+  check(crowdedCell.inside, "every dot fits inside its day");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/month-${width}-today.png` });
 
   // Tap the busy day: it's selected and listed, and no event dialog opens.
@@ -121,7 +159,7 @@ async function run(width) {
   await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
 
   // An empty day says so.
-  const empty = new Date(today.getFullYear(), today.getMonth(), busy.getDate() === 20 ? 21 : 20);
+  const empty = new Date(today.getFullYear(), today.getMonth(), [20, 21, 22].find((d) => d !== busy.getDate() && d !== today.getDate()));
   await page.tap(`.plan-month-day[data-plan-day="${key(empty)}"]`);
   await page.waitForTimeout(200);
   const emptyText = await page.evaluate(() => document.querySelector(".plan-month-daylist-rows")?.innerText || "");

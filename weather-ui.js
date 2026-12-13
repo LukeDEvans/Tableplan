@@ -24,12 +24,16 @@
 // Travel Mode's map (see above).
 
 import { createWeatherCache } from './weather-cache.js';
-import { conditionFor, conditionLabel, weatherEmphasis } from './weather-condition.js';
+import { conditionFor, conditionLabel, weatherEmphasis, widgetWeatherPayload } from './weather-condition.js';
 import { heroArtSvg, iconSvg } from './weather-art.js';
+import { createWeatherAlertsStore, alertPlaces } from './weather-alerts-sync.js';
+import { dateKey, amountLabel, dayAmountBadge, skyLabel, buildForecastDays, precipOutlook, radarFrameLabel, fallbackRadarFrames, coldOutlook, frostbiteText, hourDetail } from './weather-detail.js';
 import { locationPermission, getDevicePosition } from './device-location.js';
 
 export function createWeatherModule(deps) {
-  const { state, elements, persist, escapeHtml, canUseLocalBackend, isNativeApp, getActiveAppArea, ensureLeaflet, onLocationChosen } = deps;
+  const { state, elements, persist, escapeHtml, canUseLocalBackend, isNativeApp, getActiveAppArea, ensureLeaflet, onLocationChosen, onCurrentWeather, alertsConfig, showWeather } = deps;
+  // Severe weather alerts on the iPhone: which places the server watches (WEATHER.md).
+  const alertsStore = createWeatherAlertsStore({ config: () => alertsConfig?.() || null });
 
 function weatherApiUrl(params) {
   const qs = new URLSearchParams(params).toString();
@@ -52,10 +56,14 @@ async function weatherRequest(params, ttl) {
   });
 }
 // Shared service (consumed by the page now; sailing/calendar/briefing later).
-async function getWeatherSnapshot(location, opts = {}) {
+function snapshotParams(location) {
   const params = { action: "snapshot", lat: location.latitude, lon: location.longitude };
   if (location.label) params.label = location.label;
   if (location.timezone) params.timezone = location.timezone;
+  return params;
+}
+async function getWeatherSnapshot(location, opts = {}) {
+  const params = snapshotParams(location);
   try { return await weatherRequest(params, opts.maxAgeMs ?? WEATHER_TTL.snapshot); }
   catch (err) {
     const cached = weatherCache.peek(JSON.stringify(params)); // serve stale on upstream failure
@@ -87,6 +95,7 @@ let weatherSearchBusy = false;
 let weatherSearchNote = "";        // "No matches" / failure line under the search box
 let weatherSearchGen = 0;           // separate from weatherGenId so a search never cancels a snapshot load
 const weatherExpanded = new Set();  // expanded disclosure section ids
+let weatherOpenHour = null;         // the hourly cell opened for details (index), or null
 const weatherProductText = new Map(); // `${office}:${type}` -> product | "loading" | "none"
 let weatherWired = false;
 
@@ -159,7 +168,7 @@ function useCurrentWeatherLocation({ fallbackToSaved = false } = {}) {
       const saved = state.weatherLocations || [];
       weatherErrorMsg = err?.denied
         ? (isNativeApp?.()
-          ? "Location is off for Live — turn it on in Settings → Privacy & Security → Location Services → Live, or search for a place."
+          ? "Location is off for Liv — turn it on in Settings → Privacy & Security → Location Services → Liv, or search for a place."
           : "Location permission denied — allow it in your browser's site settings, or search for a place.")
         : "Couldn't get your location — search for a place instead.";
       if (fallbackToSaved && !weatherSnapshot && saved.length) {
@@ -204,7 +213,7 @@ function startWeatherRefreshLoop() {
     loadWeatherSnapshot();
   }, 90 * 1000);
 }
-function stopWeatherRefreshLoop() { if (weatherRefreshTimer) { clearInterval(weatherRefreshTimer); weatherRefreshTimer = null; } }
+function stopWeatherRefreshLoop() { if (weatherRefreshTimer) { clearInterval(weatherRefreshTimer); weatherRefreshTimer = null; } if (radarMini) clearTimeout(radarMini.timer); }
 
 // ── Formatting helpers ──────────────────────────────────────────────────────
 function wxFmt(iso, tz, opts) { try { return new Date(iso).toLocaleString("en-US", { timeZone: tz, ...opts }); } catch { return ""; } }
@@ -257,6 +266,13 @@ function renderWeatherPage() {
     + (weatherPickerOpen ? wxPicker() : "")
     + (weatherErrorMsg && s ? `<div class="wx-inline-warn">${escapeHtml(weatherErrorMsg)}</div>` : "")
     + body;
+  if (typeof el.querySelector !== "function") return; // (unit tests' stub page)
+  if (s && body.includes("wx-radar-mini-slot")) mountRadarMini(s);
+  if (s && pendingScrollDay) {
+    const row = el.querySelector(`.wx-day[data-id="day:${CSS.escape(pendingScrollDay)}"]`);
+    pendingScrollDay = null;
+    row?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
 }
 
 function wxShortLoc(label) { return String(label || "").split(",")[0].trim() || "Location"; }
@@ -385,6 +401,8 @@ function wxHero(s, c, cond) {
   const lo = s.daily?.find((d) => !d.isDaytime)?.temperatureF;
   const hilo = [hi != null ? `↑ ${Math.round(hi)}°` : "", lo != null ? `↓ ${Math.round(lo)}°` : ""].filter(Boolean).join("  ");
   const summary = today?.detailedForecast || today?.description || "";
+  const outlook = precipOutlook(s, s.location?.timezone || "America/New_York");
+  const cold = coldOutlook(s, s.location?.timezone || "America/New_York");
   const chips = [
     c.windMph != null ? `🍃 ${c.windMph} mph ${c.windDirectionCardinal || ""}`.trim() : "",
     c.humidityPercent != null ? `💧 ${c.humidityPercent}%` : "",
@@ -399,6 +417,8 @@ function wxHero(s, c, cond) {
         <div class="wx-temp">${c.temperatureF != null ? Math.round(c.temperatureF) : "—"}<sup>°F</sup></div>
         <div class="wx-hero-cond">${escapeHtml(condLabel)}</div>
         <div class="wx-hero-feels">Feels like ${wxTempStr(c.apparentTemperatureF)}</div>
+        ${cold ? `<div class="wx-hero-outlook is-cold">❄ ${escapeHtml(cold.text)}</div>` : ""}
+        ${outlook ? `<div class="wx-hero-outlook is-${escapeHtml(outlook.kind.toLowerCase().replace(/\s+/g, "-"))}">${escapeHtml(outlook.text)}</div>` : ""}
         ${hilo || summary ? `<div class="wx-hero-hilo">${escapeHtml(hilo)}${hilo && summary ? "  ·  " : ""}${escapeHtml(summary)}</div>` : ""}
         ${chips ? `<div class="wx-hero-chips">${chips}</div>` : ""}
       </div>
@@ -408,29 +428,59 @@ function wxHero(s, c, cond) {
 function wxHourlyCard(s, tz) {
   const hours = (s.hourly || []).slice(0, 24);
   if (!hours.length) return "";
+  if (weatherOpenHour != null && weatherOpenHour >= hours.length) weatherOpenHour = null;
   const cells = hours.map((h, i) => {
     const cond = conditionFor({ icon: h.icon, shortForecast: h.description, isDaytime: h.isDaytime });
     const pop = h.precipProbabilityPercent;
     const wind = [h.windDirectionCardinal, h.windMph].filter((v) => v != null && v !== "").join(" ");
+    const open = weatherOpenHour === i;
     return `
-      <div class="wx-hour${i === 0 ? " is-now" : ""}" role="listitem">
-        <div class="wx-hour-hh">${i === 0 ? "Now" : escapeHtml(wxHourLabel(h.startTime, tz))}</div>
+      <button type="button" class="wx-hour${i === 0 ? " is-now" : ""}${open ? " is-open" : ""}" role="listitem" data-wx-action="toggle-hour" data-i="${i}" aria-expanded="${open}" aria-label="${escapeHtml(i === 0 ? "Now" : wxHourLabel(h.startTime, tz))} details">
+        <span class="wx-hour-hh">${i === 0 ? "Now" : escapeHtml(wxHourLabel(h.startTime, tz))}</span>
         ${iconSvg(cond.key, cond.isDay)}
-        <div class="wx-hour-temp">${wxTempStr(h.temperatureF)}</div>
-        <div class="wx-hour-pop${pop ? "" : " is-zero"}">💧${pop || 0}%</div>
-        <div class="wx-hour-wd">${escapeHtml(wind)}</div>
-      </div>`;
+        <span class="wx-hour-temp">${wxTempStr(h.temperatureF)}</span>
+        <span class="wx-hour-pop${pop ? "" : " is-zero"}">💧${pop || 0}%</span>
+        <span class="wx-hour-wd">${escapeHtml(wind)}</span>
+      </button>`;
   }).join("");
   return `
     <section class="wx-card wx-span">
-      <div class="wx-card-hd"><h3>Hourly</h3><span class="wx-sub">Next 24 hours · scroll →</span></div>
+      <div class="wx-card-hd"><h3>Hourly</h3><span class="wx-sub">tap an hour for details</span></div>
       <div class="wx-rail" role="list" aria-label="Hourly forecast">${cells}</div>
+      ${weatherOpenHour != null ? wxHourDetail(s, weatherOpenHour, tz) : ""}
     </section>`;
+}
+
+// One hour, opened under the rail: the numbers the cell has no room for.
+function wxHourDetail(s, i, tz) {
+  const d = hourDetail(s, i);
+  if (!d) return "";
+  const tile = (k, v) => (v ? `<div class="wx-dd-tile"><span class="wx-dd-k">${escapeHtml(k)}</span><span class="wx-dd-v">${escapeHtml(v)}</span></div>` : "");
+  const amount = d.snowIn > 0 ? amountLabel(d.snowIn, { snow: true }) : d.rainIn > 0 ? amountLabel(d.rainIn) : null;
+  const wind = d.windMph != null ? `${d.windDir ? d.windDir + " " : ""}${d.windMph} mph` : null;
+  const frost = frostbiteText(d.feelsF);
+  const when = i === 0 ? "Now" : `${wxWeekday(d.time, tz)} ${wxHourLabel(d.time, tz)}`;
+  return `
+    <div class="wx-hourdetail" aria-live="polite">
+      <div class="wx-hd-head"><span class="wx-hd-when">${escapeHtml(when)}</span><span class="wx-hd-desc">${escapeHtml(d.description)}</span></div>
+      <div class="wx-dd-tiles">
+        ${tile("Temp", wxTempStr(d.tempF))}
+        ${tile("Feels like", d.feelsF != null ? wxTempStr(d.feelsF) : null)}
+        ${tile("Chance", d.pop != null ? `${d.pop}%` : null)}
+        ${tile(d.snowIn > 0 ? "Snow" : "Rain", amount)}
+        ${tile("Wind", wind)}
+        ${tile("Gusts", d.gustMph != null && (d.windMph == null || d.gustMph > d.windMph) ? `${d.gustMph} mph` : null)}
+        ${tile("Humidity", d.humidity != null ? `${d.humidity}%` : null)}
+        ${tile("Dew point", d.dewPointF != null ? wxTempStr(d.dewPointF) : null)}
+        ${tile("Sky", d.sky != null ? skyLabel(d.sky) : null)}
+      </div>
+      ${frost ? `<div class="wx-dd-frost">❄ ${escapeHtml(frost)}</div>` : ""}
+    </div>`;
 }
 
 // Fold NWS day/night periods into calendar days with a high, low, pop, and condition.
 function wxFoldDaily(periods, tz) {
-  const keyOf = (iso) => { try { return new Date(iso).toLocaleDateString("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }); } catch { return String(iso).slice(0, 10); } };
+  const keyOf = (iso) => dateKey(iso, tz);
   const order = [];
   const byKey = new Map();
   for (const p of periods || []) {
@@ -451,13 +501,14 @@ function wxFoldDaily(periods, tz) {
     const src = day || night || g.periods[0];
     const cond = conditionFor({ icon: src.icon, shortForecast: src.description, isDaytime: true });
     const name = k === todayKey ? "Today" : (() => { try { return new Date(g.periods[0].startTime).toLocaleDateString("en-US", { timeZone: tz, weekday: "short" }); } catch { return g.periods[0].name; } })();
-    return { name, hi, lo, pop, cond };
+    return { key: k, name, hi, lo, pop, cond };
   });
 }
 
 function wxDailyCard(s, tz) {
   const days = wxFoldDaily(s.daily || [], tz).slice(0, 7);
   if (!days.length) return "";
+  const details = new Map(buildForecastDays(s, tz).map((d) => [d.key, d]));
   const los = days.map((d) => d.lo).filter((v) => v != null);
   const his = days.map((d) => d.hi).filter((v) => v != null);
   const min = los.length ? Math.min(...los) : 0;
@@ -466,23 +517,111 @@ function wxDailyCard(s, tz) {
   const rows = days.map((d) => {
     const L = d.lo != null ? ((d.lo - min) / span) * 100 : 0;
     const W = (d.lo != null && d.hi != null) ? ((d.hi - d.lo) / span) * 100 : 100;
+    const detail = details.get(d.key);
+    const badge = dayAmountBadge(detail);
+    const id = `day:${d.key}`;
+    const open = weatherExpanded.has(id);
     return `
-      <div class="wx-day">
-        <span class="wx-day-name">${escapeHtml(d.name)}</span>
-        ${iconSvg(d.cond.key, d.cond.isDay)}
-        <span class="wx-day-pop${d.pop ? "" : " is-zero"}">💧${d.pop}%</span>
-        <div class="wx-rangewrap">
-          <span class="wx-day-lo">${d.lo != null ? Math.round(d.lo) + "°" : "—"}</span>
-          <div class="wx-range"><div class="wx-range-seg" style="left:${L.toFixed(1)}%;width:${Math.max(W, 6).toFixed(1)}%"></div></div>
-          <span class="wx-day-hi">${d.hi != null ? Math.round(d.hi) + "°" : "—"}</span>
-        </div>
+      <div class="wx-dayrow${open ? " is-open" : ""}">
+        <button class="wx-day" type="button" data-wx-action="toggle-day" data-id="${escapeHtml(id)}" aria-expanded="${open}" aria-label="${escapeHtml(d.name)} forecast details">
+          <span class="wx-day-name">${escapeHtml(d.name)}</span>
+          ${iconSvg(d.cond.key, d.cond.isDay)}
+          <span class="wx-day-pops">
+            <span class="wx-day-pop${d.pop ? "" : " is-zero"}">💧${d.pop}%</span>
+            ${badge ? `<span class="wx-day-amt is-${badge.kind}">${badge.kind === "snow" ? "❄" : ""}${escapeHtml(badge.text)}</span>` : ""}
+          </span>
+          <div class="wx-rangewrap">
+            <span class="wx-day-lo">${d.lo != null ? Math.round(d.lo) + "°" : "—"}</span>
+            <div class="wx-range"><div class="wx-range-seg" style="left:${L.toFixed(1)}%;width:${Math.max(W, 6).toFixed(1)}%"></div></div>
+            <span class="wx-day-hi">${d.hi != null ? Math.round(d.hi) + "°" : "—"}</span>
+          </div>
+        </button>
+        ${open && detail ? wxDayDetail(detail, d, tz) : ""}
       </div>`;
   }).join("");
   return `
     <section class="wx-card">
-      <div class="wx-card-hd"><h3>7-Day Forecast</h3></div>
+      <div class="wx-card-hd"><h3>7-Day Forecast</h3><span class="wx-sub">tap a day for details</span></div>
       <div class="wx-daily">${rows}</div>
     </section>`;
+}
+
+// One forecast day, opened in place: the amounts first (what Luke asked for),
+// then NWS's own words for day and night, a 24-hour chart, and the rest.
+function wxDayDetail(det, d, tz) {
+  const tiles = [];
+  const snowText = det.snowRange || amountLabel(det.snowIn, { snow: true });
+  const rainText = amountLabel(det.rainIn);
+  const iceText = amountLabel(det.iceIn);
+  const hasGrid = det.rainIn != null || det.snowIn != null;
+  tiles.push(["Chance", `${d.pop || 0}%`]);
+  if (hasGrid && (rainText || !snowText)) tiles.push(["Rain", rainText || "None"]);
+  if (snowText) tiles.push(["Snow", snowText]);
+  if (iceText) tiles.push(["Ice", iceText]);
+  if (det.thunderMax >= 20) tiles.push(["Thunder", `${det.thunderMax}%`]);
+  const tileHtml = tiles.map(([k, v]) => `<div class="wx-dd-tile"><span class="wx-dd-k">${escapeHtml(k)}</span><span class="wx-dd-v">${escapeHtml(v)}</span></div>`).join("");
+  const words = [det.dayPeriod, det.nightPeriod].filter(Boolean).map((p) => `
+    <div class="wx-dd-words"><span class="wx-dd-when">${escapeHtml(p.isDaytime ? "Day" : "Night")}</span><p>${escapeHtml(p.detailedForecast || p.description || "")}</p></div>`).join("");
+  const kv = (k, v) => (v ? `<div class="wx-kv"><span class="wx-k">${escapeHtml(k)}</span><span class="wx-v">${escapeHtml(v)}</span></div>` : "");
+  const range = (a, b, unit) => (a == null || b == null ? null : a === b ? `${a}${unit}` : `${a}–${b}${unit}`);
+  const wind = det.windMax != null ? `Up to ${det.windMax} mph${det.gustMax != null && det.gustMax > det.windMax ? `, gusts ${det.gustMax}` : ""}` : null;
+  const frost = frostbiteText(det.feelsMin);
+  const stats = kv("Feels like", range(det.feelsMin, det.feelsMax, "°"))
+    + (frost ? `<div class="wx-dd-frost">❄ ${escapeHtml(frost)} at the coldest</div>` : "")
+    + kv("Wind", wind)
+    + kv("Humidity", range(det.humidityMin, det.humidityMax, "%"))
+    + kv("Sky", det.skyAvg != null ? `${skyLabel(det.skyAvg)} (${det.skyAvg}% cloud)` : null);
+  return `
+    <div class="wx-daydetail">
+      <div class="wx-dd-tiles">${tileHtml}</div>
+      ${wxDayChart(det, tz)}
+      ${words}
+      ${stats ? `<div class="wx-dd-stats">${stats}</div>` : ""}
+      ${hasGrid ? `<div class="wx-g-note">Amounts are NWS forecast totals for the whole day</div>` : ""}
+    </div>`;
+}
+
+// 24-hour temperature line over precipitation bars for one day. Bars show the
+// hour's amount when any is forecast, otherwise its chance.
+function wxDayChart(det, tz) {
+  const hrs = det.hours || [];
+  const temps = hrs.map((h) => h.tempF);
+  const valid = temps.filter((v) => v != null);
+  if (valid.length < 4) return "";
+  const W = 320, H = 140, pad = 16, n = hrs.length;
+  const xs = (i) => pad + (i * (W - 2 * pad)) / Math.max(1, n - 1);
+  const tmin = Math.min(...valid) - 2, tmax = Math.max(...valid) + 2;
+  const base = H - 24, top = 26;
+  const ys = (v) => base - ((v - tmin) / Math.max(1, tmax - tmin)) * (base - top);
+  const amt = hrs.map((h) => (h.snowIn || 0) / 10 + (h.rainIn || 0)); // snow ≈ 10:1 for bar height
+  const maxAmt = Math.max(0.1, ...amt);
+  const useAmt = amt.some((a) => a > 0);
+  const bw = Math.max(3, (W - 2 * pad) / Math.max(1, n) - 2);
+  const bars = hrs.map((h, i) => {
+    const frac = useAmt ? amt[i] / maxAmt : (h.pop || 0) / 100;
+    if (!(frac > 0)) return "";
+    const bh = frac * (base - top);
+    const snowy = (h.snowIn || 0) > 0;
+    return `<rect x="${(xs(i) - bw / 2).toFixed(1)}" y="${(base - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="${snowy ? "var(--muted)" : "var(--window-border)"}" opacity="${snowy ? 0.35 : 0.28}"/>`;
+  }).join("");
+  const pts = temps.map((v, i) => (v == null ? null : `${xs(i).toFixed(1)},${ys(v).toFixed(1)}`)).filter(Boolean).join(" ");
+  const hiI = temps.indexOf(Math.max(...valid)), loI = temps.indexOf(Math.min(...valid));
+  // High/low labels: larger, in ink, with a halo so they read over the line and bars.
+  const anchor = (i) => (xs(i) < pad + 14 ? "start" : xs(i) > W - pad - 14 ? "end" : "middle");
+  const mark = (i, below) => (i < 0 ? "" : `<circle cx="${xs(i).toFixed(1)}" cy="${ys(temps[i]).toFixed(1)}" r="3.5" fill="var(--tomato)" stroke="var(--surface)" stroke-width="1.5"/><text class="wx-t-temp" x="${xs(i).toFixed(1)}" y="${(ys(temps[i]) + (below ? 17 : -9)).toFixed(1)}" text-anchor="${anchor(i)}">${Math.round(temps[i])}°</text>`);
+  const ticks = hrs.map((h, i) => {
+    const hr = Number(new Date(h.time).toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" })) % 24;
+    if (hr % 6) return "";
+    const label = hr === 0 ? "12a" : hr === 12 ? "12p" : hr < 12 ? `${hr}a` : `${hr - 12}p`;
+    return `<text class="wx-t-hour" x="${xs(i).toFixed(1)}" y="${H - 6}" text-anchor="${anchor(i)}">${label}</text>`;
+  }).join("");
+  return `
+    <div class="wx-dd-chart">
+      <svg class="wx-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Hour-by-hour temperature and ${useAmt ? "precipitation amounts" : "precipitation chance"}">
+        ${bars}<polyline points="${pts}" fill="none" stroke="var(--tomato)" stroke-width="2.2" stroke-linejoin="round"/>${mark(hiI)}${loI !== hiI ? mark(loI, ys(temps[loI]) < base - 24) : ""}${ticks}
+      </svg>
+      <div class="wx-chart-legend"><span class="wx-k"><span class="wx-sw" style="background:var(--tomato)"></span>Temp</span><span class="wx-k"><span class="wx-sw" style="background:var(--window-border);opacity:0.4;height:8px;width:8px"></span>${useAmt ? "Rain/snow amount" : "Chance of precip"}</span></div>
+    </div>`;
 }
 
 // Sun position along a dawn→dusk arc (dot only; decorative).
@@ -532,23 +671,23 @@ function wxTrendCard(s, tz) {
   const temps = hrs.map((h) => h.temperatureF);
   if (temps.filter((v) => v != null).length < 3) return "";
   const P = hrs.map((h) => h.precipProbabilityPercent || 0);
-  const W = 320, H = 130, pad = 16, n = hrs.length;
+  const W = 320, H = 140, pad = 16, n = hrs.length;
   const xs = (i) => pad + (i * (W - 2 * pad)) / (n - 1);
   const valid = temps.filter((v) => v != null);
   const tmin = Math.min(...valid) - 3, tmax = Math.max(...valid) + 3;
-  const ys = (v) => H - 24 - ((v - tmin) / Math.max(1, tmax - tmin)) * (H - 44);
+  const ys = (v) => H - 24 - ((v - tmin) / Math.max(1, tmax - tmin)) * (H - 50);
   const bars = P.map((p, i) => { if (!p) return ""; const bh = (p / 100) * (H - 44); return `<rect x="${(xs(i) - 6).toFixed(1)}" y="${(H - 24 - bh).toFixed(1)}" width="12" height="${bh.toFixed(1)}" rx="2" fill="var(--window-border)" opacity="0.2"/>`; }).join("");
   const pts = temps.map((v, i) => (v == null ? null : `${xs(i).toFixed(1)},${ys(v).toFixed(1)}`)).filter(Boolean).join(" ");
   const area = `M${xs(0).toFixed(1)},${H - 24} ` + temps.map((v, i) => (v == null ? "" : `L${xs(i).toFixed(1)},${ys(v).toFixed(1)}`)).join(" ") + ` L${xs(n - 1).toFixed(1)},${H - 24} Z`;
-  const dots = temps.map((v, i) => (v == null ? "" : `<circle cx="${xs(i).toFixed(1)}" cy="${ys(v).toFixed(1)}" r="2.4" fill="var(--tomato)"/>`)).join("");
-  const labels = temps.map((v, i) => { if (v == null || i % 2) return ""; const hh = i === 0 ? "Now" : escapeHtml(wxHourLabel(hrs[i].startTime, tz).replace(/\s*(AM|PM)/i, "")); return `<text x="${xs(i).toFixed(1)}" y="${(ys(v) - 6).toFixed(1)}" text-anchor="middle">${Math.round(v)}°</text><text x="${xs(i).toFixed(1)}" y="${H - 8}" text-anchor="middle">${hh}</text>`; }).join("");
+  const dots = temps.map((v, i) => (v == null ? "" : `<circle cx="${xs(i).toFixed(1)}" cy="${ys(v).toFixed(1)}" r="2.8" fill="var(--tomato)" stroke="var(--surface)" stroke-width="1.2"/>`)).join("");
+  const labels = temps.map((v, i) => { if (v == null || i % 2) return ""; const hh = i === 0 ? "Now" : escapeHtml(wxHourLabel(hrs[i].startTime, tz).replace(/\s*(AM|PM)/i, "")); const anchor = i === 0 ? "start" : i === n - 1 ? "end" : "middle"; return `<text class="wx-t-temp" x="${xs(i).toFixed(1)}" y="${(ys(v) - 8).toFixed(1)}" text-anchor="${anchor}">${Math.round(v)}°</text><text class="wx-t-hour" x="${xs(i).toFixed(1)}" y="${H - 6}" text-anchor="${anchor}">${hh}</text>`; }).join("");
   const svg = `<svg class="wx-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Temperature and precipitation probability for the next 12 hours">
     <defs><linearGradient id="wxTrendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--tomato)" stop-opacity="0.26"/><stop offset="1" stop-color="var(--tomato)" stop-opacity="0"/></linearGradient></defs>
     ${bars}<path d="${area}" fill="url(#wxTrendFill)"/><polyline points="${pts}" fill="none" stroke="var(--tomato)" stroke-width="2.5" stroke-linejoin="round"/>${dots}${labels}</svg>`;
   return `
     <section class="wx-card">
       <div class="wx-card-hd"><h3>Temperature &amp; Precip · 12h</h3></div>
-      <div class="wx-chart-legend"><span class="wx-k"><span class="wx-sw" style="background:var(--tomato)"></span>Temp</span><span class="wx-k"><span class="wx-sw" style="background:var(--window-border)"></span>Precip %</span></div>
+      <div class="wx-chart-legend"><span class="wx-k"><span class="wx-sw" style="background:var(--tomato)"></span>Temp</span><span class="wx-k"><span class="wx-sw" style="background:var(--window-border);opacity:0.4;height:8px;width:8px"></span>Precip %</span></div>
       <div class="wx-chart-wrap">${svg}</div>
     </section>`;
 }
@@ -556,19 +695,113 @@ function wxTrendCard(s, tz) {
 function wxRadarCard(s) {
   const site = s.radarStation;
   const stamp = `Radar · ${escapeHtml(wxAgo(s.fetchedAt))}`;
-  const inner = site
-    ? `<img src="https://radar.weather.gov/ridge/standard/${escapeHtml(site)}_loop.gif" alt="Radar loop for ${escapeHtml(site)}" loading="lazy" onerror="this.closest('.wx-radar-preview').classList.add('is-broken')">
+  // The card plays the last hour on a small still map (mountRadarMini, after render).
+  // NOAA's single-site loop image sits underneath until the first frame arrives, and
+  // stays if the map can't load.
+  const inner = `
+       ${site ? `<img class="wx-radar-loopimg" src="https://radar.weather.gov/ridge/standard/${escapeHtml(site)}_loop.gif" alt="" loading="lazy" onerror="this.closest('.wx-radar-preview').classList.add('is-broken')">` : ""}
+       <div class="wx-radar-mini-slot"></div>
        <span class="wx-radar-fallback">Open radar map</span>
        <span class="wx-radar-open" aria-hidden="true">⤢ Open full map</span>
-       <span class="wx-radar-stamp"><span class="wx-live-dot"></span> ${stamp}</span>`
-    : `<span class="wx-radar-fallback">Open radar map</span>`;
+       <span class="wx-radar-stamp"><span class="wx-live-dot"></span> <span class="wx-radar-stamp-text">${stamp}</span></span>`;
   return `
     <section class="wx-card wx-radarcard">
-      <div class="wx-card-hd"><h3>Radar</h3><span class="wx-sub">tap to open map</span></div>
-      <button class="wx-radar-preview" type="button" data-wx-action="open-map" aria-label="Open interactive radar map">${inner}</button>
+      <div class="wx-card-hd"><h3>Radar</h3><span class="wx-sub">the last hour · tap for the full map</span></div>
+      <button class="wx-radar-preview${site ? "" : " is-broken"}" type="button" data-wx-action="open-map" aria-label="Open interactive radar map">${inner}</button>
       <div class="wx-radar-legend"><span>Light</span><span class="wx-radar-scale" aria-hidden="true"></span><span>Heavy</span></div>
     </section>`;
 }
+
+// ── The radar card's moving preview ─────────────────────────────────────────
+// A small Leaflet map with every frame of the last hour as a tile layer (same frames
+// as the full map). It survives page re-renders (the element is moved into each new
+// card), plays only while it's on screen and the app is in front, and shows just the
+// latest frame under Reduce Motion.
+let radarMini = null; // { key, el, map, layers, frames, idx, timer, observer, visible }
+function stopRadarMini() {
+  if (!radarMini) return;
+  clearTimeout(radarMini.timer);
+  try { radarMini.observer?.disconnect(); } catch {}
+  try { radarMini.map?.remove(); } catch {}
+  radarMini = null;
+}
+function radarMiniTick() {
+  const m = radarMini;
+  if (!m) return;
+  clearTimeout(m.timer);
+  const playing = m.visible && !document.hidden && getActiveAppArea?.() === "weather" && !m.reduce && m.layers.length > 1;
+  if (!playing) return;
+  m.idx = (m.idx + 1) % m.layers.length;
+  radarMiniShow(m.idx);
+  m.timer = setTimeout(radarMiniTick, m.idx === m.layers.length - 1 ? 1600 : 650);
+}
+function radarMiniShow(i) {
+  const m = radarMini;
+  if (!m) return;
+  m.layers.forEach((l, j) => l.setOpacity(j === i ? 0.75 : 0));
+  const label = m.el.closest(".wx-radar-preview")?.querySelector(".wx-radar-stamp-text");
+  const f = m.frames[i];
+  if (label && f) label.textContent = f.minutesAgo === 0 ? (f.time ? `${radarFrameLabel(f, m.tz)} · Now` : "Now") : radarFrameLabel(f, m.tz);
+}
+async function mountRadarMini(s) {
+  const slot = elements.weatherPageInner?.querySelector(".wx-radar-mini-slot");
+  const lat = s?.location?.latitude, lon = s?.location?.longitude;
+  if (!slot || lat == null || lon == null) { stopRadarMini(); return; }
+  const key = `${lat},${lon}`;
+  if (radarMini?.key === key) {
+    slot.replaceWith(radarMini.el);
+    radarMini.observer?.disconnect();
+    radarMini.observer?.observe(radarMini.el);
+    if (radarMini.live) radarMini.el.closest(".wx-radar-preview")?.classList.add("has-mini");
+    try { radarMini.map.invalidateSize(); } catch {}
+    radarMiniShow(radarMini.idx);
+    radarMiniTick();
+    return;
+  }
+  stopRadarMini();
+  const el = document.createElement("div");
+  el.className = "wx-radar-mini";
+  el.setAttribute("aria-hidden", "true");
+  slot.replaceWith(el);
+  const m = radarMini = { key, el, map: null, layers: [], frames: [], idx: 0, timer: null, observer: null, visible: true, live: false, tz: s.location?.timezone || "America/Chicago", reduce: !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches };
+  let L;
+  try { L = await ensureLeaflet(); } catch { return; }
+  if (radarMini !== m || !L) return;
+  let frames;
+  try { const fr = await weatherRequest({ action: "radar-frames" }, 2 * 60 * 1000); frames = Array.isArray(fr?.frames) && fr.frames.length ? fr.frames : fallbackRadarFrames(); }
+  catch { frames = fallbackRadarFrames(); }
+  if (radarMini !== m) return;
+  const dark = document.documentElement.dataset.theme === "dark"
+    || (!document.documentElement.dataset.theme && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+  const map = L.map(el, { zoomControl: false, attributionControl: false, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, tap: false, inertia: false, fadeAnimation: false, zoomAnimation: false }).setView([lat, lon], 6);
+  m.map = map;
+  L.tileLayer(
+    dark ? "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+         : "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 16 }
+  ).addTo(map);
+  L.circleMarker([lat, lon], { radius: 5, color: "#fff", weight: 2, fillColor: "#e4572e", fillOpacity: 1 }).addTo(map);
+  m.frames = frames;
+  m.idx = frames.length - 1;
+  m.layers = frames.map((f, i) => {
+    const lyr = L.tileLayer(f.url, { opacity: 0, maxZoom: 18, maxNativeZoom: 12 }).addTo(map);
+    if (i === frames.length - 1) lyr.once("load", () => { if (radarMini !== m) return; m.live = true; m.el.closest(".wx-radar-preview")?.classList.add("has-mini"); });
+    return lyr;
+  });
+  radarMiniShow(m.idx);
+  if (typeof IntersectionObserver === "function") {
+    m.observer = new IntersectionObserver((entries) => {
+      const v = entries.some((e) => e.isIntersecting);
+      if (v === m.visible) return;
+      m.visible = v;
+      if (v) radarMiniTick(); else clearTimeout(m.timer);
+    });
+    m.observer.observe(el);
+  }
+  // Start on the latest frame, then play from the oldest.
+  m.timer = setTimeout(radarMiniTick, 1600);
+}
+document.addEventListener?.("visibilitychange", () => { if (!document.hidden) radarMiniTick(); });
 
 function wxFeedCard(s) {
   const products = s.products || [];
@@ -614,6 +847,23 @@ function wireWeatherPage() {
     else if (action === "select-result") { const r = weatherSearchResults.find((x) => x.id === btn.dataset.id); if (r) { weatherSearchResults = []; weatherSearchNote = ""; setWeatherLocation(r); } }
     else if (action === "remove-saved") { state.weatherLocations = (state.weatherLocations || []).filter((x) => x.id !== btn.dataset.id); persist(); renderWeatherPage(); }
     else if (action === "save-current") { const l = weatherActiveLocation; if (l) { state.weatherLocations = [...(state.weatherLocations || []), { id: l.id, label: l.label, latitude: l.latitude, longitude: l.longitude, timezone: l.timezone }]; state.weatherActiveLocationId = l.id; persist(); renderWeatherPage(); } }
+    else if (action === "toggle-hour") {
+      const i = Number(btn.dataset.i);
+      weatherOpenHour = weatherOpenHour === i ? null : i;
+      const rail = btn.closest(".wx-rail");
+      const left = rail?.scrollLeft || 0;
+      renderWeatherPage();
+      const nextRail = elements.weatherPageInner?.querySelector(".wx-rail");
+      if (nextRail) nextRail.scrollLeft = left; // keep the rail where it was
+    }
+    else if (action === "toggle-day") {
+      // One day open at a time, like an accordion.
+      const id = btn.dataset.id;
+      const wasOpen = weatherExpanded.has(id);
+      for (const k of [...weatherExpanded]) if (k.startsWith("day:")) weatherExpanded.delete(k);
+      if (!wasOpen) weatherExpanded.add(id);
+      renderWeatherPage();
+    }
     else if (action === "toggle") { const id = btn.dataset.id; weatherExpanded.has(id) ? weatherExpanded.delete(id) : weatherExpanded.add(id); renderWeatherPage(); }
     else if (action === "product") { toggleWeatherProduct(btn.dataset.office, btn.dataset.type); }
     else if (action === "open-map") { openWeatherRadarMap(); }
@@ -685,14 +935,21 @@ async function openWeatherRadarMap() {
         <button class="wx-map-close" type="button" aria-label="Close weather map"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
       <div class="wx-map-canvas" id="wxMapCanvas"><div class="wx-map-msg">Loading map…</div></div>
+      <div class="wx-map-timeline" id="wxMapTimeline" hidden>
+        <button type="button" class="wx-map-play" id="wxMapPlay" aria-label="Pause radar loop"></button>
+        <input type="range" class="wx-map-scrub" id="wxMapScrub" min="0" max="0" step="1" value="0" aria-label="Radar time">
+        <span class="wx-map-time" id="wxMapTime"></span>
+      </div>
       <div class="wx-map-foot">
+        <span class="wx-map-scale" id="wxMapScale" hidden><span>Light</span><span class="wx-radar-scale" aria-hidden="true"></span><span>Heavy</span></span>
         <img class="wx-map-legend" id="wxMapLegend" alt="Radar reflectivity scale" hidden>
         <span class="wx-map-valid" id="wxMapValid"></span>
         <span class="wx-map-attr" id="wxMapAttr"></span>
       </div>
     </div>`;
   document.body.appendChild(overlay);
-  const close = () => { try { weatherMapInstance?.remove(); } catch {} weatherMapInstance = null; overlay.remove(); document.removeEventListener("keydown", onKey); };
+  let stopLoop = () => {};
+  const close = () => { stopLoop(); try { weatherMapInstance?.remove(); } catch {} weatherMapInstance = null; overlay.remove(); document.removeEventListener("keydown", onKey); };
   const onKey = (e) => { if (e.key === "Escape") close(); };
   document.addEventListener("keydown", onKey);
   overlay.querySelector(".wx-map-close").addEventListener("click", close);
@@ -733,6 +990,55 @@ async function openWeatherRadarMap() {
   let satErrored = false;
   satLayer.on("tileerror", () => { if (!satErrored) { satErrored = true; if (currentMode === "satellite" && validEl) validEl.textContent = "Satellite temporarily unavailable"; } });
 
+  // RADAR LOOP: the last ~55 minutes of the U.S. NEXRAD composite, one frame
+  // every 5 minutes (Iowa Environmental Mesonet tiles of NOAA radar — WEATHER.md).
+  // Every frame is a tile layer on the map at once, so playback only swaps which
+  // one is visible (no reloading). Falls back to NOAA's single live frame below.
+  const tz = s?.location?.timezone || loc.timezone || "America/New_York";
+  const timelineEl = document.getElementById("wxMapTimeline");
+  const playBtn = document.getElementById("wxMapPlay");
+  const scrubEl = document.getElementById("wxMapScrub");
+  const timeEl = document.getElementById("wxMapTime");
+  const scaleEl = document.getElementById("wxMapScale");
+  let frames = [], frameLayers = [], frameIdx = 0, playing = false, loopTimer = null, loopAttribution = "";
+  try {
+    const fr = await weatherRequest({ action: "radar-frames" }, 2 * 60 * 1000);
+    if (weatherMapInstance !== map) return;
+    frames = Array.isArray(fr?.frames) && fr.frames.length ? fr.frames : fallbackRadarFrames();
+  } catch { frames = fallbackRadarFrames(); }
+  if (weatherMapInstance !== map) return;
+  loopAttribution = "Radar: NOAA NEXRAD via Iowa Environmental Mesonet";
+  let loopLoads = 0, loopErrors = 0;
+  frameLayers = frames.map((f) => {
+    const lyr = L.tileLayer(f.url, { opacity: 0, maxZoom: 18, maxNativeZoom: 12, attribution: loopAttribution, className: "wx-radar-frame" });
+    lyr.on("tileload", () => { loopLoads++; });
+    lyr.on("tileerror", () => { loopErrors++; });
+    return lyr;
+  });
+  const showFrame = (i) => {
+    frameIdx = Math.max(0, Math.min(frameLayers.length - 1, i));
+    frameLayers.forEach((lyr, j) => lyr.setOpacity(j === frameIdx ? 0.72 : 0));
+    if (scrubEl) scrubEl.value = String(frameIdx);
+    const f = frames[frameIdx];
+    if (timeEl) timeEl.textContent = f ? (f.minutesAgo === 0 && f.time ? `${radarFrameLabel(f, tz)} · Now` : radarFrameLabel(f, tz)) : "";
+  };
+  const setPlaying = (on) => {
+    playing = on;
+    clearTimeout(loopTimer);
+    if (playBtn) { playBtn.classList.toggle("is-playing", on); playBtn.setAttribute("aria-label", on ? "Pause radar loop" : "Play radar loop"); }
+    if (!on) return;
+    const tick = () => {
+      if (!playing || weatherMapInstance !== map) return;
+      const last = frameIdx >= frameLayers.length - 1;
+      showFrame(last ? 0 : frameIdx + 1);
+      // Hold on the latest frame so "now" reads before the loop restarts.
+      loopTimer = setTimeout(tick, frameIdx === frameLayers.length - 1 ? 1600 : 550);
+    };
+    loopTimer = setTimeout(tick, 550);
+  };
+  stopLoop = () => { playing = false; clearTimeout(loopTimer); };
+  const hasLoop = frameLayers.length > 1;
+
   // RADAR: NOAA IDP base reflectivity WMS, discovered via GetCapabilities (single
   // current frame). Never leaves a broken toggle — offline disables the mode.
   let radarLayer = null, radarLegendUrl = null, radarOffline = false;
@@ -759,17 +1065,50 @@ async function openWeatherRadarMap() {
   }
 
   let currentMode = "radar";
+  let useLoop = hasLoop;
+  const reduceMotion = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (hasLoop) {
+    if (scrubEl) scrubEl.max = String(frameLayers.length - 1);
+    frameIdx = frameLayers.length - 1; // open on the latest frame
+    scrubEl?.addEventListener("input", () => { setPlaying(false); showFrame(Number(scrubEl.value)); });
+    playBtn?.addEventListener("click", () => setPlaying(!playing));
+    // If the loop's tiles never arrive, drop back to NOAA's live frame.
+    setTimeout(() => {
+      if (weatherMapInstance !== map || !useLoop || loopLoads > 0 || loopErrors === 0) return;
+      useLoop = false;
+      stopLoop();
+      frameLayers.forEach((lyr) => map.removeLayer(lyr));
+      if (timelineEl) timelineEl.hidden = true;
+      if (scaleEl) scaleEl.hidden = true;
+      if (currentMode === "radar") setMode(radarOffline ? "satellite" : "radar");
+    }, 9000);
+  }
   const setMode = (mode) => {
-    if (mode === "radar" && radarOffline) mode = "satellite";
+    if (mode === "radar" && radarOffline && !useLoop) mode = "satellite";
     currentMode = mode;
     overlay.querySelectorAll("[data-wx-map-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.wxMapMode === mode)));
-    if (mode === "radar") {
+    if (mode === "radar" && useLoop) {
+      map.removeLayer(satLayer);
+      if (radarLayer) map.removeLayer(radarLayer);
+      frameLayers.forEach((lyr) => { if (!map.hasLayer(lyr)) lyr.addTo(map); });
+      showFrame(frameIdx);
+      if (timelineEl) timelineEl.hidden = false;
+      if (legendEl) legendEl.hidden = true;
+      if (scaleEl) scaleEl.hidden = false;
+      if (validEl) validEl.textContent = "";
+      if (attrEl) attrEl.textContent = "Last hour · NOAA NEXRAD via IEM";
+      setPlaying(!reduceMotion);
+    } else if (mode === "radar") {
       map.removeLayer(satLayer);
       if (radarLayer && !map.hasLayer(radarLayer)) radarLayer.addTo(map);
       if (legendEl && radarLegendUrl) { legendEl.src = radarLegendUrl; legendEl.hidden = false; }
       if (validEl) validEl.textContent = "Base reflectivity · latest frame";
       if (attrEl) attrEl.textContent = "Radar © NOAA/NWS";
     } else {
+      stopLoop();
+      frameLayers.forEach((lyr) => map.removeLayer(lyr));
+      if (timelineEl) timelineEl.hidden = true;
+      if (scaleEl) scaleEl.hidden = true;
       if (radarLayer) map.removeLayer(radarLayer);
       if (!map.hasLayer(satLayer)) satLayer.addTo(map);
       if (legendEl) legendEl.hidden = true;
@@ -780,7 +1119,7 @@ async function openWeatherRadarMap() {
     if (alertLayer && map.hasLayer(alertLayer)) alertLayer.bringToFront();
   };
 
-  if (radarOffline) {
+  if (radarOffline && !useLoop) {
     const rb = overlay.querySelector('[data-wx-map-mode="radar"]');
     if (rb) { rb.disabled = true; rb.title = "Radar temporarily offline"; }
     setMode("satellite");
@@ -812,6 +1151,83 @@ async function getAssistantWeatherReport() {
     alerts: (s.alerts || []).map((a) => a.event || a.headline).filter(Boolean),
   };
 }
+
+// ── Forecast on other pages: Calendar days and Explore trips (WEATHER.md) ────
+// Both read the same TTL-cached snapshots the page and dock use. A page asks for a
+// day's summary synchronously; if the place hasn't been fetched yet, one fetch
+// starts and `onReady` re-renders that page once — never a loop (a failed place
+// isn't retried for 10 minutes, and NWS covers only the U.S.).
+let planLoc = null;                       // the dock's place, used for the Calendar
+const dayMaps = new WeakMap();            // snapshot → Map(dateKey → day summary)
+const placeFetches = new Map();           // params key → { at, failed }
+const CHIP_EMOJI = { clear: "☀️", "partly-cloudy": "⛅", cloudy: "☁️", overcast: "☁️", rain: "🌧️", "heavy-rain": "🌧️", thunderstorm: "⛈️", snow: "❄️", "heavy-snow": "❄️", sleet: "🌨️", fog: "🌫️", haze: "🌫️", wind: "🌬️" };
+
+function daySummaries(snap) {
+  if (!snap) return null;
+  let m = dayMaps.get(snap);
+  if (m) return m;
+  const tz = snap.location?.timezone || "America/Chicago";
+  const details = new Map(buildForecastDays(snap, tz).map((d) => [d.key, d]));
+  m = new Map(wxFoldDaily(snap.daily || [], tz).map((d) => [d.key, { ...d, badge: dayAmountBadge(details.get(d.key)) }]));
+  dayMaps.set(snap, m);
+  return m;
+}
+function cachedDays(loc, onReady) {
+  if (!loc || loc.latitude == null || loc.longitude == null) return null;
+  const key = JSON.stringify(snapshotParams(loc));
+  const snap = weatherCache.peek(key);
+  if (snap) return daySummaries(snap);
+  const f = placeFetches.get(key);
+  if (f && (f.pending || Date.now() - f.at < 10 * 60 * 1000)) return null;
+  placeFetches.set(key, { at: Date.now(), pending: true });
+  getWeatherSnapshot(loc)
+    .then(() => { placeFetches.set(key, { at: Date.now() }); onReady?.(); })
+    .catch(() => placeFetches.set(key, { at: Date.now(), failed: true }));
+  return null;
+}
+function planPlace() {
+  return planLoc || weatherActiveLocation || (state.weatherLocations || [])[0] || weatherCurrentGeoLoc || null;
+}
+// A small forecast chip for a Calendar day (within the 7-day forecast), or "".
+function calendarWeatherChip(dayKey, { onReady } = {}) {
+  const d = cachedDays(planPlace(), onReady)?.get(dayKey);
+  if (!d || (d.hi == null && d.lo == null)) return "";
+  const temps = [d.hi != null ? `${Math.round(d.hi)}°` : "", d.lo != null ? `${Math.round(d.lo)}°` : ""].filter(Boolean).join("/");
+  const extra = d.badge ? `${d.badge.kind === "snow" ? "❄" : "💧"}${d.badge.text}` : d.pop >= 30 ? `💧${d.pop}%` : "";
+  const label = `Forecast: ${conditionLabel(d.cond.key, d.cond.isDay)}, high ${d.hi ?? "—"}, low ${d.lo ?? "—"}${d.pop ? `, ${d.pop}% chance of precipitation` : ""}. Open the weather for this day.`;
+  return `<button type="button" class="wx-cal-chip" data-weather-day="${escapeHtml(dayKey)}" aria-label="${escapeHtml(label)}">${iconSvg(d.cond.key, d.cond.isDay)}<span class="wx-cal-chip-t">${escapeHtml(temps)}</span>${extra ? `<span class="wx-cal-chip-x">${escapeHtml(extra)}</span>` : ""}</button>`;
+}
+// Short forecast text for a trip near its dates ("❄️ 28° / 14°"), or "".
+// Trips under way show today; upcoming ones their first day once it's in the forecast.
+function tripWeatherText(place, startKey, endKey, { onReady } = {}) {
+  if (!place || !isFinite(place.lat) || !isFinite(place.lng) || !startKey) return "";
+  const today = dateKey(new Date().toISOString(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const last = endKey || startKey;
+  if (last < today) return "";
+  const day = startKey <= today ? today : startKey;
+  const ahead = (Date.parse(day + "T12:00:00") - Date.parse(today + "T12:00:00")) / 86400000;
+  if (ahead > 6) return "";
+  const loc = { latitude: Math.round(place.lat * 100) / 100, longitude: Math.round(place.lng * 100) / 100 };
+  const d = cachedDays(loc, onReady)?.get(day);
+  if (!d || (d.hi == null && d.lo == null)) return "";
+  const temps = [d.hi != null ? `${Math.round(d.hi)}°` : "", d.lo != null ? `${Math.round(d.lo)}°` : ""].filter(Boolean).join(" / ");
+  return `${CHIP_EMOJI[d.cond.key] || ""} ${temps}${d.badge ? ` · ${d.badge.kind === "snow" ? "❄" : "💧"}${d.badge.text}` : ""}`.trim();
+}
+// A Calendar chip opens Weather on that day, opened in place.
+let pendingScrollDay = null;
+document.addEventListener?.("click", (e) => {
+  const chip = e.target?.closest?.("[data-weather-day]");
+  if (!chip) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const key = chip.dataset.weatherDay;
+  for (const k of [...weatherExpanded]) if (k.startsWith("day:")) weatherExpanded.delete(k);
+  weatherExpanded.add(`day:${key}`);
+  pendingScrollDay = key;
+  // The Calendar's place is the one Weather should show.
+  if (planLoc && planLoc !== weatherActiveLocation && !planLoc.isCurrentLocation && (state.weatherLocations || []).some((l) => l.id === planLoc.id)) state.weatherActiveLocationId = planLoc.id;
+  showWeather?.();
+});
 
 // ── Bottom-dock weather ticker ──────────────────────────────────────────────
 // A one-line summary in the weather page's style (condition art, sky colours,
@@ -855,6 +1271,7 @@ async function renderWeatherTicker(el) {
   const gen = ++tickerGen;
   const loc = await tickerLocation();
   if (gen !== tickerGen) return;
+  if (loc) planLoc = loc;
   if (!loc) {
     el.className = "dock-slide weather-ticker is-empty";
     el.innerHTML = `<span class="wxt-art">${heroArtSvg("partly-cloudy", true)}</span>
@@ -888,6 +1305,16 @@ async function renderWeatherTicker(el) {
   const alert = (snap.alerts || [])[0];
   // Wind and UV, each left out when the reading is missing (never a made-up value).
   const stats = tickerStats(c);
+  // The Lock Screen weather widget shows the same place and reading.
+  try {
+    const payload = widgetWeatherPayload({ location: snap.location?.latitude != null ? snap.location : loc, temperatureF: c.temperatureF, key: cond.key, isDay: cond.isDay, label: condLabel, at: c.provenance?.observedAt || snap.fetchedAt });
+    if (payload) onCurrentWeather?.(payload);
+  } catch { /* the widget is a nicety; never break the ticker */ }
+  // Keep the alert watcher's places current (written only when they change, or daily).
+  try {
+    const shown = { ...loc, label: loc.isCurrentLocation ? loc.label : (loc.label || snap.location?.label), timezone: snap.location?.timezone || loc.timezone };
+    alertsStore.syncPlaces(alertPlaces(shown, state.weatherLocations || []));
+  } catch { /* never break the ticker */ }
   el.dataset.loaded = "1";
   el.className = "dock-slide weather-ticker"; // one colour for every dock slide — no weather mood here
   el.setAttribute("aria-label", `Weather in ${place}: ${c.temperatureF != null ? Math.round(c.temperatureF) + "°, " : ""}${condLabel}${stats.length ? `, ${stats.map((t) => t.spoken).join(", ")}` : ""}. Open the weather page.`);
@@ -902,6 +1329,43 @@ async function renderWeatherTicker(el) {
     </span>`;
 }
 
-  return { initWeatherPage, stopWeatherRefreshLoop, getCurrentConditions, getAssistantWeatherReport, renderWeatherTicker, ensureLocationConsent, searchWeatherLocations };
+// ── Weather alerts settings (the tools panel's "Weather alerts" while on Weather) ──
+let alertsDialog = null;
+const ALERT_CHOICES = [
+  ["warnings", "Warnings", "Winter storm, wind chill, tornado and other warnings"],
+  ["all", "Warnings, watches and advisories", "Also when a storm might come, and smaller hazards"],
+  ["off", "Off", "No weather notifications"]
+];
+async function openWeatherAlertsSettings() {
+  if (!alertsDialog) {
+    alertsDialog = document.createElement("dialog");
+    alertsDialog.className = "recipe-dialog auth-dialog settings-window wx-alerts-dialog";
+    alertsDialog.id = "weatherAlertsDialog";
+    document.body.appendChild(alertsDialog);
+    alertsDialog.addEventListener("click", (e) => { if (e.target.closest("[data-wx-alerts-close]") || e.target === alertsDialog) alertsDialog.close(); });
+    alertsDialog.addEventListener("change", async (e) => {
+      const level = e.target?.name === "wxAlertLevel" ? e.target.value : null;
+      if (!level) return;
+      const note = alertsDialog.querySelector(".wx-alerts-status");
+      try { await alertsStore.setLevel(level); if (note) note.textContent = ""; }
+      catch { if (note) note.textContent = "Couldn't save that — check your connection and try again."; }
+    });
+  }
+  const level = await alertsStore.getLevel();
+  const signedIn = !!alertsConfig?.();
+  alertsDialog.innerHTML = `<div class="recipe-form wx-alerts-form">
+    <div class="dialog-head"><h2>Weather alerts</h2><button class="icon-btn" type="button" data-wx-alerts-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="wx-alerts-intro info-head"><span>Sent to your iPhone</span><button type="button" class="settings-info-btn" data-settings-info="wx-alerts" aria-expanded="false" aria-controls="settings-info-wx-alerts" aria-label="About weather alerts">i</button></div>
+    <div class="settings-info-pop" id="settings-info-wx-alerts" role="note" hidden>From the National Weather Service, for where your phone is (to about a kilometre) and your saved Weather places. Each alert comes once; updates to it don't notify again. Your phone needs notifications allowed for Liv.</div>
+    ${signedIn ? "" : `<p class="wx-alerts-status">Sign in to get alerts.</p>`}
+    <div class="wx-alerts-choices" role="radiogroup" aria-label="Which alerts">
+      ${ALERT_CHOICES.map(([v, label, sub]) => `<label class="wx-alerts-choice"><input type="radio" name="wxAlertLevel" value="${v}"${v === level ? " checked" : ""}${signedIn ? "" : " disabled"}><span><span class="wx-alerts-label">${escapeHtml(label)}</span><span class="wx-alerts-sub">${escapeHtml(sub)}</span></span></label>`).join("")}
+    </div>
+    <p class="wx-alerts-status" aria-live="polite"></p>
+  </div>`;
+  if (!alertsDialog.open) alertsDialog.showModal();
+}
+
+  return { calendarWeatherChip, tripWeatherText, openWeatherAlertsSettings, initWeatherPage, stopWeatherRefreshLoop, getCurrentConditions, getAssistantWeatherReport, renderWeatherTicker, ensureLocationConsent, searchWeatherLocations };
 }
 

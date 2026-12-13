@@ -19,7 +19,7 @@ import { openUtilitySheet } from "./utilities-ui.js";
 import {
   WEEKDAYS, formatDuration, timerSeconds,
   createStopwatch, stopwatchElapsed, stopwatchStart, stopwatchStop, stopwatchReset, stopwatchLap,
-  startTimer, timerRemaining, pauseTimer, resumeTimer, timerDone,
+  startTimer, timerRemaining, pauseTimer, resumeTimer, timerDone, reconcileTimers,
   cityFromZone, zoneTimeParts, worldClockSubtitle, lapExtremes, reconcileAlarms, alarmRepeatText,
   addRecentTimer, durationWords,
 } from "./clock-model.js";
@@ -123,10 +123,10 @@ function wheelPicker(columns, { className = "" } = {}) {
   return { el, values: () => cols.map((c) => c.get()) };
 }
 
-export function openClock({ clock = null, showToast = () => {} } = {}) {
+export function openClock({ clock = null, showToast = () => {}, tab: openTab = "" } = {}) {
   const hasAlarms = Boolean(clock);
   const tabs = [["world", "World Clock"], ...(hasAlarms ? [["alarms", "Alarms"]] : []), ["stopwatch", "Stopwatch"], ["timers", "Timers"]];
-  let tab = load(TAB_KEY, hasAlarms ? "alarms" : "timers");
+  let tab = openTab || load(TAB_KEY, hasAlarms ? "alarms" : "timers");
   if (!tabs.some(([id]) => id === tab)) tab = tabs[1]?.[0] || "world";
   let editing = false;
   let tick = null;
@@ -372,6 +372,19 @@ export function openClock({ clock = null, showToast = () => {} } = {}) {
   let recents = load(RECENTS_KEY, []);
   let pickerValues = load("live-clock-timer-pick-v1", [0, 15, 0]);
   const saveTimers = () => save(TIMERS_KEY, timers);
+  // A system timer can be paused, resumed or cancelled from its Lock Screen Live
+  // Activity while this sheet isn't looking, so the phone's list wins (reconcileTimers).
+  async function syncTimers() {
+    if (!clock || !timers.some((t) => t.system)) return;
+    try {
+      const native = (await clock.list())?.alarms || [];
+      const next = reconcileTimers(timers, native);
+      if (JSON.stringify(next) === JSON.stringify(timers)) return;
+      timers = next;
+      saveTimers();
+      if (tab === "timers" && modal.hidden && !editing) render();
+    } catch { /* keep what we have */ }
+  }
   async function addTimer(seconds, label) {
     if (!seconds) return;
     let t = startTimer(seconds, { label });
@@ -530,5 +543,11 @@ export function openClock({ clock = null, showToast = () => {} } = {}) {
   }, 50);
   render();
   if (hasAlarms) syncAlarms().then(() => { if (tab === "alarms" && modal.hidden) render(); });
+  syncTimers();
+  const onVisible = () => {
+    if (!root.isConnected) { document.removeEventListener("visibilitychange", onVisible); return; }
+    if (document.visibilityState === "visible") syncTimers();
+  };
+  document.addEventListener("visibilitychange", onVisible);
   return sheet;
 }

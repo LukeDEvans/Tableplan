@@ -7,7 +7,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const MIGRATION = ["2026-10-30-messaging.sql", "2026-10-31-messaging-limits.sql"]
+const MIGRATION = ["2026-10-30-messaging.sql", "2026-10-31-messaging-limits.sql", "2026-11-24-msg-device-removals.sql", "2026-12-12-msg-can-see.sql", "2026-12-12-msg-pq-prekeys.sql"]
   .map((f) => readFileSync(fileURLToPath(new URL(`../migrations/${f}`, import.meta.url)), "utf8"))
   .join("\n");
 
@@ -28,6 +28,9 @@ export async function createTestDatabase() {
     grant usage on schema auth to anon, authenticated, service_role;
     grant execute on all functions in schema auth to anon, authenticated, service_role;
     grant usage on schema public to anon, authenticated, service_role;
+    -- Stand-in for the authenticator-code rule (2026-11-17f-mfa-rpcs.sql): every test
+    -- session counts as having passed it.
+    create function public.session_meets_mfa() returns boolean language sql stable as $$ select true $$;
     insert into auth.users values ('${USERS.luke}', 'l@x'), ('${USERS.wife}', 'w@x'), ('${USERS.stranger}', 's@x'), ('${USERS.coworker}', 'c@x');
     create table public.live_group_members (group_id uuid not null, user_id uuid not null, display_name text not null default '', role text not null default 'member', primary key (group_id, user_id));
     create table public.live_space_members (space_id uuid not null, user_id uuid not null, role text, display_name text, primary key (space_id, user_id));
@@ -115,7 +118,7 @@ export function pgliteTransport(db, userId) {
         return `${k} => $${i + 1}${casts[k] || ""}`;
       }).join(", ");
       const rows = await as(`select * from public.${name}(${argSql})`, params);
-      if (name === "msg_contacts" || name === "msg_claim_prekey") return rows;
+      if (name === "msg_contacts" || name === "msg_claim_prekey" || name === "msg_claim_pq_prekey") return rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === "bigint" ? Number(v) : v])));
       return rows.length ? Object.values(rows[0])[0] : null;
     },
     async select(table, query) {

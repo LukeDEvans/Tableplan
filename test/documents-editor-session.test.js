@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from "vitest";
 import * as Y from "yjs";
-import { createDocSession } from "../documents/editor/session.js";
+import { createDocSession, MAX_NAMED_VERSIONS } from "../documents/editor/session.js";
 import { docToContent, docFromContent } from "../documents/editor/doc-model.js";
 
 function memStore(initial) {
@@ -48,6 +48,15 @@ describe("document session", () => {
     expect(text(docFromContent(store.parts.get("content")))).toBe("New");
     expect(store.log.some((x) => /^put vh\d\d$/.test(x))).toBe(true);
     expect(store.log).toContain("row");
+  });
+
+  it("named versions stop at the cap with a message", async () => {
+    const store = memStore(null);
+    const s = createDocSession({ store, me: { id: "u1", name: "Luke" }, win: null });
+    await s.ready;
+    for (let i = 0; i < MAX_NAMED_VERSIONS; i++) await s.snapshot(`v${i}`);
+    await expect(s.snapshot("one more")).rejects.toThrow(/named versions/);
+    await expect(s.snapshot("before restoring", { force: true })).resolves.toMatch(/^n/);
   });
 
   it("restoring this hour's version brings it back (the 'before' copy goes in a named slot)", async () => {

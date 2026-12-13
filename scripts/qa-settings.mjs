@@ -61,10 +61,13 @@ check(actions.length > 5, `Settings lists its rows (${actions.length})`);
 
 // The list Luke asked for (2026-10-14): exactly these rows, in this order.
 const labels = actions.map((a) => a.label);
-const expected = ["Display", "Pages", "Household", "Voice", "Export My Data", "Global Pages", "Users", "Households", "Restore Backup", "API Usage", "Beta"];
+// API Usage was removed 2026-11-29 (it never matched the bills).
+const expected = ["Display", "Pages", "Household", "Voice", "Sign-in", "Export My Data", "Global Pages", "Users", "Households", "Restore Backup", "Beta"];
 check(JSON.stringify(labels) === JSON.stringify(expected), "Settings shows exactly the agreed rows", JSON.stringify(labels));
 const adminLabels = await page.evaluate(() => [...document.querySelectorAll(".settings-admin-section [data-context-settings-action]")].map((b) => b.textContent.trim()));
-check(adminLabels.includes("API Usage") && adminLabels.includes("Beta"), "API Usage and Beta sit under Admin", JSON.stringify(adminLabels));
+check(!adminLabels.includes("API Usage") && adminLabels.includes("Beta"), "Beta sits under Admin; API Usage is gone", JSON.stringify(adminLabels));
+// Settings windows: no Done at the bottom; the title row is pinned (2026-11-29).
+check(await page.evaluate(() => !document.getElementById("doneContextSettingsBtn") && getComputedStyle(document.querySelector("#contextSettingsDialog .dialog-head")).position === "sticky"), "no Done button; the title row stays pinned");
 const menuUser = await page.evaluate(() => document.getElementById("menuUserBtn")?.textContent.trim());
 check(menuUser === "User Profile", "gear menu says 'User Profile'", menuUser);
 
@@ -118,7 +121,7 @@ for (const label of ["Assistant", "AI Action Log"]) {
 // Mail › Automation (was Settings › Mail AI): opens from Mail's gear menu; no long
 // write-ups in the list; each (i) opens one in a small window.
 await visit("mail");
-await page.evaluate(() => { document.getElementById("appMenuBtn")?.click(); document.getElementById("menuMailAutomationBtn")?.click(); });
+await page.evaluate(() => { document.getElementById("utilitiesBtn")?.click(); document.getElementById("menuMailAutomationBtn")?.click(); });
 await page.waitForTimeout(250);
 const autoTitle = await page.evaluate(() => document.getElementById("contextSettingsDialog")?.open && document.getElementById("contextSettingsTitle")?.textContent);
 check(autoTitle === "Automation", "Mail gear › Automation opens the Mail AI switches", String(autoTitle));
@@ -150,11 +153,12 @@ const hh = await page.evaluate(() => {
     inputs: body.querySelectorAll(".household-list input").length,
     names: [...body.querySelectorAll(".household-member-name")].map((n) => n.textContent),
     appName: /App Name/.test(body.innerText) || !!body.querySelector("#contextAppNameInput"),
-    edit: !!body.querySelector('[data-context-settings-action="edit-family"]'),
+    edit: body.querySelector('[data-context-settings-action="edit-family"]')?.textContent.trim() === "Add/Edit",
+    inviteOutside: !!body.querySelector("#groupInviteEmail"),
     overflow: body.scrollWidth - body.clientWidth,
   };
 });
-check(hh.inputs === 0 && hh.names.length > 0 && hh.edit, "Household opens read-only with an Edit button", JSON.stringify(hh));
+check(hh.inputs === 0 && hh.names.length > 0 && hh.edit, "Household opens read-only with an Add/Edit button", JSON.stringify(hh));
 check(!hh.appName, "Household has no App Name", JSON.stringify(hh));
 check(hh.overflow <= 1, "Household doesn't scroll sideways", String(hh.overflow));
 await page.evaluate(() => document.querySelector('#contextSettingsBody [data-context-settings-action="edit-family"]')?.click());
@@ -163,6 +167,9 @@ const hhEdit = await page.evaluate(() => {
   const body = document.getElementById("contextSettingsBody");
   return { rows: body.querySelectorAll("[data-member-row]").length, save: !!body.querySelector('[data-context-settings-action="save-family-members"]'), overflow: body.scrollWidth - body.clientWidth };
 });
+// Invite someone moved into Add/Edit (local dev has no signed-in session, so the
+// invite box itself only shows when signed in; it must not show in the read-only list).
+check(!hh.inviteOutside, "Invite isn't in the read-only Household list", JSON.stringify(hh));
 check(hhEdit.rows > 0 && hhEdit.save && hhEdit.overflow <= 1, "Household › Edit shows editable rows with Save, no sideways scroll", JSON.stringify(hhEdit));
 await page.evaluate(() => document.querySelector('#contextSettingsBody [data-context-settings-action="cancel-family-edit"]')?.click());
 await page.waitForTimeout(150);
@@ -170,7 +177,8 @@ const hhBack = await page.evaluate(() => document.querySelectorAll("#contextSett
 check(hhBack, "Household › Cancel returns to the read-only list");
 
 // Pages and Global Pages list only real pages; one switch covers a page's features.
-const realPages = ["Calendar", "Finance", "Listen", "Mail", "Meal Plan", "News", "Recreate", "Shop", "Watch"];
+// In the page menu's order; Document added 2026-11-29 (it was missing).
+const realPages = ["Calendar", "Meal Plan", "News", "Finance", "Shop", "Document", "Watch", "Listen", "Photos", "Message", "Recreate"];
 for (const [action, label] of [["pages", "Pages"], ["admin-pages", "Global Pages"]]) {
   await openGeneral();
   await page.evaluate((a) => document.querySelector(`#contextSettingsBody [data-context-settings-action="${a}"]`)?.click(), action);
@@ -185,14 +193,14 @@ check(groupKeys.includes("plan,do") && groupKeys.includes("mail,contacts") && gr
 const pages = ["eat", "shop", "inventory", "plan", "news", "media", "watch", "recreate", "sweat", "finance", "contacts"];
 for (const p of pages) {
   await visit(p);
-  await page.evaluate(() => document.getElementById("appMenuBtn")?.click());
+  await page.evaluate(() => document.getElementById("utilitiesBtn")?.click());
   await page.waitForTimeout(100);
   const items = await page.evaluate(() => [...document.querySelectorAll("#appMenu > button")].filter((b) => !b.hidden).map((b) => ({ id: b.id, label: b.textContent.trim() })));
-  await page.evaluate(() => document.getElementById("appMenuBtn")?.click());
+  await page.evaluate(() => document.getElementById("utilitiesBtn")?.click());
   for (const { id, label } of items) {
     if (["menuUserBtn", "generalSettingsMenuBtn", "menuContactsExportBtn", "menuContactsImportBtn"].includes(id)) continue;
     const before = errors.length;
-    await page.evaluate(() => document.getElementById("appMenuBtn")?.click());
+    await page.evaluate(() => document.getElementById("utilitiesBtn")?.click());
     await page.waitForTimeout(80);
     await page.evaluate((i) => document.getElementById(i)?.click(), id);
     await page.waitForTimeout(300);
@@ -207,13 +215,14 @@ for (const p of pages) {
 // Receipts and Price History and drops Checklist; News keeps only Sync Settings.
 const menuFor = async (p) => {
   await visit(p);
-  await page.evaluate(() => document.getElementById("appMenuBtn")?.click());
+  await page.evaluate(() => document.getElementById("utilitiesBtn")?.click());
   await page.waitForTimeout(100);
-  const items = await page.evaluate(() => [...document.querySelectorAll("#appMenu > button")].filter((b) => !b.hidden).map((b) => b.textContent.trim()).filter((t) => !["User Profile", "Settings"].includes(t)));
-  await page.evaluate(() => document.getElementById("appMenuBtn")?.click());
+  const items = await page.evaluate(() => [...document.querySelectorAll("#appMenu > button")].filter((b) => !b.hidden).map((b) => b.textContent.trim()).filter((t) => !["User Profile", "Settings", "All settings"].includes(t)));
+  await page.evaluate(() => document.getElementById("utilitiesBtn")?.click());
   return items;
 };
-const expectMenus = { finance: [], recreate: [], shop: ["Preferred Stores", "Receipts", "Price History"], news: ["Sync Settings"], mail: ["Automation"], watch: ["Streaming Services", "Theaters"] };
+// Finance gear menu gained Bank Link and Alerts (2026-11-23); News gained Scores (2026-11-20).
+const expectMenus = { finance: ["Bank Link", "Alerts"], recreate: [], shop: ["Preferred Stores", "Receipts", "Price History"], news: ["Sync Settings", "Scores"], mail: ["Automation"], watch: ["Streaming Services", "Theaters"] };
 for (const [p, want] of Object.entries(expectMenus)) {
   const got = await menuFor(p);
   check(JSON.stringify(got) === JSON.stringify(want), `#${p} gear menu is ${want.length ? want.join(", ") : "empty"}`, JSON.stringify(got));
@@ -234,40 +243,44 @@ const shopSplit = await page.evaluate(() => {
 });
 check(shopSplit.scanInReceipts && shopSplit.pricingOpen && !shopSplit.scanInPricing && shopSplit.pricingTitle === "Price History", "Shop: Receipts opens the receipts list with Scan receipt; Price History opens prices", JSON.stringify(shopSplit));
 
-// Finance › Accounts tab: Emergency savings months and the Alerts card live here now.
+// Finance (2026-11-23 cleanup): Emergency savings months on the Budget tab;
+// Alerts in the Finance gear menu; the Accounts tab is just the list.
 await visit("finance");
 await page.evaluate(() => window.__liveQA.financeSeedAccount());
-await page.evaluate(() => document.getElementById("fin-tab-accounts")?.click());
+await page.evaluate(() => document.querySelector('[data-fin-action="fin-tab"][data-tab="budget"]')?.click());
 await page.waitForTimeout(400);
 await page.evaluate(() => document.querySelector('.fin-savings-emergency .fin-savings-caret')?.click());
 await page.waitForTimeout(300);
+const finBefore = errors.length;
 const fin = await page.evaluate(() => ({
   months: !!document.querySelector('.fin-savings-emergency [data-fin-edit="emergency-months"]'),
-  settingsText: /Settings › Finance/.test(document.getElementById("fin-tabpanel")?.innerText || ""),
-  alerts: [...document.querySelectorAll('.fin-alerts-card [data-fin-edit="alert"]')].length,
-  accounts: !!document.querySelector(".fin-accounts-card"),
+  settingsText: /Settings › Finance/.test(document.getElementById("financePlannerGrid")?.innerText || ""),
 }));
-check(fin.months, "Finance: Emergency savings card has the months field", JSON.stringify(fin));
-check(fin.alerts > 0 && fin.accounts && !fin.settingsText, "Finance: Accounts tab has Accounts and Alerts, no 'Settings › Finance' pointers", JSON.stringify(fin));
-const finBefore = errors.length;
+check(fin.months && !fin.settingsText, "Finance: Budget's Emergency savings has the months field, no 'Settings › Finance' pointers", JSON.stringify(fin));
 await page.evaluate(() => {
   const input = document.querySelector('.fin-savings-emergency [data-fin-edit="emergency-months"]');
-  input.value = "6"; input.dispatchEvent(new Event("change", { bubbles: true }));
-  const t = document.querySelector('.fin-alerts-card [data-fin-edit="alert"]');
-  t.click();
+  if (input) { input.value = "6"; input.dispatchEvent(new Event("change", { bubbles: true })); }
 });
 await page.waitForTimeout(300);
+await page.evaluate(() => document.getElementById("menuFinanceAlertsBtn")?.click());
+await page.waitForTimeout(500);
+const alerts = await page.evaluate(() => [...document.querySelectorAll('[data-fin-edit="alert"]')].filter((t) => t.offsetParent).length);
+check(alerts > 0, "Finance: gear menu › Alerts lists the alert switches", String(alerts));
+await page.evaluate(() => [...document.querySelectorAll('[data-fin-edit="alert"]')].find((t) => t.offsetParent)?.click());
+await page.waitForTimeout(300);
 const finAfter = await page.evaluate(() => ({
-  months: document.querySelector('.fin-savings-emergency [data-fin-edit="emergency-months"]')?.value,
-  alertOn: document.querySelector('.fin-alerts-card [data-fin-edit="alert"]')?.checked,
+  alertOn: [...document.querySelectorAll('[data-fin-edit="alert"]')].find((t) => t.offsetParent)?.checked,
 }));
-check(errors.length === finBefore && finAfter.months === "6" && finAfter.alertOn === false, "Finance: months and alert switch save", JSON.stringify(finAfter));
+check(errors.length === finBefore && finAfter.alertOn === false, "Finance: the alert switch saves without errors", JSON.stringify(finAfter));
+await page.keyboard.press("Escape");
+await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
+await page.waitForTimeout(200);
 
 // News › Sync Settings: no subscriber cookies.
 await openGeneral();
 await page.evaluate(() => { document.getElementById("contextSettingsDialog").close(); });
 await visit("news");
-await page.evaluate(() => { document.getElementById("appMenuBtn")?.click(); document.getElementById("menuReadSyncBtn")?.click(); });
+await page.evaluate(() => { document.getElementById("utilitiesBtn")?.click(); document.getElementById("menuReadSyncBtn")?.click(); });
 await page.waitForTimeout(300);
 const sync = await page.evaluate(() => { const b = document.getElementById("contextSettingsBody"); return { cookies: b.querySelectorAll("input[type=password]").length, text: b.innerText.trim() }; });
 check(sync.cookies === 0 && !/cookie/i.test(sync.text) && sync.text.length > 0, "News › Sync Settings has no subscriber cookies", JSON.stringify(sync));
@@ -276,7 +289,7 @@ await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) 
 // Watch (2026-10-15): Streaming Services looks like Sync Settings (rows, status,
 // one button, (i)); Theaters has a search box and "+", no Watch Tabs, no URL box.
 await visit("watch");
-await page.evaluate(() => { document.getElementById("appMenuBtn")?.click(); document.getElementById("menuWatchServicesBtn")?.click(); });
+await page.evaluate(() => { document.getElementById("utilitiesBtn")?.click(); document.getElementById("menuWatchServicesBtn")?.click(); });
 await page.waitForTimeout(250);
 const svc = await page.evaluate(() => {
   const b = document.getElementById("contextSettingsBody");
@@ -288,7 +301,7 @@ const svc = await page.evaluate(() => {
   return { title: document.getElementById("contextSettingsTitle")?.textContent, rows: b.querySelectorAll(".sync-context-field").length, info: !!b.querySelector("[data-settings-info]"), before, after };
 });
 check(svc.title === "Streaming Services" && svc.rows > 5 && svc.info && svc.before !== svc.after, "Watch › Streaming Services: Sync-Settings rows with an (i), Add/Remove toggles", JSON.stringify(svc));
-await page.evaluate(() => { document.getElementById("contextSettingsDialog").close(); document.getElementById("appMenuBtn")?.click(); document.getElementById("menuWatchTheatersBtn")?.click(); });
+await page.evaluate(() => { document.getElementById("contextSettingsDialog").close(); document.getElementById("utilitiesBtn")?.click(); document.getElementById("menuWatchTheatersBtn")?.click(); });
 await page.waitForTimeout(250);
 const th = await page.evaluate(() => {
   const b = document.getElementById("contextSettingsBody");

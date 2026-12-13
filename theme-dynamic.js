@@ -19,6 +19,7 @@ import { isLive, normName, sameTeam } from "./sports-model.js";
 export const HOLIDAYS = Object.freeze([
   Object.freeze({ theme: "halloween", label: "Halloween", day: (year) => new Date(year, 9, 31) }),
   Object.freeze({ theme: "thanksgiving", label: "Thanksgiving", day: (year) => nthWeekday(year, 10, 4, 4) }), // 4th Thursday of November
+  Object.freeze({ theme: "christmas", label: "Christmas", day: (year) => new Date(year, 11, 25) }),
 ]);
 
 // month 0–11, weekday 0 (Sun)–6, n ≥ 1.
@@ -60,7 +61,7 @@ export const TEAM_THEMES = Object.freeze([
   Object.freeze({ theme: "wolves", scopes: ["wnba"], names: ["Minnesota Lynx", "Lynx"] }),
   Object.freeze({ theme: "wild", scopes: ["nhl"], names: ["Minnesota Wild", "Wild"] }),
   Object.freeze({ theme: "twins", scopes: ["mlb"], names: ["Minnesota Twins", "Twins"] }),
-  Object.freeze({ theme: "gophers", scopes: ["college", "college-w"], names: ["Minnesota Golden Gophers", "Golden Gophers", "Minnesota"] }),
+  Object.freeze({ theme: "gophers", scopes: ["ncaaf", "ncaam", "ncaah", "ncaaw", "college", "college-w"], names: ["Minnesota Golden Gophers", "Golden Gophers", "Minnesota"] }),
   Object.freeze({ theme: "ajax", scopes: ["soccer"], names: ["AFC Ajax", "Ajax", "Ajax Amsterdam"] }),
   Object.freeze({ theme: "mnufc", scopes: ["soccer"], names: ["Minnesota United FC", "Minnesota United"] }),
 ]);

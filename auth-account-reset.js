@@ -18,6 +18,8 @@ export const ACCOUNT_SCOPED_STORAGE_KEYS = [
   "tableplan-trips-v1",      // TRIP_BACKUP_KEY — travel backup (restored by applyStoredState)
   "live-shadow-sections-v1", // SHADOW_KEY — scope-inactive section rows
   "live-shadow-sections-v2", // SHADOW_KEY_V2 — the same, keyed by scope (views.js)
+  "liv-shadow-pending-v1",   // SHADOW_PENDING_KEY — which of those shadows still have an unsent write
+  "live-app-owner-v1", // APP_OWNER_CACHE_KEY — last "am I the app owner?" answer (also keyed by user id)
   "live-business-space-v1",  // BUSINESS_SPACE_KEY — the admin's business space id (views.js)
   "live-photos-probe-v1",    // PHOTOS_PROBE_KEY — the last Photos Check: counts and sizes of this person's photo library
   "live-photos-sync-v1",     // PHOTOS_SYNC_KEY — per device, how far this person's library was synced (a re-sync after sign-in is safe)
@@ -27,7 +29,10 @@ export const ACCOUNT_SCOPED_STORAGE_KEYS = [
   "live-section-scopes-v1",  // SCOPE_PREFS_KEY — per-section personal/household scope
   "eat-calendars-v1",        // CALENDAR_CACHE_KEY — linked-calendar events cache
   "live_plan_ics_cache",     // subscribed ICS/Amion events cache
+  "live_plan_link_status",   // combined calendars: which of a calendar's links answer (device-local)
   "live-chat-history",       // CHAT_STORAGE_KEY — AI chat history
+  "live-chat-history-at",    // when this device's chat last changed (vs the synced, encrypted copy; assistant-memory.js)
+  "live-liv-away-expected",  // a Liv turn was cut off: look for her finished reply (#29; assistant-away.js)
   "live_watch_search_scope", // WATCH_SCOPE_KEY — watch search scope
   "live-explore-last-trip",  // last-opened trip id (account-owned)
   "live-explore-places-v1",  // Explore's looked-up trip destinations + home (account-owned)

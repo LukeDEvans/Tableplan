@@ -10,11 +10,34 @@
 // showing, else the bottom of the screen (signed out, or no dock in this document).
 export function usableViewportBottom() {
   const screenBottom = window.innerHeight;
-  const dock = typeof document !== "undefined" ? document.getElementById("bottomDock") : null;
+  const doc = typeof document !== "undefined" ? document : null;
+  // Controls at bottom (styles.css): the dock is along the top and the page
+  // header along the bottom, so the room ends at the header's top edge.
+  if (controlsAtBottom(doc)) {
+    const bar = doc.querySelector(".topbar")?.getBoundingClientRect();
+    if (bar?.height && bar.top > screenBottom / 2) return Math.min(screenBottom, Math.max(0, Math.round(bar.top)));
+    return screenBottom;
+  }
+  const dock = doc ? doc.getElementById("bottomDock") : null;
   if (!dock) return screenBottom;
   const rect = dock.getBoundingClientRect();
   if (!rect.height) return screenBottom; // display:none (signed out)
   return Math.min(screenBottom, Math.max(0, Math.round(rect.top)));
+}
+
+// Y of the highest pixel a window may use: the dock's bottom edge while the dock
+// is along the top (Controls at bottom), else the top of the screen.
+export function usableViewportTop() {
+  const doc = typeof document !== "undefined" ? document : null;
+  if (!controlsAtBottom(doc)) return 0;
+  const rect = doc.getElementById("bottomDock")?.getBoundingClientRect();
+  if (!rect?.height || rect.top > window.innerHeight / 2) return 0;
+  return Math.max(0, Math.round(rect.bottom));
+}
+
+function controlsAtBottom(doc) {
+  return !!doc?.body && doc.body.dataset.controls === "bottom"
+    && (typeof window.matchMedia !== "function" || window.matchMedia("(max-width: 640px)").matches);
 }
 
 // Height of the strip the dock takes off the bottom of the screen (0 when hidden).

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cityFromZone, zoneOffsetMinutes, worldClockSubtitle, lapExtremes, reconcileAlarms, alarmRepeatText, addRecentTimer, durationWords } from "../clock-model.js";
+import { cityFromZone, zoneOffsetMinutes, worldClockSubtitle, lapExtremes, reconcileAlarms, alarmRepeatText, addRecentTimer, durationWords, reconcileTimers } from "../clock-model.js";
 
 describe("iPhone-style Clock helpers", () => {
   it("names cities and offsets", () => {
@@ -37,5 +37,25 @@ describe("iPhone-style Clock helpers", () => {
     expect(addRecentTimer(r, { seconds: 300 }).map((x) => x.seconds)).toEqual([300, 600]);
     expect(durationWords(5400)).toBe("1 hr, 30 min");
     expect(durationWords(45)).toBe("45 sec");
+  });
+
+  it("follows the phone for timers paused, resumed or cancelled on the Lock Screen", () => {
+    const now = 1_000_000;
+    const running = { id: "A", system: true, seconds: 600, endsAt: now + 300_000, remaining: null };
+    const paused = { id: "B", system: true, seconds: 600, endsAt: null, remaining: 120_000 };
+    const gone = { id: "C", system: true, seconds: 60, endsAt: now + 30_000 };
+    const rang = { id: "D", system: true, seconds: 60, endsAt: now - 1_000 };
+    const local = { id: "timer-x", seconds: 60, endsAt: now + 10_000 };
+    const native = [
+      { id: "A", kind: "timer", state: "paused", remaining: 290_000 },
+      { id: "B", kind: "timer", state: "countdown", endsAt: now + 120_000 },
+      { id: "N", kind: "alarm", state: "scheduled" },
+    ];
+    const out = reconcileTimers([running, paused, gone, rang, local, null], native, now);
+    expect(out.map((t) => t.id)).toEqual(["A", "B", "D", "timer-x"]);
+    expect(out[0]).toMatchObject({ endsAt: null, remaining: 290_000 });
+    expect(out[1]).toMatchObject({ endsAt: now + 120_000, remaining: null });
+    // Paused elsewhere with no time left given: stop the clock where it is now.
+    expect(reconcileTimers([running], [{ id: "A", kind: "timer", state: "paused" }], now)[0]).toMatchObject({ endsAt: null, remaining: 300_000 });
   });
 });

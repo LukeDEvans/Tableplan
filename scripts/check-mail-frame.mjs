@@ -256,6 +256,35 @@ try {
   const z2 = await zoomState();
   check("pinching in returns to the fitted size, not smaller", Math.abs(z2.w - z0.w) < 2 && Math.abs(z2.h - z0.h) < 6 && z2.scrollW <= z2.hostW + 1,
     `${Math.round(z2.w)}×${Math.round(z2.h)} vs ${Math.round(z0.w)}×${Math.round(z0.h)}`);
+
+  // iPhone: WebKit runs no listener inside the frame, so the pinch comes from
+  // the native recognizer (LinkOutPlugin.swift "mailPinch") through
+  // handleNativeMailPinch, with the frame's own touch listeners standing down.
+  await tpage.evaluate(() => window.mf.useNativeMailPinch(true));
+  const nativePinch = (from, to, cx = 190, cy = 250) => tpage.evaluate(({ from, to, cx, cy }) => {
+    const send = (phase, scale) => window.mf.handleNativeMailPinch({ phase, scale, x: cx, y: cy });
+    const hit = send("start", 1);
+    for (let i = 1; i <= 10; i++) send("move", (from + ((to - from) * i) / 10) / from);
+    send("end", to / from);
+    return hit;
+  }, { from, to, cx, cy });
+  const hit = await nativePinch(30, 90);
+  await tpage.waitForTimeout(250);
+  const n1 = await zoomState();
+  check("a native pinch over the email is picked up", hit === true);
+  check("a native pinch zooms the email in", n1.w > z0.w * 2.6 && n1.bodyZoom > z0.bodyZoom * 2.6, `${Math.round(z0.w)}px → ${Math.round(n1.w)}px wide`);
+  check("the natively zoomed email scrolls sideways, kept around the pinch", n1.scrollW > n1.hostW && n1.left > 100, `scrollLeft ${Math.round(n1.left)}`);
+  await pinch(30, 90); // the frame's own touch path stands down while native is on
+  const n2 = await zoomState();
+  check("with native pinch on, frame touches don't zoom it a second time", Math.abs(n2.w - n1.w) < 2, `${Math.round(n1.w)} → ${Math.round(n2.w)}`);
+  await nativePinch(90, 10);
+  await tpage.waitForTimeout(250);
+  const n3 = await zoomState();
+  check("a native pinch in returns to the fitted size", Math.abs(n3.w - z0.w) < 2 && n3.scrollW <= n3.hostW + 1, `${Math.round(n3.w)} vs ${Math.round(z0.w)}`);
+  const miss = await tpage.evaluate(() => window.mf.handleNativeMailPinch({ phase: "start", scale: 1, x: 395, y: 790 }));
+  check("a native pinch outside the email is ignored", miss === false);
+  await tpage.evaluate(() => window.mf.handleNativeMailPinch({ phase: "end", scale: 1, x: 395, y: 790 }));
+  await tpage.evaluate(() => window.mf.useNativeMailPinch(false));
   await tctx.close();
 
   // Laptop: a trackpad pinch arrives as ctrl+wheel.
