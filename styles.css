@@ -28799,3 +28799,16 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .liv-activity-time { color: var(--muted); min-width: 4.2rem; font-size: 0.8rem; }
 .liv-activity-text { flex: 1 1 auto; }
 .liv-activity-src { color: var(--muted); font-size: 0.75rem; margin-left: 4px; }
+
+/* Chat with Liv › + › From Document (assistant-doc-picker.js) */
+.chat-doc-picker .utility-sheet-body { display: flex; flex-direction: column; gap: 10px; }
+.chat-doc-pages { display: flex; gap: 6px; flex-wrap: wrap; }
+.chat-doc-page { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 12px; font: inherit; }
+.chat-doc-page.is-active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.chat-doc-search { width: 100%; box-sizing: border-box; padding: 8px 12px; }
+.chat-doc-status { margin: 0; color: var(--muted); }
+.chat-doc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.chat-doc-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 10px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; }
+.chat-doc-item:disabled { opacity: 0.6; }
+.chat-doc-name { overflow-wrap: anywhere; }
+.chat-doc-meta { font-size: 0.85em; color: var(--muted); }
