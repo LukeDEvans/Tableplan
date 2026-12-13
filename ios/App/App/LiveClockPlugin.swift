@@ -13,14 +13,16 @@ import SwiftUI
 //   list()                 → { alarms: [{ id, kind, hour, minute, label, weekdays, endsAt?, state }] }
 //   scheduleAlarm({ hour, minute, label, weekdays: ["monday", …] }) → { id }
 //   scheduleTimer({ seconds, label })  → { id }   (rings once, `seconds` from now)
-//   pause({ id }) / resume({ id })     timers only (resume keeps the id)
+//   pause({ id }) / resume({ id })     timers only (AlarmKit pauses the countdown)
 //   cancel({ id })
 //
 // AlarmKit doesn't hand an alarm's details back, so what the list shows (label,
-// time, days) is kept beside it in UserDefaults and pruned to the alarms that exist.
-struct LivAlarmMetadata: AlarmMetadata {
-    var label: String
-}
+// time, days; a timer's end or what's left) is kept beside it in UserDefaults
+// (LivTimerStore, Shared/LivClockShared.swift) and pruned to the alarms that exist.
+//
+// Timers are AlarmKit countdowns (Luke, 2026-12-13): while one runs it shows on the
+// Lock Screen, in the Dynamic Island and on the Apple Watch, with Pause / Resume and
+// Cancel (the widget extension's LivTimerActivity.swift draws it).
 
 @objc(LiveClockPlugin)
 public class LiveClockPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -37,16 +39,10 @@ public class LiveClockPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise)
     ]
 
-    private static let metaKey = "liv.clock.meta.v1"
-
     // MARK: Stored details
 
-    private func loadMeta() -> [String: [String: Any]] {
-        (UserDefaults.standard.dictionary(forKey: Self.metaKey) as? [String: [String: Any]]) ?? [:]
-    }
-    private func saveMeta(_ m: [String: [String: Any]]) {
-        UserDefaults.standard.set(m, forKey: Self.metaKey)
-    }
+    private func loadMeta() -> [String: [String: Any]] { LivTimerStore.load() }
+    private func saveMeta(_ m: [String: [String: Any]]) { LivTimerStore.save(m) }
 
     private static func stateName(_ s: AlarmManager.AuthorizationState) -> String {
         switch s {
@@ -62,10 +58,35 @@ public class LiveClockPlugin: CAPPlugin, CAPBridgedPlugin {
         "thursday": .thursday, "friday": .friday, "saturday": .saturday
     ]
 
+    private static func alarmStateName(_ s: Alarm.State) -> String {
+        switch s {
+        case .scheduled: return "scheduled"
+        case .countdown: return "countdown"
+        case .paused: return "paused"
+        case .alerting: return "alerting"
+        @unknown default: return "unknown"
+        }
+    }
+
     private func attributes(_ label: String) -> AlarmAttributes<LivAlarmMetadata> {
         let stop = AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.circle")
         let alert = AlarmPresentation.Alert(title: LocalizedStringResource(stringLiteral: label), stopButton: stop)
         return AlarmAttributes(presentation: AlarmPresentation(alert: alert), metadata: LivAlarmMetadata(label: label), tintColor: .orange)
+    }
+
+    /// A timer also has a countdown and a paused look, which is what puts it on
+    /// the Lock Screen while it runs.
+    private func timerAttributes(_ label: String) -> AlarmAttributes<LivAlarmMetadata> {
+        let title = LocalizedStringResource(stringLiteral: label)
+        let stop = AlarmButton(text: "Stop", textColor: .white, systemImageName: "stop.circle")
+        let pause = AlarmButton(text: "Pause", textColor: .white, systemImageName: "pause.fill")
+        let resume = AlarmButton(text: "Resume", textColor: .white, systemImageName: "play.fill")
+        let presentation = AlarmPresentation(
+            alert: AlarmPresentation.Alert(title: title, stopButton: stop),
+            countdown: AlarmPresentation.Countdown(title: title, pauseButton: pause),
+            paused: AlarmPresentation.Paused(title: title, resumeButton: resume)
+        )
+        return AlarmAttributes(presentation: presentation, metadata: LivAlarmMetadata(label: label), tintColor: .orange)
     }
 
     // MARK: Methods
@@ -90,21 +111,29 @@ public class LiveClockPlugin: CAPPlugin, CAPBridgedPlugin {
             let alarms = try AlarmManager.shared.alarms
             var meta = loadMeta()
             let live = Set(alarms.map { $0.id.uuidString })
-            meta = meta.filter { live.contains($0.key) || ($0.value["paused"] as? Bool) == true }
-            saveMeta(meta)
+            meta = meta.filter { live.contains($0.key) }
+            let nowMs = Date().timeIntervalSince1970 * 1000
             var out: [[String: Any]] = []
             for a in alarms {
-                var row = meta[a.id.uuidString] ?? ["kind": "alarm", "label": "Alarm"]
-                row["id"] = a.id.uuidString
-                row["state"] = String(describing: a.state)
+                let key = a.id.uuidString
+                var row = meta[key] ?? ["kind": "alarm", "label": "Alarm"]
+                // A timer paused or resumed somewhere Liv's buttons didn't see (the
+                // Watch, say): bring its stored end / what's left into line.
+                if (row["kind"] as? String) == "timer" {
+                    if a.state == .paused, let endsAt = row["endsAt"] as? Double {
+                        row["remaining"] = max(1000, endsAt - nowMs)
+                        row.removeValue(forKey: "endsAt")
+                    } else if a.state == .countdown, let remaining = row["remaining"] as? Double {
+                        row["endsAt"] = nowMs + remaining
+                        row.removeValue(forKey: "remaining")
+                    }
+                    meta[key] = row
+                }
+                row["id"] = key
+                row["state"] = Self.alarmStateName(a.state)
                 out.append(row)
             }
-            for (id, m) in meta where (m["paused"] as? Bool) == true && !live.contains(id) {
-                var row = m
-                row["id"] = id
-                row["state"] = "paused"
-                out.append(row)
-            }
+            saveMeta(meta)
             call.resolve(["alarms": out])
         } catch {
             call.reject(error.localizedDescription)
@@ -133,22 +162,21 @@ public class LiveClockPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    // A timer is an alarm fixed at now + seconds (no countdown Live Activity needed).
-    private func scheduleFixed(id: UUID, seconds: Double, label: String) async throws {
-        let date = Date().addingTimeInterval(max(1, seconds))
-        _ = try await AlarmManager.shared.schedule(id: id, configuration: .alarm(schedule: .fixed(date), attributes: attributes(label)))
-        var meta = loadMeta()
-        meta[id.uuidString] = ["kind": "timer", "label": label, "seconds": seconds, "endsAt": date.timeIntervalSince1970 * 1000]
-        saveMeta(meta)
-    }
-
     @objc func scheduleTimer(_ call: CAPPluginCall) {
         let seconds = max(1, min(86_400, call.getDouble("seconds") ?? 60))
         let label = String((call.getString("label") ?? "Timer").prefix(40))
         Task {
             do {
                 let id = UUID()
-                try await scheduleFixed(id: id, seconds: seconds, label: label)
+                let config = AlarmManager.AlarmConfiguration<LivAlarmMetadata>.timer(
+                    duration: seconds,
+                    attributes: timerAttributes(label),
+                    stopIntent: LivTimerCancelIntent(alarmID: id.uuidString)
+                )
+                _ = try await AlarmManager.shared.schedule(id: id, configuration: config)
+                var meta = loadMeta()
+                meta[id.uuidString] = ["kind": "timer", "label": label, "seconds": seconds, "endsAt": Date().addingTimeInterval(seconds).timeIntervalSince1970 * 1000]
+                saveMeta(meta)
                 call.resolve(["id": id.uuidString])
             } catch {
                 call.reject(error.localizedDescription)
@@ -158,38 +186,30 @@ public class LiveClockPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func pause(_ call: CAPPluginCall) {
         guard let raw = call.getString("id"), let id = UUID(uuidString: raw) else { call.reject("No such timer"); return }
-        var meta = loadMeta()
-        guard var m = meta[raw], (m["kind"] as? String) == "timer", let endsAt = m["endsAt"] as? Double else { call.reject("Not a timer"); return }
-        try? AlarmManager.shared.cancel(id: id)
-        m["paused"] = true
-        m["remaining"] = max(1000, endsAt - Date().timeIntervalSince1970 * 1000)
-        meta[raw] = m
-        saveMeta(meta)
-        call.resolve()
+        do {
+            try AlarmManager.shared.pause(id: id)
+            LivTimerStore.markPaused(raw)
+            call.resolve()
+        } catch {
+            call.reject(error.localizedDescription)
+        }
     }
 
     @objc func resume(_ call: CAPPluginCall) {
         guard let raw = call.getString("id"), let id = UUID(uuidString: raw) else { call.reject("No such timer"); return }
-        let meta = loadMeta()
-        guard let m = meta[raw], (m["paused"] as? Bool) == true else { call.resolve(); return }
-        let remaining = (m["remaining"] as? Double ?? 1000) / 1000
-        let label = m["label"] as? String ?? "Timer"
-        Task {
-            do {
-                try await scheduleFixed(id: id, seconds: remaining, label: label)
-                call.resolve()
-            } catch {
-                call.reject(error.localizedDescription)
-            }
+        do {
+            try AlarmManager.shared.resume(id: id)
+            LivTimerStore.markResumed(raw)
+            call.resolve()
+        } catch {
+            call.reject(error.localizedDescription)
         }
     }
 
     @objc func cancel(_ call: CAPPluginCall) {
         guard let raw = call.getString("id"), let id = UUID(uuidString: raw) else { call.resolve(); return }
         try? AlarmManager.shared.cancel(id: id)
-        var meta = loadMeta()
-        meta.removeValue(forKey: raw)
-        saveMeta(meta)
+        LivTimerStore.remove(raw)
         call.resolve()
     }
 }

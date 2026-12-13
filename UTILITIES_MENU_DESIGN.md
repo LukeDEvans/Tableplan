@@ -141,7 +141,7 @@ No database migration: every new key sits in an existing section.
 
 - **Booking** isn't a Scan destination yet (it needs a trip to go into).
 - **No haptic** on hold: the app has no haptics plugin yet.
-- **Timers ring as AlarmKit alerts at the end time**; there's no countdown on the Lock Screen / Dynamic Island yet (that needs a Live Activity widget extension).
+- **Timers ring as AlarmKit alerts at the end time**; there's no countdown on the Lock Screen / Dynamic Island yet (that needs a Live Activity widget extension). *Built 2026-12-13, see §16.*
 - **Wallet:** no `.pkpass` "Add to Apple Wallet" and no ID photos in Wallet itself (IDs stay in the Safe). A scanned PDF417 or Aztec code is redrawn as a QR code, which some scanners won't accept.
 - **Shazam's "Find in Watch"** is left for later.
 - **Chat history** stays on the device as decided, but the existing history log still records chat turns on the server (`logChatTurns`); see ISSUES.md.
@@ -227,4 +227,16 @@ No database migration: every new key sits in an existing section.
   Settings icon swaps the panel to that list (‹ back arrow and the page's name at the
   top, the page's items, then **All settings** at the bottom). On a page with none,
   Settings opens Settings directly. Reopening the panel always starts at the icons.
+
+## 16. Timers on the Lock Screen (Luke, 2026-12-13; branch `claude/timer-live-activity`)
+
+Luke asked for running timers to show on the Lock Screen.
+
+- **Timers are AlarmKit countdowns** (`AlarmConfiguration.timer`), not fixed-time alarms. They have a countdown and a paused look, so iOS shows a Live Activity while each one runs. This covers every timer that `scheduleTimer` makes: Clock, the recipe timer and Liv's `set_timer`.
+- **The view** is `LivWidget/LivTimerActivity.swift`, in the existing widget extension. On the Lock Screen it shows the label, a live countdown, and Pause/Resume and Cancel buttons. In the Dynamic Island it shows an icon and the countdown when compact; expanded, it adds the label, a large countdown and the buttons. Once the timer rings there's a Stop button. The Apple Watch Smart Stack shows the same activity. Tapping it opens Clock › Timers (`liv-widget://clock`).
+- **The buttons** are LiveActivityIntents (pause / resume / cancel) in `Shared/LivClockShared.swift`, which both targets compile. That file also holds `LivAlarmMetadata` and `LivTimerStore`, the label/end/time-left kept beside each alarm. iOS runs the intents in the app, and they update the store.
+- **Pause/resume** is now AlarmKit's own (`AlarmManager.pause` / `resume`), keeping the timer's id. The old approach cancelled the timer and scheduled a new one.
+- **Keeping the Clock sheet in step:** `list()` now returns a timer's `state` (countdown / paused / alerting) along with `endsAt` or `remaining`. `reconcileTimers` (clock-model.js) applies it when Clock opens and when Liv comes back to the screen. A timer cancelled on the Lock Screen disappears from the list, and one paused there shows as paused.
+- `NSSupportsLiveActivities` was added to the app's Info.plist.
+- **Not verified yet:** everything native. It needs the TestFlight build. Swift can't compile in the cloud session, so the iOS compile check on the PR is the first real build.
 
