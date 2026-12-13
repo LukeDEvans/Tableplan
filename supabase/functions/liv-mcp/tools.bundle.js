@@ -4183,7 +4183,10 @@ function normalizeImageRefs(refs) {
       hash: text(ref.hash),
       size: Math.max(0, number(ref.size)),
       mimeType: text(ref.mimeType) || "image/jpeg",
-      cloud: cloud && cloud.bucket && cloud.path ? cloud : null
+      cloud: cloud && cloud.bucket && cloud.path ? cloud : null,
+      // A photo carried over from a merged duplicate is stored under that
+      // receipt's id (receipt-duplicates.js mergeReceipts, 2026-12-13).
+      ...text(ref.ownerId) ? { ownerId: text(ref.ownerId) } : {}
     };
   }).filter((r) => r && (r.hash || r.cloud));
 }

@@ -704,13 +704,39 @@ async function reloadFinanceAfterMove() {
   render();
 }
 
+// A shadow with a write that failed offline ("Copy to household/personal"): a
+// load or refresh merges the server row into it instead of replacing it, then
+// sends it again (ISSUES.md, 2026-09-30). Kept on the device until it's sent.
+const SHADOW_PENDING_KEY = "liv-shadow-pending-v1";
+function shadowPendingSet() { try { return new Set(JSON.parse(localStorage.getItem(SHADOW_PENDING_KEY) || "[]")); } catch { return new Set(); } }
+function markShadowPending(section, scope, on = true) {
+  const set = shadowPendingSet();
+  const key = `${section}:${scope}`;
+  if (on) set.add(key); else set.delete(key);
+  try { localStorage.setItem(SHADOW_PENDING_KEY, JSON.stringify([...set])); } catch { /* full */ }
+}
+// The server's copy of an inactive row, merged with this device's unsent shadow
+// when there is one (and that shadow queued to be sent again).
+function shadowFromServer(section, scope, serverData) {
+  if (!shadowPendingSet().has(`${section}:${scope}`)) return serverData;
+  const local = shadowData(section, scope);
+  if (!local) return serverData;
+  const keys = STATE_SECTIONS[section] || [];
+  const merged = mergeStates({ ...local, tombstones: state.tombstones }, { ...serverData, tombstones: serverData.tombstones || state.tombstones },
+    { ownerOf: (key) => tombstoneOwner(key, (s) => (s === section ? scope : sectionScope(s))) });
+  const out = {};
+  for (const key of keys) if (merged[key] !== undefined) out[key] = merged[key];
+  queueMicrotask(() => writeInactiveSection(section, scope).then(() => markShadowPending(section, scope, false)).catch(() => { /* next time */ }));
+  return out;
+}
+
 // A fetched section row whose scope is no longer on screen: keep it as that
 // scope's shadow (or drop it if it isn't one of this person's rows).
 function keepRowAsShadow(stateId, section, row) {
   const ref = inactiveSectionRows(stateId, section).find((r) => r.id === row.id);
   if (!ref) return;
   const { stateUpdatedAt: _ts, schemaVersion: _sv, ...data } = row.state || {};
-  setShadowData(section, ref.scope, data);
+  setShadowData(section, ref.scope, shadowFromServer(section, ref.scope, data));
   lastSeenSectionStamp[row.id] = row.updated_at;
   persistShadowSections();
 }
@@ -9164,7 +9190,7 @@ async function loadStateFromSupabase() {
     const row = byId.get(id);
     if (row) {
       const { stateUpdatedAt, schemaVersion, ...data } = row.state || {};
-      setShadowData(section, scope, data);
+      setShadowData(section, scope, shadowFromServer(section, scope, data));
     } else if (!shadowData(section, scope)) {
       setShadowData(section, scope, {});
     }
@@ -36566,6 +36592,7 @@ async function writeInactiveSection(section, scope, attempt = 0) {
     return writeInactiveSection(section, scope, attempt + 1);
   }
   lastSeenSectionStamp[rowId] = updRows[0].updated_at || now;
+  markShadowPending(section, scope, false);
 }
 
 // Duplicates a podcast show or saved article into the OTHER scope's media
@@ -36598,7 +36625,9 @@ async function copyMediaItemToOtherScope(kind, id) {
     await writeInactiveSection("media", other);
     showMailToast(`Copied to ${targetName}.`);
   } catch (e) {
-    // The copy is safe in the local shadow; it syncs on the next toggle/write
+    // The copy is safe in the local shadow; it syncs on the next toggle/write.
+    // Marked pending so a load or refresh merges into it rather than replacing it.
+    markShadowPending("media", other);
     console.warn("[scope] shared copy sync failed (kept locally):", e.message);
     showMailToast(`Copied to ${targetName} — will sync when back online.`);
   }
