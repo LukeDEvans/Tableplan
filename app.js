@@ -3911,6 +3911,7 @@ async function openFromWidget(url) {
   if (!(sharedStorageReady || localDevMode)) return;
   if (target.home) { showHomeApp(); return; } // the Lock Screen sailboat
   if (target.weather) { showWeatherApp(); return; } // the Lock Screen weather
+  if (target.clock) { (await import("./clock-ui.js")).openClock({ ...clockDeps(), tab: "timers" }); return; } // a timer's Live Activity
   // #27: Talk to Liv / Chat with Liv from outside the app.
   if (target.liv) {
     if (target.liv === "talk") startLivTalk({ hold: false });

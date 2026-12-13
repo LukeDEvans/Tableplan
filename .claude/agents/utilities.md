@@ -79,7 +79,10 @@ the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.
   never Apple's artwork.
 - **Clock:** alarms and timers through **AlarmKit** (iOS 26 minimum); the recipe timer
   also schedules an AlarmKit timer. Stopwatch, timers, world clocks and alarm records are
-  kept per device.
+  kept per device. **Timers show on the Lock Screen / Dynamic Island / Watch** (Luke,
+  2026-12-13): they're AlarmKit countdowns with a Live Activity (`LivTimerActivity.swift`
+  in the widget extension), with Pause/Resume/Cancel buttons; the phone's list is the
+  truth for system timers (`reconcileTimers`, on open and on return to the app).
 - **Shazam:** opening it **starts listening at once** (2026-11-20); **History** (top right)
   lists songs found before. Our own wave mark, never Shazam's logo. ShazamKit behind `song-recognizer.js` (swappable adapters — Luke prefers
   not to depend on Apple); a per-person history (`state.songMatches`, the person's
@@ -90,7 +93,10 @@ the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.
   Wallet / Google Wallet; payment cards stay in those wallets.
 
 ## Native pieces
-- `ios/App/App/LiveClockPlugin.swift` (AlarmKit), `LiveCameraPlugin.swift` (camera →
+- `ios/App/App/LiveClockPlugin.swift` (AlarmKit), `ios/App/Shared/LivClockShared.swift`
+  (alarm metadata, the stored timer details, the Live Activity's intents — in both the
+  app and widget targets), `ios/App/LivWidget/LivTimerActivity.swift` (the timer Live
+  Activity), `LiveCameraPlugin.swift` (camera →
   photo library), `SongRecognizerPlugin.swift` (ShazamKit — needs the ShazamKit App
   Service on the App ID), and `QrScanPlugin.swift`'s `barcodes: true` option for Wallet.
   Seams in `native-bridge.js`: `nativeClock`, `nativeCamera`, `nativeSongRecognizer`.

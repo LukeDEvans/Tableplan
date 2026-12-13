@@ -47,6 +47,9 @@
 	<string>Liv uses the camera to take photos and videos, scan receipts and documents, read card barcodes for Wallet, the codes that link your devices and verify a contact for secure messages, and for video calls.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Liv saves the photos and videos you take with its Camera to your photo library.</string>
+	<!-- Timers on the Lock Screen / Dynamic Island (AlarmKit's countdown Live Activity). -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Liv's Clock rings your alarms and timers, even in silent mode or a Focus.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

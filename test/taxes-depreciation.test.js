@@ -42,6 +42,20 @@ describe("schedules", () => {
     expect(s[2026].total).toBe(20300);
     expect(s[2027].total).toBe(6304);
   });
+  it("a 2024 car with 60% bonus: 2024's caps, and later years use the table on cost less bonus", () => {
+    // 40,000: bonus 24,000 + 20% × 16,000 = 27,200 → 2024 cap 20,400; year 2 = 32% × 16,000 = 5,120
+    // (not 32% × 19,600 as the 100%-bonus safe harbor would give); 2030 takes the 6,800 left (cap 7,160)
+    const s = schedule({ kind: "car", cost: 40000, placed: "2024-03-01" });
+    expect(s[2024]).toMatchObject({ bonus: 20400, total: 20400 });
+    expect(s[2025].total).toBe(5120);
+    expect(s[2030].total).toBe(6800);
+  });
+  it("a car placed before 2024 keeps its own year's caps", () => {
+    // 2021, 100% bonus: cap 18,200; year 2 = 32% × 1,800 = 576
+    const s = schedule({ kind: "car", cost: 20000, placed: "2021-05-01" });
+    expect(s[2021].total).toBe(18200);
+    expect(s[2022].total).toBe(576);
+  });
   it("a car used 50% or less for business: straight line, no bonus", () => {
     // 30,000 × 40% = 12,000 basis; 10% the first year = 1,200
     const s = schedule({ kind: "car", cost: 30000, placed: "2026-03-01", businessPct: 40 });

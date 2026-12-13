@@ -986,5 +986,6 @@ struct LivWidgetBundle: WidgetBundle {
         LivAskWidget()
         LivTalkControl()
         LivChatControl()
+        LivTimerActivity()
     }
 }
