@@ -30783,8 +30783,11 @@ function planExternalTitleOverrides() {
 }
 
 // Rename / reset a read-only external event's title locally. Empty title resets.
-function setPlanExternalTitle(id, title) {
+function setPlanExternalTitle(id, title, legacyId = null) {
   if (!id) return;
+  // A Google event renamed before ids followed Google (2026-12-13) has its
+  // override under the old title-based id: the new one replaces it.
+  if (legacyId && legacyId !== id) state.planExternalOverrides = upsertTitleOverride(state.planExternalOverrides, legacyId, "");
   state.planExternalOverrides = upsertTitleOverride(state.planExternalOverrides, id, title);
   planRangeCache.clear();
   persist();
@@ -31665,16 +31668,19 @@ function getPlanEventsForRange(startKey, endKey) {
       const dk = dateKeyFromDate(gCur);
       const seenIds = new Set();
       syncedCalendarEventsForDate(gCur).forEach((ev) => {
-        // Id stays `gcal:<cal>:<date>:<title>` so hides/renames made before the
-        // Google API switch keep applying; a second same-titled event that day
-        // (only possible with API events) gets its Google id appended.
-        let id = `gcal:${ev.calendarId}:${dk}:${ev.summary}`;
-        if (seenIds.has(id) && ev.gid) id = `${id}#${ev.gid}`;
-        seenIds.add(id);
-        if (excludedExternalIds.has(id)) return; // §16 locally hidden
-        const ov = externalTitleOverrides.get(id); // §15 local rename
+        // An API event's id is its Google id (`gcal:<cal>:<date>:g:<gid>`, 2026-12-13),
+        // so renaming it in Google keeps a local hide/rename. Hides and renames made
+        // before carry the old title-based id (`gcal:<cal>:<date>:<title>`, or with
+        // `#<gid>` for a second same-titled event); those still apply, and a new
+        // rename or reset of such an event replaces the old entry (setPlanExternalTitle).
+        let legacyId = `gcal:${ev.calendarId}:${dk}:${ev.summary}`;
+        if (seenIds.has(legacyId) && ev.gid) legacyId = `${legacyId}#${ev.gid}`;
+        seenIds.add(legacyId);
+        const id = ev.gid ? `gcal:${ev.calendarId}:${dk}:g:${ev.gid}` : legacyId;
+        if (excludedExternalIds.has(id) || excludedExternalIds.has(legacyId)) return; // §16 locally hidden
+        const ov = externalTitleOverrides.get(id) || externalTitleOverrides.get(legacyId); // §15 local rename
         const timed = ev.source === "google-api" && !ev.allDay && ev.startTime;
-        events.push({ id, title: ov || ev.summary, ...(ov ? { _sourceTitle: ev.summary, _overridden: true } : {}), date: dk, allDay: !timed, startTime: timed ? ev.startTime : null, endTime: timed ? (ev.endTime || null) : null, color: ev.calendarColor || PLAN_COLORS[0], source: "ical", readOnly: true, provider: "google", calendarId: ev.calendarId, calendarName: ev.calendarName, ...(ev.gid ? { externalId: ev.gid } : {}), ...(ev.location ? { location: ev.location } : {}), ...(ev.htmlLink ? { htmlLink: ev.htmlLink } : {}), ...(ev.meetUrl ? { meetUrl: ev.meetUrl } : {}) });
+        events.push({ id, ...(legacyId !== id ? { legacyId } : {}), title: ov || ev.summary, ...(ov ? { _sourceTitle: ev.summary, _overridden: true } : {}), date: dk, allDay: !timed, startTime: timed ? ev.startTime : null, endTime: timed ? (ev.endTime || null) : null, color: ev.calendarColor || PLAN_COLORS[0], source: "ical", readOnly: true, provider: "google", calendarId: ev.calendarId, calendarName: ev.calendarName, ...(ev.gid ? { externalId: ev.gid } : {}), ...(ev.location ? { location: ev.location } : {}), ...(ev.htmlLink ? { htmlLink: ev.htmlLink } : {}), ...(ev.meetUrl ? { meetUrl: ev.meetUrl } : {}) });
       });
       gCur.setDate(gCur.getDate() + 1);
     }
@@ -32484,7 +32490,7 @@ function openPlanEventDetail(id, dateKey) {
   const range = getPlanEventsForRange(key, key);
   const ev = range.find((e) => e.id === id && e.date === key) || range.find((e) => e.id === id);
   if (!ev) { openPlanEventDialog(dateKey || null, id); return; } // fall back to the editor if not found
-  planDetailContext = { id: ev.id, date: ev.date || key, source: ev.source || "personal", title: ev.title || "", sourceTitle: ev._sourceTitle || ev.title || "", overridden: Boolean(ev._overridden) };
+  planDetailContext = { id: ev.id, legacyId: ev.legacyId || null, date: ev.date || key, source: ev.source || "personal", title: ev.title || "", sourceTitle: ev._sourceTitle || ev.title || "", overridden: Boolean(ev._overridden) };
   renderPlanEventDetail(ev);
   const panel = document.getElementById("planDetailPanel");
   if (!panel) return;
@@ -32538,13 +32544,13 @@ function initPlanEventDetail() {
       if (next === null) return; // cancelled
       closePlanEventDetail();
       // Renaming back to the source title clears the override.
-      setPlanExternalTitle(ctx.id, next.trim() === (ctx.sourceTitle || "").trim() ? "" : next); // §15
+      setPlanExternalTitle(ctx.id, next.trim() === (ctx.sourceTitle || "").trim() ? "" : next, ctx.legacyId); // §15
       return;
     }
     if (e.target.closest("[data-plan-detail-reset]") && planDetailContext) {
       const ctx = planDetailContext;
       closePlanEventDetail();
-      setPlanExternalTitle(ctx.id, ""); // §15 reset to source title
+      setPlanExternalTitle(ctx.id, "", ctx.legacyId); // §15 reset to source title
     }
   });
   // Google event "Remind me" picker (per series, this user only).
