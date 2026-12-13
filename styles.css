@@ -24923,7 +24923,8 @@ button.wx-day:hover { background: color-mix(in srgb, var(--ink) 3%, transparent)
 
 /* One receipts list (RECEIPTS.md): each receipt line's Finance budget category
    sits on its own full-width row under the line's fields. */
-.receipt-line-row .receipt-line-budget {
+.receipt-line-row .receipt-line-budget,
+.receipt-line-row .receipt-line-whose {
   grid-column: 1 / -1;
   min-height: 32px;
   font-size: 0.82rem;

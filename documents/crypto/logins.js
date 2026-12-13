@@ -77,9 +77,14 @@ export function cleanSite(v) {
   return u.href;
 }
 
+// A login saved by a NEWER version of Liv (v above LOGIN_VERSION) still opens, read
+// from the fields this version knows, but comes back with `newer: true`, and
+// encryptLogin refuses to save it — so an older device can't drop fields it doesn't
+// know about (ISSUES 2026-11-22: passkeys in phase 3 raise v).
 export function parseLogin(m) {
   if (!m || typeof m !== "object" || Array.isArray(m)) throw new Error("login: must be an object");
-  if (m.v !== LOGIN_VERSION) throw new Error("login: unknown version");
+  if (!Number.isInteger(m.v) || m.v < 1) throw new Error("login: unknown version");
+  const newer = m.v > LOGIN_VERSION;
   if (!Number.isInteger(m.rev) || m.rev < 1 || m.rev > 0xffffffff) throw new Error("login: rev must be a whole number from 1");
   const kind = m.kind == null ? "login" : m.kind;
   if (!LOGIN_KINDS.includes(kind)) throw new Error("login: unknown kind");
@@ -114,11 +119,13 @@ export function parseLogin(m) {
     updated: iso(m.updated, "updated"),
   };
   if (!out.title && !out.sites.length && !out.username) throw new Error("login: give it a name, a site or a username");
+  if (newer) { out.v = m.v; out.newer = true; }
   return out;
 }
 
 export function encryptLogin(loginsKey, login, ctx) {
   requireKey("logins key", loginsKey);
+  if (login?.newer || (Number.isInteger(login?.v) && login.v > LOGIN_VERSION)) throw new Error("login: saved by a newer version of Liv — update Liv here to change it");
   const plain = utf8(JSON.stringify(parseLogin(login)));
   if (plain.length > LOGIN_LIMITS.plaintext) throw new Error("login: too large");
   return seal(loginsKey, pad(plain), rowCtx(ctx));
