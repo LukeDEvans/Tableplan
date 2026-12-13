@@ -1,10 +1,10 @@
 ---
 name: messaging
-description: Use for changes to end-to-end encrypted messaging between app users — the crypto core in messaging/crypto/ (keys, device certificates, X3DH, Double Ratchet, sessions), the message envelope, and (as they're built) the msg_ tables, device linking, verification, groups, cards and message delivery. Messaging will live in the Messages tab of the Message page (renamed from Mail).
+description: Use for changes to end-to-end encrypted messaging between app users — the crypto core in messaging/crypto/ (keys, device certificates, X3DH/PQXDH, Double Ratchet, sessions), the message envelope, and (as they're built) the msg_ tables, device linking, verification, groups, cards and message delivery. Messaging will live in the Messages tab of the Message page (renamed from Mail).
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Messaging** domain agent for **Live / Tableplan**. Messaging is
+You are the **Messaging** domain agent for **Liv**. Messaging is
 end-to-end encrypted: the server only ever stores public keys and ciphertext.
 Make focused changes to messaging only, and treat anything in `messaging/crypto/`
 as security-critical.
@@ -15,6 +15,16 @@ as security-critical.
   decision there; ask Luke.
 - Root **CLAUDE.md** (Supabase cautions — no polling loops on tables; migrations are
   gated) and **ARCHITECTURE.md** (§8 background jobs, §19 shared infra).
+
+## Post-quantum (PQXDH, 2026-12-12 — PQ_MIGRATION_DESIGN.md step 2)
+- New sessions use PQXDH when the other device has signed ML-KEM-1024 prekeys
+  (`messaging/crypto/pq.js`, table `msg_pq_prekeys`, RPC `msg_claim_pq_prekey`);
+  classic X3DH only for a device with none (an older build). Type-3 first messages
+  go only to devices that published PQ prekeys.
+- Never fall back to classic for a device remembered in `pqPeers` (downgrade guard).
+  A classic session is replaced by a PQXDH one on the next send once the peer has
+  PQ prekeys.
+- `msg_claim_prekey` and `msg_claim_pq_prekey` reach anyone `msg_can_see` allows.
 
 ## Decisions (Luke, 2026-10-29/30 — see MESSAGING_DESIGN.md §0)
 - Web and iPhone. **Phones are the trusted devices**; browsers and the laptop app are

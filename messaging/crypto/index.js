@@ -19,6 +19,7 @@ export {
   safetyNumber, safetyQr, matchSafetyQr,
 } from "./keys.js";
 export { emptyRecord, hasSession, startSession } from "./session.js";
+export { generatePqPrekey, verifyPqPrekey, PQ_PUB_BYTES } from "./pq.js";
 
 // Encrypt one envelope for one device. Returns { record, wire }; store the record
 // before sending the wire.
@@ -34,7 +35,7 @@ export function sealEnvelope(record, envelope, now = Date.now()) {
 // envelope null and the reason in `error` — the app drops the message.
 export function openEnvelope(record, args) {
   const r = decryptFromDevice(record, args);
-  const base = { record: r.record, usedOneTimePrekeyId: r.usedOneTimePrekeyId, newPrekeyMessage: r.newPrekeyMessage };
+  const base = { record: r.record, usedOneTimePrekeyId: r.usedOneTimePrekeyId, usedPqOneTimeId: r.usedPqOneTimeId, newPrekeyMessage: r.newPrekeyMessage, pq: r.pq };
   try {
     return { ...base, envelope: parseEnvelope(JSON.parse(fromUtf8(unpad(r.plaintext)))), error: null };
   } catch (e) {
