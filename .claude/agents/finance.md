@@ -257,3 +257,7 @@ you notice but don't fix to `ISSUES.md`.
   only the server's move changes it. Luke, 2026-11-11: the budget
   categories the moved transactions use are copied to Personal with amounts blank.
 - **Tax pre-fill (2026-12-04):** `finance-tags.js` also tags student loan servicers and county property tax by payee (new kinds `studentLoan`, `propertyTax` — the latter by payee or by hand only), and `estimatedPaymentsFrom` finds IRS / Minnesota Revenue payments from April 1 to January 31; `financeTaxTotals` returns them as `fedEstimates` / `mnEstimates` for the Taxes screen.
+
+## 2026-12-13
+- `STATE_SCHEMA_VERSION` 9: `financeEmergencyMonths` / `financeBirthYear` / `financeAnnualIncome` are tracked settings with their own stamps (`financeSettingStamps`, settings-sync.js).
+- Merging a relinked **personal** account: the owner's `remapAccount` first runs `claimRelinkedAccount` (_finance-move.js: assignment, household store rows and cache entry → `u-<owner>`), then merges in the personal scope. Only the owner may; two people's accounts can't be merged.

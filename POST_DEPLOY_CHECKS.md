@@ -14,6 +14,21 @@ git (this file before 2026-11-17).
 - **Luke, iPhone** — only what needs the phone itself (TestFlight build, lock screen,
   Face ID, native players, the camera). Kept short and batched: one pass per TestFlight build.
 
+## Deploy 2026-12-13 (everything merged since 2026-12-11)
+
+Shipped (web + Netlify functions + TestFlight from the same commit, `65be503`): News long-press menu and Save to News on email links; Listen plays the next item after ✓/✕; Document sidebar + menu and sort; Mail pinch to zoom on the iPhone; **the Saturday–Friday week**; Health with Nutrition; Weather audit fixes; the security batch (own-folder storage, shared Google calendars, mixed-group messaging); Liv runs the Auto-fill rules; post-quantum Liv memory (X-Wing) and Messages/Calls (PQXDH); Safe/Sheets/Word processor fixes and features; Scores clear-all, new-scan Whose, read-only newer logins; finance move backups dropped after 30 days; native Sign in with Apple.
+
+**Claude, server** (after both phones have opened the new build):
+- [ ] `select kind, count(*) from msg_pq_prekeys group by 1` — a last-resort key per active messaging device.
+- [ ] The 2026-12-15 `finance-nightly` run reports `moveBackupsDropped: 1`; `finmovebackup_<group>` holds `{ backups: {} }`.
+- [ ] No 5xx in the Netlify function logs for `simplefin`, `gmail`, `scores` the day after.
+
+**Luke, iPhone** (one pass on this build; Marijane updates the same day for the Saturday–Friday week):
+- [ ] Meal Plan shows Sa–F tabs with this week's meals in place; Tasks on Friday look right.
+- [ ] Sign out → Sign in with Apple → Face ID signs you in.
+- [ ] Send Marijane a message and get one back (post-quantum setup happens silently).
+- [ ] Hold a News story: its menu opens with Save at the top.
+
 
 ## Deploy 2026-12-11 (everything merged since 2026-12-08)
 

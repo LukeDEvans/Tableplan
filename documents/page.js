@@ -210,8 +210,15 @@ export async function mountDocumentPage(root, deps) {
 
   function draw() {
     if (!visible || inSafe) return;
+    // The drawer's open/closed state survives the page's own redraws (a load that
+    // returns just after it was opened used to close it; ISSUES.md 2026-11-22).
+    const sb0 = view.querySelector("#docsSidebar");
+    const expanded = sb0?.classList.contains("is-expanded");
+    const collapsed = sb0?.classList.contains("is-collapsed");
     view.innerHTML = ui.view === "library" ? libraryView() : ui.view === "error" ? errorView() : `<div class="msg-pane docs-pane"><p class="msg-muted">Opening ${esc(ui.title)}…</p></div>`;
     if (ui.view === "library") loadThumbs();
+    const sb1 = view.querySelector("#docsSidebar");
+    if (sb1) { sb1.classList.toggle("is-expanded", Boolean(expanded)); if (collapsed) sb1.classList.add("is-collapsed"); }
     const pre = view.querySelector(".docs-view-text");
     if (pre && ui.viewer?.text != null) pre.textContent = ui.viewer.text; // text, never markup
   }
