@@ -92,3 +92,37 @@ Listen" if it was), **Open in Liv**, **Open in Safari**. Tapping the card opens 
 - Full suite, `vite build`, browser boot check.
 - **Not verified:** on the iPhone (the tap inside the email frame on iOS WebKit, a real tracker followed by
   the signed-in reader), and against real newsletters' links — the rules may need tuning once Luke uses it.
+
+## 7. Already read? Say when, offer Remove (Luke, 2026-12-13)
+
+"When adding an article to Listen or News from the long click menu, … give the user a notice and an
+opportunity to remove if the article has already been read … with the date of consumption." Adding still
+happens at once with the usual toast; if Liv has a record of the article being read, the toast becomes
+**"Added to Listen · You read this on Dec 3"** (or "Saved to News · …", "today", "yesterday", a year when
+it isn't this year; "You've read this before" when the record has no date) with **Remove**, for 8 s.
+Remove takes the copy back out (tombstoned, like a delete).
+
+- **Where:** an email link's long-press menu (iPhone/Mac native, right-click in browsers) — Save to News and
+  Add to Listen; the Articles sheet's **+**; and a News story's ⋯ / long-press **Save** (the story's own
+  `readAt`). Not the reader's **+ Listen** (you're reading it right then).
+- **The records** (`news-read-record.js`, pure): Listen/Saved — `readArticleIds` + `articleReadDates`,
+  with `articleHistory` mapping a removed article's id to its address and `nl-<story id>` for stories
+  saved from News; News — `news_articles.read_at`, looked up by story id (the FNV hash of the canonical
+  address, computed in the app the same way as `_news-links.js`; a test checks they agree) through
+  `gmail.js` **`newsReadAt`** (≤ 50 ids, PK lookup, 4 s cap; no answer = local record only).
+- **A slim read record (Luke's call, 2026-12-13).** `news_articles` rows are pruned ~5 days after
+  publication, read ones included, so News's own `read_at` doesn't last. Rather than keep whole story rows
+  (~670 bytes each), each read is also written as one small row in **`news_reads`** (user, story id, date,
+  address, headline — first read wins, "unread" removes it), kept for good. `applyDecisions` writes it
+  (best effort); `newsReadAt` reads it. Service role only, MFA policy; the 3 existing reads were backfilled.
+- **A read article added again gets a fresh id** (`<id>-r<time>`). Read marks are union-merged across
+  devices, so under its old id the queue would treat the new copy as finished and sweep it out at once;
+  the old marks stay as the record of the earlier read.
+- **Not recorded as a read:** opening an email's article in Liv's reader without saving it (session copy
+  only) — nothing stored it before this either.
+- **Needs:** the server half (`newsReadAt`, `news_reads` writes) ride the next Netlify deploy; until then the
+  notice uses the phone's own Listen/Saved record and the story's `readAt` in News. The app half needs a
+  TestFlight build.
+- **Checks:** `test/news-read-record.test.js` (13): id parity with the server, local lookup (ids, history,
+  `nl-`, deleted ≠ read, undated), labels and wording, `news_reads` lookup, write and failure, prune unchanged.
+

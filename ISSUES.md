@@ -14,6 +14,9 @@ security), **P1** (real bug / silent behavior change), **P2** (test gap / scope 
 
 ---
 
+- [ ] **[P3] News › Save then Remove (already-read notice) leaves the story's server `sent_at` set** (news · news-ui.js sendToMedia · 2026-12-13)
+      Remove clears the saved copy (tombstoned) and the card's local "Saved ✓", but there's no "unsend" decision, so after a reload the card shows "Saved ✓" again and it stays in the server's sent list (nothing is re-added to Saved). Same as deleting a News-saved article from Saved today. → An `unsend` decision in `applyDecisions` (sent_at = null) — only once every build in use knows it, since an older server rejects the whole batch on an unknown decision. Verdict: OBSERVED in code.
+
 - [ ] **[P3] A timer paused or resumed outside Liv's own buttons gets an approximate time left in the Clock list** (utilities · LiveClockPlugin.swift list() · 2026-12-13)
       Liv's Live Activity buttons and the Clock sheet keep the stored end / time left exact. The system's own pause button (for example the Apple Watch's default view) changes AlarmKit's state without telling Liv, though. `list()` then works out the time left from when it next looks, not from when the pause happened. The Live Activity itself is always right, because AlarmKit drives it. → If it matters, read the time left from the activity's `AlarmPresentationState` through ActivityKit. Verdict: INFERRED.
 - [ ] **[P2] During the switch to the Saturday–Friday week, an app still running the old code writes into weeks nobody shows** (meal-plan / calendar / health · week-shape.js, app.js migrateLegacyWeeks · 2026-12-11)

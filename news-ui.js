@@ -33,6 +33,7 @@
 // are reported as skipped when you leave it, once per story per app session.
 
 import { paperHandoff } from './out-catalog.js';
+import { localReadDate, latestDate, alreadyReadNotice } from './news-read-record.js';
 
 const REFRESH_MS = 60_000;
 const FLUSH_MS = 1500;
@@ -392,6 +393,8 @@ const ICONS = {
 export function createNewsModule(deps) {
   const {
     callGmailApi, escapeHtml: esc, showToast, isSignedIn, getState, onSentToMedia,
+    // Takes a just-saved article back out (the already-read notice's Remove).
+    removeSavedArticle,
     // Open / Listen without saving (Luke, 2026-10-21): hands the reader a copy of
     // the story for this session only. Only ⋯ → Save puts a story in Saved.
     onOpenUnsaved,
@@ -723,7 +726,21 @@ export function createNewsModule(deps) {
       for (const k of [...pages.keys()]) if (k.startsWith("sent:")) pages.delete(k); // re-read on next visit
       enqueue(id, "send");
       onSentToMedia?.(record);
-      if (!quiet) showToast?.("Saved.");
+      if (!quiet) {
+        // Already read? (Luke, 2026-12-13) Say when, and offer to take it back out.
+        const st = getState?.() || {};
+        const local = localReadDate(a.url, st, { ids: record ? [record.id] : [] });
+        const readAt = latestDate(a.readAt, local) || local;
+        if (readAt && record && typeof removeSavedArticle === "function") {
+          showToast?.(alreadyReadNotice("Saved", readAt), () => {
+            if (!removeSavedArticle(record.id)) return;
+            patch(id, (x) => { const { sentAt, ...rest } = x; return rest; });
+            if (counts) counts.sent = Math.max(0, counts.sent - 1);
+            showToast?.("Removed");
+            if (isActive()) render();
+          }, { actionLabel: "Remove", durationMs: 8000 });
+        } else showToast?.("Saved.");
+      }
     } else {
       // Sent from another device (or since removed from Media): make sure this
       // device has the copy Open / Listen hand to the reader. Skips duplicates by id.

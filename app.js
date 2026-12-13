@@ -6,6 +6,7 @@ import { fileHealthWorkout, healthLogFields, healthInbox, ringFractions, ringWee
 import { safeUrl, isSafeHref, isSafeSrc, parseInertHtml, scrubActiveAttributes, sanitizeUntrustedHtml } from './html-sanitize.js';
 import { buildMailBodyFrame as buildMailFrame, sanitizeMailFrameHtml, useNativeMailPinch, handleNativeMailPinch } from './mail-frame.js';
 import { classifyMailLink, articleLinksFromAnchors, linkHostLabel } from './mail-articles.js';
+import { newsStoryIdForUrl, localReadDate, latestDate, alreadyReadNotice } from './news-read-record.js';
 import { createMealplanModule, autoRule, defaultMealPlanConfig, groceryMealSlotId, mealEntryList, minimumMealEntryCount, normalizeMealPlanConfig, defaultMealEntries, weekdayDefaultDayIds, daySpecificDefaultMealEntries } from './mealplan-ui.js';
 import { createRecipesModule, combinedRecipeTime, defaultRecipeTags, migrateRecipeFoldersToTags, normalizeActiveCooking, normalizeCookLog, normalizeInstructionSteps, normalizeNutritionCandidate, normalizeNutritionFacts, normalizeRecipe, normalizeRecipeTagSelection, normalizeRecipeTags, normalizeTrashedRecipe, seedFolders } from './recipes-ui.js';
 import { createGroceriesModule, baseGroceryItemKey, defaultGroceryBaseItems, defaultGroceryDailyDozenTags, ensureGroceryCatalog, mergeGroceryStoreItemSections, normalizeGroceryAliases, normalizeGroceryBaseItems, normalizeGroceryChecklist, normalizeGroceryDailyDozenTags, normalizeGroceryItemLocations, normalizeGroceryPriceObservations, normalizeGroceryPricingSettings, normalizeGrocerySplitPreferences, normalizeGroceryStoreItemSections, normalizeGroceryStoreSections, normalizeGroceryStores, normalizePriceHistory, normalizeReceipts } from './groceries-ui.js';
@@ -2051,6 +2052,7 @@ const _news = createNewsModule({
   getState: () => state,
   getActiveAppArea: () => activeAppArea,
   onSentToMedia: (...a) => addAcceptedNewsArticle(...a),
+  removeSavedArticle: (...a) => removeAddedArticle(...a),
   onOpenUnsaved: (...a) => addNewsSessionArticle(...a),
   openInMedia: (id) => openArticleFrom(id),
   listenInMedia: (id) => listenToArticle(id),
@@ -14008,9 +14010,9 @@ function mailArticleTapUrl(link) {
 // Luke, 2026-12-12), add it straight to Listen or open it in the browser.
 function mailArticleAction(link, action) {
   if (action === "save") {
-    showMailToast(addMailArticleToListen(link) ? "Saved to News" : "Already saved");
+    addMailArticleWithReadCheck(link, "Saved to News", "Already saved");
   } else if (action === "listen") {
-    showMailToast(addMailArticleToListen(link) ? "Added to Listen" : "Already in Listen");
+    addMailArticleWithReadCheck(link, "Added to Listen", "Already in Listen");
   } else if (action === "browser") {
     // Liv's own browser on the iPhone (Luke, 2026-12-09); a browser tab elsewhere.
     if (nativeBrowser()) openLivBrowserPage(link.url);
@@ -14116,6 +14118,11 @@ function addSessionArticleToListen(id) {
   if (!Array.isArray(state.savedArticles)) state.savedArticles = [];
   const savedAt = new Date().toISOString();
   const { sessionOnly, ...rest } = copy;
+  // Read before under this id (Luke, 2026-12-13): the read marks are union-merged
+  // and would hide it from the queue (and sweep it out again), so the new copy
+  // gets its own id; the old marks stay as the record of the earlier read.
+  const readBefore = (state.readArticleIds || []).includes(id) || (state.listenReadArticleIds || []).includes(id);
+  if (readBefore) rest.id = `${id}-r${Date.now().toString(36)}`;
   const article = {
     ...rest, savedAt,
     provenance: makeProvenance({ origin: PROV_ORIGIN.IMPORTED, source: "email", sourceUrl: copy.url, importedAt: savedAt })
@@ -14124,13 +14131,56 @@ function addSessionArticleToListen(id) {
   newsSessionArticles.delete(id);
   persist();
   if (article.text) stashArticleBody(article);
-  else ensureArticleText(id).catch(() => {});
-  return true;
+  else ensureArticleText(article.id).catch(() => {});
+  return article.id;
 }
+// The saved article's id, or false when it was already saved.
 function addMailArticleToListen(link) {
   if (isMailArticleSaved(link)) return false;
   const article = mailArticleRecord(link);
-  return !!article && addSessionArticleToListen(article.id);
+  return (!!article && addSessionArticleToListen(article.id)) || false;
+}
+// Already read? (Luke, 2026-12-13) Adding from the long-press menu (or the
+// Articles sheet) saves at once with the usual toast; if Liv has a record of the
+// article being read — Listen/Saved locally, News on the server — the toast
+// becomes "… · You read this on Dec 3" with Remove, which takes it back out.
+// See news-read-record.js.
+async function articleReadDateFor(url, ids = []) {
+  const local = localReadDate(url, state, { ids });
+  const sid = newsStoryIdForUrl(url);
+  let news = null;
+  if (sid) {
+    const res = await Promise.race([
+      callGmailApi({ action: "newsReadAt", ids: [sid] }).catch(() => null),
+      new Promise((r) => setTimeout(() => r(null), 4000))
+    ]);
+    news = res?.readAt?.[sid] || null;
+  }
+  return latestDate(local, news) || (local ? "unknown" : null);
+}
+function removeAddedArticle(id) {
+  if (!(state.savedArticles || []).some((a) => a.id === id)) return false;
+  state.savedArticles = state.savedArticles.filter((a) => a.id !== id);
+  recordDeletion("savedArticles", id);
+  persist();
+  triggerArticleStorageSweep(); // its body / audio, if any were cached already
+  return true;
+}
+// Returns whether it was added (the read check finishes in the background).
+function addMailArticleWithReadCheck(link, addedText, alreadyText, { onRemove } = {}) {
+  const id = addMailArticleToListen(link);
+  if (!id) {
+    if (alreadyText) showMailToast(alreadyText);
+    return false;
+  }
+  showMailToast(addedText);
+  articleReadDateFor(link.url, [id, mailArticleId(link.url)]).then((readAt) => {
+    if (!readAt || !(state.savedArticles || []).some((a) => a.id === id)) return;
+    showMailToast(alreadyReadNotice(addedText, readAt), () => {
+      if (removeAddedArticle(id)) { showMailToast("Removed"); onRemove?.(); }
+    }, { actionLabel: "Remove", durationMs: 8000 });
+  }).catch(() => {});
+  return true;
 }
 function updateReaderAddToListenBtn() {
   const btn = document.getElementById("articleAddToListenBtn");
@@ -14171,7 +14221,7 @@ function openMailArticlesSheet(links) {
     const open = e.target.closest("[data-mail-article-open]");
     if (open) { dialog.close(); openMailArticle(links[Number(open.dataset.mailArticleOpen)]); return; }
     const add = e.target.closest("[data-mail-article-add]");
-    if (add && addMailArticleToListen(links[Number(add.dataset.mailArticleAdd)])) { render(); showMailToast("Added to Listen"); }
+    if (add && addMailArticleWithReadCheck(links[Number(add.dataset.mailArticleAdd)], "Added to Listen", "", { onRemove: render })) render();
   };
   render();
   dialog.showModal();

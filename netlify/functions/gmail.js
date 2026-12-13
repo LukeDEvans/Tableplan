@@ -193,6 +193,13 @@ exports.handler = async (event) => {
     return json(200, { ok: true, counts: await NewsStore.loadCounts(serviceKey, userId), ...(learned?.length ? { learned } : {}) });
   }
 
+  // When were these stories read? body: { ids: [story id] } (≤ 50) → { readAt: { id: ISO } }.
+  // Behind "you read this on …" when an article is added again (Luke, 2026-12-13).
+  if (action === "newsReadAt") {
+    const ids = Array.isArray(body.ids) ? body.ids.slice(0, 50) : [];
+    return json(200, { readAt: await NewsStore.loadReadDates(serviceKey, userId, ids) });
+  }
+
   // "What News has learned" (NEWS_RANKING_DESIGN.md step 2): the person's
   // strongest likes / dislikes and mutes, named. Read only when the screen opens.
   if (action === "newsInterest") {
