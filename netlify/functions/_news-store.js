@@ -9,6 +9,8 @@
 // loops or polls.
 const SUPABASE_URL = "https://noyocjcltrenwdovqrql.supabase.co";
 const TABLE = `${SUPABASE_URL}/rest/v1/news_articles`;
+// The slim read record (2026-12-13): user, story id, date, address, headline — kept for good.
+const READS = `${SUPABASE_URL}/rest/v1/news_reads`;
 const INTEREST = `${SUPABASE_URL}/rest/v1/news_interest`;
 const Rank = require("./_news-rank.js");
 const Front = require("./_news-front.js");
@@ -23,10 +25,6 @@ const KEEP_DAYS = 3;            // the News window (matches _news-links FRESH_DA
 // midnight UTC). Pruning at +2 means a story's row is never gone while some intake
 // would still call it fresh, so hide / read / sent can't be undone by a re-insert.
 const PRUNE_DAYS = KEEP_DAYS + 2;
-// A story Luke read stays a year past its window (Luke, 2026-12-13): it's the
-// record behind "you read this on …" when an article is added again. Read rows
-// are a few a day, and every view is windowed, so they show nowhere else.
-const READ_KEEP_DAYS = 365;
 const PAGE_MAX = 200;
 // For you (NEWS_RANKING_DESIGN.md): a pool of the person's best-ranked unread
 // stories from the last two days is re-scored with their current interests and
@@ -558,6 +556,7 @@ async function applyDecisions(serviceKey, userId, decisions, { saveToMedia, fetc
   }
   await patchRows(serviceKey, userId, ids((v) => v.read === true && !v.hide), { read_at: now }, "&read_at=is.null", { fetchImpl });
   await patchRows(serviceKey, userId, ids((v) => v.read === false && !v.hide), { read_at: null }, "", { fetchImpl });
+  await recordReads(serviceKey, userId, ids((v) => v.read === true && !v.hide), ids((v) => v.read === false && !v.hide), { fetchImpl, nowIso: now });
   await patchRows(serviceKey, userId, ids((v) => v.hide), { hidden_at: now }, "", { fetchImpl });
   return { learned };
 }
@@ -618,20 +617,42 @@ async function learnFromDecisions(serviceKey, userId, decisions, { fetchImpl = f
 // freshness cutoff keeps the article from ever being collected again).
 async function pruneArticles(serviceKey, { fetchImpl = fetch, nowMs = Date.now() } = {}) {
   const cutoff = new Date(nowMs - PRUNE_DAYS * DAY_MS).toISOString();
-  const readCutoff = new Date(nowMs - READ_KEEP_DAYS * DAY_MS).toISOString();
-  const res = await fetchImpl(`${TABLE}?published_at=lt.${enc(cutoff)}&or=${enc(`(read_at.is.null,read_at.lt.${readCutoff})`)}`, {
+  const res = await fetchImpl(`${TABLE}?published_at=lt.${enc(cutoff)}`, {
     method: "DELETE", headers: headers(serviceKey, { prefer: "return=minimal" })
   });
   if (!res.ok) throw new Error(`news_articles prune failed (${res.status})`);
+}
+
+// The read record (Luke, 2026-12-13): stories leave news_articles ~5 days after
+// they're published, so a read is also kept as one small row in news_reads —
+// first read wins; "unread" removes it. Best effort: a failed write never fails
+// the decisions it rode in with.
+async function recordReads(serviceKey, userId, readIds, unreadIds, { fetchImpl = fetch, nowIso = new Date().toISOString() } = {}) {
+  try {
+    if (readIds.length) {
+      const rows = await getRows(serviceKey, `select=id,url,title&user_id=eq.${enc(userId)}&id=${enc(inList(readIds))}`, { fetchImpl });
+      if (rows.length) {
+        await fetchImpl(`${READS}?on_conflict=user_id,story_id`, {
+          method: "POST",
+          headers: headers(serviceKey, { prefer: "resolution=ignore-duplicates,return=minimal" }),
+          body: JSON.stringify(rows.map((r) => ({ user_id: userId, story_id: r.id, read_at: nowIso, url: String(r.url || "").slice(0, 1000), title: String(r.title || "").slice(0, 300) })))
+        });
+      }
+    }
+    if (unreadIds.length) {
+      await fetchImpl(`${READS}?user_id=eq.${enc(userId)}&story_id=${enc(inList(unreadIds))}`, { method: "DELETE", headers: headers(serviceKey, { prefer: "return=minimal" }) });
+    }
+  } catch (e) { console.warn("[news] read record:", e.message); }
 }
 
 // id → read_at for the given story ids that were read (gmail.js newsReadAt).
 async function loadReadDates(serviceKey, userId, ids, { fetchImpl = fetch } = {}) {
   const clean = [...new Set((ids || []).map(String).filter((id) => /^[0-9a-z]{1,64}$/.test(id)))].slice(0, 50);
   if (!clean.length) return {};
-  const rows = await getRows(serviceKey, `select=id,read_at&user_id=eq.${enc(userId)}&id=${enc(inList(clean))}&read_at=not.is.null`, { fetchImpl });
+  const res = await fetchImpl(`${READS}?select=story_id,read_at&user_id=eq.${enc(userId)}&story_id=${enc(inList(clean))}`, { headers: headers(serviceKey) });
+  if (!res.ok) throw new Error(`news_reads read failed (${res.status})`);
   const out = {};
-  for (const r of rows) if (r.read_at) out[r.id] = r.read_at;
+  for (const r of await res.json()) if (r.read_at) out[r.story_id] = r.read_at;
   return out;
 }
 
@@ -640,8 +661,8 @@ function acceptedArticleRecord(card, nowIso) {
 }
 
 module.exports = {
-  KEEP_DAYS, PRUNE_DAYS, READ_KEEP_DAYS, PAGE_MAX, COLUMNS, FORYOU_SHOW,
+  KEEP_DAYS, PRUNE_DAYS, PAGE_MAX, COLUMNS, FORYOU_SHOW,
   rowFromCard, cardFromRow, countsFromRows, feedQuery, parseCursor, searchTerm, forYouQuery, arrangeForYouRows,
-  insertArticles, setTopics, untaggedRecentIds, markLeads, getRows, patchRows, loadCounts, loadFeedPage, loadFrontTop, frontPoolQuery, loadBlendedFront, arrangeBlendedFront, resetFrontMemo, loadForYou, applyDecisions, learnFromDecisions, pruneArticles, loadReadDates,
+  insertArticles, setTopics, untaggedRecentIds, markLeads, getRows, patchRows, loadCounts, loadFeedPage, loadFrontTop, frontPoolQuery, loadBlendedFront, arrangeBlendedFront, resetFrontMemo, loadForYou, applyDecisions, learnFromDecisions, pruneArticles, loadReadDates, recordReads,
   forYouReady, resetSchemaProbe, loadInterest, loadInterests, saveInterest
 };

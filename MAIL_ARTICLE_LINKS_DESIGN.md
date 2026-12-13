@@ -110,17 +110,19 @@ Remove takes the copy back out (tombstoned, like a delete).
   saved from News; News — `news_articles.read_at`, looked up by story id (the FNV hash of the canonical
   address, computed in the app the same way as `_news-links.js`; a test checks they agree) through
   `gmail.js` **`newsReadAt`** (≤ 50 ids, PK lookup, 4 s cap; no answer = local record only).
-- **Read stories now stay a year.** `news_articles` rows were pruned ~5 days after publication, read
-  ones included, so News's record didn't last. `pruneArticles` now keeps a read row 365 days past its
-  read date (`READ_KEEP_DAYS`). A few rows a day; every view is windowed, so they show nowhere else.
+- **A slim read record (Luke's call, 2026-12-13).** `news_articles` rows are pruned ~5 days after
+  publication, read ones included, so News's own `read_at` doesn't last. Rather than keep whole story rows
+  (~670 bytes each), each read is also written as one small row in **`news_reads`** (user, story id, date,
+  address, headline — first read wins, "unread" removes it), kept for good. `applyDecisions` writes it
+  (best effort); `newsReadAt` reads it. Service role only, MFA policy; the 3 existing reads were backfilled.
 - **A read article added again gets a fresh id** (`<id>-r<time>`). Read marks are union-merged across
   devices, so under its old id the queue would treat the new copy as finished and sweep it out at once;
   the old marks stay as the record of the earlier read.
 - **Not recorded as a read:** opening an email's article in Liv's reader without saving it (session copy
   only) — nothing stored it before this either.
-- **Needs:** the server half (`newsReadAt`, the longer prune) rides the next Netlify deploy; until then the
+- **Needs:** the server half (`newsReadAt`, `news_reads` writes) ride the next Netlify deploy; until then the
   notice uses the phone's own Listen/Saved record and the story's `readAt` in News. The app half needs a
   TestFlight build.
 - **Checks:** `test/news-read-record.test.js` (13): id parity with the server, local lookup (ids, history,
-  `nl-`, deleted ≠ read, undated), labels and wording, `loadReadDates` query, the prune filter.
+  `nl-`, deleted ≠ read, undated), labels and wording, `news_reads` lookup, write and failure, prune unchanged.
 

@@ -70,23 +70,41 @@ describe("the notice", () => {
   });
 });
 
-describe("server: read dates and keeping read rows", () => {
-  it("looks up only read rows for the given ids, refusing odd ids", async () => {
+describe("server: the slim read record (news_reads)", () => {
+  it("looks up read dates by story id, refusing odd ids", async () => {
     let url = "";
-    const fetchImpl = async (u) => { url = u; return { ok: true, json: async () => [{ id: "abc1", read_at: "2026-12-03T00:00:00Z" }] }; };
+    const fetchImpl = async (u) => { url = u; return { ok: true, json: async () => [{ story_id: "abc1", read_at: "2026-12-03T00:00:00Z" }] }; };
     const out = await S.loadReadDates("k", "user-1", ["abc1", "BAD id!", "abc1"], { fetchImpl });
     expect(out).toEqual({ abc1: "2026-12-03T00:00:00Z" });
-    expect(decodeURIComponent(url)).toContain('id=in.("abc1")');
-    expect(url).toContain("read_at=not.is.null");
+    const q = decodeURIComponent(url);
+    expect(q).toContain("/news_reads?");
+    expect(q).toContain('story_id=in.("abc1")');
     expect(await S.loadReadDates("k", "user-1", [], { fetchImpl: () => { throw new Error("no call"); } })).toEqual({});
   });
-  it("prune keeps read stories for a year", async () => {
+  it("a read decision writes one small row (first read wins); unread removes it", async () => {
+    const calls = [];
+    const fetchImpl = async (u, o = {}) => {
+      calls.push({ u: decodeURIComponent(String(u)), method: o.method || "GET", body: o.body ? JSON.parse(o.body) : null, prefer: o.headers?.prefer });
+      if ((o.method || "GET") === "GET") return { ok: true, json: async () => [{ id: "r1", url: "https://nytimes.com/a", title: "A story" }] };
+      return { ok: true, text: async () => "" };
+    };
+    await S.applyDecisions("svc", "u1", [{ id: "r1", decision: "read" }, { id: "x9", decision: "unread" }], { saveToMedia: async () => {}, fetchImpl });
+    const ins = calls.find((c) => c.method === "POST" && c.u.includes("/news_reads"));
+    expect(ins.body).toEqual([{ user_id: "u1", story_id: "r1", read_at: expect.any(String), url: "https://nytimes.com/a", title: "A story" }]);
+    expect(ins.prefer).toContain("ignore-duplicates");
+    expect(calls.find((c) => c.method === "DELETE" && c.u.includes("/news_reads")).u).toContain('story_id=in.("x9")');
+  });
+  it("a failed record write never fails the decisions", async () => {
+    const fetchImpl = async (u, o = {}) => {
+      if (String(u).includes("/news_reads")) throw new Error("down");
+      if ((o.method || "GET") === "GET") return { ok: true, json: async () => [{ id: "r1", url: "u", title: "t" }] };
+      return { ok: true, text: async () => "" };
+    };
+    await expect(S.applyDecisions("svc", "u1", [{ id: "r1", decision: "read" }], { saveToMedia: async () => {}, fetchImpl })).resolves.toBeTruthy();
+  });
+  it("news_articles prune is unchanged (stories still leave after ~5 days)", async () => {
     let url = "";
-    const fetchImpl = async (u) => { url = u; return { ok: true }; };
-    await S.pruneArticles("k", { fetchImpl, nowMs: Date.parse("2026-12-13T00:00:00Z") });
-    const q = decodeURIComponent(url);
-    expect(q).toContain("published_at=lt.");
-    expect(q).toContain("or=(read_at.is.null,read_at.lt.2025-12-13");
-    expect(S.READ_KEEP_DAYS).toBe(365);
+    await S.pruneArticles("k", { fetchImpl: async (u) => { url = u; return { ok: true }; }, nowMs: Date.parse("2026-12-13T00:00:00Z") });
+    expect(decodeURIComponent(url)).not.toContain("read_at");
   });
 });

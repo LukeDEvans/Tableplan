@@ -3,8 +3,8 @@
 // Adding an article to News › Saved or Listen from a link's long-press menu warns
 // when it was already read, with the date, and offers to take it back out. Liv
 // keeps two read records, and this module reads both:
-//   • News: `news_articles.read_at`, set when a story is opened or listened to in
-//     News. Story ids are the FNV hash of the canonical address, so the app can
+//   • News: `news_reads` (one slim row per read; written when a story is opened or listened to in
+//     News — `news_articles` itself is pruned after ~5 days). Story ids are the FNV hash of the canonical address, so the app can
 //     work out the id from a link and ask the server (gmail.js `newsReadAt`).
 //   • Listen / Saved: `readArticleIds` + `articleReadDates` (set when a saved
 //     article is finished or marked read), with `articleHistory` mapping a

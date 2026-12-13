@@ -26,7 +26,7 @@ open News → Scores. Scores has no menu entry of its own.
 
 **Star Tribune sections come from each item's `<category domain>` tags** (2026-11-17, `stribSection` in `_news-feeds.js`): the new site only offers top-level feeds (`/rss/` and local, business, sports, opinion, variety, outdoors, things-to-do); politics, nation, world and health have no feed of their own.
 
-**Already read? (Luke, 2026-12-13; MAIL_ARTICLE_LINKS_DESIGN.md §7):** adding an article — an email link's long-press Save to News / Add to Listen, the Articles sheet's +, a story's ⋯ Save — that Liv has a read record for shows "… · You read this on Dec 3" with **Remove**. Records: `news-read-record.js` (Listen/Saved marks + `news_articles.read_at` via `gmail.js` `newsReadAt`); read `news_articles` rows are kept a year (`READ_KEEP_DAYS`). A read article added again gets a fresh id so the union-merged read marks don't hide it.
+**Already read? (Luke, 2026-12-13; MAIL_ARTICLE_LINKS_DESIGN.md §7):** adding an article — an email link's long-press Save to News / Add to Listen, the Articles sheet's +, a story's ⋯ Save — that Liv has a read record for shows "… · You read this on Dec 3" with **Remove**. Records: `news-read-record.js` (Listen/Saved marks + `news_reads` via `gmail.js` `newsReadAt`); each read is also kept for good as one slim row in `news_reads` (story id, date, address, headline; written in `applyDecisions`), since `news_articles` rows go after ~5 days. A read article added again gets a fresh id so the union-merged read marks don't hide it.
 
 **Story pictures and long-press (Luke, 2026-12-12):** News shows each story's picture.
 Feeds give it where they can (`media:*`, enclosure, or the first real `<img>` in
