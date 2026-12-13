@@ -56,7 +56,7 @@ exports.handler = async (event) => {
     if (action !== "share") return cors(json(400, { error: `Unknown action: ${action}` }));
 
     const claim = verifyOAuthState(bearer, serviceKey, { purpose: SHARE_TOKEN_PURPOSE });
-    if (!claim) return cors(json(401, { error: "Open the Live app once to reconnect sharing." }));
+    if (!claim) return cors(json(401, { error: "Open the Liv app once to reconnect sharing." }));
     const groupId = await getUserGroupId(serviceKey, claim.userId);
     if (!groupId) return cors(json(403, { error: "No household group." }));
 
@@ -110,7 +110,12 @@ exports.handler = async (event) => {
     if (!ai.ok) return cors(json(502, { error: `Couldn't read the ${source === "summary" ? "order summary" : "screenshot"} (${ai.status}).` }));
 
     const receipts = receiptsFromModel(await modelText(ai), categories);
+    // Keep the screenshots with the receipt, so a doubtful read can be checked
+    // against them (ISSUES.md P3, 2026-12-13): stored like a scan's photos, in the
+    // sharer's own folder of the reading-content bucket, content-addressed.
+    const imageRefs = source === "summary" ? [] : await storeShareImages(serviceKey, claim.userId, parts).catch(() => []);
     for (const receipt of receipts) {
+      if (imageRefs.length) receipt.imageRefs = imageRefs;
       // Same id for the same order (merchant + date + total), so sharing it
       // again — or sharing the detail page after the list page — replaces the
       // inbox entry instead of adding a duplicate.
@@ -137,3 +142,26 @@ function cors(response) {
 }
 
 module.exports.SHARE_TOKEN_PURPOSE = SHARE_TOKEN_PURPOSE;
+
+// Upload each screenshot to reading-content at <userId>/<sha-256> (the path
+// scan-content.js / content-store use) and return scan-style imageRefs. Best
+// effort: a failed upload just leaves that image out.
+async function storeShareImages(serviceKey, userId, parts) {
+  const { createHash } = require("node:crypto");
+  const uid = String(userId || "").replace(/[^a-z0-9-]/gi, "-");
+  if (!uid) return [];
+  const refs = [];
+  for (let i = 0; i < parts.length; i++) {
+    const mimeType = parts[i][1];
+    const bytes = Buffer.from(parts[i][2], "base64");
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    const path = `${uid}/${hash}`;
+    const res = await fetch(`https://noyocjcltrenwdovqrql.supabase.co/storage/v1/object/reading-content/${path}`, {
+      method: "POST",
+      headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, "content-type": mimeType, "x-upsert": "true" },
+      body: bytes,
+    }).catch(() => null);
+    if (res && res.ok) refs.push({ index: i, hash, size: bytes.length, mimeType, cloud: { bucket: "reading-content", path } });
+  }
+  return refs;
+}

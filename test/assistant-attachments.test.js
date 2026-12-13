@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { zipSync, strToU8 } from "fflate";
 import { attachmentKind, docTreeText, sheetsText, pptxText, attachmentBlock, messageWithAttachments, ATTACH_LIMITS } from "../assistant-attachments.js";
 import { pruneOldImages, imagesToNotes } from "../assistant-chat-cards.js";
@@ -100,5 +100,23 @@ describe("what history keeps", () => {
     const out = pruneContextBlocks(msgs);
     expect(out[0].content[0].text).toBe("first");
     expect(out[2].content).toBe(msgs[2].content);
+  });
+});
+
+// A scanned PDF (no text layer) goes as page images (ISSUES.md P3, 2026-12-13).
+describe("scanned PDFs", () => {
+  it("returns the first pages as images with a note", async () => {
+    vi.resetModules();
+    vi.doMock("../taxes/pdf-text.js", () => ({
+      pdfText: async () => ({ scanned: true, text: "" }),
+      pdfPageImages: async (_b, { maxPages }) => Array.from({ length: Math.min(maxPages, 8) }, (_, i) => new Blob([`p${i}`], { type: "image/jpeg" })),
+    }));
+    const mod = await import("../assistant-attachments.js");
+    const file = { name: "lease.pdf", type: "application/pdf", size: 10, arrayBuffer: async () => new Uint8Array([37, 80, 68, 70]).buffer };
+    const r = await mod.readAttachment(file);
+    expect(r.pageImages).toHaveLength(mod.ATTACH_LIMITS.scanPages);
+    expect(r.note).toMatch(/first 5 pages are attached as images/);
+    expect(mod.attachmentBlock(r)).toContain("attached as images");
+    vi.doUnmock("../taxes/pdf-text.js");
   });
 });
