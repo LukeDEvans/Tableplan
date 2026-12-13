@@ -62,7 +62,11 @@ describe("the Safe document store", () => {
     const old = { content: f.blobs.get(`g1/${FILE}/content`), g: f.blobs.get(`g1/${FILE}/g`) };
     await s1.saveContent(new TextEncoder().encode("v2"));
     expect(f.blobs.get(`g1/${FILE}/g`)).not.toEqual(old.g); // sealed, not plain
-    expect(new TextDecoder().decode(f.blobs.get(`g1/${FILE}/g`))).not.toContain("2");
+    // Sealed: nonce + tag at least, and not a readable counter. (Not "doesn't contain
+    // '2'": random ciphertext holds the byte 0x32 about one time in five.)
+    const g = f.blobs.get(`g1/${FILE}/g`);
+    expect(g.length).toBeGreaterThanOrEqual(24 + 16);
+    expect(new TextDecoder().decode(g)).not.toMatch(/^[\s{}"g:0-9,]*$/);
     // a server puts the first copy back
     f.blobs.set(`g1/${FILE}/content`, old.content); f.blobs.set(`g1/${FILE}/g`, old.g);
     const s2 = mk();

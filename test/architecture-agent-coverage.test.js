@@ -71,6 +71,7 @@ const SHARED_FILES = {
   "data-export.js": "whole-app export",
   "auth-account-reset.js": "auth",
   "auth-second-step.js": "auth (authenticator code + iPhone Face ID lock)",
+  "apple-signin.js": "auth (Sign in with Apple on the iPhone, native)",
   "profile.js": "the user's own profile window + photo (account-level, every domain reads it)",
   "device-location.js": "shared location (weather, travel, stores)",
   "save-file.js": "shared file hand-off",

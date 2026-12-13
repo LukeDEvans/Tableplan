@@ -30,3 +30,10 @@ if ! printf '%s' "$app_ents" | grep -q "aps-environment"; then
   exit 1
 fi
 echo "ok: App has aps-environment"
+
+# Sign in with Apple (apple-signin.js): without it the Apple sheet fails at once.
+if ! printf '%s' "$app_ents" | grep -q "com.apple.developer.applesignin"; then
+  echo "::error::App is missing the Sign in with Apple entitlement"
+  exit 1
+fi
+echo "ok: App has Sign in with Apple"
