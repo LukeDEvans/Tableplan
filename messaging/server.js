@@ -79,6 +79,30 @@ export function createMessagingServer(transport) {
       return Array.isArray(rows) && rows.length ? { id: rows[0].prekey_id, pub: rows[0].pub } : null;
     },
 
+    // PQXDH (PQ_MIGRATION_DESIGN.md step 2). rows: [{ kind, id, pub, sig, createdAt }] (b64).
+    uploadPqPrekeys: (deviceId, rows) => rows.length
+      ? transport.insert("msg_pq_prekeys", rows.map((k) => ({ device_id: uuid(deviceId, "device"), kind: k.kind, prekey_id: k.id, pub: k.pub, sig: k.sig, created_at_ms: k.createdAt })))
+      : Promise.resolve(null),
+
+    // My own device's PQ prekeys on the server: { last: [ids], one: count }.
+    pqPrekeyState: async (deviceId) => {
+      const rows = await transport.select("msg_pq_prekeys", `device_id=eq.${uuid(deviceId, "device")}&select=kind,prekey_id`);
+      return { last: rows.filter((r) => r.kind === "last").map((r) => r.prekey_id), one: rows.filter((r) => r.kind === "one").length };
+    },
+
+    removePqPrekeys: (deviceId, kind, ids) => ids.length
+      ? transport.remove("msg_pq_prekeys", `device_id=eq.${uuid(deviceId, "device")}&kind=eq.${kind === "last" ? "last" : "one"}&prekey_id=in.(${ids.map((i) => Number(i) | 0).join(",")})`)
+      : Promise.resolve(null),
+
+    // A device's PQ prekey (one-time first, else last resort), or null when it has
+    // published none — an older build, so classic X3DH.
+    claimPqPrekey: async (deviceId) => {
+      const rows = await transport.rpc("msg_claim_pq_prekey", { p_device: uuid(deviceId, "device") });
+      if (!Array.isArray(rows) || !rows.length) return null;
+      const r = rows[0];
+      return { kind: r.kind, id: r.prekey_id, pub: r.pub, sig: r.sig, createdAt: Number(r.created_at_ms) };
+    },
+
     createConversation: (conv, memberIds) => transport.rpc("msg_create_conversation", { p_conv: uuid(conv, "conversation"), p_members: memberIds.map((m) => uuid(m, "member")) }),
     addMembers: (conv, memberIds) => transport.rpc("msg_add_members", { p_conv: uuid(conv, "conversation"), p_members: memberIds.map((m) => uuid(m, "member")) }),
     removeMember: (conv, userId) => transport.rpc("msg_remove_member", { p_conv: uuid(conv, "conversation"), p_user: uuid(userId, "member") }),
