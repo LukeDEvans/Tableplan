@@ -1,4 +1,5 @@
-// recipe-review.js — the Recipe Box review queue (see _recipe-review.js).
+// recipe-review.js — the Recipe Box review queue (pure logic: recipe-review-queue.js,
+// shared with the app and Liv; one copy since 2026-12-13).
 //
 // POST { action: "list" }                         → { items }
 // POST { action: "add", recipe, source }          → { ok, id, items }
@@ -8,7 +9,8 @@
 // and per-user; the client reads it on demand (opening the Recipe Box / its bell),
 // never on a timer.
 const { SUPABASE_URL, serviceHeaders, getUserIdFromToken, updateRawRow } = require("./_state-sections.js");
-const Review = require("./_recipe-review.js");
+let _review = null;
+const review = async () => (_review ||= await import("../../recipe-review-queue.js"));
 const { randomUUID } = require("node:crypto");
 
 exports.handler = async (event) => {
@@ -26,6 +28,7 @@ exports.handler = async (event) => {
 
   let body;
   try { body = JSON.parse(event.body || "{}"); } catch { return cors(json(400, { error: "Invalid JSON" })); }
+  const Review = await review();
   const rowId = Review.reviewRowId(userId);
 
   try {
@@ -71,7 +74,7 @@ async function loadItems(serviceKey, rowId) {
   );
   if (!res.ok) throw new Error(`load failed (${res.status})`);
   const rows = await res.json();
-  return Review.queueItems(rows[0]?.state);
+  return (await review()).queueItems(rows[0]?.state);
 }
 
 function json(statusCode, body) {

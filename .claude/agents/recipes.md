@@ -34,7 +34,7 @@ Tableplan** — a single-page, vanilla-ESM web app. Recipes has been **extracted
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `recipes-ui.js`, `recipe-photos.js`, `recipe-search.js`, `recipe-scan.js`, `daily-dozen.js`, `nutrition-*.js`, `netlify/functions/import-recipe.js`, `netlify/functions/clean-recipe.js`, `netlify/functions/scan-recipe.js`, `netlify/functions/recipe-website-photo.js`, `netlify/functions/_recipe-photo.js`, `netlify/functions/recipe-review.js`, `netlify/functions/_recipe-review.js`, `recipe-review-queue.js`, `netlify/functions/_recipe-extract.js`, `netlify/functions/estimate-nutrition.js`
+- files: `recipes-ui.js`, `recipe-photos.js`, `recipe-search.js`, `recipe-scan.js`, `daily-dozen.js`, `nutrition-*.js`, `netlify/functions/import-recipe.js`, `netlify/functions/clean-recipe.js`, `netlify/functions/scan-recipe.js`, `netlify/functions/recipe-website-photo.js`, `netlify/functions/_recipe-photo.js`, `netlify/functions/recipe-review.js`, `recipe-review-queue.js`, `netlify/functions/_recipe-extract.js`, `netlify/functions/estimate-nutrition.js`
 - state: `recipes`, `trashedRecipes`, `folders`, `recipeTags`, `ingredientOptions`, `activeCooking`
 
 ## Your scope (edit these)
@@ -60,7 +60,7 @@ Tableplan** — a single-page, vanilla-ESM web app. Recipes has been **extracted
   re-extracting. Don't build health-side abstractions; the health agent reads them.
 - **Server:** `import-recipe.js`, `clean-recipe.js`, `scan-recipe.js` (the old signing photo proxy was retired 2026-12-12),
   `recipe-website-photo.js` + `_recipe-photo.js` (a recipe page's own photo URL),
-  `recipe-review.js` + `_recipe-review.js` (the Recipe Box review bell — follows the
+  `recipe-review.js` + `recipe-review-queue.js` (the Recipe Box review bell; one copy since 2026-12-13 — follows the
   notifications-window rules; `recipe-review-queue.js` is its ES-module copy, used by
   liv-mcp's `save_recipe` (same row, source `liv`) — change both together, a parity
   test checks them), `_recipe-extract.js`. Recipe *emails* (the digest) are
