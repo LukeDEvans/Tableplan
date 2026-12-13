@@ -28,8 +28,10 @@ export function form8814({ interest = 0, ordinary = 0, qualified = 0, capGainDis
 
 // Form 8615: the child's own tax. brackets: { single, parent } bracket tables
 // ([[upTo, rate]…]); parentTaxable: the parents' taxable income.
-export function form8615({ unearned = 0, earned = 0, parentTaxable = 0, brackets }) {
-  const std = Math.min(Math.max(KIDDIE.free, clamp0(earned) + KIDDIE.earnedPlus), KIDDIE.stdMax);
+// stdMax: that year's single standard deduction (a dependent's deduction can't pass it;
+// $15,750 for 2025, $16,100 for 2026).
+export function form8615({ unearned = 0, earned = 0, parentTaxable = 0, brackets, stdMax = KIDDIE.stdMax }) {
+  const std = Math.min(Math.max(KIDDIE.free, clamp0(earned) + KIDDIE.earnedPlus), stdMax);
   const childTaxable = clamp0(clamp0(earned) + clamp0(unearned) - std);
   const nui = Math.min(clamp0(clamp0(unearned) - KIDDIE.base), childTaxable);   // net unearned income
   const own = bracketTax(childTaxable, brackets.single);
