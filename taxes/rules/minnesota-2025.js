@@ -11,8 +11,8 @@
 // $150,000 / $75,000 / $112,500), M1MA thresholds (joint taxable income $48,000, look-up
 // table below $123,000), and the 2025 Homestead Credit Refund table (Tax Year 2026
 // Inflation-Adjusted Amounts: "property tax refund amounts are for tax year 2025") plus
-// the 2026 law's 14.88% increase (M1PR line 17a). Still carried from 2026: the marriage
-// credit maximum ($1,894; 2024's was $1,801).
+// the 2026 law's 14.88% increase (M1PR line 17a), and the marriage credit maximum ($1,851,
+// 2025 M1MA line 19; checked 2026-12-13).
 
 import { P as P26, minnesotaRules } from "./minnesota-2026.js";
 import { PAST_TABLES } from "../check-past.js";
@@ -47,7 +47,7 @@ export const P = Object.freeze({
     [73140, 0.020, 0.50, 680], [75350, 0.020, 0.50, 270],
   ],
   rentersLimit: 77570,
-  marriage: { ...P26.marriage, halfJointStandard: 14950, minJointTaxable: 48000, tableBelow: 123000 },
+  marriage: { ...P26.marriage, halfJointStandard: 14950, minJointTaxable: 48000, tableBelow: 123000, max: 1851 },
   household: { ...P26.household, age65OrDisabled: 5200, dependents: [0, 7280, 14040, 20280, 26000, 31200] },
   // [low, decimal, state's share (1 − claimant's), cap]; $142,490 and up: none.
   homestead: [

@@ -64,6 +64,32 @@ export function pauseTimer(t, now = Date.now()) { return t.endsAt ? { ...t, rema
 export function resumeTimer(t, now = Date.now()) { return t.endsAt ? t : { ...t, endsAt: now + (t.remaining || 0), remaining: null }; }
 export function timerDone(t, now = Date.now()) { return Boolean(t.endsAt) && t.endsAt <= now; }
 
+// The iPhone's timers can be paused, resumed or cancelled from their Lock Screen
+// Live Activity (LiveClockPlugin list() → { id, kind: "timer", state, endsAt?,
+// remaining? }), so for a system timer the phone is the truth:
+// • gone from the phone before it was due → cancelled there, dropped here (one
+//   that has rung stays, and the done-timer sweep removes it as before);
+// • "paused" → stop the clock at the phone's time left;
+// • "countdown" → running to the phone's end time.
+// Timers that only run in the page (laptop, or no permission) are left alone.
+export function reconcileTimers(timers = [], native = [], now = Date.now()) {
+  const live = new Map((native || []).filter((a) => a && a.kind === "timer" && a.id).map((a) => [a.id, a]));
+  return (timers || []).filter(Boolean).flatMap((t) => {
+    if (!t.system) return [t];
+    const n = live.get(t.id);
+    if (!n) return timerDone(t, now) ? [t] : [];
+    if (n.state === "paused") {
+      const remaining = Number(n.remaining) > 0 ? Number(n.remaining) : timerRemaining(t, now);
+      return [{ ...t, endsAt: null, remaining }];
+    }
+    if (n.state === "countdown") {
+      const endsAt = Number(n.endsAt) > 0 ? Number(n.endsAt) : (t.endsAt || now + (t.remaining || 0));
+      return [{ ...t, endsAt, remaining: null }];
+    }
+    return [t];
+  });
+}
+
 // Common presets on the timer screen.
 export const TIMER_PRESETS = Object.freeze([60, 180, 300, 600, 900, 1800]);
 

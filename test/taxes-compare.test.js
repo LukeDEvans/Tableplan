@@ -1,6 +1,6 @@
 // Liv beside FreeTaxUSA (taxes/compare.js).
 import { describe, it, expect } from "vitest";
-import { compareForms, compareReturn, compareKey, compareSummaryText } from "../taxes/compare.js";
+import { compareForms, compareReturn, compareKey, compareSummaryText, compareTarget } from "../taxes/compare.js";
 import { householdInputs } from "../taxes/facts.js";
 import { computeOne, computeReturns } from "../taxes/return.js";
 import { diagnose } from "../taxes/diagnostics.js";
@@ -62,5 +62,21 @@ describe("repeated lines", () => {
     const r = compareForms(f, {});
     expect(new Set(r.rows.map((x) => x.key)).size).toBe(2);
     expect(r.rows[1].key).toBe("k4797_2_2");
+  });
+});
+
+describe("lines that aren't dollars, and the undecided status", () => {
+  it("a percent or rate line keeps its unit and is compared closely", () => {
+    const f = [{ form: "8962", title: "Form 8962", lines: [{ line: "5", label: "% of poverty line", value: 250, unit: "pct" }, { line: "7", label: "Applicable figure", value: 0.0412, unit: "rate" }] }];
+    const k = (l) => compareKey("8962", l);
+    const r = compareForms(f, { [k("5")]: 250, [k("7")]: 0.0421 });
+    expect(r.rows.map((x) => [x.unit, x.status])).toEqual([["pct", "match"], ["rate", "differ"]]);
+  });
+  it("while undecided, the comparison follows what has been typed", () => {
+    const result = { joint: { tag: "joint" }, separate: { tag: "separate" }, chosen: { tag: "joint" } };
+    expect(compareTarget(result, {}).tag).toBe("joint");                                   // cheaper, nothing typed
+    expect(compareTarget(result, { t_k1040_11: 50000 }).tag).toBe("separate");             // typing separate returns
+    expect(compareTarget({ ...result, chosen: result.separate }, { k1040_11: 90000 }).tag).toBe("joint");
+    expect(compareTarget({ chosen: { tag: "one" } }, { t_k1040_11: 1 }).tag).toBe("one");  // status decided
   });
 });

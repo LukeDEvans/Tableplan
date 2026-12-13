@@ -29,7 +29,7 @@ import { expectedDocuments, checklist } from "./checklist.js";
 import { taxFormLabel } from "./tax-forms.js";
 import { payingDuringYear } from "./estimates.js";
 import { returnForms } from "./forms.js";
-import { compareReturn, compareSummaryText } from "./compare.js";
+import { compareReturn, compareSummaryText, compareTarget } from "./compare.js";
 import { paymentByStatus } from "./loans.js";
 import { planning } from "./planning.js";
 import { checkFiledReturn } from "./check-past.js";
@@ -319,16 +319,27 @@ export function createTaxesModule(deps) {
   }
   // Liv beside FreeTaxUSA, line by line (decision 12). The amounts typed in aren't
   // redrawn; Liv's values, the marks and the summary follow the typing (renderEstimate).
-  const ftuCell = (x) => (typeof x === "number" ? (Math.abs(x) < 1 && x !== 0 ? String(x) : `${x < 0 ? "−" : ""}$${Math.abs(Math.round(x)).toLocaleString("en-US")}`) : "—");
-  const ftuMark = (r) => (r.status === "match" ? "✓" : r.status === "differ" ? `${r.diff > 0 ? "Liv +" : "Liv −"}${ftuCell(Math.abs(r.diff))}` : "");
+  // A section title with the app's (i) button (same markup as app.js infoHeading; the
+  // document-level bindInfoButtons opens it).
+  const infoHeadingHtml = (title, id, text) => `<div class="info-head"><h3 class="tax-h">${esc(title)}</h3><button type="button" class="settings-info-btn" data-settings-info="${esc(id)}" aria-expanded="false" aria-controls="settings-info-${esc(id)}" aria-label="About ${esc(title)}">i</button></div><div class="settings-info-pop" id="settings-info-${esc(id)}" role="note" hidden>${esc(text)}</div>`;
+  // Percents ("pct": 250 → 250%) and rates (0.0412) aren't dollars.
+  const ftuCell = (x, unit) => (typeof x !== "number" ? "—"
+    : unit === "pct" ? `${Math.round(x * 10) / 10}%`
+    : unit === "rate" ? String(Math.round(x * 10000) / 10000)
+    : `${x < 0 ? "−" : ""}$${Math.abs(Math.round(x)).toLocaleString("en-US")}`);
+  const ftuMark = (r) => (r.status === "match" ? "✓" : r.status === "differ" ? `${r.diff > 0 ? "Liv +" : "Liv −"}${ftuCell(Math.abs(r.diff), r.unit)}` : "");
+  const compareFor = (est) => compareReturn(compareTarget(est.result, row.facts?.freeTaxUsa || {}), row.facts?.freeTaxUsa || {});
+  const compareRowKeys = (cmp) => (cmp ? cmp.parts.flatMap((p) => p.rows.map((r) => r.key)).join("|") : "");
   function compareHtml(est) {
-    const chosen = est.result?.chosen;
     if (!(row.facts?.w2s || []).length) return "";
-    const cmp = compareReturn(chosen, row.facts?.freeTaxUsa || {});
+    const cmp = compareFor(est);
     if (!cmp || !cmp.summary.lines) return "";
     const whoName = { t: "Your return", s: "Your spouse's return" };
-    return `<section class="tax-section">
-      <h3 class="tax-h">Check against FreeTaxUSA</h3>
+    const undecided = row.filing_status === "undecided" && est.result?.joint && est.result?.separate;
+    const which = undecided ? `<p class="tax-note">Comparing ${cmp.parts.length > 1 ? "separate returns" : "a joint return"} — ${Object.values(row.facts?.freeTaxUsa || {}).some((x) => x !== "" && x != null) ? "the way you're entering it" : "the cheaper way for now"}.</p>` : "";
+    return `<section class="tax-section" data-ftu-keys="${esc(compareRowKeys(cmp))}">
+      ${infoHeadingHtml("Check against FreeTaxUSA", "ftu-info", "Always type FreeTaxUSA's Form 1040 lines 11, 16 and 24, and its refund or amount owed. Liv lists only the lines it has, so a tax FreeTaxUSA adds that Liv doesn't figure (the minimum tax or the investment income tax, say) shows up only as a difference on those totals.")}
+      ${which}
       <p class="tax-note tax-ftu-sum">${esc(compareSummaryText(cmp.summary))}</p>
       ${cmp.parts.map((p) => {
         const forms = [...new Map(p.rows.map((r) => [r.form, r.title])).entries()];
@@ -337,21 +348,36 @@ export function createTaxesModule(deps) {
           const open = rows.some((r) => r.status === "differ");
           return `<details class="tax-ftu-form"${open ? " open" : ""}><summary>${esc(title)}</summary><table class="tax-ftu-table"><thead><tr><th></th><th></th><th class="tax-lines-v">Liv</th><th>FreeTaxUSA</th><th></th></tr></thead><tbody>${rows.map((r) => `<tr>
             <td class="tax-lines-no">${esc(String(r.line))}</td><td>${esc(r.label)}</td>
-            <td class="tax-lines-v" data-ftu-liv="${esc(r.key)}">${esc(ftuCell(r.liv))}</td>
-            <td><input type="number" inputmode="decimal" class="tax-ftu-in" aria-label="FreeTaxUSA ${esc(String(r.line))}" data-tax-path="freeTaxUsa.${esc(r.key)}" value="${r.theirs == null ? "" : esc(String(r.theirs))}"></td>
+            <td class="tax-lines-v" data-ftu-liv="${esc(r.key)}">${esc(ftuCell(r.liv, r.unit))}</td>
+            <td><input type="number" inputmode="decimal"${r.unit ? ' step="any"' : ""} class="tax-ftu-in" aria-label="FreeTaxUSA ${esc(String(r.line))}" data-tax-path="freeTaxUsa.${esc(r.key)}" value="${r.theirs == null ? "" : esc(String(r.theirs))}"></td>
             <td class="tax-ftu-st is-${r.status}" data-ftu-st="${esc(r.key)}">${esc(ftuMark(r))}</td></tr>`).join("")}</tbody></table></details>`;
         }).join("")}`;
       }).join("")}
     </section>`;
   }
   function renderCompare(est) {
-    const cmp = compareReturn(est.result?.chosen, row.facts?.freeTaxUsa || {});
+    const cmp = compareFor(est);
     if (!cmp) return;
+    // Rows came or went (a new form, the status flipped): redraw the section, keeping the
+    // box being typed in focused.
+    const section = dialog.querySelector("[data-ftu-keys]");
+    if (section && section.dataset.ftuKeys !== compareRowKeys(cmp)) {
+      const active = document.activeElement;
+      const path = active?.dataset?.taxPath; const at = active?.selectionStart;
+      const opened = [...section.querySelectorAll("details[open] > summary")].map((x) => x.textContent);
+      const tmp = document.createElement("div"); tmp.innerHTML = compareHtml(est);
+      const fresh = tmp.firstElementChild;
+      if (!fresh) { section.remove(); return; }
+      for (const d of fresh.querySelectorAll("details")) if (opened.includes(d.querySelector("summary")?.textContent)) d.open = true;
+      section.replaceWith(fresh);
+      if (path) { const box = fresh.querySelector(`[data-tax-path="${CSS.escape(path)}"]`); if (box) { box.focus(); try { if (at != null) box.setSelectionRange(at, at); } catch { /* number inputs have no selection */ } } }
+      return;
+    }
     const sum = dialog.querySelector(".tax-ftu-sum");
     if (sum) sum.textContent = compareSummaryText(cmp.summary);
     for (const p of cmp.parts) for (const r of p.rows) {
       const liv = dialog.querySelector(`[data-ftu-liv="${r.key}"]`);
-      if (liv) liv.textContent = ftuCell(r.liv);
+      if (liv) liv.textContent = ftuCell(r.liv, r.unit);
       const st = dialog.querySelector(`[data-ftu-st="${r.key}"]`);
       if (st) { st.textContent = ftuMark(r); st.className = `tax-ftu-st is-${r.status}`; }
     }
@@ -716,7 +742,8 @@ export function createTaxesModule(deps) {
       <h3 class="tax-h">Carried between years</h3>
       <div class="tax-two">${field("capitalLossCarryover.shortTerm", "Short-term capital loss carried in", { sources })}${field("capitalLossCarryover.longTerm", "Long-term capital loss carried in", { sources })}</div>
       ${f.capitalLossCarryover?.fromReturn ? `<p class="tax-note">From your imported return.</p>` : ""}
-      <div class="tax-two">${field("carryovers.charity", "Gifts over the limit, carried in", { sources })}${field("carryovers.passive", "Rental / passive losses held back", { sources })}</div>
+      <div class="tax-two">${field("carryovers.charity", "Cash gifts over the limit, carried in", { sources })}${field("carryovers.charityNonCash", "Non-cash gifts over the limit, carried in", { sources })}</div>
+      <div class="tax-two">${field("carryovers.passive", "Rental / passive losses held back", { sources })}</div>
       <div class="tax-two">${field("carryovers.nol", "Net operating loss", { sources })}${field("carryovers.amtCredit", "Minimum tax credit (Form 8801)", { sources })}</div>
       <div class="tax-two">${field("carryovers.foreignTax", "Foreign tax credit", { sources })}${field("carryovers.section179", "Equipment write-off over the limit (§179)", { sources })}</div>
       <div class="tax-two">${field("carryovers.qbiLoss", "Business loss for the business income deduction (QBI)", { sources })}${field("carryovers.mnAmtCredit", "Minnesota minimum tax credit (M1MTC)", { sources })}</div>
@@ -738,8 +765,8 @@ export function createTaxesModule(deps) {
     }
     if (!k.report8814 || !f14.eligible || num(k.earned) > 0) {
       const parentTaxable = safe(() => lastResult?.federal?.result?.value("taxableIncome"), 0) || 0;
-      const FED_BRACKETS = rulesFor(year).Fed.P.brackets;
-      const own = form8615({ unearned, earned: num(k.earned), parentTaxable, brackets: { single: FED_BRACKETS.single, parent: FED_BRACKETS[lastStatus === "mfs" ? "mfs" : lastStatus === "hoh" ? "hoh" : lastStatus === "single" ? "single" : "mfj"] } });
+      const FED_P = rulesFor(year).Fed.P; const FED_BRACKETS = FED_P.brackets;
+      const own = form8615({ unearned, earned: num(k.earned), parentTaxable, stdMax: FED_P.standard.single, brackets: { single: FED_BRACKETS.single, parent: FED_BRACKETS[lastStatus === "mfs" ? "mfs" : lastStatus === "hoh" ? "hoh" : lastStatus === "single" ? "single" : "mfj"] } });
       lines.push(`Their own return: about ${money(own.tax)} of tax${own.applies ? ` — ${money(own.nui)} of it taxed at your rate (Form 8615)` : ""}.`);
     }
     return lines.map((x) => `<p class="tax-note">${esc(x)}</p>`).join("");

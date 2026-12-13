@@ -29,9 +29,11 @@ export function compareForms(forms = [], entered = {}, { who = "", tolerance = T
       const liv = typeof l.value === "number" ? l.value : null;
       const theirs = amount(entered?.[key]);
       // A line Liv leaves blank counts as zero against a number typed for it.
-      const diff = theirs == null ? null : Math.round(((liv ?? 0) - theirs) * 100) / 100;
-      const status = theirs == null ? "open" : Math.abs(diff) < tolerance ? "match" : "differ";
-      rows.push({ key, form: f.form, title: f.title, line: l.line, label: l.label, liv, theirs, diff, status });
+      const diff = theirs == null ? null : Math.round(((liv ?? 0) - theirs) * 1e6) / 1e6;
+      // Percents and rates are compared closely, not to the dollar.
+      const tol = l.unit === "rate" ? 0.0001 : l.unit === "pct" ? 0.5 : tolerance;
+      const st = theirs == null ? "open" : Math.abs(diff) < tol ? "match" : "differ";
+      rows.push({ key, form: f.form, title: f.title, line: l.line, label: l.label, liv, theirs, diff, status: st, ...(l.unit ? { unit: l.unit } : {}) });
     }
   }
   const count = (s) => rows.filter((r) => r.status === s).length;
@@ -53,4 +55,17 @@ export function compareSummaryText(s) {
   if (!s || !s.entered) return "Type FreeTaxUSA's amounts next to Liv's to compare.";
   if (!s.differing) return `✓ All ${s.entered} line${s.entered === 1 ? "" : "s"} typed in match.`;
   return `${s.differing} of ${s.entered} line${s.entered === 1 ? "" : "s"} typed in differ from FreeTaxUSA.`;
+}
+
+// While the filing status is undecided, the comparison follows what has been typed:
+// amounts under t_/s_ keys mean Luke is entering separate returns in FreeTaxUSA, other
+// keys a joint one. Before anything is typed it follows the cheaper choice. Without this
+// the rows switched (and typed amounts vanished) whenever the cheaper choice flipped.
+export function compareTarget(result, entered = {}) {
+  if (!result) return null;
+  if (!(result.joint && result.separate)) return result.chosen || null;
+  const typed = Object.keys(entered || {}).filter((k) => amount(entered[k]) != null);
+  if (typed.some((k) => /^[ts]_/.test(k))) return result.separate;
+  if (typed.length) return result.joint;
+  return result.chosen;
 }

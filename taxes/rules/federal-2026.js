@@ -23,7 +23,7 @@
 // credit, AMT, rental / K-1 income, Form 1116, the traditional IRA deduction, a
 // dependent's own return.
 
-import { bracketTax, taxTableIncome, sum, clamp0, dollars, round2 } from "../engine.js";
+import { bracketTax, taxTableIncome, sum, clamp0, dollars, round2, evaluate } from "../engine.js";
 import { depreciationFor, salesSummary, ubiaFor } from "../depreciation.js";
 import { bestElection } from "../schedule-j.js";
 import { form8814 } from "../kiddie.js";
@@ -748,14 +748,22 @@ export function federalRules(P, YEAR) {
         return round2(clamp0(-g("netBusinessIncome") - th));
       },
     },
-    // Schedule 1 line 8a: a carried net operating loss, up to 80% of taxable income
-    // figured without it. (Liv uses the standard deduction for that limit; flagged when itemizing.)
+    // Schedule 1 line 8a: a carried net operating loss, up to 80% of taxable income figured
+    // without it (§172(a)(2)(B)) and without the QBI deduction. That taxable income comes from
+    // a second run of this return with the NOL left out, so taxable Social Security, the IRA
+    // and Schedule 1-A deductions and itemizing all count as they would with no NOL.
     incomeBeforeNol: { compute: (g) => round2(g("wages") + g("taxableInterest") + g("ordinaryDividends") + g("iraTaxable") + g("pensionTaxable") + g("capitalGainLine") + g("schedule1BeforeNol")) },
     nolDeduction: {
-      compute: (g) => {
-        const nol = clamp0((g("carryovers") || {}).nol);
+      compute: (g, ctx) => {
+        const co = g("carryovers") || {};
+        const nol = clamp0(co.nol);
         if (!nol) return 0;
-        return round2(Math.min(nol, P.nolRate * clamp0(g("incomeBeforeNol") - g("baseAdjustments") - g("standardDeduction"))));
+        const inputs = {};
+        for (const k of WRITABLE) { const v = ctx.maybe(k, undefined); if (v !== undefined) inputs[k] = v; }
+        inputs.carryovers = { ...co, nol: 0 };
+        const without = evaluate(dictionary, inputs).value("taxableBeforeQbi");
+        if (typeof without !== "number") return 0;
+        return round2(Math.min(nol, P.nolRate * clamp0(without)));
       },
     },
     schedule1Income: { compute: (g) => round2(g("schedule1BeforeNol") - g("nolDeduction")) },          // 8
@@ -887,23 +895,30 @@ export function federalRules(P, YEAR) {
         return round2(paid * clamp0(1 - M.rate * steps));
       },
     },
-    // Schedule A lines 11–13 with the AGI limits; what's over carries 5 years.
-    charityAllowed: {
+    // Schedule A lines 11–13 with the AGI limits (Pub. 526 worksheet 2 order): cash first, up
+    // to 60% of AGI; then non-cash, up to 50% of AGI less the cash deducted. What's over
+    // carries 5 years and keeps its kind (cash 60%, non-cash 50%); in each kind this year's
+    // gifts are used before the carried ones (§170(d)(1)).
+    charityParts: {
       compute: (g) => {
         const it = g("itemized");
+        const co = g("carryovers") || {};
         const agi = clamp0(g("agi"));
         const L = P.charityLimit;
-        const noncash = Math.min(clamp0(it.charityNonCash), L.noncash * agi);
-        const cash = Math.min(clamp0(it.charityCash) + clamp0(g("carryovers").charity), clamp0(L.cash * agi - noncash));
-        return round2(cash + noncash);
+        const cashNow = Math.min(clamp0(it.charityCash), L.cash * agi);
+        const cashCarry = Math.min(clamp0(co.charity), clamp0(L.cash * agi - cashNow));
+        const room = clamp0(L.noncash * agi - cashNow - cashCarry);
+        const ncNow = Math.min(clamp0(it.charityNonCash), room);
+        const ncCarry = Math.min(clamp0(co.charityNonCash), clamp0(room - ncNow));
+        return {
+          allowed: round2(ncNow + ncCarry + cashNow + cashCarry),
+          cashOut: round2(clamp0(it.charityCash) + clamp0(co.charity) - cashNow - cashCarry),
+          nonCashOut: round2(clamp0(it.charityNonCash) + clamp0(co.charityNonCash) - ncNow - ncCarry),
+        };
       },
     },
-    charityCarryOut: {
-      compute: (g) => {
-        const it = g("itemized");
-        return round2(clamp0(clamp0(it.charityCash) + clamp0(it.charityNonCash) + clamp0(g("carryovers").charity) - g("charityAllowed")));
-      },
-    },
+    charityAllowed: { compute: (g) => g("charityParts").allowed },
+    charityCarryOut: { compute: (g) => round2(g("charityParts").cashOut + g("charityParts").nonCashOut) },
     itemizedDeductions: {                                                                     // Schedule A line 17
       compute: (g) => {
         const it = g("itemized");
@@ -1495,7 +1510,8 @@ export function federalRules(P, YEAR) {
         return {
           capitalLoss: g("capitalLossCarryOut"),
           passive: round2(g("passiveResult").suspended),
-          charity: g("charityCarryOut"),
+          charity: g("charityParts").cashOut,
+          charityNonCash: g("charityParts").nonCashOut,
           nol: g("nolCarryOut"),
           amtCredit: round2(clamp0(clamp0(co.amtCredit) - used.amtCredit) + g("amtCreditGenerated")),
           ...g("vintagesOut"),
@@ -1517,7 +1533,6 @@ export function federalRules(P, YEAR) {
         const u = g("unsupported") || {};
         const out = Object.entries(u).filter(([, v]) => v).map(([k]) => k);
         const co = g("carryovers") || {};
-        if (clamp0(co.nol) > 0 && g("itemizing")) out.push("nolItemizedLimit");
         if (clamp0(co.foreignTax) > 0 && g("foreignIncome") == null) out.push("foreignTaxCarryover");
         if (g("carryVintages").foreignTax.expired > 0 || g("carryVintages").adoption.expired > 0) out.push("carryoverExpired");
         if (g("excessBusinessLoss") > 0) out.push("excessBusinessLoss");
@@ -1543,6 +1558,7 @@ export function federalRules(P, YEAR) {
     },
   };
 
+  const WRITABLE = Object.keys(dictionary).filter((k) => dictionary[k].writable);
   return { dictionary, ordinaryTax, amtOrdinaryTax, qdcgTax, qdcgTaxWith1250, startupDeduction };
 }
 

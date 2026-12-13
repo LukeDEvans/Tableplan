@@ -35,6 +35,18 @@ describe("net operating loss", () => {
     expect(v(i, "agi")).toBe(20880);
     expect(v(i, "carryoversOut").nol).toBe(30880);
   });
+  it("the 80% limit counts taxable Social Security and Schedule 1-A as they'd be with no NOL", () => {
+    // No NOL: pension 40,000 + SS taxable 22,350 = AGI 62,350; − standard 18,150 (65+) − senior 6,000
+    // = 38,200 → limit 0.8 × 38,200 = 30,560 (the old shortcut gave 0.8 × (40,000 − 18,150) = 17,480).
+    const i = { ...base({ w2s: [], taxpayer: { age65: true, blind: false, ssn: true } }), retirement: [{ owner: "taxpayer", gross: 40000, taxable: 40000, code: "7" }], socialSecurity: [{ owner: "taxpayer", benefits: 30000 }], carryovers: { nol: 100000 } };
+    expect(v(i, "nolDeduction")).toBe(30560);
+    expect(v(i, "carryoversOut").nol).toBe(69440);
+  });
+  it("the 80% limit uses itemized deductions when the return itemizes", () => {
+    // No NOL: 120,000 − itemized (30,000 + 6,000 + 7,000 = 43,000) = 77,000 → 0.8 × 77,000 = 61,600
+    const i = base({ w2s: [{ owner: "taxpayer", wages: 120000 }], itemized: { mortgageInterest: 30000, realEstateTax: 6000, stateIncomeTax: 7000 }, carryovers: { nol: 200000 } });
+    expect(v(i, "nolDeduction")).toBe(61600);
+  });
   it("a business loss bigger than other income becomes an NOL", () => {
     // AGI 10,000 − 60,000 (less half of no SE tax) = −50,000 → NOL 50,000
     const i = base({ w2s: [{ owner: "taxpayer", wages: 10000 }], businesses: [{ owner: "taxpayer", income: 0, expenses: 60000 }] });
@@ -152,5 +164,27 @@ describe("carrying between years", () => {
     expect(lines.join(" | ")).toMatch(/Capital losses: \$7,000 short-term/);
     expect(lines.join(" | ")).toMatch(/Spouse's after-tax IRA money \(basis\): \$7,500/);
     expect(lines.join(" | ")).toMatch(/Minnesota depreciation still to subtract: \$8,000/);
+  });
+});
+
+describe("charity over the AGI limits (Pub. 526 worksheet 2 order)", () => {
+  const giver = (itemized, carryovers = {}) => base({ w2s: [{ owner: "taxpayer", wages: 100000 }], itemized: { mortgageInterest: 20000, ...itemized }, carryovers });
+  it("cash comes first, and the non-cash limit is 50% of AGI less the cash deducted", () => {
+    // AGI 100,000: cash 50,000 ≤ 60,000 all deducted; non-cash room 50,000 − 50,000 = 0 → 30,000 carries
+    const i = giver({ charityCash: 50000, charityNonCash: 30000 });
+    expect(v(i, "charityAllowed")).toBe(50000);
+    expect(v(i, "carryoversOut")).toMatchObject({ charity: 0, charityNonCash: 30000 });
+  });
+  it("a non-cash gift carried in stays under the 50% limit", () => {
+    // cash 20,000; non-cash room 50,000 − 20,000 = 30,000; carried non-cash 40,000 → 30,000 used, 10,000 on
+    const i = giver({ charityCash: 20000 }, { charityNonCash: 40000 });
+    expect(v(i, "charityAllowed")).toBe(50000);
+    expect(v(i, "carryoversOut")).toMatchObject({ charity: 0, charityNonCash: 10000 });
+  });
+  it("carried cash is used after this year's cash, up to 60%", () => {
+    // this year 45,000; carried 25,000 → 15,000 fits under 60,000, 10,000 carries on as cash
+    const i = giver({ charityCash: 45000 }, { charity: 25000 });
+    expect(v(i, "charityAllowed")).toBe(60000);
+    expect(v(i, "carryoversOut")).toMatchObject({ charity: 10000, charityNonCash: 0 });
   });
 });

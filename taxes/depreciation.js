@@ -29,16 +29,23 @@ export const P = Object.freeze({
   bonusOld: { 2018: 1, 2019: 1, 2020: 1, 2021: 1, 2022: 1, 2023: 0.8, 2024: 0.6, 2025: 0.4, 2026: 0.2 },
   auto: { firstBonus: 20300, firstNoBonus: 12300, second: 19800, third: 11900, later: 7160 },
   // §179 by tax year (2025: OBBBA $2,500,000 / $4,000,000, SUV $31,300 — Form 4562
-  // instructions). Car caps by the year the car was placed in service (Rev. Proc.
-  // 2024-13, 2025-16, 2026-15): a car keeps its own year's caps for life.
+  // instructions). Car caps by the year the car was placed in service (Rev. Procs. 2018-25,
+  // 2019-26, 2020-37, 2021-31, 2022-17, 2023-14, 2024-13, 2025-16, 2026-15): a car keeps its
+  // own year's caps for life; without bonus the first year is $8,000 less.
   section179ByYear: { 2025: { limit: 2500000, phaseStart: 4000000, suvCap: 31300 } },
   autoByYear: {
+    2018: { firstBonus: 18000, firstNoBonus: 10000, second: 16000, third: 9600, later: 5760 },
+    2019: { firstBonus: 18100, firstNoBonus: 10100, second: 16100, third: 9700, later: 5760 },
+    2020: { firstBonus: 18100, firstNoBonus: 10100, second: 16100, third: 9700, later: 5760 },
+    2021: { firstBonus: 18200, firstNoBonus: 10200, second: 16400, third: 9800, later: 5860 },
+    2022: { firstBonus: 19200, firstNoBonus: 11200, second: 18000, third: 10800, later: 6460 },
+    2023: { firstBonus: 20200, firstNoBonus: 12200, second: 19500, third: 11700, later: 6960 },
     2024: { firstBonus: 20400, firstNoBonus: 12400, second: 19800, third: 11900, later: 7160 },
     2025: { firstBonus: 20200, firstNoBonus: 12200, second: 19600, third: 11800, later: 7060 },
   },
 });
 const s179For = (year) => P.section179ByYear[year] || P.section179;
-const autoFor = (year) => P.autoByYear[year] || (year > 2026 || !year ? P.auto : year === 2026 ? P.auto : P.autoByYear[2024]);
+const autoFor = (year) => P.autoByYear[year] || (year > 2026 || !year ? P.auto : year === 2026 ? P.auto : P.autoByYear[2018]);
 
 // Pub. 946 table A-1 (200% DB, half-year) and the 150% DB half-year tables (A-1 15/20 yr).
 const TABLES = {
@@ -169,30 +176,36 @@ export function schedule(a, { midQuarter = false } = {}) {
   return out;
 }
 
-// Cars up to 6,000 lb (§280F, Rev. Proc. 2019-13 safe harbor with bonus): year one is the
-// smaller of the cost and the cap; after that the 5-year table on what's left, each year
-// capped; past the table, the rest at the later cap until it's all taken.
+// Cars up to 6,000 lb (§280F). With 100% bonus or §179 (Rev. Proc. 2019-13 safe harbor):
+// year one is the smaller of the cost and the cap; after that the 5-year table on what's
+// left, each year capped. With partial bonus (2023's 80%, 2024's 60%…) year one is the
+// bonus plus the table's first year on the rest, capped, and later years use the table on
+// cost less bonus. Past the table, the rest at the later cap until it's all taken.
 function autoSchedule(a, { start, basis, soldYear, pct, method, listedLow }) {
   const A = autoFor(start);
   const out = {};
   const put = (y, e) => { out[y] = { s179: r2(e.s179 || 0), bonus: r2(e.bonus || 0), regular: r2(e.regular || 0), total: r2((e.s179 || 0) + (e.bonus || 0) + (e.regular || 0)) }; };
   const share = pct / 100;
   const table = TABLES[listedLow ? "sl5" : "5"];
-  const fast = !listedLow && (method === "bonus" ? bonusRate(a.placed) > 0 : method === "179");
+  const rate = listedLow ? 0 : method === "179" ? 1 : method === "bonus" ? bonusRate(a.placed) : 0;
+  const fast = rate > 0;
+  const full = rate >= 1;
   const capFor = (i) => ([fast ? A.firstBonus : A.firstNoBonus, A.second, A.third][i] ?? A.later) * share;
   let taken = 0;
   let after1 = basis;
+  const bonusPart = basis * rate;
   for (let i = 0; i < 40 && taken < basis - 0.005; i++) {
     const y = start + i;
     let want;
-    if (i === 0) want = fast ? basis : basis * table[0] / 100;
-    else if (i < table.length) want = (fast ? after1 : basis) * table[i] / 100;
+    if (i === 0) want = full ? basis : bonusPart + (basis - bonusPart) * table[0] / 100;
+    else if (i < table.length) want = (full ? after1 : basis - bonusPart) * table[i] / 100;
     else want = basis - taken;
     let allow = Math.min(want, capFor(i), basis - taken);
     if (soldYear && y === soldYear) allow = i === 0 ? 0 : allow / 2;
     if (i === 0 && fast) {
       const s179 = method === "179" ? allow : 0;
-      put(y, { s179, bonus: allow - s179 });
+      const bonus = method === "179" ? 0 : Math.min(allow, bonusPart);
+      put(y, { s179, bonus, regular: allow - s179 - bonus });
       after1 = basis - allow;
     } else put(y, { regular: allow });
     taken += allow;
