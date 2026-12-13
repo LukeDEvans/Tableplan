@@ -605,6 +605,38 @@ function splitAccessUrl(accessUrl) {
     return { url: accessUrl, auth: null };
   }
 }
+var MOVE_BACKUP_DAYS = 30;
+function keptMoveBackups(backups, nowMs = Date.now()) {
+  const cutoff = nowMs - MOVE_BACKUP_DAYS * 864e5;
+  const kept = {};
+  for (const [k, v] of Object.entries(backups && typeof backups === "object" ? backups : {})) {
+    const at = new Date(k).getTime();
+    if (Number.isFinite(at) && at >= cutoff) kept[k] = v;
+  }
+  return kept;
+}
+async function pruneMoveBackups(headers, groupId) {
+  const id = `finmovebackup_${groupId}`;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/tableplan_states?id=eq.${encodeURIComponent(id)}&select=state`, { headers, cache: "no-store" });
+  if (!res.ok) return 0;
+  const rows = await res.json();
+  if (!rows.length) return 0;
+  const backups = rows[0]?.state?.backups || {};
+  const kept = keptMoveBackups(backups);
+  const dropped = Object.keys(backups).length - Object.keys(kept).length;
+  if (!dropped) return 0;
+  const up = await fetch(`${SUPABASE_URL}/rest/v1/tableplan_states?on_conflict=id`, {
+    method: "POST",
+    headers: { ...headers, prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({ id, state: { backups: kept }, updated_at: (/* @__PURE__ */ new Date()).toISOString() })
+  });
+  if (!up.ok) {
+    console.error(`[fin-move-backup] prune ${up.status}`);
+    return 0;
+  }
+  console.log(`[fin-move-backup] dropped ${dropped} move backup(s) past ${MOVE_BACKUP_DAYS} days`);
+  return dropped;
+}
 var numOrNull = (v) => {
   const n = parseFloat(v);
   return Number.isFinite(n) ? n : null;
@@ -705,6 +737,10 @@ async function snapshotFinanceBalances(serviceKey, { bridgeTimeoutMs = 1e5 } = {
         await snapshotScope(headers, personalScopeId(owner), liveById, (linkedId) => views.map.get(linkedId) === owner, { history });
       }
       run.snapshot = true;
+      try {
+        run.moveBackupsDropped = await pruneMoveBackups(headers, groupId);
+      } catch {
+      }
       run.stoppedAt = "";
       run.ok = history && run.cache;
     } catch (e) {
@@ -801,5 +837,7 @@ async function backupFinanceSection(headers, groupId, finState) {
   else console.log(`[fin-backup] stored ${today} (richness ${todayRichness}, ${Object.keys(snaps).length} days kept)`);
 }
 export {
+  MOVE_BACKUP_DAYS,
+  keptMoveBackups,
   snapshotFinanceBalances
 };
