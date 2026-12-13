@@ -287,11 +287,14 @@ async function walletCards(db, ctx, args) {
 // household's receipts, then labels exactly as the page does, on a copy (the page
 // is what saves its tidying). Only in ledger mode — the bank's live feed is fetched
 // by the app itself.
-export async function financeRows(db, ctx, { view = "household", now = new Date() } = {}) {
+// since (YYYY-MM-DD): read the ledger and receipts from that day on only
+// (ISSUES.md P3, 2026-12-13: a question used to read the whole ledger, ~0.5 MB).
+export async function financeRows(db, ctx, { view = "household", now = new Date(), since = null } = {}) {
   const personal = view === "personal";
   const rowId = personal ? `u-${ctx.userId}:finance` : `${ctx.groupId}:finance`;
   const groupKey = personal ? `u-${ctx.userId}` : ctx.groupId;
-  const { state, rows, receipts } = await db.financeData({ rowId, groupKey, groceryRow: `${ctx.groupId}:grocery` });
+  const { state, rows, receipts: allReceipts } = await db.financeData({ rowId, groupKey, groceryRow: `${ctx.groupId}:grocery`, ...(since ? { since } : {}) });
+  const receipts = since && Array.isArray(allReceipts) ? allReceipts.filter((r) => !r?.date || String(r.date).slice(0, 10) >= since) : allReceipts;
   if (!state) return { error: personal ? "You don't have Personal books in Finance." : "Finance isn't set up yet." };
   if (state.financeTxnSource !== "store" || !rows?.length) return { error: "Liv can only read Finance from here once its transactions are stored in Liv (Finance › Settings) — ask while the app is open instead." };
   const names = {};
@@ -313,7 +316,8 @@ async function queryTransactions(db, ctx, args, now) {
   const r = normalizeDateRange(args.start_date || addDaysKey(today, -30), args.end_date || today, { maxDays: 400 });
   if (!r.ok) return r.error;
   const view = args.view === "personal" ? "personal" : "household";
-  const got = await financeRows(db, ctx, { view, now });
+  // A margin before the range so a charge and its receipt or refund still match.
+  const got = await financeRows(db, ctx, { view, now, since: addDaysKey(r.start, -14) });
   if (got.error) return got.error;
   if (!got.txns.length) return "No transactions yet.";
   return summarizeTransactions(got.txns, {
