@@ -48,8 +48,11 @@ function ipv4Blocked(ip) {
     inRange("169.254.0.0", 16) ||  // link-local (incl. cloud metadata 169.254.169.254)
     inRange("172.16.0.0", 12) ||   // private
     inRange("192.0.0.0", 24) ||    // IETF protocol assignments
+    inRange("192.0.2.0", 24) ||    // documentation (TEST-NET-1)
     inRange("192.168.0.0", 16) ||  // private
     inRange("198.18.0.0", 15) ||   // benchmarking
+    inRange("198.51.100.0", 24) || // documentation (TEST-NET-2)
+    inRange("203.0.113.0", 24) ||  // documentation (TEST-NET-3)
     inRange("224.0.0.0", 4) ||     // multicast
     inRange("240.0.0.0", 4)        // reserved (incl. 255.255.255.255)
   );
@@ -60,16 +63,25 @@ function ipv4Blocked(ip) {
 // unspecified, ULA, link-local, multicast, and IPv4-mapped/compatible) without
 // a full 128-bit expander — enough to fail closed on anything internal.
 function ipv6Blocked(ip) {
-  const raw = String(ip).split("%")[0].toLowerCase(); // drop any zone id
+  const raw = String(ip).split("%")[0].toLowerCase().replace(/^\[|\]$/g, ""); // drop any zone id
   if (raw === "::1" || raw === "::") return true;      // loopback / unspecified
   const v4 = raw.match(/(?:^|:)((?:\d{1,3}\.){3}\d{1,3})$/); // ::ffff:a.b.c.d etc.
   if (v4) return ipv4Blocked(v4[1]);
-  const firstGroup = raw.startsWith("::") ? 0 : parseInt(raw.split(":")[0] || "0", 16);
+  // ::ffff:7f00:1 style (IPv4-mapped written in hex)
+  const mapped = raw.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (mapped) {
+    const a = parseInt(mapped[1], 16), b = parseInt(mapped[2], 16);
+    return ipv4Blocked(`${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`);
+  }
+  if (raw.startsWith("::")) return true;               // other compatible forms: fail closed
+  const firstGroup = parseInt(raw.split(":")[0] || "0", 16);
   if (Number.isNaN(firstGroup)) return true;           // fail closed
   const hi = (firstGroup >> 8) & 0xff;
   if (hi === 0xff) return true;                          // ff00::/8 multicast
   if (hi === 0xfc || hi === 0xfd) return true;           // fc00::/7 unique-local
   if (firstGroup >= 0xfe80 && firstGroup <= 0xfebf) return true; // fe80::/10 link-local
+  if (firstGroup === 0x2001 && parseInt(raw.split(":")[1] || "0", 16) === 0xdb8) return true; // documentation
+  if (firstGroup === 0x0064 && raw.startsWith("64:ff9b:")) return true; // NAT64 → IPv4 internals
   return false;
 }
 
@@ -84,8 +96,9 @@ function isBlockedHostname(host) {
   const h = String(host || "").trim().toLowerCase().replace(/\.$/, "");
   if (!h) return true;
   if (h === "localhost") return true;
-  if (/\.(local|internal|localhost|lan|home|corp|intranet)$/.test(h)) return true;
-  if (net.isIP(h)) return isBlockedIp(h);  // IP literal used as the hostname
+  if (/\.(local|internal|localhost|lan|home|corp|intranet|arpa)$/.test(h)) return true;
+  if (net.isIP(h.replace(/^\[|\]$/g, ""))) return isBlockedIp(h.replace(/^\[|\]$/g, "")); // IP literal as the hostname
+  if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h)) return true; // decimal / hex IP tricks
   if (!h.includes(".")) return true;       // single-label (internal) hostnames
   return false;
 }

@@ -62,7 +62,9 @@ describe("merging", () => {
     expect(m.lineItems.map((l) => l.normalizedName)).toEqual(["Milk", "Towels"]);
     expect(m.lineItems.every((l) => l.receiptId === "email")).toBe(true);
     expect(m).toMatchObject({ financeTxnId: "t9", paymentLast4: "4417", orderNumber: "9021133", tax: 1.5, createdAt: "2026-11-20T18:00:00Z" });
-    expect(m.imageRefs).toEqual([]); // the scan's old-style photos are keyed by its own id; its Document file is relinked instead
+    // The scan's old-style photos come along, marked with the scan's id (where they're stored).
+    expect(m.imageRefs).toHaveLength(1);
+    expect(m.imageRefs[0]).toMatchObject({ hash: "h1", ownerId: "scan" });
   });
   it("Personal wins; Keep-both memories carry over", () => {
     const m = mergeReceipts(rc("a", { notDuplicateOf: ["z"] }), rc("b", { view: "personal", notDuplicateOf: ["a", "y"] }));

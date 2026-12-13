@@ -22,6 +22,10 @@
 
 # ics-proxy imports the shared parser at calendar/ics.mjs — ensure it's bundled
 # with the function regardless of the bundler's import tracing.
+# recipe-review loads the queue's pure logic from the app's ES module (one copy).
+[functions."recipe-review"]
+  included_files = ["recipe-review-queue.js"]
+
 [functions."ics-proxy"]
   included_files = ["calendar/ics.mjs", "calendar/recurrence.js"]
 

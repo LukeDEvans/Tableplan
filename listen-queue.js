@@ -26,6 +26,7 @@ export const LISTEN_PERSON_KEYS = Object.freeze([
   "podcastAutoSkipped",   // "Remove from list" (also hides under Recent)
   "mediaAllPinnedOrder",  // the queue's hand-dragged order
   "mediaHistory",         // recently played
+  "listenReadArticleIds", // articles finished, whatever view was on screen (2026-12-13)
 ]);
 
 const HISTORY_CAP = 60; // history-log.js keeps mediaHistory at 60
@@ -115,6 +116,7 @@ export function mergeListenSeed(...sources) {
     podcastAutoSkipped: unionStrings(...s.map((x) => x.podcastAutoSkipped)),
     mediaAllPinnedOrder: [...pinned],
     mediaHistory: unionHistory(...s.map((x) => x.mediaHistory)),
+    listenReadArticleIds: unionStrings(...s.map((x) => x.listenReadArticleIds)),
   };
 }
 

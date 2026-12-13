@@ -764,7 +764,7 @@ const addPackingItems = (db, ctx, args, { newId, now }) => editTrip(db, ctx, arg
 // A recipe into the person's own Recipe Box review queue (the bell in the Recipe
 // Box) — never straight into the book: it gets there when they open it and save,
 // as with every recipe that wasn't typed in by hand (Luke, 2026-12-06). Same row
-// and rules as netlify/functions/recipe-review.js (_recipe-review.js).
+// and rules as netlify/functions/recipe-review.js (both use recipe-review-queue.js).
 async function saveRecipe(db, ctx, args, { newId, now }) {
   const lines = (v, max) => (Array.isArray(v) ? v : String(v ?? "").split(/\n+/)).map((x) => String(x ?? "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, max);
   const recipe = {

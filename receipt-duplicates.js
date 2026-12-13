@@ -131,9 +131,12 @@ export function mergeReceipts(keep, other) {
     scannedBy: pick("scannedBy"),
     financeTxnId: text(keep.financeTxnId) || text(other.financeTxnId),
     view: keep.view === "personal" || other.view === "personal" ? "personal" : "",
-    // Old-style scan photos are stored under their own receipt's id, so only the
-    // kept receipt's still open; the receipt's file in Document is the copy that counts.
-    imageRefs: keep.imageRefs || [],
+    // Old-style scan photos are stored under their own receipt's id: the other
+    // receipt's come along marked with that id (ownerId), so they still open.
+    imageRefs: [
+      ...(keep.imageRefs || []),
+      ...(other.imageRefs || []).map((r) => (r && typeof r === "object" ? { ...r, ownerId: r.ownerId || other.id } : r)),
+    ],
     notDuplicateOf: [...apart],
     lineItems: (richer.lineItems || []).map((l) => ({ ...l, receiptId: keep.id })),
   };

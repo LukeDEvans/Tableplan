@@ -1,9 +1,8 @@
 // recipe-review-queue.js — the Recipe Box review queue's pure logic, as an ES
 // module for Liv's server (liv-mcp save_recipe) and the app bundle.
 //
-// netlify/functions/_recipe-review.js is the CommonJS copy the Netlify function
-// requires; test/recipe-review-queue.test.js checks the two give the same answers.
-// Change both together (ISSUES.md: fold the Netlify copy onto this one).
+// netlify/functions/recipe-review.js imports this file too (one copy since 2026-12-13;
+// it used to keep a CommonJS twin).
 //
 // Storage: one service-only row per user, id "recipereview_<userId>" (no ":" so
 // client RLS policies can never match it). Its state is { items: [QueueItem] }.

@@ -13,7 +13,7 @@ Last full review: 2026-12-11.
 | Safe: recovery sheet | Argon2id (`crypto_pwhash`) → anchor key (symmetric) + X25519 and X-Wing recovery keys | Restoring a vault | Code is about 140 bits |
 | Safe: Logins key | BLAKE2b-256 keyed derivation from the vault key | Passwords | |
 | Device identity, certificates, grants, statements | Ed25519 | Who may hold keys | Forgery risk only, not past data |
-| Messaging (`messaging/crypto/`) | **PQXDH** (X3DH + ML-KEM-1024, `messaging/crypto/pq.js`, signed PQ prekeys in `msg_pq_prekeys`) + Double Ratchet: X25519, Ed25519, HKDF-SHA256, HMAC-SHA256, XChaCha20-Poly1305; classic X3DH only with devices on older builds | Messages, call signalling | PQ step 2, 2026-12-12. Call media (WebRTC DTLS-SRTP) isn't post-quantum |
+| Messaging (`messaging/crypto/`) | **PQXDH** (X3DH + ML-KEM-1024, `messaging/crypto/pq.js`, signed PQ prekeys in `msg_pq_prekeys`) + Double Ratchet: X25519, Ed25519, HKDF-SHA256, HMAC-SHA256, XChaCha20-Poly1305; classic X3DH only with devices on older builds | Messages (and real calls' signalling once Calls are built) | PQ step 2, 2026-12-12. Call Test (Beta) is plain JSON signalling; call media (WebRTC DTLS-SRTP) won't be post-quantum |
 | Liv's memory facts and away replies (`assistant-memory-crypto.js`, `liv-memory`, `liv-assistant/seal.bundle.js`) | **X-Wing** (`documents/crypto/pq.js`, key in `assistant_liv_kems`) once a device has published it; classic X25519 `crypto_box_seal` for older facts and until then. BLAKE2b key derivation | Personal memory facts, replies finished while away | PQ step 3, 2026-12-12 |
 | Web lock (`documents/web-lock.js`) | WebAuthn passkey PRF → HKDF-SHA256 | Unlocking the Safe on a laptop | Passkey signatures are P-256 (ES256) |
 | iPhone lock (`DocumentsLockPlugin.swift`) | Keychain item, `.userPresence` (Face ID), WhenPasscodeSetThisDeviceOnly | Unlocking the Safe | |
@@ -50,7 +50,8 @@ Pinned exact unless noted. Check releases and advisories for each:
 - **GitHub:** repo `LukeDEvans/tableplan`, Actions (auto-merge, TestFlight, Supabase function deploys) with repo secrets.
 - **Chrome extension** (`chrome-extension/`).
 - **Liv's browser** (`LivBrowserPlugin.swift`, `browser.js`): WebKit `WKWebView`, one website data store per Liv account, tracker blocking, HTTPS first, no script message handlers. WebKit advisories matter here.
-- **Home Assistant** (`home-assistant.js`): WebSocket API reached from the device; the address and token are kept in the encrypted `liv-home` store on the device, never synced.
+- **Home Assistant** (`home-assistant.js`): WebSocket API reached from the device; on the iPhone the address and token are their own Keychain item (service `com.mrlukedevans.live.liv-secrets`, WhenUnlockedThisDeviceOnly, 2026-12-13), elsewhere the encrypted `liv-home` store; never synced.
+- **Passwords copy** (iPhone): `UIPasteboard` with `.localOnly` + `.expirationDate` (LinkOut `copySecret`, 2026-12-13), so a copied password never reaches Universal Clipboard.
 
 ## 4. Where secrets live
 

@@ -22,6 +22,7 @@ import { totpNow, isValidTotp } from "./totp.js";
 import { readExport, planImport, toCsv, CHECK_TAG } from "./transfer.js";
 import { attention, pwnedCount, sha1Hex, REASON_LABEL, LEAK_RECHECK_MS } from "./checks.js";
 import { LOGINS_DELETED_DAYS } from "./library.js";
+import { nativeLinkOut } from "../../native-bridge.js";
 
 const KEY_ICON = '<svg class="article-sidebar-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg>';
 export const PASSWORDS_ICON = KEY_ICON;
@@ -292,6 +293,18 @@ export function createPasswordsPane(host) {
 
   async function copy(text, what) {
     if (!text) return;
+    // On the iPhone, a native copy kept off Universal Clipboard (so it never reaches
+    // a Mac) that iOS itself expires; an older build without it uses the web
+    // clipboard and the timer below.
+    const native = nativeLinkOut();
+    if (native) {
+      try {
+        await native.copySecret({ text, seconds: CLIPBOARD_CLEAR_MS / 1000 });
+        clipToken++;
+        host.toast?.(`${what} copied to this iPhone only. It's cleared in a minute.`);
+        return;
+      } catch { /* an older build: fall through */ }
+    }
     try {
       await navigator.clipboard.writeText(text);
     } catch { host.toast?.("Couldn't copy."); return; }

@@ -82,6 +82,10 @@ describe("mergeListenSeed (the one-time move)", () => {
     expect(s.mediaAllPinnedOrder).toEqual(["h1"]);
   });
 
+  it("joins finished-article marks from both rows", () => {
+    expect(mergeListenSeed({}, { listenReadArticleIds: ["a"] }, { listenReadArticleIds: ["b", "a"] }).listenReadArticleIds).toEqual(["a", "b"]);
+  });
+
   it("running it again changes nothing", () => {
     const once = mergeListenSeed({}, personal, household);
     expect(mergeListenSeed(once, personal, household)).toEqual(once);
