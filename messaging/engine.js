@@ -28,7 +28,7 @@
 import { emptyRecord, startSession, sealEnvelope, openEnvelope, toB64, fromB64 } from "./crypto/index.js";
 import { DEFAULT_TIMER_SECS, TIMER_CHOICES, ENVELOPE_VERSION } from "./envelope.js";
 import { withLock } from "./keystore.js";
-import { MessagingError } from "./account.js";
+import { MessagingError, pqTableMissing } from "./account.js";
 
 export const DELETE_FOR_EVERYONE_MS = 24 * 3600 * 1000;
 export const RESOLVE_CACHE_MS = 60 * 1000;
@@ -36,6 +36,10 @@ export const MAX_FAILED_DECRYPTS_PER_HOUR = 20;
 export const RESET_REQUEST_EVERY_MS = 3600 * 1000;
 export const HELD_KEEP_MS = 7 * 24 * 3600 * 1000;
 export const HELD_MAX_TOTAL = 1000;
+// PQXDH (PQ_MIGRATION_DESIGN.md step 2): a device that has no PQ prekeys (an older
+// build) is asked again at most this often, so classic peers don't spend a claim on
+// every message.
+export const PQ_RECHECK_MS = 24 * 3600 * 1000;
 const SEEN_IDS_KEEP_MS = 14 * 24 * 3600 * 1000;
 const DONE_ROWS_KEEP_MS = 40 * 24 * 3600 * 1000;
 const BATCH = 100;
@@ -133,18 +137,59 @@ export function createMessagingEngine({ account, server, store, userId, now = ()
 
   // ---- encrypting for every device (fan-out, §6) ---------------------------------------------
 
+  // ---- PQXDH: post-quantum prekeys of other devices ----------------------------------------
+
+  // The device's PQ prekey, or null when it has none (an older build). Once a device
+  // has shown PQ prekeys, "none" is refused (pqPeers): the server could otherwise hide
+  // them to push the session down to classic X3DH. Checked again at most daily for a
+  // device without any.
+  async function pqPrekeyFor(target, { refresh = false } = {}) {
+    const t = now();
+    const peers = (await store.get("pqPeers")) || {};
+    const checked = (await store.get("pqChecked")) || {};
+    if (!peers[target.deviceId] && !refresh && checked[target.deviceId] && t - checked[target.deviceId] < PQ_RECHECK_MS) return null;
+    let k = null;
+    try { k = await server.claimPqPrekey(target.deviceId); } catch (e) { if (!pqTableMissing(e)) throw e; }
+    if (!k) {
+      if (peers[target.deviceId]) throw new MessagingError("PQ_MISSING", "This device's post-quantum keys are missing on the server.");
+      checked[target.deviceId] = t;
+      await store.set("pqChecked", checked);
+      return null;
+    }
+    return { kind: k.kind, id: k.id, pub: fromB64(k.pub), sig: fromB64(k.sig), createdAt: k.createdAt };
+  }
+
+  async function rememberPqPeer(deviceId) {
+    const peers = (await store.get("pqPeers")) || {};
+    if (peers[deviceId]) return;
+    peers[deviceId] = now();
+    await store.set("pqPeers", peers);
+  }
+
+  // A new session to `target`: PQXDH when it has PQ prekeys, else classic X3DH.
+  async function newSession(me, target, record, pqpk) {
+    const opk = await server.claimPrekey(target.deviceId);
+    const next = startSession(record, {
+      me, them: target,
+      bundle: { spk: target.spk, opk: opk ? { id: opk.id, pub: fromB64(opk.pub) } : null, pqpk },
+      now: now(),
+    });
+    if (pqpk) await rememberPqPeer(target.deviceId);
+    return next;
+  }
+
   async function sealFor(me, target, envelope) {
     return withLock(`sess:${target.deviceId}`, async () => {
       const key = `sess:${target.deviceId}`;
       let record = (await store.get(key)) || emptyRecord();
-      const fresh = !record.sessions.length;
+      let fresh = !record.sessions.length;
       if (fresh) {
-        const opk = await server.claimPrekey(target.deviceId);
-        record = startSession(record, {
-          me, them: target,
-          bundle: { spk: target.spk, opk: opk ? { id: opk.id, pub: fromB64(opk.pub) } : null },
-          now: now(),
-        });
+        record = await newSession(me, target, record, await pqPrekeyFor(target));
+      } else if (!record.sessions[0].pq) {
+        // A classic session with a device that now has PQ prekeys: move to a PQXDH
+        // session (the old one stays a while for messages already on the way).
+        const pqpk = await pqPrekeyFor(target).catch(() => null);
+        if (pqpk) { record = await newSession(me, target, record, pqpk); fresh = true; }
       }
       const sealed = sealEnvelope(record, envelope, now());
       await store.set(key, sealed.record); // stored BEFORE the ciphertext leaves (§4)
@@ -639,8 +684,7 @@ export function createMessagingEngine({ account, server, store, userId, now = ()
     const me = await account.me();
     await withLock(`sess:${sender.deviceId}`, async () => {
       const key = `sess:${sender.deviceId}`;
-      const opk = await server.claimPrekey(sender.deviceId);
-      const record = startSession((await store.get(key)) || emptyRecord(), { me, them: sender, bundle: { spk: sender.spk, opk: opk ? { id: opk.id, pub: fromB64(opk.pub) } : null }, now: t });
+      const record = await newSession(me, sender, (await store.get(key)) || emptyRecord(), await pqPrekeyFor(sender, { refresh: true }));
       const env = envelopeFor(row.conversation_id || newId(), "control", { op: "reset_session" }, null);
       const sealed = sealEnvelope(record, env, t);
       await store.set(key, sealed.record);
@@ -688,8 +732,11 @@ export function createMessagingEngine({ account, server, store, userId, now = ()
         await markDone(row.id);
         await account.commitPrekeyUse({
           usedOneTimePrekeyIds: r.usedOneTimePrekeyId === null ? [] : [r.usedOneTimePrekeyId],
+          usedPqOneTimeIds: r.usedPqOneTimeId === null || r.usedPqOneTimeId === undefined ? [] : [r.usedPqOneTimeId],
           newPrekeyMessages: r.newPrekeyMessage ? [r.newPrekeyMessage] : [],
         });
+        // A device that opened a session with PQXDH runs a build with PQ prekeys.
+        if (r.pq) await rememberPqPeer(sender.deviceId);
         if (!r.envelope) summary.dropped++;
         return Boolean(r.envelope);
       });

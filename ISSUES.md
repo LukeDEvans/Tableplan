@@ -34,8 +34,9 @@ Stored or external names that still say Eat / Tableplan / Live. Code-only names 
 - [ ] Capacitor plugin names `Live*Plugin` (JS ↔ Swift must match) — a code-only rename, but needs a TestFlight build in the same change.
 - [ ] GitHub repo `LukeDEvans/Tableplan` — GitHub redirects the old URL; check Netlify's link, workflows, the Claude connector and cloud environments after.
 
-- [ ] **[P1] Messaging and Calls are X25519-only (no PQXDH)** (messaging · messaging/crypto/x3dh · 2026-12-09)
+- [x] **[P1] Messaging and Calls are X25519-only (no PQXDH)** (messaging · messaging/crypto/x3dh · 2026-12-09)
       Harvest-now-decrypt-later: recorded traffic and stored ciphertext could be read if X25519 falls. Messages expire after a week, which limits it. Step 2 of PQ_MIGRATION_DESIGN.md: PQXDH with `@noble/post-quantum` (already a dependency via documents/crypto/pq.js). Verdict: KNOWN GAP.
+      → Fixed 2026-12-12 (claude/pqxdh-messaging): PQXDH with ML-KEM-1024, signed PQ prekeys, downgrade guard, classic sessions upgraded on the next send; migration applied. Call media (DTLS-SRTP) stays classic. Details in PQ_MIGRATION_DESIGN.md step 2.
 - [x] **[P1] Liv's memory facts are sealed to an X25519 key only** (assistant · assistant-memory-crypto.js sealFact · 2026-12-09)
       Same exposure as the Safe's old grants, for Personal facts. Step 3 of PQ_MIGRATION_DESIGN.md: seal to an X-Wing key (reuse documents/crypto/pq.js). Verdict: KNOWN GAP.
       → Fixed 2026-12-12: PQ step 3 built (PQ_MIGRATION_DESIGN.md). Facts and away replies seal X-Wing once the person's key is in `assistant_liv_kems` (applied 2026-12-12); classic facts still open.

@@ -8,6 +8,7 @@ import { hkdf } from "./kdf.js";
 import { fromHex, toHex, utf8, fromUtf8 } from "./bytes.js";
 import { generateDevice, generateSignedPrekey, generateOneTimePrekeys, generateIdentity, certifyDevice, verifyDeviceCert, safetyNumber } from "./keys.js";
 import { startSession, encryptToDevice, decryptFromDevice } from "./session.js";
+import { generatePqPrekey } from "./pq.js";
 
 export async function runCryptoSelfTest() {
   const started = Date.now();
@@ -71,6 +72,16 @@ export async function runCryptoSelfTest() {
       if (recvA(sendB(`b${i}`)) !== `b${i}`) return false;
     }
     return true;
+  });
+
+  // PQXDH (ML-KEM-1024), so the post-quantum part is checked in WebKit too.
+  check("PQXDH session (ML-KEM-1024)", () => {
+    const pq = generatePqPrekey(b, "last", 1);
+    const keys = { ...prekeysB, pq: (kind, id) => (kind === "last" && id === 1 ? pq : null) };
+    const rec = startSession(undefined, { me: meA, them: db, bundle: { spk: { id: 1, pub: spk.pub, sig: spk.sig, createdAt: spk.createdAt }, opk: null, pqpk: { kind: "last", id: 1, pub: pq.pub, sig: pq.sig, createdAt: pq.createdAt } } });
+    const w = encryptToDevice(rec, utf8("quantum")).wire;
+    const r = decryptFromDevice(undefined, { me: meB, them: da, wire: w, prekeys: keys });
+    return r.pq === true && fromUtf8(r.plaintext) === "quantum";
   });
 
   return { ok: checks.every((c) => c.ok), checks, ms: Date.now() - started };

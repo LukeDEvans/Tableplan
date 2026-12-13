@@ -10,6 +10,9 @@
 // Wire (all integers big-endian):
 //   normal : 0x02 ‖ 0x01 ‖ header(40) ‖ nonce(24) ‖ ciphertext
 //   prekey : 0x02 ‖ 0x02 ‖ IK_A(32) ‖ EK_A(32) ‖ spkId(u32) ‖ opkId(u32, 0xFFFFFFFF = none) ‖ header(40) ‖ nonce(24) ‖ ciphertext
+//   pq prekey (PQXDH, pq.js): 0x02 ‖ 0x03 ‖ IK_A ‖ EK_A ‖ spkId ‖ opkId ‖ pqKind(u8: 1 last, 2 one) ‖ pqId(u32)
+//            ‖ KEM ciphertext(1568) ‖ header(40) ‖ nonce(24) ‖ ciphertext
+//     Sent only to a device that published PQ prekeys (so it understands type 3).
 // The initiator keeps sending prekey messages until it first hears back, so the
 // responder can set up the session from whichever message reaches it first.
 //
@@ -21,12 +24,16 @@
 
 import { concat, u32, readU32, toB64, fromB64, equalBytes } from "./bytes.js";
 import { x3dhInitiate, x3dhRespond } from "./x3dh.js";
+import { PQ_CT_BYTES } from "./pq.js";
 import { initInitiator, initResponder, ratchetEncrypt, ratchetDecrypt, HEADER_LEN, NONCE_LEN } from "./ratchet.js";
 
 export const WIRE_VERSION = 2; // 1 was the pre-review format (derived nonces); never shipped
 export const MAX_SESSIONS = 5;
 const T_NORMAL = 1;
 const T_PREKEY = 2;
+const T_PQ_PREKEY = 3;
+const PQ_KIND_CODE = { last: 1, one: 2 };
+const PQ_KIND_NAME = { 1: "last", 2: "one" };
 const NO_OPK = 0xffffffff;
 const TAG_LEN = 16;
 
@@ -48,13 +55,15 @@ function replaceKeepingOrder(record, session) {
 // ---- starting a session (initiator) ----------------------------------------------
 
 // me: my descriptor + dhPriv; them: their certificate-verified descriptor
-// (keys.deviceDescriptor); bundle: { spk: { id, pub, sig, createdAt }, opk: { id, pub } | null }.
+// (keys.deviceDescriptor); bundle: { spk: { id, pub, sig, createdAt }, opk: { id, pub } | null,
+// pqpk: { kind, id, pub, sig, createdAt } | null }. With a pqpk the session starts with PQXDH.
 export function startSession(record, { me, them, bundle, now = Date.now() }) {
-  const x = x3dhInitiate({ me, them, spk: bundle.spk, opk: bundle.opk || null, now });
+  const x = x3dhInitiate({ me, them, spk: bundle.spk, opk: bundle.opk || null, pqpk: bundle.pqpk || null, now });
   const session = {
     id: toB64(x.ephemeralPub),
     ratchet: initInitiator(x.sk, x.ad, bundle.spk.pub),
-    pending: { ik: toB64(me.dhPub), ek: toB64(x.ephemeralPub), spkId: x.spkId, opkId: x.opkId },
+    pq: Boolean(x.pq),
+    pending: { ik: toB64(me.dhPub), ek: toB64(x.ephemeralPub), spkId: x.spkId, opkId: x.opkId, ...(x.pq ? { pq: { kind: x.pq.kind, id: x.pq.id, ct: toB64(x.pq.ct) } } : {}) },
     createdAt: now,
     usedAt: now,
   };
@@ -70,10 +79,10 @@ export function encryptToDevice(record, plaintext, now = Date.now()) {
   let wire;
   if (active.pending) {
     const p = active.pending;
-    wire = concat(
-      Uint8Array.of(WIRE_VERSION, T_PREKEY), fromB64(p.ik), fromB64(p.ek),
-      u32(p.spkId), u32(p.opkId === null ? NO_OPK : p.opkId), header, nonce, ciphertext
-    );
+    const head = [fromB64(p.ik), fromB64(p.ek), u32(p.spkId), u32(p.opkId === null ? NO_OPK : p.opkId)];
+    wire = p.pq
+      ? concat(Uint8Array.of(WIRE_VERSION, T_PQ_PREKEY), ...head, Uint8Array.of(PQ_KIND_CODE[p.pq.kind]), u32(p.pq.id), fromB64(p.pq.ct), header, nonce, ciphertext)
+      : concat(Uint8Array.of(WIRE_VERSION, T_PREKEY), ...head, header, nonce, ciphertext);
   } else {
     wire = concat(Uint8Array.of(WIRE_VERSION, T_NORMAL), header, nonce, ciphertext);
   }
@@ -105,6 +114,24 @@ export function parseWire(wire) {
       ek: wire.subarray(34, 66),
       spkId: readU32(wire, 66),
       opkId: opkId === NO_OPK ? null : opkId,
+      pq: null,
+      ...body,
+    };
+  }
+  if (wire[1] === T_PQ_PREKEY) {
+    const at = 2 + 32 + 32 + 4 + 4;
+    const kind = PQ_KIND_NAME[wire[at]];
+    if (!kind) throw new Error("session: unknown post-quantum prekey kind");
+    const base = at + 1 + 4 + PQ_CT_BYTES;
+    const body = splitBody(wire, base);
+    const opkId = readU32(wire, 70);
+    return {
+      type: "prekey",
+      ik: wire.subarray(2, 34),
+      ek: wire.subarray(34, 66),
+      spkId: readU32(wire, 66),
+      opkId: opkId === NO_OPK ? null : opkId,
+      pq: { kind, id: readU32(wire, at + 1), ct: wire.subarray(at + 5, base) },
       ...body,
     };
   }
@@ -131,14 +158,16 @@ function candidateOrder(sessions, header) {
 // is only compared with it, never trusted.
 // prekeys.signed(id) → { id, pub, priv } | null
 // prekeys.oneTime(id) → { id, pub, priv } | null
+// prekeys.pq(kind, id) → { seed } | null (the device's own PQ prekeys; pq.js)
 // prekeys.seen(spkId, ekB64) → true if a prekey message with this ephemeral key
 //   already set up a session (the replay guard; review finding 3).
-// Returns { record, plaintext, usedOneTimePrekeyId, newPrekeyMessage } — see the
-// caller rules at the top.
+// Returns { record, plaintext, usedOneTimePrekeyId, usedPqOneTimeId, newPrekeyMessage,
+// pq } — see the caller rules at the top. pq: whether a new session came from PQXDH.
+// A one-time PQ prekey is deleted (usedPqOneTimeId) like a one-time prekey.
 export function decryptFromDevice(record, { me, them, wire, prekeys, now = Date.now() }) {
   const rec = record || emptyRecord();
   const m = parseWire(wire);
-  const done = (r, extra = {}) => ({ record: r.record, plaintext: r.plaintext, usedOneTimePrekeyId: null, newPrekeyMessage: null, ...extra });
+  const done = (r, extra = {}) => ({ record: r.record, plaintext: r.plaintext, usedOneTimePrekeyId: null, usedPqOneTimeId: null, newPrekeyMessage: null, pq: false, ...extra });
 
   if (m.type === "prekey") {
     if (!equalBytes(m.ik, them.dhPub)) throw new Error("session: sender identity key does not match its certificate");
@@ -153,12 +182,18 @@ export function decryptFromDevice(record, { me, them, wire, prekeys, now = Date.
     if (!spk) throw new Error("session: unknown signed prekey");
     const opk = m.opkId === null ? null : prekeys.oneTime(m.opkId);
     if (m.opkId !== null && !opk) throw new Error("session: one-time prekey already used or unknown");
-    const x = x3dhRespond({ me, initiator: them, spk, opk, ephemeralPub: m.ek });
-    const fresh = { id: ek, ratchet: initResponder(x.sk, x.ad, spk), pending: null, createdAt: now, usedAt: now };
+    let pq = null;
+    if (m.pq) {
+      const key = prekeys.pq ? prekeys.pq(m.pq.kind, m.pq.id) : null;
+      if (!key) throw new Error("session: post-quantum prekey already used or unknown");
+      pq = { seed: key.seed, ct: m.pq.ct };
+    }
+    const x = x3dhRespond({ me, initiator: them, spk, opk, ephemeralPub: m.ek, pq });
+    const fresh = { id: ek, ratchet: initResponder(x.sk, x.ad, spk), pq: Boolean(pq), pending: null, createdAt: now, usedAt: now };
     const r = tryDecrypt(fresh, m, now);
     return done(
       { record: withActive(rec, r.session), plaintext: r.plaintext },
-      { usedOneTimePrekeyId: m.opkId, newPrekeyMessage: { spkId: m.spkId, ek } }
+      { usedOneTimePrekeyId: m.opkId, usedPqOneTimeId: m.pq && m.pq.kind === "one" ? m.pq.id : null, newPrekeyMessage: { spkId: m.spkId, ek }, pq: Boolean(pq) }
     );
   }
 
