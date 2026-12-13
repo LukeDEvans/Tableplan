@@ -10,6 +10,9 @@
 		7A1C0E8B2E90000100C0FFEE /* SharePage.js in Resources */ = {isa = PBXBuildFile; fileRef = 7A1C0E8A2E90000100C0FFEE /* SharePage.js */; };
 		9B1D6E232F20000100C0FFEE /* WeatherGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E222F20000100C0FFEE /* WeatherGlyph.swift */; };
 		9B1D6E012F20000100C0FFEE /* LivWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E072F20000100C0FFEE /* LivWidget.swift */; };
+		9B1D6E312F20000100C0FFEE /* LivClockShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E302F20000100C0FFEE /* LivClockShared.swift */; };
+		9B1D6E322F20000100C0FFEE /* LivClockShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E302F20000100C0FFEE /* LivClockShared.swift */; };
+		9B1D6E342F20000100C0FFEE /* LivTimerActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E332F20000100C0FFEE /* LivTimerActivity.swift */; };
 		9B1D6E022F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E0A2F20000100C0FFEE /* WidgetSnapshotStore.swift */; };
 		9B1D6E032F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1D6E0A2F20000100C0FFEE /* WidgetSnapshotStore.swift */; };
 		9B1D6E042F20000100C0FFEE /* LivWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 9B1D6E0B2F20000100C0FFEE /* LivWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -100,6 +103,8 @@
 		9B1D6E072F20000100C0FFEE /* LivWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivWidget.swift; sourceTree = "<group>"; };
 		9B1D6E082F20000100C0FFEE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		9B1D6E092F20000100C0FFEE /* LivWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LivWidget.entitlements; sourceTree = "<group>"; };
+		9B1D6E302F20000100C0FFEE /* LivClockShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivClockShared.swift; sourceTree = "<group>"; };
+		9B1D6E332F20000100C0FFEE /* LivTimerActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivTimerActivity.swift; sourceTree = "<group>"; };
 		9B1D6E0A2F20000100C0FFEE /* WidgetSnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotStore.swift; sourceTree = "<group>"; };
 		9B1D6E0B2F20000100C0FFEE /* LivWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LivWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
@@ -279,6 +284,7 @@
 			children = (
 				7A1C0E742E90000100C0FFEE /* ShareTokenStore.swift */,
 				9B1D6E0A2F20000100C0FFEE /* WidgetSnapshotStore.swift */,
+				9B1D6E302F20000100C0FFEE /* LivClockShared.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -299,6 +305,7 @@
 			children = (
 				9B1D6E072F20000100C0FFEE /* LivWidget.swift */,
 				9B1D6E222F20000100C0FFEE /* WeatherGlyph.swift */,
+				9B1D6E332F20000100C0FFEE /* LivTimerActivity.swift */,
 				9B1D6E082F20000100C0FFEE /* Info.plist */,
 				9B1D6E092F20000100C0FFEE /* LivWidget.entitlements */,
 			);
@@ -520,6 +527,7 @@
 				E1A40C102E90000100E1A40C /* LinkOutPlugin.swift in Sources */,
 				7A1C0E722E90000100C0FFEE /* ShareTokenStore.swift in Sources */,
 				9B1D6E022F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */,
+				9B1D6E312F20000100C0FFEE /* LivClockShared.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -539,6 +547,8 @@
 				9B1D6E012F20000100C0FFEE /* LivWidget.swift in Sources */,
 				9B1D6E232F20000100C0FFEE /* WeatherGlyph.swift in Sources */,
 				9B1D6E032F20000100C0FFEE /* WidgetSnapshotStore.swift in Sources */,
+				9B1D6E322F20000100C0FFEE /* LivClockShared.swift in Sources */,
+				9B1D6E342F20000100C0FFEE /* LivTimerActivity.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
