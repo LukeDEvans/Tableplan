@@ -96,7 +96,7 @@ You are the **Photos** domain agent for **Live / Tableplan**.
   button (photos only, any device) hands the photo to app.js's `askLiv` dep, which opens
   Chat with Liv with it attached — full size (2048) from this iPhone when it has the photo,
   otherwise the thumbnail.
-- **Changes from the Photos app (§18):** the change-tracking migration (2026-11-16c)
+- **Changes from the Photos app (§18):** `migrations/2026-11-16c-photo-sync-changes.sql`
   (`photo_sync_update` / `photo_sync_gone`) and the `update` / `gone` ops are written
   and tested in their own PR, **held by Luke (2026-11-16, "not yet")**; the phone skips them
   while the server lacks them (keeps its change-history mark).
