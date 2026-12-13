@@ -400,6 +400,9 @@ let lastCloudSnapshotAt = 0;
 const CLOUD_SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
 
 // Each section is stored as its own Supabase row: id = "{stateId}:{section}"
+// How many finished-article ids the per-person listen row keeps (newest last;
+// applyListenReadMarks). Up here: normalizeState runs at boot.
+const LISTEN_READ_KEEP = 500;
 const STATE_SECTIONS = {
   eat:       ["recipes", "trashedRecipes", "folders", "plans", "publishedWeeks", "recipeTags", "ingredientOptions", "autoGenerateRules", "mealPlanConfig", "memberDiets", "activeCooking", "mealPlanSharedEvents"],
   grocery:   ["groceryStores", "groceryBaseItems", "groceryCatalogVersion", "groceryAliases", "grocerySplitPreferences", "groceryItemLocations", "groceryStoreItemSections", "groceryPriceObservations", "groceryPricingSettings", "pantry", "persistentManualGroceries", "persistentManualGroceryStamps", "checkedGroceries", "grocerySkippedStores", "groceryItemWeekOverride", "groceryCleared", "groceryDailyDozenTags", "dailyDozenTagSeedVersion", "groceryReviewDismissed", "receipts", "receiptItemMappings", "priceHistory", "groceryChecklist", "nextStopItems", "groceryNextStopStamps", "instacartOrders", "grocerySettingStamps"],
@@ -409,7 +412,7 @@ const STATE_SECTIONS = {
   media:     ["readingItems", "readingSettings", "savedArticles", "articleSync", "readPublications", "articleSortOrder", "readArticleIds", "articleReadDates", "articleHistory", "podcasts", "podcastPlaylists", "podcastPlaylistItems", "podcastQueue", "podcastSaved", "podcastSavedCategories", "podcastSavedEpisodeCategories", "podcastShowTiers", "podcastEpisodeTiers", "podcastTierCount", "podcastPrioritySort", "podcastPlaylistWindow", "podcastRecentWindow", "podcastPlaylistIncludeArticles", "podcastSkipAds", "publicationTiers", "libraryKey", "podcastBundleSeries", "podcastReleasedSeries", "mediaQueueFallback", "mediaSaved", "musicLibrary", "radioFavorites", "radioFollowedPrograms", "radioUserStations", "mediaListStamps", "mediaSettingStamps", "mediaRowReset"],
   // The person's own Listen queue and positions, the same in every view
   // (listen-queue.js, LISTEN_QUEUE_DESIGN.md). Never swapped by a view switch.
-  listen:    ["podcastProgress", "mediaProgress", "readingProgress", "mediaQueueAdded", "mediaQueueRemoved", "podcastAutoSkipped", "mediaAllPinnedOrder", "mediaHistory"],
+  listen:    ["podcastProgress", "mediaProgress", "readingProgress", "mediaQueueAdded", "mediaQueueRemoved", "podcastAutoSkipped", "mediaAllPinnedOrder", "mediaHistory", "listenReadArticleIds"],
   plan:      ["calendars", "planEvents", "planCalendars", "calendarSources", "planHiddenSources", "planExternalExclusions", "planExternalOverrides", "planMealPlanCalendars", "planSettingStamps"],
   health:    ["familyMembers", "dailyDozenCategories", "dailyDozenEntries", "dailyChecklistEntries", "foodLogEntries", "nutritionIngredientMappings", "checklistTemplates", "personChecklistSettings", "personGoals", "foodHealthVersion"],
   inventory: ["inventoryBoxes", "inventoryItems", "inventoryRoomVisibility"],
@@ -419,7 +422,7 @@ const STATE_SECTIONS = {
   // never in these rows (design §3/§13). Bytes cache stays in IndexedDB.
   cadence:   ["cadenceWorks", "cadenceBlobs", "cadenceSessions", "cadenceAnnotations", "cadenceEvents", "cadenceSections"],
   travel:    ["trips", "travelIdeas"],
-  finance:   ["financePeople", "financeBudgetGroups", "financeAccounts", "financeAccountLabels", "financeAccountSubLabels", "financePersonal", "financeTxnLabels", "financeTxnRules", "financeMonthActuals", "financeRecurring", "financeMerchantNames", "financeTxnLinks", "financeTxnSignFlips", "financeTxnNoteOverrides", "financeTxnNoteCounts", "financeManualTxns", "financeEmergencyMonths", "financeBirthYear", "financeAnnualIncome", "financeCashAccountIds", "financeEmergencyAccountIds", "financeRetirementAccountIds", "financeDismissedAlerts", "financeLabelSkips", "financeLabelSnoozes", "financeNotifDismissed", "financeTxnConfirmed", "financeGoals", "financeTxnReceipts", "financeTxnSource", "financeTxnSourceSetAt", "financeMovedOut", "financeClosedMonths", "financeSettlements", "financeTxnTax", "financeTxnTrip"],
+  finance:   ["financePeople", "financeBudgetGroups", "financeAccounts", "financeAccountLabels", "financeAccountSubLabels", "financePersonal", "financeTxnLabels", "financeTxnRules", "financeMonthActuals", "financeRecurring", "financeMerchantNames", "financeTxnLinks", "financeTxnSignFlips", "financeTxnNoteOverrides", "financeTxnNoteCounts", "financeManualTxns", "financeEmergencyMonths", "financeBirthYear", "financeAnnualIncome", "financeCashAccountIds", "financeEmergencyAccountIds", "financeRetirementAccountIds", "financeDismissedAlerts", "financeLabelSkips", "financeLabelSnoozes", "financeNotifDismissed", "financeTxnConfirmed", "financeGoals", "financeTxnReceipts", "financeTxnSource", "financeTxnSourceSetAt", "financeMovedOut", "financeClosedMonths", "financeSettlements", "financeTxnTax", "financeTxnTrip", "financeSettingStamps"],
   config:    ["walletCards", "mailAiSettings", "mailMoveMemory", "themeMode", "collapsedSections", "travelHome", "tombstones", "apiUsage", "aiSettings", "weatherLocations", "weatherActiveLocationId", "jellyfin", "mediaServices", "appleMusic", "financeAlertPrefs", "configSettingStamps"],
   contacts:  ["contacts", "contactGroups"],
 };
@@ -440,7 +443,7 @@ const STATE_SECTIONS = {
 // 7 (2026-09-30): financeTxnSourceSetAt added (financeTxnSource is latest-choice-wins).
 // 8 (2026-11-12 deploy): financeMovedOut (account moves, FINANCE_SPLIT_DESIGN.md §8.6),
 //   financeClosedMonths, financeSettlements, financeTxnTax, financeTxnTrip.
-const STATE_SCHEMA_VERSION = 8;
+const STATE_SCHEMA_VERSION = 9; // 9 (2026-12-13): financeSettingStamps
 
 const SECTION_SCOPE = {
   eat: "household",       // Meal Plan is exclusively shared
@@ -6114,6 +6117,7 @@ function defaultState() {
     walletCardsPersonal: [],
     songMatches: [],
     mediaQueueRemoved: [],
+    listenReadArticleIds: [],
     podcastAutoSkipped: [],
     podcastSkipAds: false,
     publicationTiers: {},
@@ -6240,6 +6244,7 @@ function defaultState() {
     financeTxnNoteCounts: {},
     financeManualTxns: [],
     financeEmergencyMonths: 3,
+    financeSettingStamps: {},
     financeBirthYear: null,
     financeAnnualIncome: 0,
     // Which accounts feed each top-of-page savings card. [] = auto (fall back
@@ -6488,6 +6493,7 @@ function normalizeState(parsed) {
       account: String(m?.account || "").slice(0, 60)
     })),
     financeEmergencyMonths: (Number(parsed?.financeEmergencyMonths) > 0 ? Number(parsed.financeEmergencyMonths) : 3),
+    financeSettingStamps: parsed?.financeSettingStamps && typeof parsed.financeSettingStamps === "object" && !Array.isArray(parsed.financeSettingStamps) ? parsed.financeSettingStamps : {},
     financeBirthYear: (Number(parsed?.financeBirthYear) >= 1900 && Number(parsed?.financeBirthYear) <= new Date().getFullYear() ? Math.round(Number(parsed.financeBirthYear)) : null),
     financeAnnualIncome: (Number(parsed?.financeAnnualIncome) > 0 ? Number(parsed.financeAnnualIncome) : 0),
     financeCashAccountIds: (Array.isArray(parsed?.financeCashAccountIds) ? parsed.financeCashAccountIds.filter((x) => typeof x === "string") : []),
@@ -6559,6 +6565,7 @@ function normalizeState(parsed) {
     walletCardsPersonal: normalizeCards(parsed?.walletCardsPersonal),
     songMatches: Array.isArray(parsed?.songMatches) ? parsed.songMatches.filter((x) => x && x.id).slice(0, 100) : [],
     mediaQueueRemoved: Array.isArray(parsed?.mediaQueueRemoved) ? parsed.mediaQueueRemoved : [],
+    listenReadArticleIds: Array.isArray(parsed?.listenReadArticleIds) ? parsed.listenReadArticleIds.filter((x) => typeof x === "string").slice(-LISTEN_READ_KEEP) : [],
     podcastTierCount: deriveMediaTierCount(parsed?.podcastTierCount, parsed?.podcastShowTiers, parsed?.publicationTiers),
     podcastPrioritySort: parsed?.podcastPrioritySort === "newest" ? "newest" : "oldest"
   };
@@ -8138,6 +8145,7 @@ function mergeStates(newer, older, { ownerOf = tombstoneOwner } = {}) {
   merged.podcastAutoSkipped = unionStrings(newer.podcastAutoSkipped, older.podcastAutoSkipped);
   // Episodes taken out of the queue by hand (still listed under Recent / their show).
   merged.mediaQueueRemoved = unionStrings(newer.mediaQueueRemoved, older.mediaQueueRemoved);
+  merged.listenReadArticleIds = unionStrings(newer.listenReadArticleIds, older.listenReadArticleIds).slice(-LISTEN_READ_KEEP);
 
   // ── Flat keyed maps: union keys, newer wins on conflict ───────────────────
   for (const key of [
@@ -10331,6 +10339,7 @@ function showMediaApp(event, { keepView = false } = {}) {
   event?.stopPropagation?.();
   if (!isPageEnabled("read")) { showHomeApp(); return; }
   activeAppArea = "media";
+  applyListenReadMarks();
   hideAllPages();
   elements.mediaMainPage.hidden = false;
   // No date bar on Media (like Mail/Explore) — hide the week-tools row.
@@ -20179,11 +20188,46 @@ function homeStore() {
 function homeConfigKey() {
   return `ha:${authSession?.user?.id || (localDevMode ? "local" : "signed-out")}`;
 }
+// On the iPhone the config is its own Keychain item (MessagingKeys secretGet/Set,
+// 2026-12-13), not an IndexedDB entry: one moved over from the old store on first
+// read. An older build (no secret methods) and the web keep the wrapped store.
+function homeKeychain() {
+  const k = nativeMessagingKeys();
+  return k && typeof k.secretGet === "function" ? k : null;
+}
+async function homeKeychainCall(fn) {
+  try { return await fn(); } catch (e) { if (e?.code === "UNIMPLEMENTED" || /not implemented/i.test(String(e?.message))) return undefined; throw e; }
+}
 function homeDeps() {
+  const fromStore = async () => { const v = await (await homeStore()).get(homeConfigKey()); return v?.url && v?.token ? v : null; };
   return {
-    loadConfig: async () => { const v = await (await homeStore()).get(homeConfigKey()); return v?.url && v?.token ? v : null; },
-    saveConfig: async ({ url, token }) => (await homeStore()).set(homeConfigKey(), { url, token, savedAt: new Date().toISOString() }),
-    clearConfig: async () => (await homeStore()).remove(homeConfigKey()),
+    loadConfig: async () => {
+      const kc = homeKeychain();
+      if (kc) {
+        const r = await homeKeychainCall(() => kc.secretGet({ name: homeConfigKey() }));
+        if (r !== undefined) {
+          if (r?.value) { try { const v = JSON.parse(r.value); if (v?.url && v?.token) return v; } catch { /* fall through */ } }
+          const old = await fromStore();
+          if (old) {
+            await kc.secretSet({ name: homeConfigKey(), value: JSON.stringify(old) });
+            await (await homeStore()).remove(homeConfigKey());
+          }
+          return old;
+        }
+      }
+      return fromStore();
+    },
+    saveConfig: async ({ url, token }) => {
+      const v = { url, token, savedAt: new Date().toISOString() };
+      const kc = homeKeychain();
+      if (kc && (await homeKeychainCall(async () => { await kc.secretSet({ name: homeConfigKey(), value: JSON.stringify(v) }); return true; })) === true) return;
+      return (await homeStore()).set(homeConfigKey(), v);
+    },
+    clearConfig: async () => {
+      const kc = homeKeychain();
+      if (kc) await homeKeychainCall(() => kc.secretRemove({ name: homeConfigKey() }));
+      return (await homeStore()).remove(homeConfigKey());
+    },
     showToast: showMailToast,
   };
 }
@@ -37426,7 +37470,21 @@ function listenArticleById(id) {
 }
 function listenArticleIsRead(id) {
   const lib = listenLibrary();
-  return (lib.readArticleIds || []).includes(id) || (lib !== state && (state.readArticleIds || []).includes(id));
+  return (lib.readArticleIds || []).includes(id) || (lib !== state && (state.readArticleIds || []).includes(id))
+    || (state.listenReadArticleIds || []).includes(id);
+}
+
+// An article finished from the queue while another view is on screen (ISSUES.md,
+// 2026-11-13): the read mark lands in that view's media row, so the person's own
+// row still had it unread. Every read mark is also kept in their per-person
+// `listen` row (listenReadArticleIds), and once their own media row is on screen
+// it's brought up to date here, so the server (newsletter import, pre-rendering)
+// sees it read too.
+function applyListenReadMarks() {
+  if (listenLibrary() !== state) return;
+  const read = new Set(state.readArticleIds || []);
+  const pending = (state.listenReadArticleIds || []).filter((id) => !read.has(id) && (state.savedArticles || []).some((a) => a.id === id));
+  for (const id of pending) markArticleRead(id);
 }
 
 function getAutoPlaylist(forceIncludeArticles = false, { hoist = true } = {}) {
@@ -43329,6 +43387,8 @@ function purgeSavedArticle(id) {
 
 function markArticleRead(id) {
   if (!id) return;
+  if (!Array.isArray(state.listenReadArticleIds)) state.listenReadArticleIds = [];
+  if (!state.listenReadArticleIds.includes(id)) state.listenReadArticleIds = [...state.listenReadArticleIds, id].slice(-LISTEN_READ_KEEP);
   if (!Array.isArray(state.readArticleIds)) state.readArticleIds = [];
   if (!state.readArticleIds.includes(id)) {
     state.readArticleIds.push(id);
