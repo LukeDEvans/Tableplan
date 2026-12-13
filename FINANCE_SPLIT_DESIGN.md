@@ -1,6 +1,6 @@
 # Finance: personal accounts — design & plan
 
-Status: **APPROVED (Luke, 2026-10-20; recommendations accepted, §3). Step 1 built (§6); its migration applied to prod 2026-10-20. Step 2 built (§7). Steps 1–2 deployed 2026-10-20.** **Step 3 built and merged 2026-11-12 (§8), its guard migration applied; a real move stays switched off until the next deploy (§8.6). Nothing has moved. Left: merging a relinked personal account (§8.5).** Follows VIEWS_DESIGN.md decision 5 and Luke's choice of "Option 2" (2026-10-20): personal accounts are **truly private**, not just hidden, using **one SimpleFIN connection** that the server splits.
+Status: **APPROVED (Luke, 2026-10-20; recommendations accepted, §3). Step 1 built (§6); its migration applied to prod 2026-10-20. Step 2 built (§7). Steps 1–2 deployed 2026-10-20.** **Step 3 built and merged 2026-11-12 (§8), its guard migration applied. The move ran on 2026-11-14: two of Luke's accounts are in Personal (`u-<luke>:finance`, `financeMovedOut` epoch 1). Step 4 built 2026-12-12: the nightly finance job drops move backups older than 30 days (`keptMoveBackups`). Left: merging a relinked personal account (§8.5, ISSUES.md).** Follows VIEWS_DESIGN.md decision 5 and Luke's choice of "Option 2" (2026-10-20): personal accounts are **truly private**, not just hidden, using **one SimpleFIN connection** that the server splits.
 
 Goal: Luke marks some accounts **Personal**. Their balances, transactions, labels and history then live only in Luke's own data. His wife's app never receives them, not even in the background. Household accounts work exactly as today.
 
@@ -186,7 +186,7 @@ Admin only, into the admin's own personal finance. A dry run unless `confirm: tr
 
 **Still to build**
 1. **Merging a relinked personal account** (`remapAccount` still refuses one): assign the new bank id to the owner, move its rows and cache entry out of the household's paths, then merge in the personal scope. It can only arise after a real move followed by a SimpleFIN relink. ISSUES.md.
-2. **Clean-up after 30 days** (design step 4).
+2. ~~**Clean-up after 30 days** (design step 4).~~ Built 2026-12-12: `_finance-nightly.js` `pruneMoveBackups` rewrites `finmovebackup_<groupId>` without entries past 30 days (the row stays, emptied).
 
 ### 8.6 Before a real move
 
