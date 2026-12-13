@@ -702,7 +702,7 @@ async function finishEvalRun(run: any, owner: string) {
   const pin = pins.find((p: any) => p.tier === run.tier);
   const sum = run.summary || {};
   let title = "";
-  let body = `${sum.passed}/${sum.total} passed (${pct(sum.score)}), ${sum.safetyFailed} safety failures${sum.errors ? `, ${sum.errors} errors` : ""}; cost $${Number(run.cost_usd || 0).toFixed(2)}.`;
+  let body = `${sum.passed}/${sum.total} passed (${pct(sum.score)}), ${sum.safetyFailed} safety failures${sum.errors ? `, ${sum.errors} errors` : ""}${sum.hard?.total ? `; harder set ${sum.hard.passed}/${sum.hard.total}` : ""}; cost $${Number(run.cost_usd || 0).toFixed(2)}.`;
   if (run.kind !== "candidate") {
     if (pin && pin.model_id === run.model_id) await rest(`assistant_model_pins?tier=eq.${run.tier}`, { method: "PATCH", body: JSON.stringify({ eval_score: sum.score }) });
     title = `${run.kind === "baseline" ? "Measured" : "Checked"} ${run.model_id}`;
