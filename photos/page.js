@@ -15,7 +15,8 @@
 //
 // mountPhotosPage(root, deps) → { show(scope), hide(), destroy() }
 // deps: rest, presign, plugin (PhotoLibrary or null), convertFileSrc, putFetch,
-//       toast(text), confirm(text) → boolean, sendToReceipts(File) (optional)
+//       toast(text), confirm(text) → boolean, sendToReceipts(File) (optional),
+//       askLiv(File) (optional: opens Chat with Liv with the photo attached)
 
 import { createPhotoLibrary, viewOf, daysLeft } from "./library.js";
 import { createPhotosCache } from "./cache.js";
@@ -257,6 +258,7 @@ export function mountPhotosPage(root, deps) {
           : `${canPhone ? `<button type="button" data-act="share">Share</button>` : ""}
              ${canPhone && p.kind === "photo" ? `<button type="button" data-act="markup">Markup</button>` : ""}
              ${canPhone && p.kind === "photo" && deps.sendToReceipts ? `<button type="button" data-act="receipt" aria-label="Send to Receipts">Receipt</button>` : ""}
+             ${p.kind === "photo" && deps.askLiv ? `<button type="button" data-act="ask" aria-label="Ask Liv about this photo">Ask Liv</button>` : ""}
              <button type="button" data-act="fav" aria-pressed="${!!p.favorite}" aria-label="${p.favorite ? "Unfavourite" : "Favourite"}">${p.favorite ? "♥" : "♡"}</button>
              <button type="button" data-act="delete" class="is-danger">Delete</button>`}
       </div>`;
@@ -328,6 +330,16 @@ export function mountPhotosPage(root, deps) {
         const file = new File([blob], `receipt-${p.id}.jpg`, { type: blob.type && blob.type.startsWith("image/") ? blob.type : "image/jpeg" });
         closeViewer();
         deps.sendToReceipts(file);
+      } else if (act === "ask") {
+        // Full size from this iPhone when it has the photo; otherwise the thumbnail.
+        const lid = await localIdOf(p.id);
+        let blob = null;
+        if (lid) { const { path } = await plugin.image({ id: lid, size: 2048 }); blob = await (await fetch(convertFileSrc(path))).blob(); }
+        else { const u = urlFor(p.id); blob = u ? await (await fetch(u)).blob() : (await library.thumbs([p.id])).get(p.id) || null; }
+        if (!blob) { toast("Couldn't get this photo."); return; }
+        const file = new File([blob], `photo-${String(p.taken_at || "").slice(0, 10) || p.id}.jpg`, { type: blob.type && blob.type.startsWith("image/") ? blob.type : "image/jpeg" });
+        closeViewer();
+        deps.askLiv(file);
       } else if (act === "delete") {
         await deletePhoto(p);
       } else if (act === "restore") {
