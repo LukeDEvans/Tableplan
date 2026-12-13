@@ -47981,6 +47981,12 @@ async function addChatAttachment(file) {
     const read = await mod.readAttachment(file);
     Object.assign(item, read);
     if (read.kind === "image") item.image = await mod.shrinkImage(file);
+    if (Array.isArray(read.pageImages)) {
+      // A scanned PDF's pages, sent as photos.
+      item.pageImages = [];
+      for (const page of read.pageImages) item.pageImages.push(await mod.shrinkImage(page));
+      if (item.pageImages[0]) item.image = null;
+    }
     item.status = "ready";
   } catch (e) {
     chatAttachments = chatAttachments.filter((a) => a !== item);
@@ -48107,7 +48113,7 @@ async function sendChatMessage(text, { spoken = false } = {}) {
   // files as fenced text.
   const attached = takeChatAttachments();
   if (attached.length) {
-    userContent = (await loadChatAttachments()).messageWithAttachments(userContent, attached.filter((a) => a.kind !== "image"), attached.filter((a) => a.image).map((a) => a.image));
+    userContent = (await loadChatAttachments()).messageWithAttachments(userContent, attached.filter((a) => a.kind !== "image"), [...attached.filter((a) => a.image).map((a) => a.image), ...attached.flatMap((a) => a.pageImages || [])]);
   }
   chatMessages.push({ role: "user", content: userContent });
   appendChatBubble("user", [text, ...attached.map((a) => `📎 ${a.name}`)].filter(Boolean).join("\n"));

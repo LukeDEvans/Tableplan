@@ -13,7 +13,7 @@
 import { unzipSync, strFromU8 } from "fflate";
 import { defuse } from "./assistant-fence.js";
 
-export const ATTACH_LIMITS = Object.freeze({ files: 4, bytes: 25 * 1024 * 1024, textChars: 24_000, imageSide: 1568, xlsxRows: 200, xlsxCols: 30 });
+export const ATTACH_LIMITS = Object.freeze({ files: 4, bytes: 25 * 1024 * 1024, textChars: 24_000, imageSide: 1568, xlsxRows: 200, xlsxCols: 30, scanPages: 5 });
 
 const EXT = {
   jpg: "image", jpeg: "image", png: "image", heic: "image", heif: "image", webp: "image", gif: "image",
@@ -98,10 +98,16 @@ export async function readAttachment(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let text = "";
   if (kind === "pdf") {
-    const { pdfText } = await import("./taxes/pdf-text.js");
+    const { pdfText, pdfPageImages } = await import("./taxes/pdf-text.js");
     const out = await pdfText(bytes, { maxPages: 40 });
     text = out.scanned ? "" : out.text;
-    if (!text) return { kind, name, text: "", note: "This PDF is a scan with no text layer; send a photo of the page instead." };
+    if (!text) {
+      // A scan with no text layer: its first pages go as images instead (ISSUES.md
+      // P3, 2026-12-13), shrunk like photos by the caller (pageImages → shrinkImage).
+      const pages = await pdfPageImages(bytes.slice(), { maxPages: ATTACH_LIMITS.scanPages, scale: 1.5 }).catch(() => []);
+      if (!pages.length) return { kind, name, text: "", note: "This PDF is a scan with no text layer; send a photo of the page instead." };
+      return { kind, name, text: "", pageImages: pages, note: `This PDF is a scan with no text layer; its first ${pages.length} page${pages.length === 1 ? " is" : "s are"} attached as image${pages.length === 1 ? "" : "s"}.` };
+    }
   } else if (kind === "docx") {
     const { docxToDoc } = await import("./documents/editor/docx-import.js");
     text = docTreeText(docxToDoc(bytes).doc);
