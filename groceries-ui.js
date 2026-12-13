@@ -2550,7 +2550,7 @@ async function renderReceiptSourceImages(receipt) {
     const sc = await getScanContent();
     if (!sc) { container.hidden = true; return; }
     for (const ref of refs) {
-      const bytes = await sc.loadImage(receipt.id, ref.index, { ref });
+      const bytes = await sc.loadImage(ref.ownerId || receipt.id, ref.index, { ref });
       if (!bytes) continue;
       const url = URL.createObjectURL(new Blob([bytes], { type: ref.mimeType || "image/jpeg" }));
       _receiptThumbUrls.push(url);
@@ -6379,7 +6379,7 @@ function renderShopReceipts() {
     try {
       const sc = await getScanContent();
       for (const ref of (Array.isArray(receipt.imageRefs) ? receipt.imageRefs : [])) {
-        const bytes = sc && await sc.loadImage(receipt.id, ref.index, { ref }).catch(() => null);
+        const bytes = sc && await sc.loadImage(ref.ownerId || receipt.id, ref.index, { ref }).catch(() => null);
         if (bytes) shown.push({ bytes, mime: ref.mimeType || "image/jpeg" });
       }
     } catch { /* fall through to Document */ }
