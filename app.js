@@ -10162,6 +10162,8 @@ async function showPhotosApp(event) {
         confirm: (text) => window.confirm(text),
         // A photo of a receipt → the receipt scanner (and Document › Receipts, as a scan does).
         sendToReceipts: (file) => scanReceiptFromHeader([file]),
+        // Ask Liv about a photo: the chat opens with it attached.
+        askLiv: (file) => { openAiPanel(false); addChatAttachment(file); },
       }));
       photosUi = await photosUiLoading;
     }
@@ -48074,8 +48076,13 @@ function bindChatAttachments() {
     if (!pick) return;
     menu.hidden = true;
     btn.setAttribute("aria-expanded", "false");
+    if (pick === "document") { openChatDocumentPicker(); return; }
     document.getElementById({ camera: "aiChatCameraInput", photos: "aiChatPhotoInput", file: "aiChatFileInput" }[pick])?.click();
   });
+  // Document's everyday files (never the Safe), on the pages this person can open.
+  const docItem = document.getElementById("aiChatAttachDocument");
+  if (docItem) docItem.hidden = !scanPageChoices().length;
+  btn.addEventListener("click", () => { if (docItem) docItem.hidden = !scanPageChoices().length; });
   for (const id of ["aiChatCameraInput", "aiChatPhotoInput", "aiChatFileInput"]) {
     document.getElementById(id)?.addEventListener("change", (e) => {
       menu.hidden = true;
@@ -48090,6 +48097,25 @@ function bindChatAttachments() {
     chatAttachments = chatAttachments.filter((a) => a.id !== id);
     renderChatAttachments();
   });
+}
+
+// Chat's "+" › From Document: a file kept in Document, read on the device like any
+// other attachment (assistant-doc-picker.js).
+async function openChatDocumentPicker() {
+  try {
+    const [{ openDocumentPicker }, { attachmentKind }] = await Promise.all([import("./assistant-doc-picker.js"), loadChatAttachments()]);
+    await openDocumentPicker({
+      openSheet: openUtilitySheet,
+      pages: scanPageChoices().map((p) => ({ scope: p.scope, label: p.label })),
+      library: everydayDocumentsLibrary,
+      attachmentKind,
+      esc: escapeHtml,
+      onPick: (file) => addChatAttachment(file),
+      toast: showToast,
+    });
+  } catch (e) {
+    showToast(`Couldn't open Document: ${e?.message || "error"}`);
+  }
 }
 
 // A spoken turn (Talk to Liv) tells the gateway names may be misheard; it holds for
