@@ -24,7 +24,7 @@ changes to the Listen page's audio (everything except streaming music) only.
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
 - files: `media-queue-*.js`, `listen-queue.js`, `media-tier.js`, `media-progress.js`, `media-history.js`, `media-state.js`, `media-sources.js`, `media-model.js`, `media-search.js`, `media-provider.js`, `media-provider-podcast.js`, `media-provider-radio.js`, `media-content.js`, `radio*.js`, `podcast-retention.js`, `podcast-upcoming.js`, `listen-search-rank.js`, `listen-search-sources.js`, `book-links.js`, `book-sources.js`, `audiobooks.js`, `playback-*.js`, `voice-*.js`, `tts-*.js`, `tts-*.mjs`, `kokoro-*.mjs`, `article-body-backfill.mjs`, `netlify/functions/fetch-podcast.js`, `netlify/functions/generate-tts.js`, `netlify/functions/kokoro-tts.mjs`, `netlify/functions/presynth-*.mjs`, `netlify/functions/_presynth-key.mjs`, `netlify/functions/tts-cache-cleanup.js`, `netlify/functions/check-hcl.js`, `media-music-show.js`, `media-music-show-ui.js`, `netlify/functions/_music-show.js`, `publication-logo.js`
-- state: `podcast*`, `media*`, `radio*`, `readingItems`, `readingSettings`, `readingProgress`, `libraryKey`, `publicationTiers`
+- state: `podcast*`, `media*`, `radio*`, `readingItems`, `readingSettings`, `readingProgress`, `libraryKey`, `publicationTiers`, `listenReadArticleIds`
 
 ## Art for articles (Luke, 2026-12-08)
 `publication-logo.js` picks every publication logo (Listen rows, the mini-player, News
@@ -102,7 +102,7 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
 - **One queue and player per person (Luke, 2026-11-13; LISTEN_QUEUE_DESIGN.md):**
   `listen-queue.js` lists the keys that live in the person's own **`listen`** row
   (`u-<uid>:listen`, never swapped by a view switch): `podcastProgress`,
-  `mediaProgress`, `readingProgress`, `mediaQueueAdded`, `mediaQueueRemoved`,
+  `mediaProgress`, `readingProgress`, `mediaQueueAdded`, `mediaQueueRemoved`, `listenReadArticleIds` (articles finished in any view; applyListenReadMarks brings Personal's media row up to date, 2026-12-13),
   `podcastAutoSkipped`, `mediaAllPinnedOrder`, `mediaHistory`. So a position or a
   finished mark is the person's in every view. The shows, articles and books that
   fill the queue automatically are the person's **home library** (`listenLibrary()`

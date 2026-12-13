@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-const { moveFinanceAccounts } = require("../netlify/functions/_finance-move.js");
+const { moveFinanceAccounts, claimRelinkedAccount } = require("../netlify/functions/_finance-move.js");
 
 // FINANCE_SPLIT_DESIGN.md §8: the move, against a fake Supabase. LUKE is the
 // household's admin; WIFE a member. "acc-card" (bank id B-CARD) is the account
@@ -296,5 +296,37 @@ describe("simplefin action moveAccounts", () => {
     const res = await call({ accountIds: ["nope"], confirm: false });
     expect(res.statusCode).toBe(400);
     expect(JSON.parse(res.body).error).toBeTruthy();
+  });
+});
+
+
+describe("a personal account relinked in SimpleFIN (§8.5)", () => {
+  // After the relink, the bank calls Luke's card B-CARD2; its rows and cache entry
+  // went to the household because nothing assigned the new id.
+  beforeEach(() => {
+    views = [{ group_id: G, linked_id: "B-CARD", owner_id: LUKE, view: "personal" }];
+    states[`finaccts_${G}`].accounts.push({ id: "B-CARD2", balance: -310, transactions: [{ id: "T-n1" }] });
+    states[`finaccts_${ME}`] = { fetchedAt: "2026-11-11T10:00:00Z", errors: [], accounts: [] };
+    txns.push({ group_id: G, id: "T-n1", account_id: "B-CARD2", description: "WEST MARINE" });
+    txns.push({ group_id: ME, id: "T-n2", account_id: "B-CARD2", description: "dup" });
+    txns.push({ group_id: G, id: "T-n2", account_id: "B-CARD2", description: "dup" });
+  });
+  const claim = () => claimRelinkedAccount({ serviceKey: "svc", groupId: G, ownerId: LUKE, linkedId: "B-CARD2", fetchImpl: fakeFetch, now: () => NOW });
+
+  it("assigns the new id to the owner and moves its store rows and cache entry", async () => {
+    await claim();
+    expect(views.find((v) => v.linked_id === "B-CARD2")).toMatchObject({ owner_id: LUKE, view: "personal" });
+    expect(txns.filter((r) => r.account_id === "B-CARD2").every((r) => r.group_id === ME)).toBe(true);
+    expect(txns.filter((r) => r.id === "T-n2")).toHaveLength(1); // the personal copy won
+    expect(txns.find((r) => r.id === "T-j1").group_id).toBe(G); // other accounts untouched
+    expect(states[`finaccts_${ME}`].accounts.map((a) => a.id)).toEqual(["B-CARD2"]);
+    expect(states[`finaccts_${G}`].accounts.map((a) => a.id)).toEqual(["B-JOINT", "B-CARD"]);
+  });
+
+  it("running it again changes nothing", async () => {
+    await claim();
+    const after = JSON.stringify({ states, txns, views });
+    await claim();
+    expect(JSON.stringify({ states, txns, views })).toBe(after);
   });
 });

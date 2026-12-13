@@ -252,4 +252,67 @@ async function verifyMoved({ get, loadState, fromScope, plan, ids }) {
   return { ...out, clean: Object.values(out).every((n) => n === 0) };
 }
 
-module.exports = { moveFinanceAccounts, personalScopeId };
+/**
+ * A personal account after a SimpleFIN relink (FINANCE_SPLIT_DESIGN.md §8.5): the
+ * bank gave it a new id with no assignment, so since then its balance and new
+ * transactions went to the household. Before the old→new merge this marks the new
+ * id as the owner's, and moves its household store rows and bank-cache entry to
+ * the owner's personal scope. Idempotent: run twice, the second finds nothing.
+ * Labels someone made on those transactions in Household stay there (rare: the
+ * account only showed in Household between the relink and this merge).
+ */
+async function claimRelinkedAccount({ serviceKey, groupId, ownerId, linkedId, supabaseUrl = DEFAULT_SUPABASE_URL, fetchImpl = fetch, now = () => new Date() }) {
+  const rest = `${supabaseUrl}/rest/v1`;
+  const newId = String(linkedId || "");
+  if (!newId) throw new Error("no account");
+  const personal = personalScopeId(ownerId);
+  const get = async (path) => {
+    const res = await fetchImpl(`${rest}/${path}`, { headers: svc(serviceKey), cache: "no-store" });
+    if (!res.ok) throw new Error(`read ${res.status}`);
+    return res.json();
+  };
+  const loadState = async (id) => (await get(`tableplan_states?id=eq.${encodeURIComponent(id)}&select=state`))[0]?.state || null;
+  const saveState = async (id, state) => {
+    const res = await fetchImpl(`${rest}/tableplan_states?on_conflict=id`, {
+      method: "POST",
+      headers: svc(serviceKey, { prefer: "resolution=merge-duplicates,return=minimal" }),
+      body: JSON.stringify({ id, state, updated_at: now().toISOString() }),
+    });
+    if (!res.ok) throw new Error(`write ${res.status}`);
+  };
+  // 1. The assignment.
+  const assign = await fetchImpl(`${rest}/live_finance_account_views?on_conflict=group_id,linked_id`, {
+    method: "POST",
+    headers: svc(serviceKey, { prefer: "resolution=merge-duplicates,return=minimal" }),
+    body: JSON.stringify([{ group_id: groupId, linked_id: newId, owner_id: ownerId, view: "personal" }]),
+  });
+  if (!assign.ok) throw new Error(`assign ${assign.status}`);
+  // 2. Stored transactions: a copy the personal store already has wins.
+  const accountFilter = `account_id=${encodeURIComponent(inList([newId]))}`;
+  const already = await get(`finance_transactions?group_id=eq.${encodeURIComponent(personal)}&${accountFilter}&select=id&limit=${MAX_ROWS}`);
+  const dupes = already.map((r) => String(r.id));
+  for (let i = 0; i < dupes.length; i += 100) {
+    const res = await fetchImpl(`${rest}/finance_transactions?group_id=eq.${encodeURIComponent(groupId)}&id=${encodeURIComponent(inList(dupes.slice(i, i + 100)))}`, {
+      method: "DELETE", headers: svc(serviceKey, { prefer: "return=minimal" }),
+    });
+    if (!res.ok) throw new Error(`store dedupe ${res.status}`);
+  }
+  const moved = await fetchImpl(`${rest}/finance_transactions?group_id=eq.${encodeURIComponent(groupId)}&${accountFilter}`, {
+    method: "PATCH", headers: svc(serviceKey, { prefer: "return=representation" }), body: JSON.stringify({ group_id: personal }),
+  });
+  if (!moved.ok) throw new Error(`store move ${moved.status}`);
+  const movedBody = await moved.json().catch(() => null);
+  const movedRows = Array.isArray(movedBody) ? movedBody.length : 0;
+  // 3. The bank cache.
+  const fromCache = await loadState(`finaccts_${groupId}`);
+  const going = (fromCache?.accounts || []).filter((a) => String(a?.id || "") === newId);
+  if (going.length) {
+    const toCache = (await loadState(`finaccts_${personal}`)) || {};
+    const kept = (toCache.accounts || []).filter((a) => String(a?.id || "") !== newId);
+    await saveState(`finaccts_${personal}`, { ...toCache, accounts: [...kept, ...going], errors: toCache.errors || fromCache.errors || [], fetchedAt: toCache.fetchedAt || fromCache.fetchedAt || null });
+    await saveState(`finaccts_${groupId}`, { ...fromCache, accounts: fromCache.accounts.filter((a) => String(a?.id || "") !== newId) });
+  }
+  return { storeRowsMoved: movedRows, cacheMoved: going.length > 0 };
+}
+
+module.exports = { moveFinanceAccounts, claimRelinkedAccount, personalScopeId };

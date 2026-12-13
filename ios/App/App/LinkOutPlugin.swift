@@ -32,8 +32,25 @@ public class LinkOutPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "LinkOutPlugin"
     public let jsName = "LinkOut"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "copySecret", returnType: CAPPluginReturnPromise)
     ]
+
+    // copySecret({ text, seconds }) — copies a password or code to THIS iPhone's
+    // clipboard only (.localOnly: never Universal Clipboard / Handoff to a Mac) and
+    // lets iOS clear it after `seconds` (.expirationDate), even if Liv is closed.
+    // Passwords' copy (documents/passwords/ui.js), Luke 2026-12-13.
+    @objc func copySecret(_ call: CAPPluginCall) {
+        guard let text = call.getString("text"), !text.isEmpty else { call.reject("Nothing to copy."); return }
+        let seconds = max(10.0, min(600.0, call.getDouble("seconds") ?? 60.0))
+        DispatchQueue.main.async {
+            UIPasteboard.general.setItems(
+                [["public.utf8-plain-text": text]],
+                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(seconds)]
+            )
+            call.resolve(["localOnly": true])
+        }
+    }
 
     // usbank:// and fidelity:// aren't published by the banks (2026-11-24); an
     // unregistered scheme just fails and the next link is tried.

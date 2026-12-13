@@ -50,7 +50,8 @@ Pinned exact unless noted. Check releases and advisories for each:
 - **GitHub:** repo `LukeDEvans/tableplan`, Actions (auto-merge, TestFlight, Supabase function deploys) with repo secrets.
 - **Chrome extension** (`chrome-extension/`).
 - **Liv's browser** (`LivBrowserPlugin.swift`, `browser.js`): WebKit `WKWebView`, one website data store per Liv account, tracker blocking, HTTPS first, no script message handlers. WebKit advisories matter here.
-- **Home Assistant** (`home-assistant.js`): WebSocket API reached from the device; the address and token are kept in the encrypted `liv-home` store on the device, never synced.
+- **Home Assistant** (`home-assistant.js`): WebSocket API reached from the device; on the iPhone the address and token are their own Keychain item (service `com.mrlukedevans.live.liv-secrets`, WhenUnlockedThisDeviceOnly, 2026-12-13), elsewhere the encrypted `liv-home` store; never synced.
+- **Passwords copy** (iPhone): `UIPasteboard` with `.localOnly` + `.expirationDate` (LinkOut `copySecret`, 2026-12-13), so a copied password never reaches Universal Clipboard.
 
 ## 4. Where secrets live
 

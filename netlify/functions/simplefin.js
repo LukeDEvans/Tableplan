@@ -16,7 +16,7 @@ const { authUserFetch } = require("./_auth-user.js");
 const { ingestFeed, remapAccount, bridgeErrorsForDisplay, SIMPLEFIN_PULL_DAYS } = require("./_finance-ingest.js");
 const { loadFinanceCategories } = require("./_finance-categories.js");
 const { personalScopeId, loadAccountViews, splitAccounts, accountsForMember, ownsAny } = require("./_finance-split.js");
-const { moveFinanceAccounts } = require("./_finance-move.js");
+const { moveFinanceAccounts, claimRelinkedAccount } = require("./_finance-move.js");
 const { receiptPrompt, modelText, receiptFromModel, receiptFingerprint, saveImportedReceipt } = require("./_receipt-extract.js");
 
 exports.handler = async (event) => {
@@ -335,19 +335,25 @@ exports.handler = async (event) => {
       // Merge an old account (left over from a SimpleFIN relink) into the account
       // that replaced it — FINANCE_TRANSACTIONS_DESIGN.md §12. "Live" accounts come
       // from the finaccts_ cache, so this never calls the bridge.
-      // Personal accounts (FINANCE_SPLIT_DESIGN.md §5): after a relink the new
-      // account id isn't assigned yet, so its rows sit in the household store.
-      // Merging one needs the account move (step 3), which marks the new id
-      // and moves its rows first — until then, refuse rather than half-merge.
+      // Personal accounts (FINANCE_SPLIT_DESIGN.md §5, §8.5): after a relink the
+      // new account id isn't assigned yet, so its rows sit in the household store.
+      // The owner's merge first claims the new id (assignment, store rows, cache —
+      // claimRelinkedAccount), then merges in their personal scope.
       const views = await loadAccountViews({ serviceKey, groupId });
       if (!views.ok) return cors(json(503, { error: "Couldn't load your accounts right now — try again in a moment." }));
-      if (views.map.has(String(body.oldAccountId || "")) || views.map.has(String(body.newAccountId || ""))) {
-        return cors(json(409, { error: "Merging a personal account isn't available yet." }));
+      const oldOwner = views.map.get(String(body.oldAccountId || "")) || null;
+      const newOwner = views.map.get(String(body.newAccountId || "")) || null;
+      let scope = groupId;
+      if (oldOwner || newOwner) {
+        if (!oldOwner || (newOwner && newOwner !== oldOwner)) return cors(json(409, { error: "These two accounts belong to different people's finances." }));
+        if (oldOwner !== userId) return cors(json(403, { error: "Only the account's owner can merge it." }));
+        if (!newOwner) await claimRelinkedAccount({ serviceKey, groupId, ownerId: userId, linkedId: body.newAccountId });
+        scope = personalScopeId(userId);
       }
-      const cache = await loadRawCache(serviceKey, `finaccts_${groupId}`);
+      const cache = await loadRawCache(serviceKey, `finaccts_${scope}`);
       const liveAccountIds = (cache?.accounts || []).map((a) => String(a?.id || "")).filter(Boolean);
       if (!liveAccountIds.length) return cors(json(409, { error: "No bank data yet — refresh first." }));
-      const result = await remapAccount({ serviceKey, groupId, oldAccountId: body.oldAccountId, newAccountId: body.newAccountId, liveAccountIds });
+      const result = await remapAccount({ serviceKey, groupId: scope, oldAccountId: body.oldAccountId, newAccountId: body.newAccountId, liveAccountIds });
       if (result.error) return cors(json(400, { error: result.error }));
       return cors(json(200, result));
     }

@@ -12,14 +12,66 @@ import Security
 // phone's Keychain.
 //   • wrapKey()  → { key: "<base64>" } — creates it the first time
 //   • destroy()  → deletes it (Reset messaging); everything stored becomes unreadable
+//   • secretGet/secretSet/secretRemove({ name[, value] }) — a small secret in its own
+//     Keychain item (service …liv-secrets, account = name), readable only while the
+//     phone is unlocked, never synced or restored elsewhere. Names must start "ha:"
+//     (the Home Assistant address and token, HOME_DESIGN.md; Luke 2026-12-13).
 @objc(MessagingKeysPlugin)
 public class MessagingKeysPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "MessagingKeysPlugin"
     public let jsName = "MessagingKeys"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "wrapKey", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "destroy", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "destroy", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "secretGet", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "secretSet", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "secretRemove", returnType: CAPPluginReturnPromise)
     ]
+
+    private let secretService = "com.mrlukedevans.live.liv-secrets"
+
+    private func secretName(_ call: CAPPluginCall) -> String? {
+        guard let name = call.getString("name"), name.hasPrefix("ha:"), name.count <= 100 else {
+            call.reject("Not an allowed secret name.", "NAME")
+            return nil
+        }
+        return name
+    }
+
+    private func secretQuery(_ name: String) -> [String: Any] {
+        return [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: secretService, kSecAttrAccount as String: name]
+    }
+
+    @objc func secretGet(_ call: CAPPluginCall) {
+        guard let name = secretName(call) else { return }
+        var query = secretQuery(name)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &out)
+        if status == errSecSuccess, let data = out as? Data, let value = String(data: data, encoding: .utf8) {
+            call.resolve(["value": value])
+        } else {
+            call.resolve(["value": NSNull()])
+        }
+    }
+
+    @objc func secretSet(_ call: CAPPluginCall) {
+        guard let name = secretName(call) else { return }
+        guard let value = call.getString("value"), value.utf8.count <= 16384 else { call.reject("No value.", "VALUE"); return }
+        SecItemDelete(secretQuery(name) as CFDictionary)
+        var item = secretQuery(name)
+        item[kSecValueData as String] = Data(value.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        let status = SecItemAdd(item as CFDictionary, nil)
+        if status == errSecSuccess { call.resolve() } else { call.reject("Keychain refused it (\(status))", "KEYCHAIN") }
+    }
+
+    @objc func secretRemove(_ call: CAPPluginCall) {
+        guard let name = secretName(call) else { return }
+        SecItemDelete(secretQuery(name) as CFDictionary)
+        call.resolve()
+    }
 
     private let service = "com.mrlukedevans.live.messaging"
     private let account = "store-wrap-key-v1"

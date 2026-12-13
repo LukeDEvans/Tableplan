@@ -50,9 +50,9 @@ const MERGE_NEWER_WINS_KEYS = {
   podcastSkipAds: "scalar preference",
   libraryKey: "scalar preference",
   themeMode: "scalar preference",
-  financeEmergencyMonths: "finance scalar (guardBootEmptyFinance protects boot-empty)",
-  financeBirthYear: "finance scalar",
-  financeAnnualIncome: "finance scalar",
+  financeEmergencyMonths: "scalar preference (finance; own stamp since schema 9; guardBootEmptyFinance protects boot-empty)",
+  financeBirthYear: "scalar preference (finance; own stamp since schema 9)",
+  financeAnnualIncome: "scalar preference (finance; own stamp since schema 9)",
   // Settings objects — one coherent config blob, newest wins as a unit.
   mailAiSettings: "settings object",
   aiSettings: "settings object",
