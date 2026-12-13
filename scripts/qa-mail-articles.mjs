@@ -41,7 +41,8 @@ await page.route(/\/app\.js(\?.*)?$/, async (route) => {
   const res = await route.fetch();
   const body = await res.text();
   await route.fulfill({ response: res, body: body + `
-;window.__ma = { mountMailMessageBody, saved: () => (state.savedArticles || []).map((a) => ({ id: a.id, url: a.url, title: a.title })), openId: () => openArticleId };
+;window.__ma = { mountMailMessageBody, saved: () => (state.savedArticles || []).map((a) => ({ id: a.id, url: a.url, title: a.title })), openId: () => openArticleId,
+  markRead: (url, iso) => { const id = mailArticleId(url); state.readArticleIds = [...(state.readArticleIds || []), id]; state.articleReadDates = { ...(state.articleReadDates || {}), [id]: iso }; return id; } };
 ` });
 });
 await page.route("**/.netlify/functions/fetch-article", (route) => route.fulfill({ status: 200, contentType: "application/json",
@@ -140,11 +141,40 @@ await page.evaluate((href) => {
 }, A3);
 await page.waitForTimeout(200);
 const menuItems = await page.evaluate(() => [...document.querySelectorAll("#mailArticleMenu button")].map((b) => b.textContent.trim()));
-check("right-click on an article link shows Add to Listen · Open in Liv · Open in browser", menuItems.join("|") === "Add to Listen|Open in Liv|Open in browser", menuItems.join("|"));
+check("right-click on an article link shows Save to News · Add to Listen · Open in Liv · Open in browser", menuItems.join("|") === "Save to News|Add to Listen|Open in Liv|Open in browser", menuItems.join("|"));
 await page.evaluate(() => document.querySelector('#mailArticleMenu [data-mail-article-act="listen"]').click());
 await page.waitForTimeout(300);
 const r3 = await page.evaluate((u) => ({ saved: window.__ma.saved().some((a) => a.url === u), menu: !!document.getElementById("mailArticleMenu"), readerOpenId: window.__ma.openId() }), A3);
 check("Add to Listen from the menu saves it without opening it", r3.saved && !r3.menu, JSON.stringify(r3));
+await page.waitForTimeout(600);
+const toast3 = await page.evaluate(() => document.getElementById("mailToast")?.textContent || "");
+check("an article never read gets the plain toast, no Remove", toast3 === "Added to Listen", toast3);
+
+// Already read (Luke, 2026-12-13): a link read three days ago → the toast names the day, Remove takes it out.
+const A4 = "https://www.economist.com/united-states/2026/12/04/a-fourth-story-already-read";
+const readIso = new Date(Date.now() - 3 * 86400000).toISOString();
+const oldId = await page.evaluate(([u, iso]) => window.__ma.markRead(u, iso), [A4, readIso]);
+await page.evaluate((m) => window.__ma.mountMailMessageBody(document.getElementById("qaMailMsg"), m), { id: "m2", from: "The Economist <newsletters@e.economist.com>", body: EMAIL.replace("</body>", `<a href="${A4}">A fourth story that was already read</a></body>`), attachments: [] });
+await page.waitForTimeout(800);
+await page.evaluate((href) => {
+  const frames = document.querySelectorAll("#qaMailMsg iframe");
+  const doc = frames[frames.length - 1].contentDocument;
+  const a = [...doc.querySelectorAll("a")].find((x) => x.getAttribute("href") === href);
+  a.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+}, A4);
+await page.waitForTimeout(200);
+await page.evaluate(() => document.querySelector('#mailArticleMenu [data-mail-article-act="listen"]').click());
+await page.waitForTimeout(800);
+const toastFit = await page.evaluate(() => { const r = document.getElementById("mailToast")?.getBoundingClientRect(); return r ? { left: Math.round(r.left), right: Math.round(r.right), vw: innerWidth } : null; });
+check("the already-read toast fits a 360px phone", !!toastFit && toastFit.left >= 0 && toastFit.right <= toastFit.vw, JSON.stringify(toastFit));
+const r4 = await page.evaluate((u) => ({ toast: document.getElementById("mailToast")?.textContent || "", btn: document.querySelector("#mailToast .mail-toast-undo")?.textContent || "", saved: window.__ma.saved().filter((a) => a.url === u).map((a) => a.id) }), A4);
+const readLabel = new Date(readIso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+check("a read article: the toast says when it was read, with Remove", r4.toast.startsWith(`Added to Listen · You read this on ${readLabel}`) && r4.btn === "Remove", JSON.stringify(r4));
+check("…and the new copy gets its own id, so the old read mark doesn't hide it", r4.saved.length === 1 && r4.saved[0] !== oldId && r4.saved[0].startsWith(`${oldId}-r`), JSON.stringify(r4.saved));
+await page.evaluate(() => document.querySelector("#mailToast .mail-toast-undo").click());
+await page.waitForTimeout(200);
+const r4b = await page.evaluate((u) => ({ saved: window.__ma.saved().some((a) => a.url === u), toast: document.getElementById("mailToast")?.textContent || "" }), A4);
+check("Remove takes it back out", !r4b.saved && r4b.toast === "Removed", JSON.stringify(r4b));
 check("no page errors", errors.length === 0, errors.join(" | "));
 
 await browser.close();

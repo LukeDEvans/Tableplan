@@ -23,6 +23,10 @@ const KEEP_DAYS = 3;            // the News window (matches _news-links FRESH_DA
 // midnight UTC). Pruning at +2 means a story's row is never gone while some intake
 // would still call it fresh, so hide / read / sent can't be undone by a re-insert.
 const PRUNE_DAYS = KEEP_DAYS + 2;
+// A story Luke read stays a year past its window (Luke, 2026-12-13): it's the
+// record behind "you read this on …" when an article is added again. Read rows
+// are a few a day, and every view is windowed, so they show nowhere else.
+const READ_KEEP_DAYS = 365;
 const PAGE_MAX = 200;
 // For you (NEWS_RANKING_DESIGN.md): a pool of the person's best-ranked unread
 // stories from the last two days is re-scored with their current interests and
@@ -614,10 +618,21 @@ async function learnFromDecisions(serviceKey, userId, decisions, { fetchImpl = f
 // freshness cutoff keeps the article from ever being collected again).
 async function pruneArticles(serviceKey, { fetchImpl = fetch, nowMs = Date.now() } = {}) {
   const cutoff = new Date(nowMs - PRUNE_DAYS * DAY_MS).toISOString();
-  const res = await fetchImpl(`${TABLE}?published_at=lt.${enc(cutoff)}`, {
+  const readCutoff = new Date(nowMs - READ_KEEP_DAYS * DAY_MS).toISOString();
+  const res = await fetchImpl(`${TABLE}?published_at=lt.${enc(cutoff)}&or=${enc(`(read_at.is.null,read_at.lt.${readCutoff})`)}`, {
     method: "DELETE", headers: headers(serviceKey, { prefer: "return=minimal" })
   });
   if (!res.ok) throw new Error(`news_articles prune failed (${res.status})`);
+}
+
+// id → read_at for the given story ids that were read (gmail.js newsReadAt).
+async function loadReadDates(serviceKey, userId, ids, { fetchImpl = fetch } = {}) {
+  const clean = [...new Set((ids || []).map(String).filter((id) => /^[0-9a-z]{1,64}$/.test(id)))].slice(0, 50);
+  if (!clean.length) return {};
+  const rows = await getRows(serviceKey, `select=id,read_at&user_id=eq.${enc(userId)}&id=${enc(inList(clean))}&read_at=not.is.null`, { fetchImpl });
+  const out = {};
+  for (const r of rows) if (r.read_at) out[r.id] = r.read_at;
+  return out;
 }
 
 function acceptedArticleRecord(card, nowIso) {
@@ -625,8 +640,8 @@ function acceptedArticleRecord(card, nowIso) {
 }
 
 module.exports = {
-  KEEP_DAYS, PRUNE_DAYS, PAGE_MAX, COLUMNS, FORYOU_SHOW,
+  KEEP_DAYS, PRUNE_DAYS, READ_KEEP_DAYS, PAGE_MAX, COLUMNS, FORYOU_SHOW,
   rowFromCard, cardFromRow, countsFromRows, feedQuery, parseCursor, searchTerm, forYouQuery, arrangeForYouRows,
-  insertArticles, setTopics, untaggedRecentIds, markLeads, getRows, patchRows, loadCounts, loadFeedPage, loadFrontTop, frontPoolQuery, loadBlendedFront, arrangeBlendedFront, resetFrontMemo, loadForYou, applyDecisions, learnFromDecisions, pruneArticles,
+  insertArticles, setTopics, untaggedRecentIds, markLeads, getRows, patchRows, loadCounts, loadFeedPage, loadFrontTop, frontPoolQuery, loadBlendedFront, arrangeBlendedFront, resetFrontMemo, loadForYou, applyDecisions, learnFromDecisions, pruneArticles, loadReadDates,
   forYouReady, resetSchemaProbe, loadInterest, loadInterests, saveInterest
 };
