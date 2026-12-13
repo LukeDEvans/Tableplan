@@ -13966,10 +13966,12 @@ function mailArticleTapUrl(link) {
   return `https://${MAIL_ARTICLE_TAP_HOST}/open?k=${k}${t}`;
 }
 // A tap opens the article; the long-press menu (iPhone/Mac: Liv's own menu from
-// LinkOutPlugin.swift; browsers: right-click) can also add it straight to Listen
-// or open it in the browser.
+// LinkOutPlugin.swift; browsers: right-click) can also save it to News (Saved;
+// Luke, 2026-12-12), add it straight to Listen or open it in the browser.
 function mailArticleAction(link, action) {
-  if (action === "listen") {
+  if (action === "save") {
+    showMailToast(addMailArticleToListen(link) ? "Saved to News" : "Already saved");
+  } else if (action === "listen") {
     showMailToast(addMailArticleToListen(link) ? "Added to Listen" : "Already in Listen");
   } else if (action === "browser") {
     // Liv's own browser on the iPhone (Luke, 2026-12-09); a browser tab elsewhere.
@@ -13987,8 +13989,9 @@ function showMailArticleMenu(x, y, link) {
   menu.className = "mail-more-menu";
   menu.style.position = "fixed";
   menu.style.left = Math.max(8, Math.min(x, window.innerWidth - 220)) + "px";
-  menu.style.top = Math.max(8, Math.min(y, usableViewportBottom() - 150)) + "px";
+  menu.style.top = Math.max(8, Math.min(y, usableViewportBottom() - 190)) + "px";
   menu.innerHTML = `
+    <button type="button" data-mail-article-act="save">Save to News</button>
     <button type="button" data-mail-article-act="listen">Add to Listen</button>
     <button type="button" data-mail-article-act="open">Open in Liv</button>
     <button type="button" data-mail-article-act="browser">Open in browser</button>`;

@@ -26,6 +26,13 @@ open News → Scores. Scores has no menu entry of its own.
 
 **Star Tribune sections come from each item's `<category domain>` tags** (2026-11-17, `stribSection` in `_news-feeds.js`): the new site only offers top-level feeds (`/rss/` and local, business, sports, opinion, variety, outdoors, things-to-do); politics, nation, world and health have no feed of their own.
 
+**Story pictures and long-press (Luke, 2026-12-12):** News shows each story's picture.
+Feeds give it where they can (`media:*`, enclosure, or the first real `<img>` in
+`content:encoded`/description — NPR); the hourly job reads up to 12 pages a run for an
+og:image for the rest (the Economist, the Star Tribune), `image = ""` once tried. A
+long-press (or right-click) on a story opens its ⋯ menu (Save first). An article link in
+an email gets **Save to News** at the top of its long-press menu (web + `LinkOutPlugin.swift`).
+
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
@@ -79,7 +86,8 @@ open News → Scores. Scores has no menu entry of its own.
   `_news-feeds.js` + `news-feeds.js` (hourly RSS intake, The Athletic's team feeds),
   `_news-rank.js` (pure For you ranking: features, weights, scoring, arrangement),
   `_news-tags.js` (Haiku 5.5 topic tags for new stories), `_news-titles.js` (telling
-  real headlines from newsletter link fragments; the hourly title repair), `_news-articles.js`
+  real headlines from newsletter link fragments; the hourly title repair), `_news-images.js`
+  (the hourly picture fill: og:image for stories whose feed has none, tried once each), `_news-articles.js`
   (newsletter → listenable article), and the article intake/fetch functions
   `fetch-article.js`, `save-article.js`, `save-page-articles.js`, `scan-article.js`,
   `save-sync-cookie.js`, `sync-saved-articles.js`.
