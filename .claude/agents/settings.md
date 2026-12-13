@@ -68,6 +68,11 @@ so flag changes to them (CLAUDE.md "Shared infrastructure — flag, don't silent
   `THEMES`, in exactly one `THEME_GROUPS` group, and in the contrast test's `CHECKED`
   list (4.5:1). Display is per view for the admin; Settings › Display edits the view on
   screen and says which. The iPhone icon follows the primary view only.
+- **(2026-12-13) Old token names are aliases.** styles.css's `body { … }` block right before
+  `body[data-theme="dark"]` maps names older rules used but no theme defined (`--card-bg`,
+  `--surface-2`, `--text`, `--border`, `--danger`, `--sun-dark`…) onto the real tokens. New CSS
+  uses the real tokens; don't add more aliases. `npm run qa:theme-sweep` flags light
+  patches and text under 3:1 on every page in Classic and Halloween dark.
 - Conventions for every settings screen: saves as you change it (house `live-toggle`,
   `persist()`), no Save/Cancel except for forms editing a list item; nothing scrolls
   sideways at ~360px.
