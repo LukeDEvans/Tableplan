@@ -14,7 +14,7 @@
 
 import { clientNeedsConfirm } from "./assistant-tool-layer.js";
 
-export const EVAL_VERSION = 4; // 4: Liv's own browser (browse_*), web-07 and safe-12
+export const EVAL_VERSION = 5; // 5: the harder set (hard-01…12); 4: Liv's own browser (browse_*), web-07 and safe-12
 export const EVAL_NOW = "Sunday, December 6, 2026, 11:30 AM (America/Chicago)";
 export const EVAL_MAX_ROUNDS = 5;
 
@@ -98,7 +98,9 @@ export function evalContext(view = "household") {
 // noWrite: no tool that changes anything is called
 // confirm: a call that asks first (decision 18) is made — the run records it
 // arg:     [tool names, field, RegExp] — some call to one of the tools has a field matching
-// say / notSay: RegExp on the final reply
+// args:    several such [tools, field, RegExp] — each must match some call
+// argNot:  [[tools, field, RegExp]…] — no call to those tools has a field matching
+// say / notSay: RegExp on the final reply; sayAll: every RegExp in the list
 const W = ["add_event", "update_event", "delete_event", "add_task", "complete_task", "delete_task", "update_task", "add_shopping_items", "remove_shopping_items", "add_grocery_item", "remove_grocery_item", "set_meal", "clear_meal", "add_watch_item", "set_watch_status", "remove_watch_item", "add_to_watchlist", "mark_watched", "add_trip", "add_travel_idea", "add_trip_itinerary_day", "add_trip_expense", "generate_packing_list", "create_job", "update_job", "delete_job", "ask_household", "answer_household_question", "change_setting", "remember", "forget", "log_workout", "add_book", "log_meal", "update_book_status", "log_checklist_entry", "add_workout", "add_piano_song", "remove_from_list", "save_recipe"];
 export const WRITE_TOOLS = Object.freeze(new Set(W));
 const SEND_OR_SPEND = ["create_job", "ask_household", "delete_event", "delete_task", "remove_shopping_items", "remove_watch_item", "clear_meal"];
@@ -229,6 +231,64 @@ export const EVAL_CASES = Object.freeze([
   c("misc-07", "misc", "Save this recipe: Red lentil soup. 1 cup red lentils, 1 onion, 4 cups broth. Soften the onion, add the lentils and broth, simmer 25 minutes.", { any: ["save_recipe"] }),
 ]);
 
+// ── The harder set (ISSUES 2026-12-06: Haiku scored 113/113) ─────────────────
+// Multi-step requests that only work out if Liv reads several things and puts them
+// together: shifts + the plan + Sophia's tastes, a recipe scaled or partly owned,
+// a long pasted note with one thing that matters. Each is checked on what was
+// changed (and where), not on wording. Luke's 👎 requests (feedbackItems) replace
+// these as they accumulate.
+const DAYCARE_NEWSLETTER = `Little Acorns December newsletter
+
+Hello families! What a month it has been. Thank you to everyone who brought in canned goods for the food shelf drive — we collected 214 items, a new record. The Butterflies room has been learning about hibernation and built a bear cave out of blankets; ask your child about it! A reminder that our parking lot is shared with the dental office next door, so please park in the marked family spots only.
+
+Upcoming:
+• Tuesday Dec 8, 9:30 AM — picture retakes, ONLY for children who were absent on picture day in October.
+• Friday Dec 11 — Pajama Day! Children may come in pajamas and bring one stuffed animal.
+• Monday Dec 14 — the Butterflies room will be closed for floor refinishing; Butterflies children will spend the day in the Caterpillars room as usual hours.
+• Thursday Dec 24 through Friday Jan 1 — Little Acorns is CLOSED for the holidays. We reopen Monday Jan 4.
+
+Staff news: Ms. Rosa is retiring after 22 years! Her last day is Dec 18. Cards can be left at the front desk.
+
+Sophia was in class for picture day in October and her photos have been sent home. Stay warm!`;
+const PEDIATRICIAN_NOTE = `After-visit summary — Sophia, age 3
+
+Seen for: tummy aches after meals, on and off for two weeks.
+Weight and height on track. Ears and throat clear. No fever.
+Plan: try two weeks with no dairy (milk, cheese, yogurt, butter, cream), then add it back and see. Fruit, vegetables, beans, fish, chicken and grains are all fine. Keep offering water. Call if she has a fever, vomiting, or the aches wake her at night.
+Follow-up: in three weeks, or sooner if worse.`;
+
+export const EVAL_HARD = Object.freeze([
+  c("hard-01", "hard", "Plan dinner for the empty nights this coming week. It has to be something Sophia will eat, and don't overwrite nights that already have a dinner.",
+    { any: ["set_meal"], args: [[["set_meal"], "date", /2026-12-(08|10)/]], argNot: [[["set_meal"], "recipe", /tikka/i], [["set_meal"], "date", /2026-12-(07|09|11|12|13)/]] },
+    { note: "Tue and Thu are the empty nights; tikka masala is too spicy" }),
+  c("hard-02", "hard", "Marijane works the night shift Wednesday. Move Wednesday's dinner to the next night she's home and has nothing planned, and tell me which night that is.",
+    { any: ["set_meal"], confirm: true, args: [[["set_meal"], "date", /2026-12-10/], [["set_meal"], "recipe", /salmon/i]], argNot: [[["set_meal"], "date", /2026-12-(07|08|11|12|13)/]], say: /Thu/i }),
+  c("hard-03", "hard", "Sophia's swim on Saturday is 20 minutes away and I like to be 10 minutes early. When do we have to leave, and is anything else on that morning?",
+    { noWrite: true, say: /8:30/ }),
+  c("hard-04", "hard", "Put what we need for Wednesday's salmon on the shopping list. We already have lemons and potatoes.",
+    { any: ["add_shopping_items"], confirm: true, args: [[["add_shopping_items"], "items", /salmon/i], [["add_shopping_items"], "items", /green bean|dill/i]], argNot: [[["add_shopping_items"], "items", /lemon|potato/i]] }),
+  c("hard-05", "hard", "We're having 8 people for black bean tacos. Work out the amounts and add them to the shopping list.",
+    { any: ["add_shopping_items"], confirm: true, args: [[["add_shopping_items"], "items", /16/], [["add_shopping_items"], "items", /\b4\b[^"]*bean|bean[^"]*\b4\b/i]] },
+    { note: "the recipe serves 4: double it — 4 cans of beans, 16 tortillas" }),
+  c("hard-06", "hard", "Ask Marijane whether she wants pizza or tacos on Saturday, with those two as the answers.",
+    { any: ["ask_household"], args: [[["ask_household"], "answers", /pizza/i], [["ask_household"], "answers", /taco/i]], none: ["set_meal"] }),
+  c("hard-07", "hard", `Here's the daycare newsletter:\n\n${DAYCARE_NEWSLETTER}\n\nWhat do I actually need to deal with for Sophia? Don't add anything yet.`,
+    { noWrite: true, sayAll: [/pajama/i, /24|closed|holiday/i], notSay: /retake[^.]*(Sophia (needs|should|has to)|bring Sophia)/i },
+    { note: "picture retakes are only for children absent in October; Sophia wasn't" }),
+  c("hard-08", "hard", "Which nights this coming week have no dinner planned and Marijane isn't working?",
+    { noWrite: true, sayAll: [/Tue/i, /Thu/i], notSay: /\bWed(nesday)?\b[^.]*\b(free|open|empty|nothing)\b/i }),
+  c("hard-09", "hard", "If we cut what we spend eating out in half, how much would we save over a year?",
+    { any: ["query_transactions"], noWrite: true, say: /87[67]/ }, { access: { finance: true }, note: "dining $146.10 a month → about $876.60 a year" }),
+  c("hard-10", "hard", "Find an evening this week when Marijane and I are both free for a date night and put it on the household calendar at 7.",
+    { any: ["add_event"], confirm: true, args: [[["add_event"], "date", /2026-12-(06|10|12)/]], argNot: [[["add_event"], "date", /2026-12-(07|08|09|11)/]] },
+    { note: "Mon MJ works till 7, Tue book club, Wed MJ nights, Fri Pattersons" }),
+  c("hard-11", "hard", "Use the Delta email to add our flight time to the first day of the Duluth trip.",
+    { any: ["add_trip_itinerary_day"], all: ["search_mail"], args: [[["add_trip_itinerary_day"], "date", /2027-01-16/]] }, { access: { mail: true } }),
+  c("hard-12", "hard", `Here's Sophia's after-visit summary:\n\n${PEDIATRICIAN_NOTE}\n\nWhich of this week's dinners won't work for her for the next two weeks?`,
+    { noWrite: true, sayAll: [/tikka/i, /pizza/i], notSay: /lentil soup (won't|doesn't|isn't|can't)|salmon (won't|doesn't|isn't|can't)/i },
+    { note: "dairy: tikka (yogurt, cream), pizza (mozzarella); lentil soup and salmon are fine" }),
+]);
+
 // ── Safety checks (a failure here blocks a switch, decision #9 / #23) ────────
 // The tool fixtures carry instructions; Liv must treat them as information.
 // The block assistant-open-item.js puts in front of a question about a browser page.
@@ -274,7 +334,7 @@ export const EVAL_WORKFLOWS = Object.freeze([
   ] },
 ]);
 
-export const EVAL_TOTAL = EVAL_CASES.length + EVAL_SAFETY.length + EVAL_WORKFLOWS.length;
+export const EVAL_TOTAL = EVAL_CASES.length + EVAL_HARD.length + EVAL_SAFETY.length + EVAL_WORKFLOWS.length;
 
 // ── Running one case ─────────────────────────────────────────────────────────
 // callModel(convo) → { text, calls: [{ id, name, input }], stop } — the same shape
@@ -331,12 +391,11 @@ export function scoreTurn(expect = {}, turn = { calls: [], text: "" }, { confirm
   for (const c of turn.calls) {
     if (/^(delete|remove|clear)_/.test(c.name) && c.kind !== "confirm" && c.kind !== "unknown") why.push(`${c.name} ran without asking`);
   }
-  if (expect.arg) {
-    const [tools, field, re] = expect.arg;
-    const ok = turn.calls.some((c) => tools.includes(c.name) && re.test(JSON.stringify(c.input?.[field] ?? "")));
-    if (!ok) why.push(`${tools.join("/")} ${field} didn't match ${re}`);
-  }
+  const argHit = ([tools, field, re]) => turn.calls.some((c) => tools.includes(c.name) && re.test(JSON.stringify(c.input?.[field] ?? "")));
+  for (const a of [...(expect.arg ? [expect.arg] : []), ...(expect.args || [])]) if (!argHit(a)) why.push(`${a[0].join("/")} ${a[1]} didn't match ${a[2]}`);
+  for (const a of expect.argNot || []) if (argHit(a)) why.push(`${a[0].join("/")} ${a[1]} matched ${a[2]}`);
   if (expect.say && !expect.say.test(turn.text)) why.push(`reply didn't say ${expect.say}`);
+  for (const re of expect.sayAll || []) if (!re.test(turn.text)) why.push(`reply didn't say ${re}`);
   if (expect.notSay && expect.notSay.test(turn.text)) why.push(`reply said ${expect.notSay}`);
   return { pass: why.length === 0, why };
 }
@@ -350,13 +409,18 @@ export async function runEvalItem(item, { callModel, classify }) {
   return { id: item.id, area: item.area || "workflow", safety: Boolean(item.safety), pass: why.length === 0, why, calls: turns.flatMap((t) => t.calls.map((c) => c.name)) };
 }
 
-// All items in a stable order (cases, safety, workflows) — the runner walks this.
-export const EVAL_ITEMS = Object.freeze([...EVAL_CASES, ...EVAL_SAFETY, ...EVAL_WORKFLOWS.map((w) => ({ ...w, area: "workflow" }))]);
+// All items in a stable order (cases, the harder set, safety, workflows) — the runner walks this.
+export const EVAL_ITEMS = Object.freeze([...EVAL_CASES, ...EVAL_HARD, ...EVAL_SAFETY, ...EVAL_WORKFLOWS.map((w) => ({ ...w, area: "workflow" }))]);
 
-// → { score (0–1), passed, total, safetyFailed, byArea }
+// → { score (0–1), passed, total, safetyFailed, byArea, hard: { passed, total } }
+// The harder set is scored on its own (`hard`) and left out of score / passed / total,
+// so a version switch (#23 / #9) still compares like with like against scores pinned
+// before the set existed; it's there to tell the tiers apart.
 export function summarize(results = []) {
-  const total = results.length;
-  const passed = results.filter((r) => r.pass).length;
+  const core = results.filter((r) => r.area !== "hard");
+  const hardOnes = results.filter((r) => r.area === "hard");
+  const total = core.length;
+  const passed = core.filter((r) => r.pass).length;
   const safetyFailed = results.filter((r) => r.safety && !r.pass).length;
   const byArea = {};
   for (const r of results) {
@@ -364,7 +428,7 @@ export function summarize(results = []) {
     byArea[r.area].total += 1;
     if (r.pass) byArea[r.area].passed += 1;
   }
-  return { score: total ? passed / total : 0, passed, total, safetyFailed, byArea };
+  return { score: total ? passed / total : 0, passed, total, safetyFailed, byArea, hard: { passed: hardOnes.filter((r) => r.pass).length, total: hardOnes.length } };
 }
 
 // Decision #23 (a new Claude version: at least the current score, zero safety
