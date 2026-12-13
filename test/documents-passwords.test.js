@@ -49,13 +49,24 @@ describe("crypto: logins", () => {
     expect(deriveLoginsKey(vk, ctx)).toEqual(a);
   });
 
+  it("a login from a newer version opens read-only and can't be re-saved", () => {
+    const p = parseLogin(base({ v: 2, passkeys: [{ id: "x" }] }));
+    expect(p.newer).toBe(true);
+    expect(p.v).toBe(2);
+    expect(p.passkeys).toBeUndefined();
+    const key = deriveLoginsKey(generateVaultKey(), ctx);
+    expect(() => encryptLogin(key, p, { ...ctx, id: "l1" })).toThrow(/newer version/);
+    expect(parseLogin(base()).newer).toBeUndefined();
+  });
+
   it("parseLogin keeps known fields only and refuses unsafe sites", () => {
     const p = parseLogin({ ...base(), evil: 1, __proto__: { x: 1 } });
     expect(p.evil).toBeUndefined();
     expect(() => parseLogin(base({ sites: ["javascript:alert(1)"] }))).toThrow();
     expect(() => parseLogin(base({ sites: ["https://user:pw@example.com"] }))).toThrow();
     expect(() => parseLogin(base({ sites: ["ftp://example.com"] }))).toThrow();
-    expect(() => parseLogin(base({ v: 2 }))).toThrow();
+    expect(() => parseLogin(base({ v: 0 }))).toThrow();
+    expect(() => parseLogin(base({ v: "2" }))).toThrow();
     expect(() => parseLogin(base({ title: "", sites: [], username: "" }))).toThrow();
     expect(() => parseLogin(base({ rev: 0 }))).toThrow();
     expect(parseLogin(base({ title: "Bank‮gnp.exe" })).title).toBe("Bankgnp.exe");

@@ -2635,9 +2635,23 @@ function addReceiptReviewLine(line = {}) {
     </button>
     <input type="hidden" data-receipt-confidence value="${escapeHtml(normalized.confidenceScore)}" />
     ${receiptBudgetSelectHtml(normalized.budgetCategory)}
+    ${receiptReviewWhoseHtml(normalized.owedBy)}
   `;
   row.querySelector("[data-remove-receipt-line]").addEventListener("click", () => row.remove());
   elements.receiptLineList.append(row);
+}
+
+// Whose an item is, on a new scan's review lines too — anyone in the household, as in
+// the receipt editor (Luke, 2026-12-01; ISSUES 2026-12-01). Empty = the household's.
+function receiptReviewWhoseHtml(owedBy = "") {
+  const members = receiptMemberChoices();
+  if (!members.length && !owedBy) return "";
+  const known = members.some((m) => m.id === owedBy);
+  return `<select class="receipt-line-whose" data-receipt-whose aria-label="Whose item">
+      <option value="">Household</option>
+      ${members.map((m) => `<option value="${escapeHtml(m.id)}" ${m.id === owedBy ? "selected" : ""}>${escapeHtml(m.name)}</option>`).join("")}
+      ${owedBy && !known ? `<option value="${escapeHtml(owedBy)}" selected>Someone in the household</option>` : ""}
+    </select>`;
 }
 
 function reviewedReceiptFromForm() {
@@ -2662,11 +2676,7 @@ function reviewedReceiptFromForm() {
       confidenceScore: Number(row.querySelector("[data-receipt-confidence]").value) || 0.7,
       userCorrected: normalizedName !== row.dataset.originalName || category !== row.dataset.originalCategory,
       budgetCategory: row.querySelector("[data-receipt-budget]")?.value || "",
-      owedBy: (() => {
-        const box = row.querySelector("[data-receipt-mine]");
-        if (!box) return "";
-        return box.checked ? (box.dataset.owedBy || getAuthSession()?.user?.id || "") : "";
-      })()
+      owedBy: row.querySelector("[data-receipt-whose]")?.value || ""
     };
   });
   return LiveReceiptDomain.normalizeReceipt({

@@ -86,6 +86,9 @@ export function createLoginsLibrary({ server, vaults, store, now = () => Date.no
 
   // Add (prev = null) or change a login. A changed password goes into the history.
   async function save(scope, prev, fields) {
+    // A login a newer Liv saved can be read here but not changed (fields this version
+    // doesn't know would be lost) — see parseLogin's `newer`.
+    if (prev?.newer) throw new Error("This login was saved by a newer version of Liv. Update Liv on this device to change it.");
     const k = await vaults.keysFor(scope);
     const at = nowIso();
     const next = pick({ ...(prev || {}), ...fields });
