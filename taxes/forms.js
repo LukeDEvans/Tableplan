@@ -23,7 +23,8 @@ function form(id, title, lines, { always = false } = {}) {
   return kept.length ? { form: id, title, lines: kept.map(({ keep, ...l }) => l) } : null;
 }
 
-const L = (line, label, value, keep = false) => ({ line, label, value, keep });
+// `unit`: "pct" (a percent, e.g. 250 = 250%) or "rate" (a fraction) for lines that aren't dollars.
+const L = (line, label, value, keep = false, unit) => ({ line, label, value, keep, ...(unit ? { unit } : {}) });
 
 export function federalForms(result) {
   const { v, raw } = builder(result);
@@ -206,7 +207,7 @@ export function federalForms(result) {
   }
   if (num(raw("creditStack")?.amtCredit)) out.push(form("8801", "Form 8801 — Minimum tax credit", [L("25", "Credit used", num(raw("creditStack").amtCredit), true)]));
   if (v("hsaDeduction") || v("hsaTaxable")) out.push(form("8889", "Form 8889 — HSA", [L("13", "HSA deduction", v("hsaDeduction"), true), L("16", "Taxable distributions", v("hsaTaxable")), L("17b", "Additional 20% tax", v("hsaExtraTax"))]));
-  if (ptc.advance || ptc.ptc) out.push(form("8962", "Form 8962 — Premium tax credit", [L("5", "Household income, % of poverty line", ptc.pct, true), L("7", "Applicable figure", ptc.figure ?? null), L("24", "Premium tax credit", num(ptc.ptc), true), L("25", "Advance credit paid", num(ptc.advance), true), L("26", "Net premium tax credit", v("netPremiumTaxCredit")), L("29", "Excess advance credit to repay", v("excessAdvancePtc"))]));
+  if (ptc.advance || ptc.ptc) out.push(form("8962", "Form 8962 — Premium tax credit", [L("5", "Household income, % of poverty line", ptc.pct, true, "pct"), L("7", "Applicable figure", ptc.figure ?? null, false, "rate"), L("24", "Premium tax credit", num(ptc.ptc), true), L("25", "Advance credit paid", num(ptc.advance), true), L("26", "Net premium tax credit", v("netPremiumTaxCredit")), L("29", "Excess advance credit to repay", v("excessAdvancePtc"))]));
   if (stack.education || v("aotcRefundable")) out.push(form("8863", "Form 8863 — Education credits", [L("8", "Refundable American opportunity credit", v("aotcRefundable")), L("19", "Nonrefundable education credits", num(stack.education))]));
   if (stack.savers) out.push(form("8880", "Form 8880 — Retirement savings credit", [L("12", "Credit", num(stack.savers), true)]));
   if (stack.care) out.push(form("2441", "Form 2441 — Child and dependent care", [L("11", "Credit", num(stack.care), true)]));
@@ -263,7 +264,7 @@ export function minnesotaForms(result) {
   out.push(form("M1C", "Schedule M1C — Nonrefundable credits", [L("1", "Marriage credit", v("marriageCredit")), L("7", "529 credit", v("credit529")), L("SLC", "Student loan credit (M1SLC)", v("studentLoanCredit"))]));
   out.push(form("M1CWFC", "Schedule M1CWFC — Child and working family credits", [L("child", "Child tax credit", v("childCredit")), L("wfc", "Working family credit", v("workingFamilyCredit")), L("total", "Total", num(cw.total))]));
   out.push(form("M1REF", "Schedule M1REF — Refundable credits", [L("K-12", "K-12 education credit (M1ED)", v("k12Credit")), L("care", "Dependent care credit (M1CD)", v("dependentCareCredit")), L("rent", "Renter's credit (M1RENT)", v("rentersCredit"))]));
-  if ((v("residencyRatio") ?? 1) < 1) out.push(form("M1NR", "Schedule M1NR — Part-year", [L("ratio", "Minnesota share", v("residencyRatio"), true)]));
+  if ((v("residencyRatio") ?? 1) < 1) out.push(form("M1NR", "Schedule M1NR — Part-year", [L("ratio", "Minnesota share", v("residencyRatio"), true, "rate")]));
   if (v("homesteadRefund")) out.push(form("M1PR", "Form M1PR — Homestead Credit Refund (filed apart)", [L("refund", "Refund", v("homesteadRefund"), true), L("special", "Special refund (M1PR-SR)", v("homesteadSpecialRefund"))]));
   return out.filter(Boolean);
 }

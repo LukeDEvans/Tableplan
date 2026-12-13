@@ -252,7 +252,7 @@ export function householdInputs(saved = {}, { financeTotals = {}, filingStatus =
     })),
     amtItems: { iso: num(f.amtItems?.iso) || 0, privateBonds: num(f.amtItems?.privateBonds) || 0, other: num(f.amtItems?.other) || 0 },
     foreignIncome: has(f.foreignIncome) ? num(f.foreignIncome) : null,
-    carryovers: { charity: num(f.carryovers?.charity) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0, foreignTaxYears: yearsList(f.carryovers?.foreignTaxYears), adoptionYears: yearsList(f.carryovers?.adoptionYears), section179: num(f.carryovers?.section179) || 0, qbiLoss: num(f.carryovers?.qbiLoss) || 0, adoption: num(f.carryovers?.adoption) || 0, section1231Losses: (f.carryovers?.section1231Losses || []).filter((x) => Number(x?.year) && Number(x?.amount) > 0).map((x) => ({ year: Number(x.year), amount: Number(x.amount) })), cropInsurance: num(f.carryovers?.cropInsurance) || 0, conservation: num(f.carryovers?.conservation) || 0 },
+    carryovers: { charity: num(f.carryovers?.charity) || 0, charityNonCash: num(f.carryovers?.charityNonCash) || 0, nol: num(f.carryovers?.nol) || 0, amtCredit: num(f.carryovers?.amtCredit) || 0, foreignTax: num(f.carryovers?.foreignTax) || 0, foreignTaxYears: yearsList(f.carryovers?.foreignTaxYears), adoptionYears: yearsList(f.carryovers?.adoptionYears), section179: num(f.carryovers?.section179) || 0, qbiLoss: num(f.carryovers?.qbiLoss) || 0, adoption: num(f.carryovers?.adoption) || 0, section1231Losses: (f.carryovers?.section1231Losses || []).filter((x) => Number(x?.year) && Number(x?.amount) > 0).map((x) => ({ year: Number(x.year), amount: Number(x.amount) })), cropInsurance: num(f.carryovers?.cropInsurance) || 0, conservation: num(f.carryovers?.conservation) || 0 },
     // Form 8606: after-tax money already in traditional IRAs, and their Dec 31 value.
     iraBasis: Object.fromEntries(["taxpayer", "spouse"].map((o) => [o, { prior: num(f.iraBasis?.[o]?.prior) || 0, yearEndValue: num(f.iraBasis?.[o]?.yearEndValue) || 0 }])),
     students: (f.students || []).filter((x) => x && (num(x.expenses) || 0) > 0).map((x) => ({
@@ -345,7 +345,7 @@ export const NOT_COVERED_TEXT = Object.freeze({
   retirementTaxableNotDetermined: "A 1099-R whose taxable amount wasn't determined — Liv used the full amount",
   rothEarlyDistribution: "An early Roth distribution (code J) — Form 8606",
   amtCreditNextYear: "AMT from stock options becomes a credit in later years (Form 8801)", passiveSuspended: "Rental or passive losses held back for later years (Form 8582)",
-  nolCarryover: "A net operating loss carried over", nolItemizedLimit: "Net operating loss limit when itemizing (Liv uses the standard deduction for the 80% limit)",
+  nolCarryover: "A net operating loss carried over",
   nonresident: "Someone on the return wasn't a U.S. citizen or resident all year — a dual-status or nonresident return (1040-NR) has different rules",
   fiduciaryReturn: "An estate or trust files its own return (Form 1041) — Liv prepares yours, and reads the K-1 it gives you",
   foreignEarned: "Pay for work done abroad — the foreign earned income exclusion (Form 2555) or credit",

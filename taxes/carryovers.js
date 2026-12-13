@@ -34,7 +34,7 @@ export function carryoversFrom(chosen) {
   const add = (k) => r2((a[k] || 0) + (b[k] || 0));
   return tidy({
     capitalLoss: { shortTerm: r2(a.capitalLoss.shortTerm + b.capitalLoss.shortTerm), longTerm: r2(a.capitalLoss.longTerm + b.capitalLoss.longTerm) },
-    passive: add("passive"), charity: add("charity"), nol: add("nol"), amtCredit: add("amtCredit"), foreignTax: add("foreignTax"), section179: add("section179"),
+    passive: add("passive"), charity: add("charity"), charityNonCash: add("charityNonCash"), nol: add("nol"), amtCredit: add("amtCredit"), foreignTax: add("foreignTax"), section179: add("section179"),
     cropInsurance: add("cropInsurance"), conservation: add("conservation"), qbiLoss: add("qbiLoss"), adoption: add("adoption"), mnAmtCredit: add("mnAmtCredit"),
     // On a separate return "taxpayer" is the person filing it.
     iraBasis: { ...(a.iraBasis?.taxpayer ? { taxpayer: a.iraBasis.taxpayer } : {}), ...(b.iraBasis?.taxpayer ? { spouse: b.iraBasis.taxpayer } : {}) },
@@ -62,12 +62,12 @@ function tidy(c) {
   if (!c) return null;
   return {
     capitalLoss: { shortTerm: r2(c.capitalLoss?.shortTerm), longTerm: r2(c.capitalLoss?.longTerm) },
-    passive: r2(c.passive), charity: r2(c.charity), nol: r2(c.nol), amtCredit: r2(c.amtCredit), foreignTax: r2(c.foreignTax),
+    passive: r2(c.passive), charity: r2(c.charity), charityNonCash: r2(c.charityNonCash), nol: r2(c.nol), amtCredit: r2(c.amtCredit), foreignTax: r2(c.foreignTax),
     section179: r2(c.section179), qbiLoss: r2(c.qbiLoss), adoption: r2(c.adoption), cropInsurance: r2(c.cropInsurance), conservation: r2(c.conservation), mnAmtCredit: r2(c.mnAmtCredit), iraBasis: c.iraBasis || {}, hsaExcess: c.hsaExcess || {}, foreignTaxYears: c.foreignTaxYears || [], adoptionYears: c.adoptionYears || [], mnBonus: c.mnBonus || [], section1231Losses: c.section1231Losses || [],
   };
 }
 
-export const anyCarryover = (c) => Boolean(c) && (c.capitalLoss?.shortTerm > 0 || c.capitalLoss?.longTerm > 0 || c.passive > 0 || c.charity > 0 || c.nol > 0 || c.amtCredit > 0 || c.foreignTax > 0 || c.section179 > 0 || c.qbiLoss > 0 || c.adoption > 0 || c.cropInsurance > 0 || c.conservation > 0 || c.mnAmtCredit > 0 || Object.values(c.iraBasis || {}).some((v) => v > 0) || Object.values(c.hsaExcess || {}).some((v) => v > 0) || (c.mnBonus || []).some((b) => b.addition > 0) || (c.section1231Losses || []).some((b) => b.amount > 0));
+export const anyCarryover = (c) => Boolean(c) && (c.capitalLoss?.shortTerm > 0 || c.capitalLoss?.longTerm > 0 || c.passive > 0 || c.charity > 0 || c.charityNonCash > 0 || c.nol > 0 || c.amtCredit > 0 || c.foreignTax > 0 || c.section179 > 0 || c.qbiLoss > 0 || c.adoption > 0 || c.cropInsurance > 0 || c.conservation > 0 || c.mnAmtCredit > 0 || Object.values(c.iraBasis || {}).some((v) => v > 0) || Object.values(c.hsaExcess || {}).some((v) => v > 0) || (c.mnBonus || []).some((b) => b.addition > 0) || (c.section1231Losses || []).some((b) => b.amount > 0));
 
 // Last year's row → what it carried out: the filed snapshot first (what was actually
 // filed), then the latest working figure, then what Liv read from an imported return.
@@ -94,7 +94,7 @@ export function carriedIn(facts = {}, lastFacts = null) {
     f.capitalLossCarryover = { shortTerm: r2(last.capitalLoss.shortTerm), longTerm: r2(last.capitalLoss.longTerm), fromLastYear: true };
     sources["capitalLossCarryover.shortTerm"] = "lastYear"; sources["capitalLossCarryover.longTerm"] = "lastYear";
   }
-  for (const k of ["passive", "charity", "nol", "amtCredit", "foreignTax", "section179", "qbiLoss", "adoption", "cropInsurance", "conservation", "mnAmtCredit"]) fill(f.carryovers, k, last[k], `carryovers.${k}`);
+  for (const k of ["passive", "charity", "charityNonCash", "nol", "amtCredit", "foreignTax", "section179", "qbiLoss", "adoption", "cropInsurance", "conservation", "mnAmtCredit"]) fill(f.carryovers, k, last[k], `carryovers.${k}`);
   // The years each foreign tax / adoption amount came from (they expire after 10 / 5).
   for (const k of ["foreignTax", "adoption"]) if (sources[`carryovers.${k}`] === "lastYear" && (last[`${k}Years`] || []).length) f.carryovers[`${k}Years`] = last[`${k}Years`];
   for (const o of ["taxpayer", "spouse"]) {
@@ -160,6 +160,7 @@ export function carryoverLines(c, { year, money = (x) => `$${Math.round(x).toLoc
   if (c.capitalLoss?.shortTerm > 0 || c.capitalLoss?.longTerm > 0) out.push(`Capital losses: ${[c.capitalLoss.shortTerm > 0 ? `${money(c.capitalLoss.shortTerm)} short-term` : "", c.capitalLoss.longTerm > 0 ? `${money(c.capitalLoss.longTerm)} long-term` : ""].filter(Boolean).join(", ")}`);
   if (c.passive > 0) out.push(`Rental and passive losses held back: ${money(c.passive)}`);
   if (c.charity > 0) out.push(`Gifts over the limit: ${money(c.charity)} (good for 5 years)`);
+  if (c.charityNonCash > 0) out.push(`Non-cash gifts over the limit: ${money(c.charityNonCash)} (good for 5 years)`);
   if (c.nol > 0) out.push(`Net operating loss: ${money(c.nol)}`);
   if (c.amtCredit > 0) out.push(`Minimum tax credit: ${money(c.amtCredit)}`);
   const lastYearOf = (list, life) => { const ys = (list || []).filter((x) => x.amount > 0).map((x) => x.year + life); return ys.length ? Math.min(...ys) : null; };
