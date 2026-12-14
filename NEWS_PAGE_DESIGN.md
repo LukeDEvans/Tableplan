@@ -258,3 +258,34 @@ q }`), counts come from the server, "Load more" pages on, search is server-side.
   rail no longer applies to News.
 - Client only (news-ui.js, styles.css, index.html): reaches the iPhone by TestFlight.
   Checks: `test/news-section-header.test.js`, `scripts/qa-news-header.mjs`.
+
+## Opening an article like an email (Luke, 2026-12-14)
+
+"News articles load a little slowly. Could we have them load similar to emails, so the important parts at the
+beginning show up right away and the rest loads before the user would even notice?"
+
+**Where the time went.** On the iPhone, NYT / Economist / Star Tribune articles are read in a hidden web view
+signed in as Luke (`ArticleReaderPlugin.swift`). It read the page only after `didFinish`, when every ad, tracker
+and image had loaded, plus a 1.5 s wait, and often a retry after that. Until then the reader showed "Fetching…".
+Other sites (and the laptop) wait on the `fetch-article` function. A story already opened loads from the
+on-device content store at once, and that hasn't changed.
+
+**Now, in three steps, each painted over the last:**
+
+1. **At once:** the title and byline (already there), plus the News card's picture, its subtitle and a quiet
+   "Loading the article…" line.
+2. **Early text (iPhone):** the plugin starts reading the page as soon as it begins arriving (`didCommit`),
+   every 0.5 s, and sends each read that has grown as `extractPartial`. The first paragraphs show while the
+   page is still loading, with "Loading the rest…" under them. They're never stored and aren't wrapped for
+   Listen yet.
+3. **The whole article:** painted in place. Whatever paragraph the reader was looking at stays put, even when
+   the final title is a different length. If the rest fails, the early text stays and the line says why.
+
+The final answer from the phone is exactly what it was before (same timing, same narration search), so
+Listen and The Economist's audio are untouched. The card's picture stays on top whenever the text has none of
+its own (display only).
+
+**Checks:** `npm run qa:reader-fast-open` (13, at 360 px, a slowed fetch, early text injected),
+`test/news-reader-early-text.test.js` (request-id routing, older builds, a throwing handler), the full suite,
+`qa:mail-articles`, and the boot check. **Not verified here:** the plugin's early reads on a real iPhone
+against the real papers (no iOS WebKit in this environment; the Swift is compiled in CI).

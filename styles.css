@@ -17576,6 +17576,20 @@ body:has(#watchMainPage:not([hidden])) #watchMainPage { flex: 1; min-height: 0; 
   color: var(--ink);
 }
 .article-reader-text p { margin: 0 0 1em; }
+/* Opening like an email (Luke, 2026-12-14): the subtitle at once, then a quiet
+   "loading the rest" line under the text that's already in. */
+.article-reader-text .article-dek { font-size: 1.05em; color: var(--text-muted); font-style: italic; }
+.article-reader-text .article-loading-more {
+  display: flex; align-items: center; gap: 8px;
+  color: var(--text-muted); font-size: 0.85rem; margin: 0.4em 0 1.2em;
+}
+.article-reader-text .article-loading-more::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+  animation: article-loading-pulse 1s ease-in-out infinite alternate;
+}
+.article-reader-text .article-loading-more.is-failed::before { display: none; }
+@keyframes article-loading-pulse { from { opacity: 0.25; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .article-reader-text .article-loading-more::before { animation: none; } }
 /* The article's photos (Luke, 2026-12-13). */
 .article-reader-text figure { margin: 0 0 1.1em; }
 .article-reader-text img {

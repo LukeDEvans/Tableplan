@@ -109,6 +109,11 @@ public class ArticleReaderPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let minChars = call.getInt("minChars") ?? 2500
         let timeout = Double(call.getInt("timeoutMs") ?? 25000) / 1000.0
+        // Early text (Luke, 2026-12-14: articles open like emails — the top first).
+        // With a requestId, the job also reads the page while it is still loading and
+        // sends what it finds as "extractPartial" { requestId, json }. The final
+        // answer is unchanged; older app code never passes an id and gets none.
+        let requestId = call.getString("requestId") ?? ""
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             let host: UIView? = self.bridge?.viewController?.view.window ?? self.bridge?.viewController?.view
@@ -117,7 +122,10 @@ public class ArticleReaderPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             let id = UUID()
-            let job = ArticleExtractJob(script: script, minChars: minChars) { [weak self] json, finalUrl, error in
+            let onPartial: ((String) -> Void)? = requestId.isEmpty ? nil : { [weak self] json in
+                self?.notifyListeners("extractPartial", data: ["requestId": requestId, "json": json])
+            }
+            let job = ArticleExtractJob(script: script, minChars: minChars, onPartial: onPartial) { [weak self] json, finalUrl, error in
                 self?.jobs[id] = nil
                 if let json = json {
                     call.resolve(["json": json, "finalUrl": finalUrl ?? ""])
@@ -192,12 +200,46 @@ final class ArticleExtractJob: NSObject, WKNavigationDelegate {
     private var lastJson: String?
     private static let maxAttempts = 5
     private static let retryDelay: TimeInterval = 1.5
+    // Early text: read the page every half second from the moment it starts to
+    // arrive, and pass on each read that has grown, until it is as long as the
+    // final answer needs or the job ends. Bounded: at most 40 reads.
+    private let onPartial: ((String) -> Void)?
+    private var partialPolling = false
+    private var partialReads = 0
+    private var partialSent = 0
+    private static let partialInterval: TimeInterval = 0.5
+    private static let partialMaxReads = 40
 
-    init(script: String, minChars: Int, completion: @escaping (String?, String?, String?) -> Void) {
+    init(script: String, minChars: Int, onPartial: ((String) -> Void)? = nil, completion: @escaping (String?, String?, String?) -> Void) {
         self.script = script
         self.minChars = minChars
+        self.onPartial = onPartial
         self.completion = completion
         super.init()
+    }
+
+    // The first bytes of the page are in: start reading it early.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard onPartial != nil, !partialPolling else { return }
+        partialPolling = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.partialInterval) { [weak self] in
+            self?.readPartial()
+        }
+    }
+
+    private func readPartial() {
+        guard !finished, let wv = webView, partialReads < Self.partialMaxReads, partialSent < minChars else { return }
+        partialReads += 1
+        wv.evaluateJavaScript(script) { [weak self] result, _ in
+            guard let self = self, !self.finished else { return }
+            if let json = result as? String, json != "null", json.count >= 400, json.count > self.partialSent + 300 {
+                self.partialSent = json.count
+                self.onPartial?(json)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.partialInterval) { [weak self] in
+                self?.readPartial()
+            }
+        }
     }
 
     func start(url: URL, in host: UIView, timeout: TimeInterval) {

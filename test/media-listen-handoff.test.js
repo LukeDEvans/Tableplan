@@ -33,6 +33,8 @@ describe("fetching an article's text doesn't wait for the page's audio search", 
       parseNativeExtractResult: (raw) => (raw?.text ? { text: raw.text } : null),
       chooseLongerResult: (a, b) => (a && b ? (a.text.length >= b.text.length ? a : b) : a || b),
       nativeExtractBlockReason: () => "", looksLikeTeaser: () => false, notePaperTeaser: () => {},
+      // Early text (2026-12-14): a reader with no addListener falls back to a plain extract.
+      extractWithPartial: (reader, opts) => reader.extract(opts), showArticlePartial: () => {},
       persist: () => persisted.push(1)
     };
     const body = `const { ${Object.keys(env).join(", ")} } = env;
