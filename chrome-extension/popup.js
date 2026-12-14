@@ -7,6 +7,8 @@ const addButton = document.querySelector("#addToTableplan");
 const saveReceiptButton = document.querySelector("#saveReceipt");
 const importSavedButton = document.querySelector("#importSavedArticles");
 const signOutButton = document.querySelector("#signOut");
+const codeGroup = document.querySelector("#codeGroup");
+const codeInput = document.querySelector("#authCode");
 let currentTabId = null;
 let currentTabPublication = null;
 
@@ -22,11 +24,15 @@ async function currentTab() {
 async function refreshStatus() {
   const response = await send({ type: "sessionStatus" });
   const signedIn = Boolean(response?.signedIn);
+  const needsCode = signedIn && Boolean(response?.needsCode);
   accountStatus.textContent = signedIn ? `Connected: ${response.email || "Liv"}` : "Not connected";
   connectButton.hidden = signedIn;
-  actionGroup.hidden = !signedIn;
+  // An authenticator is set up: the code comes before anything can be saved.
+  codeGroup.hidden = !needsCode;
+  actionGroup.hidden = !signedIn || needsCode;
   signOutButton.hidden = !signedIn;
   importSavedGroup.hidden = true;
+  if (needsCode) { status.textContent = "Enter the 6-digit code from your authenticator app."; codeInput.focus(); return; }
   if (signedIn) await updateActionLabels();
 }
 
@@ -48,6 +54,15 @@ connectButton.addEventListener("click", async () => {
   const response = await send({ type: "signIn" });
   status.textContent = response?.ok ? "Connected to Liv." : response?.error || "Could not connect.";
   await refreshStatus();
+});
+
+codeGroup.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  status.textContent = "Checking the code...";
+  const response = await send({ type: "verifyCode", code: codeInput.value });
+  codeInput.value = "";
+  status.textContent = response?.ok ? "Connected to Liv." : response?.error || "That code didn't work.";
+  if (response?.ok) await refreshStatus();
 });
 
 signOutButton.addEventListener("click", async () => {

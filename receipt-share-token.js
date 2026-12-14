@@ -21,7 +21,9 @@ export function syncReceiptShareToken(opts) {
   return inFlight;
 }
 
-async function run({ plugin, mint, storage, signedIn, now = Date.now() }) {
+// force: mint now whatever the stamp says (right after an authenticator is turned on,
+// which retires older tokens on the server).
+async function run({ plugin, mint, storage, signedIn, force = false, now = Date.now() }) {
   if (!plugin) return "unavailable";
   if (!signedIn) {
     try { await plugin.clear(); } catch { /* nothing stored */ }
@@ -32,7 +34,7 @@ async function run({ plugin, mint, storage, signedIn, now = Date.now() }) {
   try { last = Number(storage?.getItem(SHARE_TOKEN_STAMP_KEY)) || 0; } catch { /* storage blocked */ }
   let present = false;
   try { present = (await plugin.status())?.present === true; } catch { /* treat as absent */ }
-  if (present && last && now - last >= 0 && now - last < REMINT_MS) return "fresh";
+  if (!force && present && last && now - last >= 0 && now - last < REMINT_MS) return "fresh";
 
   let data = null;
   try { data = await mint(); } catch { return "failed"; }

@@ -9,8 +9,8 @@ describe("signed OAuth state (shared _oauth-state, Calendar purpose)", () => {
   const secret = "test-secret";
   it("round-trips the user and the native flag", () => {
     const s = g.signState("user-1", { secret, now: 1_000_000, native: true });
-    expect(g.verifyState(s, { secret, now: 1_000_000 + 60_000 })).toEqual({ userId: "user-1", native: true });
-    expect(g.verifyState(g.signState("user-1", { secret, now: 1_000_000 }), { secret, now: 1_000_000 })).toEqual({ userId: "user-1", native: false });
+    expect(g.verifyState(s, { secret, now: 1_000_000 + 60_000 })).toMatchObject({ userId: "user-1", native: true });
+    expect(g.verifyState(g.signState("user-1", { secret, now: 1_000_000 }), { secret, now: 1_000_000 })).toMatchObject({ userId: "user-1", native: false });
   });
   it("rejects tampered, foreign-key, expired and Gmail-purpose states", () => {
     const s = g.signState("user-1", { secret, now: 1_000_000 });

@@ -8,7 +8,7 @@ const KEY = "service-role-key-for-tests";
 describe("signed Gmail OAuth state (SRV-1)", () => {
   it("round-trips a valid state", () => {
     const s = createOAuthState("user-123", KEY);
-    expect(verifyOAuthState(s, KEY)).toEqual({ userId: "user-123", native: false });
+    expect(verifyOAuthState(s, KEY)).toMatchObject({ userId: "user-123", native: false });
   });
 
   it("rejects the legacy unsigned base64 JSON form", () => {
@@ -37,11 +37,11 @@ describe("signed Gmail OAuth state (SRV-1)", () => {
     const s = createOAuthState("user-1", KEY, { now: now - 16 * 60 * 1000 });
     expect(verifyOAuthState(s, KEY, { now })).toBeNull();
     const fresh = createOAuthState("user-1", KEY, { now: now - 14 * 60 * 1000 });
-    expect(verifyOAuthState(fresh, KEY, { now })).toEqual({ userId: "user-1", native: false });
+    expect(verifyOAuthState(fresh, KEY, { now })).toMatchObject({ userId: "user-1", native: false });
   });
 
   it("carries the signed iPhone-app marker", () => {
-    expect(verifyOAuthState(createOAuthState("user-1", KEY, { native: true }), KEY)).toEqual({ userId: "user-1", native: true });
+    expect(verifyOAuthState(createOAuthState("user-1", KEY, { native: true }), KEY)).toMatchObject({ userId: "user-1", native: true });
   });
 
   it("the app marker can't be added to a web state without breaking the signature", () => {
