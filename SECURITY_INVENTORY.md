@@ -2,7 +2,7 @@
 
 The weekly **security watch** (a scheduled task, Luke 2026-12-11) reads this file and checks security news and advisories against it. **Keep it current:** a PR that adds or removes a crypto primitive, a crypto or parsing library, a place secrets live, or an outside service updates this file in the same PR. A stale inventory makes the watch miss things.
 
-Last full review: 2026-12-11.
+Last full review: 2026-12-11. Services and Edge Functions brought up to date by the security watch, 2026-12-14.
 
 ## 1. Cryptography in use
 
@@ -45,11 +45,13 @@ Pinned exact unless noted. Check releases and advisories for each:
 ## 3. Platforms and services
 
 - **Apple:** iOS (WebKit in the app's web view; minimum iOS 15 today, iOS 26 planned), Keychain, Face ID, Sign in with Apple (native, for signing in to Liv — `apple-signin.js`, identity token + SHA-256 nonce checked by Supabase), HealthKit, PhotoKit, AlarmKit, ShazamKit, APNs, TestFlight.
-- **Supabase** (project `noyocjcltrenwdovqrql`): Postgres with row security on every table plus the restrictive MFA policy, Auth (email, Google, Apple; TOTP 2FA), Edge Functions (`liv-assistant`, `liv-mcp`, `liv-memory`, `doc-storage`, `photo-sync`, `health-sync`, `push`, `azure-tts`), Storage. **Backups and PITR hold copies of every row**, ciphertext included.
+- **Supabase** (project `noyocjcltrenwdovqrql`): Postgres with row security on every table plus the restrictive MFA policy, Auth (email, Google, Apple; TOTP 2FA), Edge Functions (`liv-assistant`, `liv-mcp`, `liv-memory`, `liv-web`, `doc-storage`, `photo-sync`, `health-sync`, `push`, `azure-tts`, `tax-read`, `finance-nightly`, `podcast-upcoming`, `weather-alerts`), Storage. **Backups and PITR hold copies of every row**, ciphertext included.
 - **Netlify:** site and functions; all third-party API keys live in its environment variables.
 - **Cloudflare R2:** Safe ciphertext, everyday documents, photo thumbnails.
 - **Google:** Gmail API, Google Calendar, OAuth sign-in. **SimpleFIN:** bank data.
-- **AI providers:** Anthropic (Liv, Duet connector); Azure TTS.
+- **AI providers:** Anthropic (Liv, Duet connector, and `tax-read`, which sends tax-form text after `taxes/mask.js` masks SSNs and account numbers; it refuses text that still looks like an SSN, stores nothing and logs no text); Azure TTS; Google Text-to-Speech.
+- **Liv's web access** (`liv-web`): Brave Search API (`BRAVE_SEARCH_API_KEY`; SearXNG on the home server later) and Cloudflare DNS-over-HTTPS (`cloudflare-dns.com`), used to resolve a site's address before fetching it so private addresses are refused. Fetched pages are untrusted input to Liv.
+- **Other keyed vendors** (keys in Netlify env vars; no private-tier data sent): Resend (outgoing email), SerpAPI, TMDB, Instacart, Google Maps / Places / Sheets / Docs, BiblioCommons. Keyless public feeds (news RSS, ESPN, TheSportsDB, Open-Meteo, api.weather.gov, NOAA, Iowa Mesonet, Apple iTunes / Podcasts search) are parsed as untrusted input.
 - **GitHub:** repo `LukeDEvans/tableplan`, Actions (auto-merge, TestFlight, Supabase function deploys) with repo secrets.
 - **Chrome extension** (`chrome-extension/`).
 - **Liv's browser** (`LivBrowserPlugin.swift`, `browser.js`): WebKit `WKWebView`, one website data store per Liv account, tracker blocking, HTTPS first, no script message handlers. WebKit advisories matter here.
