@@ -1,6 +1,7 @@
 import Foundation
 import Capacitor
 import AlarmKit
+import ActivityKit
 import SwiftUI
 
 // The utilities menu's Clock (UTILITIES_MENU_DESIGN.md §6), exposed as the
@@ -106,9 +107,29 @@ public class LiveClockPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// What each timer's Live Activity shows right now (AlarmKit drives it, so it's
+    /// exact even after a pause or resume Liv didn't see, such as the Watch's own
+    /// button): alarm id → the end time (counting down) or what's left (paused), in ms.
+    private static func presentedTimers() -> [String: (endsAt: Double?, remaining: Double?)] {
+        var out: [String: (endsAt: Double?, remaining: Double?)] = [:]
+        for activity in Activity<AlarmAttributes<LivAlarmMetadata>>.activities {
+            let state = activity.content.state
+            switch state.mode {
+            case .countdown(let c):
+                out[state.alarmID.uuidString] = (c.fireDate.timeIntervalSince1970 * 1000, nil)
+            case .paused(let p):
+                out[state.alarmID.uuidString] = (nil, max(1000, (p.totalCountdownDuration - p.previouslyElapsedDuration) * 1000))
+            default:
+                break
+            }
+        }
+        return out
+    }
+
     @objc func list(_ call: CAPPluginCall) {
         do {
             let alarms = try AlarmManager.shared.alarms
+            let presented = Self.presentedTimers()
             var meta = loadMeta()
             let live = Set(alarms.map { $0.id.uuidString })
             meta = meta.filter { live.contains($0.key) }
@@ -118,9 +139,16 @@ public class LiveClockPlugin: CAPPlugin, CAPBridgedPlugin {
                 let key = a.id.uuidString
                 var row = meta[key] ?? ["kind": "alarm", "label": "Alarm"]
                 // A timer paused or resumed somewhere Liv's buttons didn't see (the
-                // Watch, say): bring its stored end / what's left into line.
+                // Watch, say): take the end / what's left from its Live Activity, which is
+                // exact; without one, work it out from now (approximate).
                 if (row["kind"] as? String) == "timer" {
-                    if a.state == .paused, let endsAt = row["endsAt"] as? Double {
+                    if let shown = presented[key], a.state == .paused, let left = shown.remaining {
+                        row["remaining"] = left
+                        row.removeValue(forKey: "endsAt")
+                    } else if let shown = presented[key], a.state == .countdown, let ends = shown.endsAt {
+                        row["endsAt"] = ends
+                        row.removeValue(forKey: "remaining")
+                    } else if a.state == .paused, let endsAt = row["endsAt"] as? Double {
                         row["remaining"] = max(1000, endsAt - nowMs)
                         row.removeValue(forKey: "endsAt")
                     } else if a.state == .countdown, let remaining = row["remaining"] as? Double {

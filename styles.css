@@ -7540,9 +7540,12 @@ textarea {
   line-height: 1.45;
 }
 
+/* Tall windows stay clear of the iPhone's status bar and home indicator: their height
+   leaves room for both, so centred they sit inside the safe area (as Settings does;
+   ISSUES P3 2026-11-16). Full-screen dialogs set their own heights further down. */
 .recipe-dialog {
   width: min(680px, calc(100vw - 28px));
-  max-height: calc(100dvh - 28px);
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 28px);
   border: 0;
   border-radius: 12px;
   padding: 0;
@@ -8305,6 +8308,8 @@ textarea {
   gap: 6px;
   padding-left: 24px;
 }
+
+.recipe-dialog > .recipe-form { max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 28px); }
 
 .recipe-dialog::backdrop {
   background: rgba(33, 32, 29, 0.46);

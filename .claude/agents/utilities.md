@@ -69,6 +69,9 @@ the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.
   Personal purchase (`view: "personal"` rides on the receipt queue item) and files it
   straight into Personal › Receipts; Business files it only as a document in
   Business › Receipts (no Business books yet, so it never reaches Finance).
+- **Timers' time left comes from their Live Activity** (2026-12-13): `LiveClockPlugin.list()`
+  reads `AlarmPresentationState` (fire date / total − elapsed), so a pause from the Watch is
+  exact; the "from now" estimate is only a fallback.
 - **Calculator and Clock look and work like the iPhone's** (2026-11-20). Calculator:
   black, round keys, the whole expression in the big line while typing and moved to the
   grey line after "=", ⌫ in place of AC while typing, History (list icon) and Basic /

@@ -465,6 +465,17 @@ export function createNewsModule(deps) {
   let queue = [];
   let inflight = []; // sent to the server, not yet answered — re-applied to any load meanwhile
   let flushTimer = null;
+  // Takes a Save back on the server (sent_at cleared) so the card doesn't come back as
+  // "Saved ✓" after a reload. A save still waiting to go out is simply dropped. Sent on
+  // its own and never retried: a server from before "unsend" (an iPhone build ahead of
+  // the web deploy) answers 400, and that mustn't hold up the other decisions.
+  function unsend(id) {
+    const before = queue.length;
+    queue = queue.filter((d) => !(d.id === id && d.decision === "send"));
+    if (queue.length < before) return;
+    if (seeded) { seededLog.push({ id, decision: "unsend" }); return; }
+    Promise.resolve(callGmailApi({ action: "updateNews", decisions: [{ id, decision: "unsend" }] })).catch(() => {});
+  }
   function enqueue(id, decision) {
     queue.push({ id, decision });
     clearTimeout(flushTimer);
@@ -734,6 +745,7 @@ export function createNewsModule(deps) {
         if (readAt && record && typeof removeSavedArticle === "function") {
           showToast?.(alreadyReadNotice("Saved", readAt), () => {
             if (!removeSavedArticle(record.id)) return;
+            unsend(id);
             patch(id, (x) => { const { sentAt, ...rest } = x; return rest; });
             if (counts) counts.sent = Math.max(0, counts.sent - 1);
             showToast?.("Removed");

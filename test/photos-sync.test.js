@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { createPhotoSync, photoIdFor, rowFor, photosSummary, b64ToBytes } from "../photos/sync.js";
+import { createPhotoSync, photoIdFor, rowFor, photosSummary, b64ToBytes, RETRY_LIMIT } from "../photos/sync.js";
 
 const SCOPE = "u-11111111-2222-3333-4444-555555555555";
 
@@ -27,6 +27,9 @@ function fakeDb() {
   const sources = new Map();
   const ids = (path) => (path.match(/id=in\.\(([^)]*)\)/)?.[1] || "").split(",").filter(Boolean);
   const rest = async (path, { method = "GET", body, prefer = "" } = {}) => {
+    if (method === "GET" && path.startsWith("photo_items?select=id,has_thumb&id=in.")) {
+      return { data: ids(path).filter((id) => items.has(id)).map((id) => ({ id, has_thumb: Boolean(items.get(id).has_thumb) })) };
+    }
     if (method === "GET" && path.startsWith("photo_items?select=id&has_thumb=is.true")) {
       return { data: ids(path).filter((id) => items.get(id)?.has_thumb).map((id) => ({ id })) };
     }
@@ -158,6 +161,36 @@ describe("the first sync", () => {
     expect(second).toMatchObject({ added: 70, skipped: 50, stopped: false });
     expect(phone.calls.thumbs).toEqual([50, 20]);
     expect(db.items.size).toBe(120);
+  });
+
+  it("with a retry list, a failed thumbnail doesn't hold the library back: the time moves on and only that photo is tried again", async () => {
+    // The phone lists only what changed since the saved time, as the real plugin does.
+    const phone = fakePhone(10, { failThumb: new Set(["L4/L0/001"]) });
+    phone.list = async ({ offset, limit, since }) => { phone.calls.list += 1; const items = since ? [] : phone.items; return { total: items.length, items: items.slice(offset, offset + limit) }; };
+    const db = fakeDb();
+    const store = fakeStore();
+    let retry = {};
+    const { sync, since } = setup(phone, db, store, { getRetry: () => retry, setRetry: (_k, v) => { retry = v; } });
+    const first = await sync.run();
+    expect(first.thumbsFailed).toBe(1);
+    expect(since.size).toBe(1);                    // moved on despite the failure
+    expect(retry).toEqual({ "L4/L0/001": 1 });
+    phone.calls.thumbs.length = 0;
+    await sync.run();                              // still unreadable: tried alone, count goes up
+    expect(phone.calls.thumbs).toEqual([1]);
+    expect(retry).toEqual({ "L4/L0/001": 2 });
+    phone.thumbs = async ({ ids }) => { phone.calls.thumbs.push(ids.length); return { items: ids.map((id) => ({ id, b64: btoa(id) })) }; };
+    await sync.run();                              // readable now: uploaded, off the list
+    expect(retry).toEqual({});
+    expect([...db.items.values()].every((r) => r.has_thumb)).toBe(true);
+  });
+  it("a photo that never gives a thumbnail is given up after a few runs", async () => {
+    const phone = fakePhone(3, { failThumb: new Set(["L1/L0/001"]) });
+    phone.list = async ({ offset, limit, since }) => { const items = since ? [] : phone.items; return { total: items.length, items: items.slice(offset, offset + limit) }; };
+    let retry = {};
+    const { sync } = setup(phone, fakeDb(), fakeStore(), { getRetry: () => retry, setRetry: (_k, v) => { retry = v; } });
+    for (let i = 0; i <= RETRY_LIMIT; i++) await sync.run();
+    expect(retry).toEqual({});
   });
 
   it("a thumbnail the phone can't make, or an upload that fails, is retried next time", async () => {

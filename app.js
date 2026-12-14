@@ -21830,6 +21830,19 @@ async function photosPresigner() {
   const { edgePresigner } = await import("./documents/storage.js");
   return edgePresigner({ functionsUrl: `${supabaseBaseUrl()}/functions/v1`, getToken: async () => authSession?.access_token || "" });
 }
+// Photos whose thumbnail didn't go up ({ localId: tries }), per device, retried first
+// next run (photos/sync.js).
+const PHOTOS_RETRY_KEY = "liv-photos-sync-retry-v1";
+function readPhotosRetry(deviceKey) {
+  try { const v = JSON.parse(localStorage.getItem(PHOTOS_RETRY_KEY) || "{}")[deviceKey]; return v && typeof v === "object" ? v : {}; } catch { return {}; }
+}
+function writePhotosRetry(deviceKey, retry) {
+  try {
+    const all = JSON.parse(localStorage.getItem(PHOTOS_RETRY_KEY) || "{}");
+    all[deviceKey] = retry;
+    localStorage.setItem(PHOTOS_RETRY_KEY, JSON.stringify(all));
+  } catch { /* storage full or off: the old rule applies next time */ }
+}
 function readPhotosSince(deviceKey) {
   try { return Number(JSON.parse(localStorage.getItem(PHOTOS_SYNC_KEY) || "{}")[deviceKey]) || null; } catch { return null; }
 }
@@ -21974,7 +21987,7 @@ async function runPhotosSync() {
     const { createPhotoSync } = await import("./photos/sync.js");
     const sync = createPhotoSync({
       plugin, rest: photosRest, presign: await photosPresigner(), scope,
-      getSince: readPhotosSince, setSince: writePhotosSince,
+      getSince: readPhotosSince, setSince: writePhotosSince, getRetry: readPhotosRetry, setRetry: writePhotosRetry,
       onProgress: (p) => {
         if (!photosSyncRun) return;
         Object.assign(photosSyncRun, p);
