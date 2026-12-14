@@ -99,7 +99,9 @@ export function oauthErrorMessage(err) {
 }
 
 export function createSecondStepModule(deps) {
-  const { getClient, escapeHtml, nativeDocumentsLock, isNativeApp, storage, onVerified } = deps;
+  // onEnrolled(): an authenticator was just turned on (the app re-mints what older
+  // tokens it holds, such as the share sheet's receipt token).
+  const { getClient, escapeHtml, nativeDocumentsLock, isNativeApp, storage, onVerified, onEnrolled } = deps;
   const el = (id) => document.getElementById(id);
   let waiters = [];
   let busy = false;
@@ -309,6 +311,7 @@ export function createSecondStepModule(deps) {
       const { error } = await getClient().auth.mfa.challengeAndVerify({ factorId: enrollDraft.factorId, code });
       if (error) { msg.textContent = /invalid|expired/i.test(error.message) ? "That code didn't match. Try the newest one." : error.message; return; }
       enrollDraft = null;
+      try { onEnrolled?.(); } catch { /* best effort */ }
       renderSettings(body);
     } finally { busy = false; }
   }

@@ -23,6 +23,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 async function handleMessage(message) {
   if (message?.type === "sessionStatus") return sessionStatus();
   if (message?.type === "signIn") return signInWithGoogle();
+  if (message?.type === "verifyCode") return verifyCode(message.code);
   if (message?.type === "signOut") return signOut();
   if (message?.type === "addToTableplan") return addToTableplan(message.url, message.title, message.tabId);
   if (message?.type === "importRecipe") return importRecipe(message.url);
@@ -60,8 +61,49 @@ async function sessionStatus() {
   return {
     ok: true,
     signedIn: Boolean(session?.access_token),
+    needsCode: Boolean(session?.access_token) && await needsCode(session),
     email: session?.user?.email || ""
   };
+}
+
+// ---- Authenticator code (MFA) ------------------------------------------------
+// Once Luke has an authenticator set up, Liv's functions and tables refuse a token
+// that hasn't passed the code step (aal1). The extension signs in with Google on its
+// own, so after Google it asks for the 6-digit code here, the way the app does, and
+// keeps the stronger (aal2) session; a refresh keeps that level.
+function tokenAal(token) {
+  try { return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).aal || "aal1"; }
+  catch { return "aal1"; }
+}
+
+async function verifiedTotp(session) {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: supabaseHeaders(session.access_token) });
+  if (!res.ok) return null;
+  const user = await res.json().catch(() => ({}));
+  return (user.factors || []).find((f) => f.factor_type === "totp" && f.status === "verified") || null;
+}
+
+async function needsCode(session) {
+  if (tokenAal(session.access_token) === "aal2") return false;
+  return Boolean(await verifiedTotp(session));
+}
+
+async function verifyCode(code) {
+  const clean = String(code || "").replace(/\s+/g, "");
+  if (!/^\d{6}$/.test(clean)) throw new Error("Enter the 6-digit code from your authenticator app.");
+  const session = await getValidSession(true, { allowWeak: true });
+  const factor = await verifiedTotp(session);
+  if (!factor) return { ok: true };
+  const challenge = await fetch(`${SUPABASE_URL}/auth/v1/factors/${encodeURIComponent(factor.id)}/challenge`, { method: "POST", headers: supabaseHeaders(session.access_token), body: "{}" });
+  const ch = await challenge.json().catch(() => ({}));
+  if (!challenge.ok || !ch.id) throw new Error(ch.msg || ch.error_description || "Couldn't start the code check.");
+  const verify = await fetch(`${SUPABASE_URL}/auth/v1/factors/${encodeURIComponent(factor.id)}/verify`, {
+    method: "POST", headers: supabaseHeaders(session.access_token), body: JSON.stringify({ challenge_id: ch.id, code: clean })
+  });
+  const payload = await verify.json().catch(() => ({}));
+  if (!verify.ok) throw new Error(payload.msg || payload.error_description || "That code didn't work. Try the current one.");
+  await storeSession(normalizeSession(payload));
+  return { ok: true };
 }
 
 async function signInWithGoogle() {
@@ -86,7 +128,7 @@ async function signInWithGoogle() {
   }
 
   await storeSession(session);
-  return { ok: true, email: session.user?.email || "" };
+  return { ok: true, email: session.user?.email || "", needsCode: await needsCode(session) };
 }
 
 async function signOut() {
@@ -513,7 +555,14 @@ async function queueRecipeForReview(recipe, accessToken) {
   return payload;
 }
 
-async function getValidSession(requireSession) {
+async function getValidSession(requireSession, { allowWeak = false } = {}) {
+  const session = await currentSession(requireSession);
+  // Every save needs the code step done when an authenticator is set up.
+  if (session && requireSession && !allowWeak && await needsCode(session)) throw new Error("Enter your authenticator code in the extension first.");
+  return session;
+}
+
+async function currentSession(requireSession) {
   const stored = await chrome.storage.local.get(SESSION_KEY);
   const session = stored[SESSION_KEY];
   if (!session?.access_token) {

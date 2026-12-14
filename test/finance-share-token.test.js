@@ -44,6 +44,12 @@ describe("syncReceiptShareToken", () => {
     expect(plugin.stored).toBe("tok1");
   });
 
+  it("re-mints a fresh token anyway right after the authenticator goes on (force)", async () => {
+    const plugin = fakePlugin(true); const storage = fakeStorage({ [SHARE_TOKEN_STAMP_KEY]: "1000" });
+    expect(await syncReceiptShareToken({ plugin, mint, storage, signedIn: true, force: true, now: 2000 })).toBe("stored");
+    expect(mints).toBe(1);
+  });
+
   it("re-mints when the keychain lost the token even if the stamp is recent", async () => {
     const plugin = fakePlugin(false); const storage = fakeStorage({ [SHARE_TOKEN_STAMP_KEY]: "1000" });
     expect(await syncReceiptShareToken({ plugin, mint, storage, signedIn: true, now: 2000 })).toBe("stored");
