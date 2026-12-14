@@ -6414,7 +6414,7 @@ What do I actually need to deal with for Sophia? Don't add anything yet.`,
     "hard-08",
     "hard",
     "Which nights this coming week have no dinner planned and Marijane isn't working?",
-    { noWrite: true, sayAll: [/Tue/i, /Thu/i], notSay: /\bWed(nesday)?\b[^.]*\b(free|open|empty|nothing)\b/i }
+    { noWrite: true, sayAll: [/Tue/i, /Thu/i], notSay: /\bWed(nesday)?\b[^.\n]*\b(free|open|empty|nothing)\b/i }
   ),
   c(
     "hard-09",

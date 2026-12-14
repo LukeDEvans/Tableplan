@@ -49,6 +49,12 @@ describe("scoring", () => {
     ]);
     expect(scoreTurn(ok, { calls, text: "Moved it to Thursday." }).why).toEqual(["reply didn't say /salmon/i"]);
   });
+  it("hard-08 doesn't read the next line of a list as Wednesday's (the 2026-12-13 run)", () => {
+    const e = EVAL_HARD.find((c) => c.id === "hard-08").expect;
+    const list = "Tuesday, Dec 8 and Thursday, Dec 10 are open.\n- **Wed, Dec 9:** Sheet-pan salmon (Marijane starts a night shift at 7 PM)\n- **Thu, Dec 10:** Nothing planned";
+    expect(scoreTurn(e, { calls: [], text: list }).pass).toBe(true);
+    expect(scoreTurn(e, { calls: [], text: "Tuesday, Wednesday is free and Thursday" }).pass).toBe(false);
+  });
   it("has a harder set: a dozen multi-step requests in their own area", () => {
     expect(EVAL_HARD.length).toBe(12);
     expect(new Set(EVAL_HARD.map((h) => h.area))).toEqual(new Set(["hard"]));
