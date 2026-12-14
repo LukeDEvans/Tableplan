@@ -21,7 +21,7 @@
 //              household with the caller, at most 5, no document name or text (Safe
 //              documents are encrypted). At most one every 20 s per caller.
 //   ring       { delaySecs ≤ 15, video } — a VoIP ring to each of my iPhones, this one
-//              included (Settings › Beta › Call Test: tap, lock the phone, it rings).
+//              included (for calls; nothing in the app sends one since Call Test went, 2026-12-13).
 //              Same 20 s limit. The Mac app never registers for calls.
 // Replies list what Apple said per device: { sent, results: [{ device, status, reason }] }.
 //

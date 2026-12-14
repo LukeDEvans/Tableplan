@@ -31,7 +31,7 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
     private(set) var lastError = ""
     private var alertWaiters: [(String?) -> Void] = []
 
-    /// Set by the CallTest plugin: (type, data). Events before that are queued.
+    /// Set by the calls plugin once calls are built (CALLS_DESIGN.md): (type, data). Events before that are queued.
     var callListener: ((String, [String: Any]) -> Void)? {
         didSet { flushQueued() }
     }
@@ -221,92 +221,6 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
 
     func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) { emit("audioOn") }
     func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) { emit("audioOff") }
-}
-
-// Settings › Beta › Call Test's bridge to CallCenter, exposed as "CallTest"
-// (native-bridge.js → nativeCallTest(); messaging/call-test.js). Throwaway with the test.
-//   • reportIncoming({ afterSecs, video, name }) — a local ring (no push), after a delay
-//   • startOutgoing({ name, video }), connected(), end()
-//   • status() → { thermal, battery, appState, callKit, onMac, answeredPending, lastError }
-//   • "callEvent" { type: ringing | answer | outgoing | end | mute | audioOn | audioOff | reset | error }
-@objc(CallTestPlugin)
-public class CallTestPlugin: CAPPlugin, CAPBridgedPlugin {
-    public let identifier = "CallTestPlugin"
-    public let jsName = "CallTest"
-    public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "reportIncoming", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "startOutgoing", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "connected", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "end", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise)
-    ]
-
-    override public func load() {
-        CallCenter.shared.callListener = { [weak self] type, data in
-            var payload = data
-            payload["type"] = type
-            // Kept until the page reads it, in case the web view was asleep when it happened.
-            self?.notifyListeners("callEvent", data: payload, retainUntilConsumed: true)
-        }
-    }
-
-    @objc func reportIncoming(_ call: CAPPluginCall) {
-        let after = max(0, min(60, call.getDouble("afterSecs") ?? 10))
-        let video = call.getBool("video") ?? true
-        let name = call.getString("name") ?? "Call Test"
-        DispatchQueue.main.asyncAfter(deadline: .now() + after) {
-            CallCenter.shared.reportIncoming(name: name, video: video)
-        }
-        call.resolve()
-    }
-
-    @objc func startOutgoing(_ call: CAPPluginCall) {
-        let name = call.getString("name") ?? "Call Test"
-        let video = call.getBool("video") ?? true
-        DispatchQueue.main.async {
-            CallCenter.shared.startOutgoing(name: name, video: video) { error in
-                if let error = error { call.reject(error, "CALLKIT") } else { call.resolve() }
-            }
-        }
-    }
-
-    @objc func connected(_ call: CAPPluginCall) {
-        DispatchQueue.main.async { CallCenter.shared.joined(); call.resolve() }
-    }
-
-    @objc func end(_ call: CAPPluginCall) {
-        DispatchQueue.main.async { CallCenter.shared.end(); call.resolve() }
-    }
-
-    @objc func status(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            UIDevice.current.isBatteryMonitoringEnabled = true
-            let thermal: String
-            switch ProcessInfo.processInfo.thermalState {
-            case .nominal: thermal = "nominal"
-            case .fair: thermal = "fair"
-            case .serious: thermal = "serious"
-            case .critical: thermal = "critical"
-            @unknown default: thermal = "unknown"
-            }
-            let appState: String
-            switch UIApplication.shared.applicationState {
-            case .active: appState = "active"
-            case .background: appState = "background"
-            default: appState = "inactive"
-            }
-            let c = CallCenter.shared
-            call.resolve([
-                "thermal": thermal,
-                "battery": Double(UIDevice.current.batteryLevel),
-                "appState": appState,
-                "callKit": c.callId != nil,
-                "onMac": c.onMac,
-                "answeredPending": c.answeredPending,
-                "lastError": c.lastError
-            ])
-        }
-    }
 }
 
 // This device's push tokens, exposed as "LivePush" (native-bridge.js → nativeLivePush();
