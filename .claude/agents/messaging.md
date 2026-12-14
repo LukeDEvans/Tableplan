@@ -129,7 +129,7 @@ as security-critical.
   (mesh), same contacts as Messages, CallKit + VoIP push on the iPhone, Cloudflare TURN.
 - **Step 0's Call Test was removed (Luke, 2026-12-13):** the Beta page, its messaging module
   and the `CallTest` plugin are gone; its two `calltest:` realtime policies are dropped by
-  `migrations/2026-12-13-remove-call-test.sql` (Luke runs it — DROP). Nothing calls yet;
+  `migrations/2026-12-13-remove-call-test.sql` (applied 2026-12-13). Nothing calls yet;
   real calls start at CALLS_DESIGN.md step 1. What step 0 learned is in CALLS_DESIGN.md.
 - **Push for calls (2026-11-30):** `ios/App/App/CallCenter.swift` — the one CallKit provider +
   PushKit registry, started in AppDelegate (a VoIP push must be reported to CallKit at once or
