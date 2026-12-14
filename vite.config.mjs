@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import { copyFileSync, readFileSync, writeFileSync } from 'fs';
 import { execSync } from 'child_process';
+import { createHash } from 'crypto';
 
 // The build stamp (build-info.js): Netlify sets COMMIT_REF, GitHub Actions GITHUB_SHA;
 // a local build asks git. Also published as /version.json for the reload prompt.
@@ -80,6 +81,27 @@ function serveRootStaticPlugin() {
   };
 }
 
+
+// Messages' crypto-chunk integrity check (MESSAGING_DESIGN.md §2, messaging/integrity.js):
+// the encryption code (messaging/crypto/ + libsodium) builds into its own chunks, and
+// /crypto-integrity.json lists them with the CRYPTO_VERSION they came from. Browsers
+// hash those files themselves and warn when the code changes but the version doesn't.
+const isCryptoModule = (id) => /[\\/]messaging[\\/]crypto[\\/]/.test(id) || /[\\/]node_modules[\\/]libsodium/.test(id);
+function cryptoIntegrityPlugin() {
+  return {
+    name: 'crypto-integrity',
+    generateBundle(_opts, bundle) {
+      const files = Object.values(bundle)
+        .filter((c) => c.type === 'chunk' && Object.keys(c.modules || {}).some(isCryptoModule))
+        .map((c) => c.fileName).sort();
+      const v = readFileSync('./messaging/crypto/version.js', 'utf8').match(/CRYPTO_VERSION\s*=\s*(\d+)/);
+      const h = createHash('sha256');
+      for (const f of files) { h.update(`${f}\n`); h.update(bundle[f].code); }
+      this.emitFile({ type: 'asset', fileName: 'crypto-integrity.json', source: JSON.stringify({ version: v ? Number(v[1]) : 0, files, hash: h.digest('hex') }) });
+    },
+  };
+}
+
 const API_PORT = process.env.API_PORT ? parseInt(process.env.API_PORT) : 4175;
 
 export default defineConfig(({ command }) => ({
@@ -88,6 +110,13 @@ export default defineConfig(({ command }) => ({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        // The encryption code gets chunks of its own, so nothing else changing moves
+        // the integrity hash (crypto-integrity.json).
+        manualChunks: (id) => (/[\\/]node_modules[\\/]libsodium/.test(id) ? 'sodium' : /[\\/]messaging[\\/]crypto[\\/]/.test(id) ? 'msg-crypto' : undefined),
+      },
+    },
   },
   server: {
     host: true,
@@ -101,5 +130,5 @@ export default defineConfig(({ command }) => ({
       '/.netlify/functions': { target: `http://localhost:${API_PORT}`, changeOrigin: false },
     },
   },
-  plugins: [copyRootFilesPlugin(), serveRootStaticPlugin()],
+  plugins: [copyRootFilesPlugin(), serveRootStaticPlugin(), cryptoIntegrityPlugin()],
 }));

@@ -139,6 +139,9 @@ as security-critical.
   Step 0 found: the `voip` background mode is required for the call screen at all, and a
   locked phone can only be rung by a VoIP push.
 
+- **Crypto-chunk integrity check (2026-12-13):** `messaging/integrity.js` + `messaging/crypto/version.js` + the `crypto-integrity` plugin in vite.config.mjs. **Any change in messaging/crypto/ (or the libsodium pin) bumps `CRYPTO_VERSION` and `SOURCE_HASH`** — test/messaging-integrity.test.js prints the new hash.
+- **Messages is only for Liv users** (Luke, 2026-12-13): no invite links or SMS for people outside Liv.
+
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
