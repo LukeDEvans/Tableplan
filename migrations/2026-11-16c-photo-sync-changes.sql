@@ -13,7 +13,35 @@
 -- scope, author, or deleted_at of a photo another source still holds; neither
 -- un-deletes a photo (putting one back is the person's own choice, in Liv).
 --
--- Additive: two functions.
+-- Favourites set in Liv (on the laptop) win over the phone's older state: a person's
+-- change stamps photo_items.favorite_at, and the phone's favourite replaces Liv's only
+-- when the phone changed the photo after that. The phone takes Liv's favourites when
+-- Photos opens there (photos/page.js), so the two meet.
+--
+-- Additive: a column, a trigger and two functions.
+
+alter table public.photo_items add column if not exists favorite_at timestamptz;
+
+-- A person changing a favourite stamps when; only the server (no signed-in user) may
+-- set the stamp itself, and only through photo_sync_update.
+create or replace function public.photo_favorite_stamp()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if auth.uid() is not null then
+    if new.favorite is distinct from old.favorite then new.favorite_at := now();
+    else new.favorite_at := old.favorite_at;
+    end if;
+  end if;
+  return new;
+end $$;
+revoke all on function public.photo_favorite_stamp() from public, anon, authenticated;
+do $$ begin
+  if not exists (select 1 from pg_trigger where tgname = 'photo_items_favorite_stamp' and tgrelid = 'public.photo_items'::regclass) then
+    create trigger photo_items_favorite_stamp before update on public.photo_items for each row execute function public.photo_favorite_stamp();
+  end if;
+end $$;
 
 create or replace function public.photo_sync_update(p_device uuid, p_secret_hash text, p_items jsonb)
 returns integer
@@ -28,7 +56,15 @@ begin
   end if;
 
   update public.photo_items i set
-    favorite = coalesce(r.favorite, i.favorite),
+    favorite = case
+      when r.favorite is null then i.favorite
+      when i.favorite_at is not null and (r.modified_at is null or r.modified_at < i.favorite_at) then i.favorite
+      else r.favorite end,
+    favorite_at = case
+      when r.favorite is not null and r.favorite is distinct from i.favorite
+        and not (i.favorite_at is not null and (r.modified_at is null or r.modified_at < i.favorite_at))
+      then coalesce(r.modified_at, now())
+      else i.favorite_at end,
     is_screenshot = coalesce(r.is_screenshot, i.is_screenshot),
     is_live = coalesce(r.is_live, i.is_live),
     burst_id = r.burst_id,
@@ -40,7 +76,8 @@ begin
     lat = r.lat,
     lng = r.lng
   from jsonb_to_recordset(p_items) as r(id uuid, favorite boolean, is_screenshot boolean, is_live boolean, burst_id text,
-       taken_at timestamptz, width integer, height integer, duration real, bytes bigint, lat double precision, lng double precision)
+       taken_at timestamptz, width integer, height integer, duration real, bytes bigint, lat double precision, lng double precision,
+       modified_at timestamptz)
   where i.id = r.id and i.added_by = d.user_id
     and exists (select 1 from public.photo_sources s where s.photo_id = i.id and s.kind = 'iphone' and s.device_key = d.device_key);
   get diagnostics n = row_count;

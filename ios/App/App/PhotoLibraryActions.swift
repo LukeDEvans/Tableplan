@@ -167,6 +167,7 @@ extension PhotoLibraryPlugin {
         guard writable(call) else { return }
         guard let asset = asset(call.getString("id")) else { call.reject("Not on this phone", "MISSING"); return }
         let on = call.getBool("on") ?? true
+        if asset.isFavorite == on { call.resolve(["favorite": on]); return } // already so: no change, no sync
         PHPhotoLibrary.shared().performChanges({
             PHAssetChangeRequest(for: asset).isFavorite = on
         }) { ok, _ in

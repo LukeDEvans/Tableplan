@@ -432,6 +432,26 @@ export function mountPhotosPage(root, deps) {
     }
   }
 
+  // Favourites set in Liv elsewhere (the laptop) reach this phone's library when Photos
+  // opens here. The phone's favourite then matches Liv's, so its next change carries the
+  // same value back (photo_sync_update keeps Liv's newer choice meanwhile).
+  async function takeLivFavourites() {
+    if (!canPhone || typeof plugin.favorite !== "function") return;
+    deviceKey ||= (await plugin.deviceKey().catch(() => null))?.key || null;
+    if (!deviceKey) return;
+    const metaKey = `${scope}|favourites|${deviceKey}`;
+    const meta = (await cache.getMeta(metaKey).catch(() => null)) || {};
+    const changes = await library.favouritesSince(meta.since || null, deviceKey).catch(() => []);
+    let since = meta.since || null;
+    for (const c of changes) {
+      if (c.localId) {
+        try { await plugin.favorite({ id: c.localId, on: c.favorite }); } catch { return; } // try again next open
+      }
+      since = c.at;
+    }
+    if (since !== meta.since) await cache.setMeta(metaKey, { since }).catch(() => {});
+  }
+
   // ---- show / hide --------------------------------------------------------------
 
   async function show(nextScope) {
@@ -453,6 +473,7 @@ export function mountPhotosPage(root, deps) {
       if (signal.aborted) return;
       if (changed || !list.length) rebuild();
       carryOutPhoneDeletes();
+      takeLivFavourites();
     } catch {
       if (!list.length) { empty.hidden = false; empty.textContent = "Couldn't load your photos. Check the connection and open Photos again."; }
     }

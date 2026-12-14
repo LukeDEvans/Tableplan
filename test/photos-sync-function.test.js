@@ -121,11 +121,13 @@ describe("photo-sync", () => {
   });
 
   it("brings changes and deletions from the phone across, only for its own photos", async () => {
-    const res = await call({ op: "update", items: [{ id: id(1), favorite: true, taken_at: "2024-01-02T03:04:05Z", injected: "x", scope: "u-someone" }] }, cred);
+    const res = await call({ op: "update", items: [{ id: id(1), favorite: true, taken_at: "2024-01-02T03:04:05Z", modified_at: "2026-12-13T00:00:00Z", injected: "x", scope: "u-someone" }] }, cred);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ count: 1 });
     const [r] = (await db.query(`select favorite, scope from public.photo_items where id = $1`, [id(1)])).rows;
     expect(r).toEqual({ favorite: true, scope: `u-${luke}` });
+    const [{ favorite_at }] = (await db.query(`select favorite_at from public.photo_items where id = $1`, [id(1)])).rows;
+    expect(new Date(favorite_at).toISOString()).toBe("2026-12-13T00:00:00.000Z");
     const gone = await call({ op: "gone", ids: [id(2)] }, cred);
     expect(await gone.json()).toEqual({ count: 1 });
     expect((await db.query(`select deleted_at from public.photo_items where id = $1`, [id(2)])).rows[0].deleted_at).not.toBeNull();

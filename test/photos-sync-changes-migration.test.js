@@ -113,6 +113,44 @@ describe("photo_sync_gone", () => {
   });
 });
 
+describe("favourites: Liv's newer choice wins", () => {
+  const fav = async (n) => (await db.query(`select favorite, favorite_at from public.photo_items where id = $1`, [id(n)])).rows[0];
+  it("a person's change is stamped; they can't set the stamp themselves", async () => {
+    expect(isErr(await asUser(db, luke, `update public.photo_items set favorite = true where id = $1`, [id(5)]))).toBe(false);
+    const r = await fav(5);
+    expect(r.favorite).toBe(true);
+    expect(r.favorite_at).not.toBeNull();
+    expect(isErr(await asUser(db, luke, `update public.photo_items set favorite_at = now() - interval '1 year' where id = $1`, [id(5)]))).toBe(true);
+  });
+
+  it("an older change from the phone doesn't undo it", async () => {
+    const before = await fav(5);
+    const older = new Date(Date.parse(before.favorite_at) - 60_000).toISOString();
+    expect(await update(phone, [{ id: id(5), favorite: false, modified_at: older }])).toEqual([{ r: 1 }]);
+    expect(await fav(5)).toEqual(before);
+  });
+
+  it("a change with no time from the phone doesn't undo it either", async () => {
+    const before = await fav(5);
+    expect(await update(phone, [{ id: id(5), favorite: false }])).toEqual([{ r: 1 }]);
+    expect((await fav(5)).favorite).toBe(true);
+    expect(await fav(5)).toEqual(before);
+  });
+
+  it("a newer change on the phone wins and carries its own time", async () => {
+    const later = new Date(Date.now() + 60_000).toISOString();
+    expect(await update(phone, [{ id: id(5), favorite: false, modified_at: later }])).toEqual([{ r: 1 }]);
+    const r = await fav(5);
+    expect(r.favorite).toBe(false);
+    expect(new Date(r.favorite_at).toISOString()).toBe(later);
+  });
+
+  it("a photo never favourited in Liv simply follows the phone", async () => {
+    expect(await update(phone, [{ id: id(4), favorite: true }])).toEqual([{ r: 1 }]);
+    expect((await fav(4)).favorite).toBe(true);
+  });
+});
+
 describe("the person, in Liv", () => {
   it("can put a deleted photo back and favourite one, but not reach the sync functions' rules", async () => {
     expect(isErr(await asUser(db, luke, `update public.photo_items set deleted_at = null where id = $1`, [id(3)]))).toBe(false);

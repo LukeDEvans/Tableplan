@@ -93,6 +93,31 @@ describe("pulling changes", () => {
   });
 });
 
+describe("favourites set in Liv", () => {
+  it("lists changes after the cursor, oldest first, with this phone's own ids", async () => {
+    const calls = [];
+    const rest = async (path) => {
+      calls.push(path);
+      if (path.startsWith("photo_items?select=id,kind")) return { data: [] };
+      if (path.startsWith("photo_items?select=id,favorite")) return { data: [{ id: id(1), favorite: true, favorite_at: "2026-12-01T00:00:00Z" }, { id: id(2), favorite: false, favorite_at: "2026-12-02T00:00:00Z" }] };
+      if (path.startsWith("photo_sources")) return { data: [{ photo_id: id(2), local_id: "L2" }] };
+      return { data: [] };
+    };
+    const lib = createPhotoLibrary({ rest, presign: async () => [], store: fakeStore() });
+    await lib.open("u-1");
+    const got = await lib.favouritesSince("2026-11-30T00:00:00Z", "dev");
+    expect(got).toEqual([
+      { id: id(1), favorite: true, at: "2026-12-01T00:00:00Z", localId: null },
+      { id: id(2), favorite: false, at: "2026-12-02T00:00:00Z", localId: "L2" },
+    ]);
+    const q = calls.find((c) => c.startsWith("photo_items?select=id,favorite"));
+    expect(q).toContain("favorite_at=gt.2026-11-30T00%3A00%3A00Z");
+    expect(q).toContain("order=favorite_at.asc");
+    expect(calls.find((c) => c.startsWith("photo_sources"))).toContain("device_key=eq.dev");
+    expect(await lib.favouritesSince(null, null)).toEqual([]);
+  });
+});
+
 describe("thumbnails", () => {
   it("come from the device when kept, otherwise are signed 25 at a time, fetched and kept", async () => {
     const rows = Array.from({ length: 30 }, (_, i) => row(i + 1));

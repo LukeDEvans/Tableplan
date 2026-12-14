@@ -108,6 +108,7 @@ function cleanItem(raw: Record<string, unknown>, needLocalId = true) {
     lng: num(raw.lng, -180, 180),
     favorite: raw.favorite === true,
     thumb_bytes: int(raw.thumb_bytes, 0, MAX_THUMB) || 0,
+    modified_at: isoOrNull(raw.modified_at), // when the phone last changed it (update: who wins a favourite)
   };
 }
 
