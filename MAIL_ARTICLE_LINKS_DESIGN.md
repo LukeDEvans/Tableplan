@@ -126,3 +126,21 @@ Remove takes the copy back out (tombstoned, like a delete).
 - **Checks:** `test/news-read-record.test.js` (13): id parity with the server, local lookup (ids, history,
   `nl-`, deleted ≠ read, undated), labels and wording, `news_reads` lookup, write and failure, prune unchanged.
 
+
+## 8. Photos in the reader (Luke, 2026-12-13)
+
+"I just opened a news article from an email and it still displayed without photos." The reader had never
+kept pictures: the phone's signed-in extractor (`article-native-reader.js`) and the server's
+(`_article-extract.js`) both kept only paragraphs and headings. Now both keep the article's photos as
+`<figure class="article-photo"><img>` — in place among the paragraphs, else the page's og:image on top
+(rules in `.claude/agents/news.md`). No text goes in them, so Listen reads exactly what it did before.
+`prepareArticlePhotos` (app.js) loads them lazily, with no referrer, and removes one that fails.
+
+- **Checks:** `test/news-article-photos.test.js` (7: placement, best size, lazy addresses, logos/tiny/SVG/http
+  skipped, lead-picture fallback incl. JSON-LD bodies, off unless asked, spoken text unchanged);
+  `qa:mail-articles` +3 (the photo shows full width, lazy, no referrer; a failed one goes; no extra words);
+  the phone's extractor run in headless Chrome on an Economist-style page (lead `<picture>` at its 1280w
+  source, a `data-src` figure in place, header logo and aside skipped, caption not read) and an NYT-style
+  one (og:image on top).
+- **Not verified:** real papers' pages on the iPhone (their image markup and whether their picture hosts
+  serve Liv's reader); an article opened before this keeps its cached, photo-less body.

@@ -46,7 +46,14 @@ await page.route(/\/app\.js(\?.*)?$/, async (route) => {
 ` });
 });
 await page.route("**/.netlify/functions/fetch-article", (route) => route.fulfill({ status: 200, contentType: "application/json",
-  body: JSON.stringify({ title: "America is walking into a tariff trap", text: "<p>" + "Real article text that is long enough to read. ".repeat(40) + "</p>" }) }));
+  body: JSON.stringify({ title: "America is walking into a tariff trap", text:
+    '<figure class="article-photo"><img src="https://img.qa-liv.test/lead.png" alt="Lead"></figure>' +
+    "<p>" + "Real article text that is long enough to read. ".repeat(40) + "</p>" +
+    '<figure class="article-photo"><img src="https://img.qa-liv.test/missing.png" alt=""></figure>' }) }));
+// The article's photos (2026-12-13): one that loads, one that doesn't.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+await page.route("https://img.qa-liv.test/**", (route) => route.request().url().endsWith("/lead.png")
+  ? route.fulfill({ status: 200, contentType: "image/png", body: PNG }) : route.fulfill({ status: 404, body: "" }));
 
 await page.goto(URL, { waitUntil: "domcontentloaded" });
 await page.waitForFunction(() => document.body.classList.contains("app-authed") || (document.querySelector("#lockDevSignInBtn")?.offsetParent != null), null, { timeout: 60000 });
@@ -94,11 +101,19 @@ const reader = await page.evaluate(() => ({
   title: document.getElementById("articleReaderTitle")?.textContent || "",
   add: !document.getElementById("articleAddToListenBtn")?.hidden,
   text: (document.getElementById("articleReaderText")?.textContent || "").length,
+  photos: [...document.querySelectorAll("#articleReaderText img")].map((i) => ({ src: i.getAttribute("src"), lazy: i.loading, ref: i.referrerPolicy, w: Math.round(i.getBoundingClientRect().width), ok: i.complete && i.naturalWidth > 0 })),
+  words: document.querySelectorAll("#articleReaderText .tts-word").length,
   barFits: [...document.querySelectorAll("#articleReaderPanel .article-reader-topbar button")].every((b) => b.getBoundingClientRect().right <= window.innerWidth)
 }));
 check("the reader's toolbar fits a 360px phone with the button showing", reader.barFits);
 check("a tap on an article link opens Liv's reader, not a window", reader.prevented && reader.opened === 0 && reader.panel, JSON.stringify(reader));
 check("the reader shows the article and + Add to Listen", /tariff trap/i.test(reader.title) && reader.add && reader.text > 200, JSON.stringify(reader));
+check("the article's photo shows, full width, lazy, no referrer", reader.photos.length >= 1 && reader.photos[0].src.endsWith("/lead.png") && reader.photos[0].lazy === "lazy" && reader.photos[0].ref === "no-referrer" && reader.photos[0].ok && reader.photos[0].w > 250, JSON.stringify(reader.photos));
+check("photos add no spoken words", reader.words === 9 * 40, JSON.stringify({ words: reader.words }));
+await page.evaluate(() => document.querySelector("#articleReaderText figure:last-of-type")?.scrollIntoView());
+await page.waitForTimeout(800);
+const leftPhotos = await page.evaluate(() => [...document.querySelectorAll("#articleReaderText img")].map((i) => i.getAttribute("src")));
+check("a photo that won't load is removed", leftPhotos.length === 1 && leftPhotos[0].endsWith("/lead.png"), JSON.stringify(leftPhotos));
 check("opening doesn't save it", (await page.evaluate(() => window.__ma.saved().length)) === before);
 if (process.env.QA_SHOT_DIR) await page.screenshot({ path: `${process.env.QA_SHOT_DIR}/mail-article-reader.png` });
 

@@ -43514,6 +43514,7 @@ async function renderArticleBody(textEl, article, id) {
     // Bodies come from emails, fetched pages, AI newsletter/PDF extraction and
     // previously stored rows — all untrusted. Allowlist-sanitize at the sink.
     textEl.innerHTML = sanitizeUntrustedHtml(html);
+    prepareArticlePhotos(textEl);
     wrapArticleWords(textEl);
     if (listenArticle && listenArticle.id === id) highlightCurrentWord();
     showArticleTeaserActions(textEl, article, html);
@@ -43537,6 +43538,19 @@ async function renderArticleBody(textEl, article, id) {
     textEl.innerHTML = `<div class="article-fetch-prompt"><p>Article text not yet loaded.</p><p class="article-fetch-hint">Free and open-access articles load fully. Paywalled articles may return only the opening paragraphs.</p><button class="primary-btn" type="button" data-fetch-article="${escapeHtml(id)}">Fetch Article</button>${articlePaperLoginActionsHtml(article, { teaser: false })}</div>`;
     textEl.querySelector("[data-fetch-article]")?.addEventListener("click", () => { articleAutoFetchTried.delete(id); fetchArticleText(id); });
     bindArticlePaperLoginActions(textEl, article);
+  }
+}
+
+// The article's photos (Luke, 2026-12-13): load as they near the screen, send no
+// referrer (some picture hosts refuse other sites' pages), and leave quietly when
+// one won't load rather than showing a broken-image box.
+function prepareArticlePhotos(textEl) {
+  for (const img of textEl.querySelectorAll("img")) {
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    img.removeAttribute("style");
+    img.addEventListener("error", () => (img.closest("figure") || img).remove(), { once: true });
   }
 }
 

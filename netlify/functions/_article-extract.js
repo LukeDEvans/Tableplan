@@ -14,9 +14,15 @@
 //   3. __NEXT_DATA__ paragraph walker (Next.js apps)
 //   4. semantic-HTML block extraction
 //
-// extractArticleFromHtml(html, publication) → { title, author, date, text }
+// extractArticleFromHtml(html, publication, { photos, baseUrl }) → { title, author, date, text }
+//
+// photos (Luke, 2026-12-13 — articles opened from an email showed no photos):
+// the reader also gets the article's pictures as <figure><img>, in place among
+// the paragraphs when the semantic-HTML path found them, else the page's lead
+// picture (og:image) on top. Text-free markup, so the spoken text is unchanged.
+// Off unless asked for (fetch-article asks; the Dutch reader and imports don't).
 
-function extractArticleFromHtml(html, publication) {
+function extractArticleFromHtml(html, publication, { photos = false, baseUrl = "" } = {}) {
   const title = extractFirstMatch(html, [
     /property="og:title"\s+content="([^"]+)"/i,
     /content="([^"]+)"\s+property="og:title"/i,
@@ -45,7 +51,20 @@ function extractArticleFromHtml(html, publication) {
   // Strategy 2: __NEXT_DATA__ paragraph walker (Next.js apps: NYT, etc.)
   if (!text) text = extractFromNextData(html);
   // Strategy 3: Generic semantic HTML extraction
-  if (!text) text = extractFromSemanticHtml(html);
+  let inlinePhotos = false;
+  if (!text) {
+    text = extractFromSemanticHtml(html, photos ? { baseUrl } : null);
+    inlinePhotos = !!text && /<img\b/i.test(text);
+  }
+  if (photos && text && !inlinePhotos) {
+    const lead = photoUrlFrom(extractFirstMatch(html, [
+      /property="og:image(?::secure_url)?"\s+content="([^"]+)"/i,
+      /content="([^"]+)"\s+property="og:image(?::secure_url)?"/i,
+      /name="twitter:image"\s+content="([^"]+)"/i,
+      /content="([^"]+)"\s+name="twitter:image"/i
+    ]), baseUrl);
+    if (lead) text = photoFigure(lead, "") + "\n" + text;
+  }
 
   return {
     title: decodeEntities(title?.trim() || null),
@@ -137,7 +156,7 @@ function extractTextFromNode(node) {
 }
 
 // ── Strategy 3: Semantic HTML ─────────────────────────────────────────────────
-function extractFromSemanticHtml(html) {
+function extractFromSemanticHtml(html, photoOpts = null) {
   const stripped = html
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<style[\s\S]*?<\/style>/gi, "")
@@ -161,9 +180,25 @@ function extractFromSemanticHtml(html) {
   }
 
   const blocks = [];
-  const BLOCK_RE = /<(p|h[2-4]|blockquote)[^>]*>([\s\S]*?)<\/\1>/gi;
+  let textBlocks = 0;
+  const photoSeen = new Set();
+  const addPhotos = (fragment) => {
+    if (!photoOpts) return;
+    for (const tagHtml of fragment.match(/<img\b[^>]*>/gi) || []) {
+      if (photoSeen.size >= 8) return;
+      const url = photoFromImgTag(tagHtml, photoOpts.baseUrl);
+      if (!url || photoSeen.has(url)) continue;
+      photoSeen.add(url);
+      blocks.push(photoFigure(url, decodeEntities(attrOf(tagHtml, "alt") || "")));
+    }
+  };
+  const BLOCK_RE = photoOpts
+    ? /<(p|h[2-4]|blockquote)[^>]*>([\s\S]*?)<\/\1>|<img\b[^>]*>/gi
+    : /<(p|h[2-4]|blockquote)[^>]*>([\s\S]*?)<\/\1>/gi;
   let m;
   while ((m = BLOCK_RE.exec(contentHtml)) !== null) {
+    if (!m[1]) { addPhotos(m[0]); continue; }
+    addPhotos(m[2]);
     const tag = m[1].toLowerCase();
     const inner = m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     const text = decodeEntities(inner);
@@ -172,10 +207,55 @@ function extractFromSemanticHtml(html) {
     if (tag === "p") blocks.push(`<p>${escHtml(text)}</p>`);
     else if (tag === "blockquote") blocks.push(`<blockquote><p>${escHtml(text)}</p></blockquote>`);
     else blocks.push(`<h3>${escHtml(text)}</h3>`);
+    textBlocks++;
   }
 
-  if (blocks.length < 3) return null;
+  if (textBlocks < 3) return null;
   return blocks.join("\n");
+}
+
+// ── Photos ────────────────────────────────────────────────────────────────────
+const PHOTO_SKIP_RE = /logo|icon|avatar|sprite|badge|byline|author|headshot|promo|newsletter|advert|\bads?\b|sponsor|tracking|pixel|placeholder|spacer|blank/i;
+
+function attrOf(tagHtml, name) {
+  const m = tagHtml.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i"));
+  return m ? (m[1] ?? m[2] ?? "") : "";
+}
+
+// An https, non-SVG picture address (resolved against the page), else "".
+function photoUrlFrom(raw, baseUrl) {
+  let u = decodeEntities(String(raw || "").trim());
+  if (!u || /^data:/i.test(u)) return "";
+  try { u = new URL(u, baseUrl || undefined).href; } catch { return ""; }
+  if (!/^https:\/\//i.test(u) || /\.svg(?:[?#]|$)/i.test(u) || u.length > 1000) return "";
+  return u;
+}
+
+// The best address an <img> tag offers (widest srcset entry, then lazy-load
+// attributes, then src), or "" when it looks like a logo, icon or tracker.
+function photoFromImgTag(tagHtml, baseUrl) {
+  if (PHOTO_SKIP_RE.test(`${attrOf(tagHtml, "class")} ${attrOf(tagHtml, "src")}`)) return "";
+  const w = parseInt(attrOf(tagHtml, "width"), 10);
+  const h = parseInt(attrOf(tagHtml, "height"), 10);
+  if ((w && w < 200) || (h && h < 120)) return "";
+  const cands = [];
+  for (const set of [attrOf(tagHtml, "srcset"), attrOf(tagHtml, "data-srcset")]) {
+    for (const part of decodeEntities(set || "").split(/,\s+(?=\S)/)) {
+      const [u, size] = part.trim().split(/\s+/);
+      if (u) cands.push({ u, w: parseInt(size, 10) || 0 });
+    }
+  }
+  cands.sort((a, b) => b.w - a.w);
+  const list = [...cands.map((c) => c.u), attrOf(tagHtml, "data-src"), attrOf(tagHtml, "data-original"), attrOf(tagHtml, "data-lazy-src"), attrOf(tagHtml, "src")];
+  for (const raw of list) {
+    const u = photoUrlFrom(raw, baseUrl);
+    if (u) return u;
+  }
+  return "";
+}
+
+function photoFigure(url, alt) {
+  return `<figure class="article-photo"><img src="${escHtml(url)}" alt="${escHtml(String(alt || "").slice(0, 300))}"></figure>`;
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
@@ -216,4 +296,5 @@ module.exports = {
   extractFromSemanticHtml,
   decodeEntities,
   escHtml,
+  photoFromImgTag,
 };

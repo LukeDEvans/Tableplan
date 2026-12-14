@@ -35,7 +35,7 @@ exports.handler = async (event) => {
     if (!fetched.ok) {
       return cors(json(200, { error: `Could not fetch article (HTTP ${fetched.status}).` }));
     }
-    const result = extractArticleFromHtml(fetched.body, publication || "other");
+    const result = extractArticleFromHtml(fetched.body, publication || "other", { photos: true, baseUrl: fetched.finalUrl || url });
     if (!result.text) {
       return cors(json(200, { error: "Could not extract article text. The article may be paywalled or require JavaScript to render." }));
     }
