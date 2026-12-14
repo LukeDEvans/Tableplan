@@ -11,12 +11,16 @@
 // Dependencies are injected so tests can run it without a network or IndexedDB:
 //   rest(path, { method, body, prefer }) → { data, headers }   (PostgREST, signed in)
 //   presign(op, items) → [{ url }]                              (doc-storage, photos tier)
-//   store — { getMeta, setMeta, getAll, putMany, getThumb, putThumb, dropThumb } (photos/cache.js)
+//   store — { getMeta, setMeta, getAll, putMany, removeMany, clearScope, getThumb, putThumb, dropThumb } (photos/cache.js)
+//   userId — the signed-in person (only their own removals reach their phone)
 //   fetchImpl — for thumbnail downloads
 
 export const PAGE = 1000;
 export const SIGN_BATCH = 25;
-export const COLUMNS = "id,kind,is_screenshot,is_live,taken_at,width,height,duration,favorite,has_thumb,deleted_at,updated_at";
+export const COLUMNS = "id,kind,is_screenshot,is_live,taken_at,width,height,duration,favorite,has_thumb,deleted_at,deleted_by,added_by,updated_at";
+// A device further behind than this pulls a library afresh: photo_moves keeps 90 days
+// (migrations/2026-12-14-photos-household.sql).
+export const STALE_AFTER_MS = 80 * 24 * 3600 * 1000;
 export const RECENTLY_DELETED_DAYS = 30;
 
 // Records newest first; photos with no date go last.
@@ -48,15 +52,40 @@ export function daysLeft(deletedAt, now = Date.now()) {
 
 const enc = encodeURIComponent;
 
-export function createPhotoLibrary({ rest, presign, store, fetchImpl = (...a) => globalThis.fetch(...a), now = () => Date.now() }) {
+export function createPhotoLibrary({ rest, presign, store, userId = null, fetchImpl = (...a) => globalThis.fetch(...a), now = () => Date.now() }) {
   let scope = null;
   let byId = new Map();
 
   // Everything changed after the saved cursor, page by page.
   async function pull(signal) {
-    const meta = (await store.getMeta(scope)) || {};
-    let cursor = meta.cursor || null; // { at, id }
+    let meta = (await store.getMeta(scope)) || {};
     let changed = 0;
+    // Too far behind for the moves trail: start this library again.
+    if (meta.at && now() - meta.at > STALE_AFTER_MS) {
+      await store.clearScope?.(scope);
+      byId = new Map();
+      meta = {};
+      await store.setMeta(scope, meta);
+      changed++;
+    }
+    // Photos moved out of this library since last time (to Household or back).
+    const movedSince = meta.movedAt || meta.cursor?.at || null;
+    if (movedSince || byId.size) {
+      const since = movedSince ? `&moved_at=gt.${enc(movedSince)}` : "";
+      const { data: moves } = await rest(`photo_moves?select=photo_id,moved_at&from_scope=eq.${enc(scope)}${since}&order=moved_at.asc&limit=${PAGE}`);
+      const rows = Array.isArray(moves) ? moves : [];
+      const gone = rows.map((m) => m.photo_id).filter((id) => byId.has(id));
+      if (gone.length) {
+        await store.removeMany?.(scope, gone);
+        for (const id of gone) byId.delete(id);
+        changed += gone.length;
+      }
+      if (rows.length) {
+        meta = { ...meta, movedAt: rows[rows.length - 1].moved_at };
+        await store.setMeta(scope, meta);
+      }
+    }
+    let cursor = meta.cursor || null; // { at, id }
     for (;;) {
       if (signal?.aborted) break;
       const after = cursor ? `&or=${enc(`(updated_at.gt.${cursor.at},and(updated_at.eq.${cursor.at},id.gt.${cursor.id}))`)}` : "";
@@ -94,10 +123,27 @@ export function createPhotoLibrary({ rest, presign, store, fetchImpl = (...a) =>
       const cur = byId.get(id);
       if (!cur) return null;
       await rest(`photo_items?id=eq.${enc(id)}`, { method: "PATCH", prefer: "return=minimal", body: patch });
-      const next = { ...cur, ...patch };
+      if (patch.scope && patch.scope !== scope) { // moved to another library
+        byId.delete(id);
+        await store.removeMany?.(scope, [id]);
+        return null;
+      }
+      const next = { ...cur, ...patch, ...("deleted_at" in patch ? { deleted_by: patch.deleted_at ? userId : null } : {}) };
       byId.set(id, next);
       await store.putMany(scope, [next]);
       return next;
+    },
+
+    // Move several photos to another library at once (auto-share). 100 per request.
+    async moveMany(ids, to) {
+      const list = ids.filter((id) => byId.has(id));
+      for (let i = 0; i < list.length; i += 100) {
+        const group = list.slice(i, i + 100);
+        await rest(`photo_items?id=in.(${group.map(enc).join(",")})`, { method: "PATCH", prefer: "return=minimal", body: { scope: to } });
+        for (const id of group) byId.delete(id);
+        await store.removeMany?.(scope, group);
+      }
+      return list.length;
     },
 
     // The phone's own id for a photo, if this phone holds it (photo_sources).
@@ -112,7 +158,10 @@ export function createPhotoLibrary({ rest, presign, store, fetchImpl = (...a) =>
     // phone: they're removed from the phone the next time Liv's Photos opens here.
     async pendingPhoneDeletes(deviceKey) {
       if (!deviceKey) return [];
-      const { data } = await rest(`photo_sources?select=photo_id,local_id,photo_items!inner(deleted_at,scope)&kind=eq.iphone&device_key=eq.${enc(deviceKey)}&missing_at=is.null&photo_items.deleted_at=not.is.null&photo_items.scope=eq.${enc(scope)}&limit=100`);
+      // Only removals its owner chose: someone removing it from Household never deletes
+      // the original on the owner's phone (Luke, 2026-12-13). Null: the phone's own sync.
+      const mine = userId ? `&photo_items.or=${enc(`(deleted_by.is.null,deleted_by.eq.${userId})`)}` : "&photo_items.deleted_by=is.null";
+      const { data } = await rest(`photo_sources?select=photo_id,local_id,photo_items!inner(deleted_at,deleted_by,scope)&kind=eq.iphone&device_key=eq.${enc(deviceKey)}&missing_at=is.null&photo_items.deleted_at=not.is.null&photo_items.scope=eq.${enc(scope)}${mine}&limit=100`);
       return (Array.isArray(data) ? data : []).map((r) => ({ id: r.photo_id, localId: r.local_id }));
     },
 

@@ -10149,7 +10149,8 @@ let photosUi = null;
 let photosUiLoading = null;
 async function showPhotosApp(event) {
   event?.stopPropagation();
-  if (!isPageEnabled("photos") || !elements.photosMainPage || currentViewKey() !== "personal") { showHomeApp(); return; }
+  const photosView = currentViewKey() === "household" ? "household" : currentViewKey() === "personal" ? "personal" : null;
+  if (!isPageEnabled("photos") || !elements.photosMainPage || !photosView) { showHomeApp(); return; }
   activeAppArea = "photos";
   hideAllPages();
   elements.photosMainPage.hidden = false;
@@ -10160,9 +10161,11 @@ async function showPhotosApp(event) {
   closePageTitleMenu();
   closeAppMenu();
   const root = document.getElementById("photosRoot");
-  const scope = photosPersonalScope();
+  // Each view reads its own library (PHOTOS_DESIGN.md §19): Personal u-<uid>, Household the group.
+  const householdScope = photosHouseholdScope();
+  const scope = photosView === "household" ? householdScope : photosPersonalScope();
   if (!scope) {
-    root.innerHTML = `<div class="msg-pane"><p class="msg-muted">Sign in to see your photos.</p></div>`;
+    root.innerHTML = `<div class="msg-pane"><p class="msg-muted">${photosView === "household" && photosPersonalScope() ? "Join or create a household to share photos." : "Sign in to see your photos."}</p></div>`;
     photosUi = null;
     photosUiLoading = null;
     return;
@@ -10181,10 +10184,13 @@ async function showPhotosApp(event) {
         sendToReceipts: (file) => scanReceiptFromHeader([file]),
         // Ask Liv about a photo: the chat opens with it attached.
         askLiv: (file) => { openAiPanel(false); addChatAttachment(file); },
+        userId: authSession?.user?.id || null,
+        trips: () => travelTrips(),
+        storage: window.localStorage,
       }));
       photosUi = await photosUiLoading;
     }
-    if (activeAppArea === "photos") await photosUi.show(scope);
+    if (activeAppArea === "photos") await photosUi.show(scope, { view: photosView, householdScope });
   } catch (e) {
     photosUiLoading = null;
     photosUi = null;
@@ -21870,6 +21876,9 @@ let photosSyncRun = null;        // { controller, phase, done, total, added } wh
 let photosSyncSummary = null;    // { count, thumbBytes, recent, error? } for this panel
 let photosSyncSummaryLoading = false;
 let photosSyncLast = null;       // the last run's stats, shown until the panel closes
+function photosHouseholdScope() {
+  return !localDevMode && userGroup?.id ? String(userGroup.id) : null;
+}
 function photosPersonalScope() {
   const id = authSession?.user?.id;
   return !localDevMode && id ? `u-${id}` : null;

@@ -1,6 +1,6 @@
 # Photos — outline
 
-Status: **OUTLINE, ALL OPEN QUESTIONS ANSWERED** (decisions from Luke, 2026-11-15). **Step 1 (count) built and run on Luke's phone (§14); step 2 (tables, thumbnails, first sync into Personal) built (§15, §16); background sync built (§17); step 3, the page, built (§18).** Items marked *check* need confirming before their step is designed in detail.
+Status: **OUTLINE, ALL OPEN QUESTIONS ANSWERED** (decisions from Luke, 2026-11-15). **Step 1 (count) built and run on Luke's phone (§14); step 2 (tables, thumbnails, first sync into Personal) built (§15, §16); background sync built (§17); step 3, the page, built (§18); step 4, Household, built (§19).** Items marked *check* need confirming before their step is designed in detail.
 
 Goal: a **Photos** page that gathers the family's photos from iCloud Photos and Google Photos into one library inside Liv, shared in Household and private in Personal, searchable by an assistant later. It should also **encourage cleaning up**: finding and removing duplicates, old screenshots and other clutter. It starts as a layer over Apple and Google and takes over the originals when the home server arrives.
 
@@ -315,3 +315,20 @@ Raised when asking what is left before "replacing Google and Apple"; none decide
 - **Passwords**, possibly in the Safe; matters for the browser.
 - **Browser:** deferred (BROWSER_DESIGN.md).
 - **Maps:** keep linking out.
+
+---
+
+## 19. Step 4: Household (built 2026-12-13)
+
+**Decisions (Luke, 2026-12-13, taking Claude's recommendations):** auto-share rules are "photos taken during an Explore trip" and "photos in chosen iPhone albums" (rules by person wait for step 11); removing someone else's photo from Household removes it from Household only, never from their phone.
+
+- **Views:** Photos is in Household too (`views.js`). Each view opens its own library: Personal `u-<uid>`, Household the group id (`showPhotosApp`).
+- **Moving:** the photo view has **To Household** (Personal) and **To Personal** (Household, your own photos). The existing "change mine" policy already allowed it (access to both libraries). Thumbnails have no scope in their path, so nothing is copied.
+- **Other devices learn about moves** through `photo_moves` (photo, library it left, when), written by a trigger and readable by people who can open the library it left; kept 90 days. `photos/library.js` reads the moves since its last pull and drops those photos; a copy more than 80 days behind is pulled afresh.
+- **Household in Personal:** a **Household** chip in Personal shows the shared library alongside your own (remembered on the device).
+- **Removing:** a Household photo someone else added shows **Remove** instead of Delete. `photo_items.deleted_by` (set by a trigger) records who removed it, and a phone carries out only removals its owner chose (`pendingPhoneDeletes`), so the original stays on the owner's phone. After 30 days in Recently deleted the record is purged; the owner's phone then syncs it back into their Personal library.
+- **Auto-share** (Personal, set per device, `liv-photos-share-rules-v1:<uid>`): **Auto-share** → "Photos taken during a trip in Explore" and, on the iPhone, a list of its albums (`PhotoLibraryPlugin` `albums` / `albumAssets`). Checked when Photos opens; only your own photos, 500 at a time. `photos/share-rules.js` decides (trip days in the device's time zone).
+- Migration `2026-12-14-photos-household.sql`, applied 2026-12-13 (schema_migrations 20261214060000).
+- **Tests:** `test/photos-household-migration.test.js` (moves, the trail, who removed), `test/photos-library.test.js` (moves reach another device, stale copy, phone deletes), `test/photos-share-rules.test.js`.
+- **Not verified:** the iPhone album list (Swift; compiled by the PR's iOS check) and the page in a real browser (local dev has no photos).
+- **Not yet:** Marijane's phone sharing into Household (step 10), so for now Household holds what Luke moves or auto-shares.

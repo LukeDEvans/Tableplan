@@ -13,13 +13,24 @@
 // • Send to Receipts (Luke, 2026-11-20): a photo of a receipt goes into the receipt
 //   scanner from here, since the corner menu's Scan now opens the camera straight away.
 //
-// mountPhotosPage(root, deps) → { show(scope), hide(), destroy() }
+// • Household (step 4, PHOTOS_DESIGN.md §19): the page opens on the view's library
+//   (Personal u-<uid>, Household <groupId>). In Personal, "To Household" moves a photo
+//   across and a Household chip shows the shared library alongside; in Household,
+//   "To Personal" moves one's own photo back. Removing someone else's photo from
+//   Household never deletes it from their phone. Auto-share (Personal, this device):
+//   photos taken during an Explore trip, or in chosen iPhone albums, move to Household.
+//
+// mountPhotosPage(root, deps) → { show(scope, { view, householdScope }), hide(), destroy() }
 // deps: rest, presign, plugin (PhotoLibrary or null), convertFileSrc, putFetch,
 //       toast(text), confirm(text) → boolean, sendToReceipts(File) (optional),
-//       askLiv(File) (optional: opens Chat with Liv with the photo attached)
+//       askLiv(File) (optional: opens Chat with Liv with the photo attached),
+//       userId, trips() → Explore's trips (optional; their startDate / endDate),
+//       storage (localStorage-like, for the layer switch and the share rules)
 
 import { createPhotoLibrary, viewOf, daysLeft } from "./library.js";
 import { createPhotosCache } from "./cache.js";
+import { photoIdFor } from "./sync.js";
+import { shareRuleMatches, tripRangesFrom } from "./share-rules.js";
 import { layout, visibleRows, durationText } from "./grid.js";
 
 const TABS = [
@@ -42,7 +53,18 @@ const b64ToBytes = (b64) => { const bin = atob(b64); const out = new Uint8Array(
 export function mountPhotosPage(root, deps) {
   const { rest, presign, plugin = null, convertFileSrc = (p) => p, putFetch, toast = () => {}, confirm = (t) => globalThis.confirm(t) } = deps;
   const cache = createPhotosCache();
-  const library = createPhotoLibrary({ rest, presign, store: cache });
+  const library = createPhotoLibrary({ rest, presign, store: cache, userId: deps.userId || null });
+  const houseLib = createPhotoLibrary({ rest, presign, store: cache, userId: deps.userId || null }); // the Household layer in Personal
+  const storage = deps.storage || globalThis.localStorage;
+  const userId = deps.userId || null;
+  const LAYER_KEY = `liv-photos-layer-v1:${userId}`;
+  const RULES_KEY = `liv-photos-share-rules-v1:${userId}`;
+  const readJson = (k, d) => { try { return JSON.parse(storage?.getItem(k) || "null") ?? d; } catch { return d; } };
+  const writeJson = (k, v) => { try { storage?.setItem(k, JSON.stringify(v)); } catch { /* full or blocked */ } };
+  let view = "personal";
+  let householdScope = null;
+  let layerOn = readJson(LAYER_KEY, false) === true;
+  const libFor = (p) => (p && p._house ? houseLib : library);
   const canPhone = !!(plugin && typeof plugin.image === "function");
 
   let scope = null;
@@ -65,7 +87,10 @@ export function mountPhotosPage(root, deps) {
           ${TABS.map((t) => `<button type="button" role="tab" data-photos-tab="${t.key}" aria-selected="${t.key === tab}">${esc(t.label)}</button>`).join("")}
         </div>
         <span class="photos-count" aria-live="polite"></span>
+        <button type="button" class="photos-chip" data-act-head="layer" aria-pressed="false" hidden>Household</button>
+        <button type="button" class="photos-chip" data-act-head="rules" hidden aria-label="Share automatically">Auto-share</button>
       </div>
+      <div class="photos-rules" hidden></div>
       ${canPhone ? "" : `<p class="photos-note">Thumbnails here; full size, video, sharing and Markup are on your iPhone.</p>`}
       <div class="photos-scroll"><div class="photos-canvas"></div><div class="photos-empty" hidden></div></div>
     </div>`;
@@ -101,7 +126,9 @@ export function mountPhotosPage(root, deps) {
     const ids = [...wanted].slice(0, 100);
     wanted = new Set([...wanted].slice(100));
     if (!ids.length) return;
-    const got = await library.thumbs(ids);
+    const own = ids.filter((id) => library.get(id));
+    const got = await library.thumbs(own);
+    if (layerOn && view === "personal") for (const [k, v] of await houseLib.thumbs(ids.filter((id) => !library.get(id) && houseLib.get(id)))) got.set(k, v);
     for (const [id, blob] of got) {
       const u = keepUrl(id, blob);
       canvas.querySelectorAll(`[data-id="${id}"] img`).forEach((img) => { img.src = u; });
@@ -165,6 +192,88 @@ export function mountPhotosPage(root, deps) {
     if (cell) openViewer(Number(cell.dataset.index));
   });
 
+  // ---- Household layer and auto-share (step 4) ---------------------------------
+
+  const layerBtn = root.querySelector('[data-act-head="layer"]');
+  const rulesBtn = root.querySelector('[data-act-head="rules"]');
+  const rulesBox = root.querySelector(".photos-rules");
+
+  function setHeadControls() {
+    const personal = view === "personal" && !!householdScope;
+    layerBtn.hidden = !personal;
+    layerBtn.setAttribute("aria-pressed", String(layerOn));
+    rulesBtn.hidden = !personal;
+    if (!personal) rulesBox.hidden = true;
+  }
+
+  layerBtn.addEventListener("click", async () => {
+    layerOn = !layerOn;
+    writeJson(LAYER_KEY, layerOn);
+    setHeadControls();
+    if (layerOn && householdScope) await houseLib.open(householdScope).catch(() => {});
+    rebuild();
+  });
+
+  rulesBtn.addEventListener("click", async () => {
+    if (!rulesBox.hidden) { rulesBox.hidden = true; return; }
+    const rules = readJson(RULES_KEY, { trips: false, albums: [] });
+    let albums = [];
+    if (canPhone && typeof plugin.albums === "function") {
+      try { albums = (await plugin.albums()).albums || []; } catch { albums = []; }
+    }
+    rulesBox.innerHTML = `
+      <p class="photos-rules-title">Move to Household automatically</p>
+      <label class="photos-rule"><span>Photos taken during a trip in Explore</span><input type="checkbox" class="live-toggle" data-rule="trips" ${rules.trips ? "checked" : ""}></label>
+      ${albums.length ? `<p class="photos-rules-sub">Photos in these iPhone albums</p>${albums.map((a) => `<label class="photos-rule"><span>${esc(a.title)} <span class="photos-rules-n">${Number(a.count) || 0}</span></span><input type="checkbox" class="live-toggle" data-rule-album="${esc(a.id)}" ${(rules.albums || []).includes(a.id) ? "checked" : ""}></label>`).join("")}`
+        : canPhone ? "" : `<p class="photos-rules-sub">Album rules are set on your iPhone.</p>`}
+      <p class="photos-rules-sub">Checked when Photos opens here; your own photos only.</p>`;
+    rulesBox.hidden = false;
+  });
+
+  rulesBox.addEventListener("change", () => {
+    const prev = readJson(RULES_KEY, { trips: false, albums: [] });
+    const trips = !!rulesBox.querySelector('[data-rule="trips"]')?.checked;
+    const shown = [...rulesBox.querySelectorAll("[data-rule-album]")];
+    const albums = shown.length ? shown.filter((x) => x.checked).map((x) => x.dataset.ruleAlbum) : (prev.albums || []);
+    writeJson(RULES_KEY, { trips, albums });
+    applyShareRules().catch(() => {});
+  });
+
+  // Personal photos (mine, not deleted) that a rule says belong in Household.
+  let applying = false;
+  async function applyShareRules() {
+    if (applying || view !== "personal" || !householdScope) return;
+    const rules = readJson(RULES_KEY, { trips: false, albums: [] });
+    if (!rules.trips && !(rules.albums || []).length) return;
+    applying = true;
+    try {
+      const albumIds = new Set();
+      if ((rules.albums || []).length && canPhone && typeof plugin.albumAssets === "function") {
+        deviceKey ||= (await plugin.deviceKey().catch(() => null))?.key || null;
+        if (deviceKey) {
+          for (const a of rules.albums) {
+            let ids = [];
+            try { ids = (await plugin.albumAssets({ id: a })).ids || []; } catch { ids = []; }
+            for (const lid of ids) albumIds.add(await photoIdFor(deviceKey, lid));
+          }
+        }
+      }
+      const trips = rules.trips ? tripRangesFrom(deps.trips?.() || []) : [];
+      const move = library.items()
+        .filter((p) => !p.deleted_at && (!p.added_by || p.added_by === userId))
+        .filter((p) => shareRuleMatches(p, { trips, albumIds }))
+        .slice(0, 500)
+        .map((p) => p.id);
+      if (!move.length) return;
+      const n = await library.moveMany(move, householdScope);
+      if (n) {
+        toast(`${n} ${n === 1 ? "photo" : "photos"} shared to Household.`);
+        if (layerOn) await houseLib.refresh().catch(() => {});
+        rebuild();
+      }
+    } finally { applying = false; }
+  }
+
   root.querySelector(".photos-tabs").addEventListener("click", (e) => {
     const b = e.target.closest("[data-photos-tab]");
     if (!b || b.dataset.photosTab === tab) return;
@@ -175,9 +284,15 @@ export function mountPhotosPage(root, deps) {
     if (window.scrollY > top) window.scrollTo(0, top);
   });
 
+  function allItems() {
+    const mine = library.items();
+    if (!(layerOn && view === "personal" && householdScope)) return mine;
+    return mine.concat(houseLib.items().map((x) => ({ ...x, _house: true })));
+  }
   function rebuild() {
-    list = viewOf(library.items(), tab);
-    const all = viewOf(library.items(), "all").length;
+    const items = allItems();
+    list = viewOf(items, tab);
+    const all = viewOf(items, "all").length;
     countEl.textContent = tab === "all" ? `${all.toLocaleString("en-US")} photos and videos` : `${list.length.toLocaleString("en-US")}`;
     empty.hidden = list.length > 0;
     if (!list.length) {
@@ -259,11 +374,12 @@ export function mountPhotosPage(root, deps) {
              ${canPhone && p.kind === "photo" ? `<button type="button" data-act="markup">Markup</button>` : ""}
              ${canPhone && p.kind === "photo" && deps.sendToReceipts ? `<button type="button" data-act="receipt" aria-label="Send to Receipts">Receipt</button>` : ""}
              ${p.kind === "photo" && deps.askLiv ? `<button type="button" data-act="ask" aria-label="Ask Liv about this photo">Ask Liv</button>` : ""}
+             ${moveButton(p)}
              <button type="button" data-act="fav" aria-pressed="${!!p.favorite}" aria-label="${p.favorite ? "Unfavourite" : "Favourite"}">${p.favorite ? "♥" : "♡"}</button>
-             <button type="button" data-act="delete" class="is-danger">Delete</button>`}
+             <button type="button" data-act="delete" class="is-danger">${isOthers(p) ? "Remove" : "Delete"}</button>`}
       </div>`;
     if (!thumb && p.has_thumb) {
-      const got = await library.thumbs([p.id]);
+      const got = await libFor(p).thumbs([p.id]);
       const blob = got.get(p.id);
       if (blob && token === viewToken) viewer.querySelector(".photos-viewer-img").src = keepUrl(p.id, blob);
     }
@@ -315,7 +431,7 @@ export function mountPhotosPage(root, deps) {
         const on = !p.favorite;
         const lid = await localIdOf(p.id);
         if (lid) await plugin.favorite({ id: lid, on });
-        await library.update(p.id, { favorite: on });
+        await libFor(p).update(p.id, { favorite: on });
         refreshAfterChange(p.id);
       } else if (act === "markup") {
         const lid = await localIdOf(p.id);
@@ -335,15 +451,23 @@ export function mountPhotosPage(root, deps) {
         const lid = await localIdOf(p.id);
         let blob = null;
         if (lid) { const { path } = await plugin.image({ id: lid, size: 2048 }); blob = await (await fetch(convertFileSrc(path))).blob(); }
-        else { const u = urlFor(p.id); blob = u ? await (await fetch(u)).blob() : (await library.thumbs([p.id])).get(p.id) || null; }
+        else { const u = urlFor(p.id); blob = u ? await (await fetch(u)).blob() : (await libFor(p).thumbs([p.id])).get(p.id) || null; }
         if (!blob) { toast("Couldn't get this photo."); return; }
         const file = new File([blob], `photo-${String(p.taken_at || "").slice(0, 10) || p.id}.jpg`, { type: blob.type && blob.type.startsWith("image/") ? blob.type : "image/jpeg" });
         closeViewer();
         deps.askLiv(file);
+      } else if (act === "to-household" || act === "to-personal") {
+        const to = act === "to-household" ? householdScope : (userId ? `u-${userId}` : null);
+        if (!to) return;
+        await libFor(p).update(p.id, { scope: to });
+        toast(act === "to-household" ? "Moved to Household." : "Moved to Personal.");
+        if (act === "to-household" && layerOn) await houseLib.refresh().catch(() => {});
+        if (act === "to-personal" && view === "personal") await library.refresh().catch(() => {});
+        afterRemoval();
       } else if (act === "delete") {
         await deletePhoto(p);
       } else if (act === "restore") {
-        await library.update(p.id, { deleted_at: null });
+        await libFor(p).update(p.id, { deleted_at: null });
         const lid = await localIdOf(p.id);
         toast(canPhone && !lid ? "Put back in Liv. Its original is in the Photos app's Recently Deleted; put it back there too." : "Put back.");
         localIds.delete(p.id);
@@ -361,11 +485,18 @@ export function mountPhotosPage(root, deps) {
   // goes to its Recently Deleted; elsewhere it goes now in Liv and from the phone the
   // next time Photos opens there.
   async function deletePhoto(p) {
+    if (isOthers(p)) {
+      // Someone else's photo in Household: it leaves Household only (Luke, 2026-12-13).
+      if (!confirm("Remove this photo from Household? It stays on the phone it came from.")) return;
+      await libFor(p).update(p.id, { deleted_at: new Date().toISOString() });
+      afterRemoval();
+      return;
+    }
     const lid = await localIdOf(p.id);
     if (lid) {
       const res = await plugin.deletePhotos({ ids: [lid] }); // rejects CANCELLED if the person says no
       if (!(res?.deleted || []).length && !(res?.missing || []).length) return;
-      await library.update(p.id, { deleted_at: new Date().toISOString() });
+      await libFor(p).update(p.id, { deleted_at: new Date().toISOString() });
       await library.markMissing([p.id], deviceKey).catch(() => {});
       localIds.delete(p.id);
     } else {
@@ -373,9 +504,19 @@ export function mountPhotosPage(root, deps) {
         ? "Delete this photo? It isn't on this iPhone; it's removed from the phone that has it the next time Liv opens there."
         : "Delete this photo? It's removed from your iPhone (and iCloud) the next time Photos opens in Liv there.";
       if (!confirm(msg)) return;
-      await library.update(p.id, { deleted_at: new Date().toISOString() });
+      await libFor(p).update(p.id, { deleted_at: new Date().toISOString() });
     }
     afterRemoval();
+  }
+
+  // A Household photo someone else added (removing it never touches their phone).
+  function isOthers(p) {
+    return !!(p.added_by && userId && p.added_by !== userId && (view === "household" || p._house));
+  }
+  function moveButton(p) {
+    if (view === "personal" && !p._house && householdScope) return `<button type="button" data-act="to-household">To Household</button>`;
+    if ((view === "household" || p._house) && userId && p.added_by === userId) return `<button type="button" data-act="to-personal">To Personal</button>`;
+    return "";
   }
 
   function afterRemoval() {
@@ -454,8 +595,11 @@ export function mountPhotosPage(root, deps) {
 
   // ---- show / hide --------------------------------------------------------------
 
-  async function show(nextScope) {
+  async function show(nextScope, opts = {}) {
     visible = true;
+    view = opts.view === "household" ? "household" : "personal";
+    householdScope = opts.householdScope || null;
+    setHeadControls();
     if (nextScope !== scope) {
       scope = nextScope;
       localIds.clear();
@@ -471,9 +615,12 @@ export function mountPhotosPage(root, deps) {
     try {
       const { changed } = await library.open(scope, { signal, onCached: (items) => { if (items.length) rebuild(); } });
       if (signal.aborted) return;
-      if (changed || !list.length) rebuild();
+      if (view === "personal" && layerOn && householdScope) await houseLib.open(householdScope, { signal }).catch(() => {});
+      if (signal.aborted) return;
+      rebuild();
       carryOutPhoneDeletes();
       takeLivFavourites();
+      applyShareRules().catch(() => {});
     } catch {
       if (!list.length) { empty.hidden = false; empty.textContent = "Couldn't load your photos. Check the connection and open Photos again."; }
     }

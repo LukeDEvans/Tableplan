@@ -26997,6 +26997,30 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   color: var(--muted);
   font-size: 0.85rem;
 }
+.photos-chip {
+  border: 1px solid var(--line);
+  background: var(--surface-strong);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.photos-chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.photos-rules {
+  margin: 8px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-strong);
+  display: grid;
+  gap: 8px;
+}
+.photos-rules-title { margin: 0; font-weight: 600; }
+.photos-rules-sub { margin: 4px 0 0; color: var(--muted); font-size: 0.82rem; }
+.photos-rules-n { color: var(--muted); font-size: 0.8rem; }
+.photos-rule { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .photos-note {
   margin: 0;
   color: var(--muted);
