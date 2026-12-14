@@ -20005,7 +20005,9 @@ function newsArticleReader() {
   const r = nativeArticleReader();
   if (!r) return null;
   const via = (name) => async (opts) => { await ensureNewsReaderOnBrowser(r); return r[name](opts); };
-  return { login: via("login"), extract: via("extract"), logout: via("logout"), cookieNames: via("cookieNames") };
+  // addListener: the plugin's "extractPartial" early text (Luke, 2026-12-14).
+  return { login: via("login"), extract: via("extract"), logout: via("logout"), cookieNames: via("cookieNames"),
+    addListener: typeof r.addListener === "function" ? (...a) => r.addListener(...a) : null };
 }
 // One browser for every view, kept apart per Liv account (Luke, 2026-12-09).
 function livBrowserAccount() {
@@ -43587,7 +43589,8 @@ async function renderArticleBody(textEl, article, id) {
   const paint = (html) => {
     // Bodies come from emails, fetched pages, AI newsletter/PDF extraction and
     // previously stored rows — all untrusted. Allowlist-sanitize at the sink.
-    textEl.innerHTML = sanitizeUntrustedHtml(html);
+    textEl.innerHTML = withArticleLeadPhoto(article, sanitizeUntrustedHtml(html));
+    delete textEl.dataset.partialFor; // the whole article, not early text
     prepareArticlePhotos(textEl);
     wrapArticleWords(textEl);
     if (listenArticle && listenArticle.id === id) highlightCurrentWord();
@@ -43606,7 +43609,6 @@ async function renderArticleBody(textEl, article, id) {
     // NutritionFacts links arrive without body text). Fall back to the manual
     // prompt only if the auto-fetch fails.
     articleAutoFetchTried.add(id);
-    textEl.innerHTML = `<div class="article-empty">Fetching…</div>`;
     fetchArticleText(id);
   } else {
     textEl.innerHTML = `<div class="article-fetch-prompt"><p>Article text not yet loaded.</p><p class="article-fetch-hint">Free and open-access articles load fully. Paywalled articles may return only the opening paragraphs.</p><button class="primary-btn" type="button" data-fetch-article="${escapeHtml(id)}">Fetch Article</button>${articlePaperLoginActionsHtml(article, { teaser: false })}</div>`;
@@ -44030,9 +44032,10 @@ function fetchArticleBodyLive(article) {
     // Never while the app is in the background (a hidden page load there can stall,
     // and nothing is waiting on it); never holds up the text (see below).
     const otherReader = !paper && /^https?:\/\//i.test(article.url || "") && document.visibilityState !== "hidden" ? newsArticleReader() : null;
+    const early = (raw) => { const r = parseNativeExtractResult(raw); if (r?.text) showArticlePartial(article, r.text); };
     const otherPage = otherReader
       ? Promise.race([
-          otherReader.extract({ url: article.url, script: ARTICLE_DOM_EXTRACTOR_SOURCE, minChars: 0, timeoutMs: 15000 }).catch(() => null),
+          extractWithPartial(otherReader, { url: article.url, script: ARTICLE_DOM_EXTRACTOR_SOURCE, minChars: 0, timeoutMs: 15000 }, early).catch(() => null),
           new Promise((r) => setTimeout(() => r(null), 16000))
         ])
       : null;
@@ -44041,9 +44044,9 @@ function fetchArticleBodyLive(article) {
     let blocked = "";
     if (reader) {
       try {
-        const raw = await reader.extract({
+        const raw = await extractWithPartial(reader, {
           url: article.url, script: ARTICLE_DOM_EXTRACTOR_SOURCE, minChars: TEASER_MAX_CHARS, timeoutMs: 25000
-        });
+        }, early);
         nativeRes = parseNativeExtractResult(raw);
         blocked = nativeRes ? "" : nativeExtractBlockReason(raw);
       } catch (e) { nativeError = e?.message || ""; }
@@ -44247,21 +44250,104 @@ async function openArticleInPaperSheet(article) {
   refetchArticleWithLogin(article.id);
 }
 
+// ── Opening an article like an email (Luke, 2026-12-14) ──────────────────────
+// "Could we have them load similar to emails, so the important parts at the
+// beginning show up right away and the rest loads before the user would even
+// notice?" Three steps, each replacing the last in place:
+//   1. at once — what Liv already knows: the story's picture and its subtitle;
+//   2. early text — on the iPhone, the paper's page is read while it is still
+//      loading ("extractPartial" from the ArticleReader plugin), and the first
+//      paragraphs are painted as soon as they're there;
+//   3. the whole article — painted over the early text without moving the page,
+//      so a reader who has started keeps their place.
+function articleLeadPhotoHtml(article) {
+  return /^https:\/\//i.test(article?.image || "") ? `<figure class="article-photo"><img src="${escapeHtml(article.image)}" alt=""></figure>` : "";
+}
+// The News card's picture on top when the text brought none of its own, so it
+// doesn't vanish between steps. Shown only: never stored in the body, no words.
+function withArticleLeadPhoto(article, safeHtml) {
+  return /<img\b/i.test(safeHtml) ? safeHtml : articleLeadPhotoHtml(article) + safeHtml;
+}
+function articleLoadingPreviewHtml(article) {
+  const img = articleLeadPhotoHtml(article);
+  const dek = article.subtitle ? `<p class="article-dek">${escapeHtml(article.subtitle)}</p>` : "";
+  return `${img}${dek}<p class="article-loading-more" role="status">Loading the article…</p>`;
+}
+
+// Early text for the open article: shown, not stored. Words aren't wrapped for
+// Listen until the whole article is in.
+function showArticlePartial(article, html) {
+  if (!html || article.text || openArticleId !== article.id) return;
+  const textEl = document.getElementById("articleReaderText");
+  if (!textEl) return;
+  const keepTop = textEl.dataset.partialFor === article.id;
+  const readerBody = document.getElementById("articleReaderBody");
+  const top = keepTop ? readerBody?.scrollTop : null;
+  textEl.innerHTML = withArticleLeadPhoto(article, sanitizeUntrustedHtml(html)) + `<p class="article-loading-more" role="status">Loading the rest…</p>`;
+  prepareArticlePhotos(textEl);
+  textEl.dataset.partialFor = article.id;
+  if (readerBody && top != null) readerBody.scrollTop = top;
+}
+
+// The whole article is in: repaint the body (and any better title / byline) in
+// place, keeping the reader's scroll position.
+function refreshOpenArticleText(id) {
+  const article = readerArticle(id);
+  const textEl = document.getElementById("articleReaderText");
+  if (!article || !textEl || openArticleId !== id) return;
+  const titleEl = document.getElementById("articleReaderTitle");
+  const metaEl = document.getElementById("articleReaderMeta");
+  const readerBody = document.getElementById("articleReaderBody");
+  const top = readerBody?.scrollTop ?? 0;
+  const textTop = textEl.getBoundingClientRect().top; // a longer or shorter title above moves the text
+  if (titleEl) titleEl.textContent = article.title || article.url;
+  if (metaEl) metaEl.textContent = [article.author, article.date].filter(Boolean).join(" · ");
+  delete textEl.dataset.partialFor;
+  renderArticleBody(textEl, article, id);
+  if (readerBody && top > 0) {
+    readerBody.scrollTop = top;
+    readerBody.scrollTop = Math.max(0, top + textEl.getBoundingClientRect().top - textTop);
+  } else if (readerBody) readerBody.scrollTop = 0;
+  updateListenPlayBtn();
+}
+
+// ArticleReader.extract with early text: a request id ties the plugin's
+// "extractPartial" events to this call (older app builds send none).
+const articlePartialHandlers = new Map();
+let articlePartialListening = null; // one listener for every call; each call waits for it
+async function extractWithPartial(reader, opts, onPartial) {
+  if (!onPartial || typeof reader?.addListener !== "function") return reader.extract(opts);
+  if (!articlePartialListening) {
+    articlePartialListening = Promise.resolve(reader.addListener("extractPartial", (d) => {
+      try { articlePartialHandlers.get(d?.requestId)?.(d); } catch { /* early text is optional */ }
+    })).then(() => true, () => { articlePartialListening = null; return false; });
+  }
+  if (!(await articlePartialListening)) return reader.extract(opts);
+  const requestId = `x${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  articlePartialHandlers.set(requestId, onPartial);
+  try { return await reader.extract({ ...opts, requestId }); }
+  finally { articlePartialHandlers.delete(requestId); }
+}
+
 async function fetchArticleText(id) {
   const article = readerArticle(id);
   if (!article) return;
   const textEl = document.getElementById("articleReaderText");
-  if (textEl) textEl.innerHTML = `<div class="article-empty">Fetching…</div>`;
+  if (textEl) { textEl.innerHTML = articleLoadingPreviewHtml(article); prepareArticlePhotos(textEl); delete textEl.dataset.partialFor; }
   try {
     const result = await ensureArticleText(id);
     if (result.ok) {
-      showArticleInReader(id, "articleList");
-    } else if (textEl) {
+      if (openArticleId === id) refreshOpenArticleText(id);
+    } else if (textEl && openArticleId === id && textEl.dataset.partialFor === id) {
+      // The top already showed; say the rest didn't come rather than taking it away.
+      const more = textEl.querySelector(".article-loading-more");
+      if (more) { more.classList.add("is-failed"); more.textContent = result.error || "Couldn't load the rest of the article."; }
+    } else if (textEl && openArticleId === id) {
       textEl.innerHTML = `<div class="article-fetch-prompt"><p class="article-fetch-hint">${escapeHtml(result.error)}</p><a href="${escapeHtml(safeUrl(article.url, "#"))}" target="_blank" rel="noopener" class="primary-btn" style="display:inline-block;margin-top:8px">Open in browser</a>${articlePaperLoginActionsHtml(article, { teaser: false })}</div>`;
       bindArticlePaperLoginActions(textEl, article);
     }
   } catch (e) {
-    if (textEl) textEl.innerHTML = `<div class="article-fetch-prompt"><p class="article-fetch-hint">Fetch failed. Check your connection and try again.</p><a href="${escapeHtml(safeUrl(article.url, "#"))}" target="_blank" rel="noopener" class="primary-btn" style="display:inline-block;margin-top:8px">Open in browser</a></div>`;
+    if (textEl && openArticleId === id) textEl.innerHTML = `<div class="article-fetch-prompt"><p class="article-fetch-hint">Fetch failed. Check your connection and try again.</p><a href="${escapeHtml(safeUrl(article.url, "#"))}" target="_blank" rel="noopener" class="primary-btn" style="display:inline-block;margin-top:8px">Open in browser</a></div>`;
   }
 }
 
