@@ -92,8 +92,10 @@ export async function mountMessages(root, deps) {
     native: deps.nativeCall || null,
     crypto: { newCallKey, sealSignal, openSignal },
     nameOf: (uid) => nameOf(uid),
+    notify: (msg) => deps.toast?.(msg),
     onChange: (st) => {
       callScreen?.render(st);
+      try { deps.onCallChange?.(st); } catch { /* the host's problem */ }
       if (st.phase === "incoming" && !ui.contacts) loadContacts().then(() => callScreen?.render(calls.state())).catch(() => {});
       if (st.phase === "idle" && visible && ui.view === "thread") render();
     },

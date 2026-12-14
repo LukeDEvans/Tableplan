@@ -26,6 +26,8 @@
 export const MAX_PEOPLE = 4;
 export const RING_MS = 45 * 1000;
 export const INVITE_FRESH_MS = 60 * 1000;
+export const CONNECT_MS = 30 * 1000; // answered but not connected: give up
+export const DROP_MS = 8 * 1000; // a link "disconnected" this long is treated as gone
 export const ICE_SERVERS = [{ urls: "stun:stun.cloudflare.com:3478" }];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -75,6 +77,9 @@ export function createCallManager(deps) {
   let ringTimer = 0;
   let nativeRinging = new Set(); // call ids iOS's call screen is showing
   let pendingNativeAnswer = null; // a call answered on iOS's screen before its invite arrived
+  let connectTimer = 0;
+  const declinedEarly = new Set(); // call ids ended on iOS's screen before their invite arrived
+  const notify = (msg) => { try { deps.notify?.(msg); } catch { /* no toast */ } };
 
   function idle() {
     return { phase: "idle", conv: null, callId: null, kind: "video", callKey: null, from: null, mine: false,
@@ -113,7 +118,10 @@ export function createCallManager(deps) {
     const ids = new Set(want.map((p) => p.id));
     for (const [id, p] of s.peers) if (!ids.has(id)) { closePeer(p); s.peers.delete(id); }
     for (const p of want) if (!s.peers.has(p.id)) { addPeer(p.id); if (shouldOffer(s.myId, p.id)) offer(p.id).catch(fail); }
-    if (s.phase === "active" && !s.peers.size && s.connectedAt) { hangup(); return; } // everyone else left
+    // Someone joined my call: it's answered (no "missed" after 45 s); now it must connect.
+    if (s.phase === "outgoing" && s.peers.size) { clearTimeout(ringTimer); s.phase = "active"; startConnectTimer(); }
+    if (s.phase === "active" && !s.peers.size && (s.connectedAt || s.everJoined)) { hangup(); return; } // everyone else left
+    if (s.peers.size) s.everJoined = true;
     changed();
   }
 
@@ -125,18 +133,48 @@ export function createCallManager(deps) {
     pc.onicecandidate = (e) => { if (e.candidate) send({ from: s.myId, to: id, t: "ice", cand: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }); };
     pc.ontrack = (e) => { peer.stream = e.streams[0] || new MediaStream([e.track]); changed(); };
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "connected" && !s.connectedAt) {
+      if (s.peers.get(id) !== peer) return;
+      const st = pc.connectionState;
+      clearTimeout(peer.dropTimer);
+      if (st === "connected" && !s.connectedAt) {
         s.connectedAt = now();
         if (s.phase === "outgoing") s.phase = "active";
         clearTimeout(ringTimer);
-        if (s.mine) native?.connected?.().catch?.(() => {});
+        clearTimeout(connectTimer);
+        native?.connected?.()?.catch?.(() => {});
       }
+      if (st === "failed" || st === "closed") dropPeer(id);
+      else if (st === "disconnected") peer.dropTimer = setTimeout(() => { if (pc.connectionState === "disconnected") dropPeer(id); }, DROP_MS);
       changed();
     };
     return peer;
   }
 
-  function closePeer(p) { try { p.pc.close(); } catch { /* gone */ } }
+  function closePeer(p) { clearTimeout(p.dropTimer); try { p.pc.close(); } catch { /* gone */ } }
+
+  // A link failed or dropped: forget it; if nobody's left in an answered call, it's over.
+  function dropPeer(id) {
+    const p = s.peers.get(id);
+    if (!p) return;
+    closePeer(p);
+    s.peers.delete(id);
+    if (s.phase === "active" && !s.peers.size) {
+      if (!s.connectedAt) notify("The call couldn't connect. Some networks need a relay, which isn't set up yet.");
+      hangup();
+    }
+  }
+
+  // Answered (or someone answered mine) but no media yet: don't wait forever.
+  function startConnectTimer() {
+    clearTimeout(connectTimer);
+    const callId = s.callId;
+    connectTimer = setTimeout(() => {
+      if (s.callId === callId && !s.connectedAt && s.phase !== "idle") {
+        notify("The call couldn't connect. Some networks need a relay, which isn't set up yet.");
+        hangup();
+      }
+    }, CONNECT_MS);
+  }
 
   async function offer(id) {
     const p = s.peers.get(id);
@@ -214,12 +252,23 @@ export function createCallManager(deps) {
   }
 
   async function giveUp() {
+    if (s.ending) return;
+    s.ending = true;
+    clearTimeout(ringTimer);
     const { conv, callId, kind } = s;
-    engine.sendCall(conv, { op: "end", callId, reason: "missed" }).catch(() => {});
     const others = (await membersOf(conv).catch(() => [])).filter((u) => u !== userId);
+    engine.sendCall(conv, { op: "end", callId, reason: "missed" }).then(() => nudge(others, conv, callId)).catch(() => {});
     deps.pushCall?.({ op: "missed", to: others, callId })?.catch?.(() => {});
     await engine.addCallLine(conv, { from: userId, kind, missed: true }).catch(() => {});
+    native?.end?.()?.catch?.(() => {});
     await cleanup();
+  }
+
+  // After an end or "answered" is in the inbox, ping the ring channels so open pages read
+  // it now (an iPhone ringing on iOS's screen reads its inbox when woken or answered).
+  function nudge(userIds, conv, callId) {
+    const ids = [...new Set(userIds)].filter(Boolean);
+    if (ids.length) deps.ring?.(ids, { conv, callId });
   }
 
   // ---- receiving ----
@@ -230,6 +279,12 @@ export function createCallManager(deps) {
     if (!UUID_RE.test(String(b.callId || ""))) return;
     if (b.op === "invite") {
       if (!inviteIsFresh(ev.sentAtMs, now())) return;
+      if (declinedEarly.has(b.callId)) { // ended on iOS's screen before this arrived
+        declinedEarly.delete(b.callId);
+        engine.sendCall(ev.conv, { op: "end", callId: b.callId, reason: "declined" }, { alsoSelf: true })
+          .then(() => nudge([ev.from, userId], ev.conv, b.callId)).catch(() => {});
+        return;
+      }
       if (s.phase !== "idle") {
         if (s.callId !== b.callId) engine.sendCall(ev.conv, { op: "end", callId: b.callId, reason: "busy" }).catch(() => {});
         return;
@@ -239,7 +294,7 @@ export function createCallManager(deps) {
       ringTimer = setTimeout(() => {
         if (s.callId === callId && s.phase === "incoming") {
           engine.addCallLine(s.conv, { from: s.from, kind: s.kind, missed: true }).catch(() => {});
-          native?.end?.().catch?.(() => {});
+          native?.end?.()?.catch?.(() => {});
           cleanup();
         }
       }, RING_MS);
@@ -249,13 +304,16 @@ export function createCallManager(deps) {
     }
     if (b.callId !== s.callId) return;
     if (b.op === "answered" && s.phase === "incoming") { // I answered on another device
-      native?.end?.().catch?.(() => {});
+      native?.end?.()?.catch?.(() => {});
       cleanup();
+    } else if (b.op === "end" && s.phase === "incoming" && ev.from !== s.from && ev.from !== userId) {
+      // Another callee in a group declined or was busy: my ring goes on.
     } else if (b.op === "end" && (s.phase === "incoming" || (s.phase === "outgoing" && !s.connectedAt && s.oneToOne))) {
       // A caller who gave up stops my ring; in a 1:1 call, the other person declining
       // (or being busy) ends mine. In a group the rest may still answer.
-      if (s.phase === "incoming") engine.addCallLine(s.conv, { from: s.from, kind: s.kind, missed: true }).catch(() => {});
-      native?.end?.().catch?.(() => {});
+      if (s.phase === "incoming" && ev.from === s.from) engine.addCallLine(s.conv, { from: s.from, kind: s.kind, missed: true }).catch(() => {});
+      else if (s.mine) engine.addCallLine(s.conv, { from: userId, kind: s.kind, missed: true }).catch(() => {});
+      native?.end?.()?.catch?.(() => {});
       cleanup();
     }
   }
@@ -267,38 +325,47 @@ export function createCallManager(deps) {
     if (s.phase !== "incoming") return;
     clearTimeout(ringTimer);
     s.phase = "active";
+    const { callId, conv } = s;
     changed();
+    let stream = null;
     try {
-      s.local = await getMedia(s.kind);
-      engine.sendCall(s.conv, { op: "answered", callId: s.callId }, { selfOnly: true }).catch(() => {});
+      stream = await getMedia(s.kind);
+      if (s.callId !== callId) { for (const t of stream.getTracks?.() || []) t.stop?.(); return; } // ended meanwhile
+      s.local = stream;
+      engine.sendCall(conv, { op: "answered", callId }, { selfOnly: true }).then(() => nudge([userId], conv, callId)).catch(() => {});
       joinChannel();
+      startConnectTimer();
       changed();
     } catch (e) {
-      fail(e);
-      await hangup();
+      notify(String(e?.message || "The call failed."));
+      if (s.callId === callId) await hangup();
     }
   }
 
   async function decline() {
     if (s.phase !== "incoming") return;
-    engine.sendCall(s.conv, { op: "end", callId: s.callId, reason: "declined" }).catch(() => {});
-    native?.end?.().catch?.(() => {});
+    const { conv, callId, from } = s;
+    // To the caller and my own other devices (so they stop ringing too).
+    engine.sendCall(conv, { op: "end", callId, reason: "declined" }, { alsoSelf: true }).then(() => nudge([from, userId], conv, callId)).catch(() => {});
+    native?.end?.()?.catch?.(() => {});
     await cleanup();
   }
 
   async function hangup() {
-    if (s.phase === "idle") return;
-    if (s.phase === "outgoing" && !s.connectedAt) { await giveUp(); native?.end?.().catch?.(() => {}); return; }
+    if (s.phase === "idle" || s.ending) return;
+    if (s.phase === "outgoing" && !s.connectedAt) { await giveUp(); return; }
+    s.ending = true;
     for (const p of s.peers.values()) send({ from: s.myId, to: p.id, t: "bye" });
     if (s.connectedAt) {
       await engine.addCallLine(s.conv, { from: s.mine ? userId : s.from, kind: s.kind, secs: Math.round((now() - s.connectedAt) / 1000) }).catch(() => {});
     }
-    native?.end?.().catch?.(() => {});
+    native?.end?.()?.catch?.(() => {});
     await cleanup();
   }
 
   async function cleanup() {
     clearTimeout(ringTimer);
+    clearTimeout(connectTimer);
     for (const p of s.peers.values()) closePeer(p);
     for (const t of s.local?.getTracks?.() || []) { try { t.stop(); } catch { /* stopped */ } }
     try { s.ch?.close(); } catch { /* gone */ }
@@ -327,7 +394,18 @@ export function createCallManager(deps) {
       else if (callId) pendingNativeAnswer = callId; // the invite is still on its way
       return;
     }
-    if (e?.type === "end") { if (s.phase === "incoming") decline(); else if (s.phase !== "idle") hangup(); return; }
+    if (e?.type === "end" || e?.type === "reset") {
+      if (callId) nativeRinging.delete(callId);
+      if (callId && callId !== s.callId) { // a call iOS showed that this page doesn't have (yet)
+        if (pendingNativeAnswer === callId) pendingNativeAnswer = null;
+        declinedEarly.add(callId);
+        if (declinedEarly.size > 20) declinedEarly.delete(declinedEarly.values().next().value);
+        return;
+      }
+      if (e.type === "reset") pendingNativeAnswer = null;
+      if (s.phase === "incoming") decline(); else if (s.phase !== "idle") hangup();
+      return;
+    }
     if (e?.type === "mute" && typeof e.muted === "boolean" && e.muted !== s.muted) toggleMute();
   }
 

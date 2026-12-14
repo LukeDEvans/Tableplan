@@ -256,7 +256,7 @@ Deno.serve(async (req) => {
       const allowed: string[] = [];
       for (const id of to) if (await canSee(auth, id)) allowed.push(id);
       if (!allowed.length) return reply(200, { sent: 0, results: [] }, origin);
-      if (op === "call" && !takeCallRing(userId)) return reply(429, { error: "too many calls" }, origin);
+      if (!takeCallRing(userId)) return reply(429, { error: "too many calls" }, origin); // rings and missed-call alerts share the 30/hour
       const name = await callerName(userId);
       const platform = op === "call" ? "apns-voip" : "apns";
       const targets: Row[] = await rest(`live_push_subscriptions?select=id,device_id,platform,env,subscription&user_id=in.(${allowed.join(",")})&platform=eq.${platform}`);

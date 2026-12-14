@@ -104,6 +104,18 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
         update.remoteHandle = CXHandle(type: .generic, value: name)
         update.localizedCallerName = name
         update.hasVideo = video
+        // Already in (or ringing for) a call: iOS still needs every VoIP push reported, so
+        // report this one and end it at once as unanswered. The page answers it "busy".
+        if callId != nil {
+            provider.reportNewIncomingCall(with: id, update: update) { [weak self] _ in
+                DispatchQueue.main.async {
+                    self?.provider.reportCall(with: id, endedAt: nil, reason: .unanswered)
+                    self?.onWake?()
+                    completion?()
+                }
+            }
+            return
+        }
         callIsVideo = video
         isOutgoing = false
         provider.reportNewIncomingCall(with: id, update: update) { [weak self] error in
@@ -114,10 +126,16 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
                     self.emit("error", ["message": "incoming call refused: \(ns.domain) code \(ns.code)"])
                 } else {
                     self.callId = id
+                    self.joinedCall = false
                     self.livCall = liv
                     self.lastError = ""
                     self.emit("ringing", self.withLiv(["video": video]))
                     self.onWake?()
+                    // Nobody answers (or the invite never reaches the page): stop after 50 s.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 50) { [weak self] in
+                        guard let self = self, self.callId == id, !self.answeredPending, !self.joinedCall else { return }
+                        self.endLocally(id, reason: .unanswered)
+                    }
                 }
                 completion?()
             }
@@ -130,6 +148,7 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
         action.isVideo = video
         callIsVideo = video
         isOutgoing = true
+        joinedCall = false
         livCall = [:]
         controller.request(CXTransaction(action: action)) { [weak self] error in
             DispatchQueue.main.async {
@@ -144,10 +163,24 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
         }
     }
 
-    /// The page has joined (or connected an outgoing call).
+    /// The page connected the call (either side).
+    private var joinedCall = false
     func joined() {
         answeredPending = false
+        joinedCall = true
         if isOutgoing, let id = callId { provider.reportOutgoingCall(with: id, connectedAt: nil) }
+    }
+
+    /// The call ended without iOS's End button (timed out): tell iOS and the page.
+    private func endLocally(_ id: UUID, reason: CXCallEndedReason) {
+        guard callId == id else { return }
+        let ended = withLiv([:])
+        provider.reportCall(with: id, endedAt: nil, reason: reason)
+        callId = nil
+        answeredPending = false
+        joinedCall = false
+        livCall = [:]
+        emit("end", ended)
     }
 
     func end() {
@@ -211,6 +244,7 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
     func providerDidReset(_ provider: CXProvider) {
         callId = nil
         answeredPending = false
+        joinedCall = false
         livCall = [:]
         emit("reset")
     }
@@ -227,12 +261,20 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
         answeredPending = true
         action.fulfill()
         emit("answer", withLiv(["video": callIsVideo]))
+        // Answered but the page never connects (no invite, no network): end after 30 s.
+        let id = action.callUUID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+            guard let self = self, self.callId == id, self.answeredPending, !self.joinedCall else { return }
+            self.endLocally(id, reason: .failed)
+        }
     }
 
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
+        guard action.callUUID == callId else { action.fulfill(); return } // a call already ended
         let ended = withLiv([:])
         callId = nil
         answeredPending = false
+        joinedCall = false
         livCall = [:]
         action.fulfill()
         emit("end", ended)

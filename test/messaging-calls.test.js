@@ -113,16 +113,19 @@ function channelHub() {
   };
 }
 
-function pair() {
+function pair(users = [USERS.luke, USERS.wife], { PC = FakePC } = {}) {
   const hub = channelHub();
   const lines = [];
   const managers = {};
   const pushes = [];
   const rings = [];
+  const sentCalls = [];
+  const notes = [];
   const fakeEngine = (me) => ({
-    conversations: async () => [{ id: CONV, members: [USERS.luke, USERS.wife] }],
+    conversations: async () => [{ id: CONV, members: users }],
     sendCall: async (conv, body, { selfOnly = false } = {}) => {
       const parsed = parseEnvelope(env(body)).body;
+      sentCalls.push({ from: me, ...parsed });
       if (selfOnly) return;
       for (const [uid, m] of Object.entries(managers)) {
         if (uid !== me) queueMicrotask(() => m.onEngineEvent({ type: "call", conv, from: me, body: parsed, sentAtMs: Date.now() }));
@@ -130,15 +133,15 @@ function pair() {
     },
     addCallLine: async (conv, line) => { lines.push({ who: me, ...line }); },
   });
-  for (const uid of [USERS.luke, USERS.wife]) {
+  for (const uid of users) {
     managers[uid] = createCallManager({
-      engine: fakeEngine(uid), userId: uid, openChannel: hub.open, RTCPeerConnection: FakePC,
+      engine: fakeEngine(uid), userId: uid, openChannel: hub.open, RTCPeerConnection: PC, notify: (m) => notes.push(m),
       media: { getUserMedia: async () => fakeStream() },
       crypto: { newCallKey, sealSignal, openSignal },
       ring: (who, x) => rings.push({ who, ...x }), pushCall: async (b) => { pushes.push(b); },
     });
   }
-  return { hub, lines, pushes, rings, luke: managers[USERS.luke], wife: managers[USERS.wife] };
+  return { hub, lines, pushes, rings, sentCalls, notes, managers, luke: managers[USERS.luke], wife: managers[USERS.wife] };
 }
 const flush = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };
 
@@ -149,7 +152,7 @@ describe("a call between Luke and Marijane", () => {
     await flush();
     expect(luke.state().phase).toBe("outgoing");
     expect(wife.state()).toMatchObject({ phase: "incoming", from: USERS.luke, kind: "video" });
-    expect(rings).toEqual([{ who: [USERS.wife], conv: CONV, callId: luke.state().callId }]);
+    expect(rings[0]).toEqual({ who: [USERS.wife], conv: CONV, callId: luke.state().callId });
     expect(pushes[0]).toMatchObject({ op: "call", to: [USERS.wife], conv: CONV, video: true });
     await wife.accept();
     await flush();
@@ -213,6 +216,86 @@ describe("a call between Luke and Marijane", () => {
     expect(wife.state().phase).toBe("active");
     await wife.hangup();
     luke.destroy();
+  });
+});
+
+describe("review fixes", () => {
+  it("in a group, one person declining doesn't stop the others' ring", async () => {
+    const p = pair([USERS.luke, USERS.wife, USERS.coworker]);
+    await p.luke.start(CONV, "video");
+    await flush();
+    const cw = p.managers[USERS.coworker];
+    expect(p.wife.state().phase).toBe("incoming");
+    expect(cw.state().phase).toBe("incoming");
+    await p.wife.decline();
+    await flush();
+    expect(cw.state().phase).toBe("incoming");
+    expect(p.luke.state().phase).toBe("outgoing"); // a group call keeps ringing the rest
+    // The decline went to the caller and my own devices, and pinged them to read it now.
+    expect(p.rings.some((r) => r.who.includes(USERS.luke) && r.who.includes(USERS.wife))).toBe(true);
+    await cw.accept();
+    await flush();
+    expect(p.luke.state().phase).toBe("active");
+    await p.luke.hangup(); await cw.hangup();
+  });
+
+  it("a call that never connects ends with a note instead of hanging on 'Connecting'", async () => {
+    class NeverPC extends FakePC { connect() {} }
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const p = pair(undefined, { PC: NeverPC });
+      await p.luke.start(CONV, "audio");
+      await flush();
+      await p.wife.accept();
+      await flush();
+      expect(p.luke.state().phase).toBe("active"); // answered: no "missed" later
+      vi.advanceTimersByTime(31_000);
+      await flush();
+      expect(p.wife.state().phase).toBe("idle");
+      expect(p.luke.state().phase).toBe("idle");
+      expect(p.pushes.map((x) => x.op)).toEqual(["call"]);
+      expect(p.notes.join(" ")).toMatch(/couldn't connect/);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a failed link drops the peer and ends the call when nobody is left", async () => {
+    const made = [];
+    class TrackedPC extends FakePC { constructor(...a) { super(...a); made.push(this); } }
+    const p = pair(undefined, { PC: TrackedPC });
+    await p.luke.start(CONV, "video");
+    await flush();
+    await p.wife.accept();
+    await flush();
+    expect(p.wife.state().connectedAt).toBeGreaterThan(0);
+    for (const pc of made) { pc.connectionState = "failed"; pc.onconnectionstatechange?.(); }
+    await flush();
+    expect(p.wife.state().phase).toBe("idle");
+    expect(p.luke.state().phase).toBe("idle");
+    expect(p.lines.length).toBe(2); // each side still gets its call line
+  });
+
+  it("ending on iOS's call screen before the invite arrives declines it when it does", async () => {
+    const p = pair();
+    const callId = "c0000000-0000-4000-8000-0000000000bb";
+    p.wife.onNative({ type: "ringing", callId });
+    p.wife.onNative({ type: "answer", callId });
+    p.wife.onNative({ type: "end", callId });
+    p.wife.onEngineEvent({ type: "call", conv: CONV, from: USERS.luke, body: { op: "invite", callId, kind: "audio", callKey: newCallKey() }, sentAtMs: Date.now() });
+    await flush();
+    expect(p.wife.state().phase).toBe("idle"); // not auto-accepted
+    expect(p.sentCalls).toContainEqual({ from: USERS.wife, op: "end", callId, reason: "declined" });
+  });
+
+  it("an end for another call on iOS's screen doesn't hang up this one", async () => {
+    const p = pair();
+    await p.luke.start(CONV, "audio");
+    await flush();
+    await p.wife.accept();
+    await flush();
+    p.wife.onNative({ type: "end", callId: "c0000000-0000-4000-8000-0000000000cc" });
+    await flush();
+    expect(p.wife.state().phase).toBe("active");
+    await p.wife.hangup();
   });
 });
 

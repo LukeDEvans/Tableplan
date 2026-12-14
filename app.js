@@ -3748,6 +3748,7 @@ async function initializeSupabaseAuth() {
     authSession = session;
     updateAppLockState();
     updateAuthUi();
+    syncRingChannel(); // calls: the ring channel follows sign-in
 
     if (kind === "changed" || kind === "signout") {
       // Genuine account transition reached this tab. Enforce the account boundary
@@ -10534,6 +10535,7 @@ function messagingDeps() {
     ring: (userIds, payload) => sendRingPings(userIds, payload),
     pushCall: (body) => callPushFunction(body),
     nativeCall: nativeLivCall(),
+    onCallChange: () => syncRingChannel(),
   };
 }
 
@@ -10552,14 +10554,24 @@ async function ensureMessagesUi() {
     return messagesUi;
   } catch (e) { messagesUiLoading = null; console.warn("Messages failed to load:", e); return null; }
 }
+// At most one inbox read every 3 s however many pings arrive (anyone who can message me
+// can ping); a ping during the wait gets one read at its end.
+let callCheckAt = 0;
+let callCheckTimer = 0;
 async function checkCallsNow() {
+  const wait = callCheckAt + 3000 - Date.now();
+  if (wait > 0) { if (!callCheckTimer) callCheckTimer = setTimeout(() => { callCheckTimer = 0; checkCallsNow(); }, wait); return; }
+  callCheckAt = Date.now();
   const ui = await ensureMessagesUi();
   await ui?.checkNow?.();
 }
 let ringChannel = null;
+// Open while Liv is visible, and while a call is ringing or on (so a hang-up or decline
+// reaches a page that went to the background mid-call).
 function syncRingChannel() {
   const uid = authSession?.user?.id;
-  const want = !!uid && !localDevMode && document.visibilityState === "visible";
+  const inCall = (messagesUi?.calls?.state?.().phase || "idle") !== "idle";
+  const want = !!uid && !localDevMode && (document.visibilityState === "visible" || inCall);
   if (want && !ringChannel) {
     ringChannel = openLiveDocChannel(`ring:${uid}`, {
       message: (p) => { if (p && typeof p === "object" && p.t === "ring") checkCallsNow(); },
@@ -10676,6 +10688,8 @@ function setMessagesUnread(on) {
 // from secure messages (when a token is still at hand), close the Messages tab and the
 // badge's connections, delete the local store, and on iPhone the Keychain key.
 async function purgeLocalMessaging(headersSnapshot = null) {
+  try { ringChannel?.close(); } catch { /* gone */ }
+  ringChannel = null;
   try {
     const { forgetMessagingOnThisDevice } = await import("./messaging/signout.js");
     const keys = nativeMessagingKeys();

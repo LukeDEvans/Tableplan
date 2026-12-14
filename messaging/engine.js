@@ -849,14 +849,15 @@ export function createMessagingEngine({ account, server, store, userId, now = ()
     sendPhoto: (convId, body) => sendContent(convId, "photo", parseEnvelope(envelopeFor(convId, "photo", body, null)).body),
     // A call signal (CALLS_DESIGN.md §4), sealed to the conversation's other members, or
     // with selfOnly to my own other devices ("answered" elsewhere). Nothing is stored.
-    sendCall: async (convId, body, { selfOnly = false } = {}) => {
+    // alsoSelf: the members and my own other devices (a decline stops my other rings).
+    sendCall: async (convId, body, { selfOnly = false, alsoSelf = false } = {}) => {
       const c = await getConv(convId);
       if (!c || c.left) throw new Error("That conversation isn't open on this device.");
       const env = envelopeFor(convId, "call", body, null);
       parseEnvelope(env); // refuse anything off-shape before it's sealed
       if (selfOnly) return fanOut(convId, [], env, { includeSelf: true });
       await ensureSendable(c.members);
-      return fanOut(convId, c.members, env);
+      return fanOut(convId, c.members, env, { includeSelf: alsoSelf });
     },
     // A line in the thread for a call ("Video call · 12 min", "Missed call"), on this
     // device only; it goes with the thread's timer like any message.
