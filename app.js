@@ -81,7 +81,7 @@ import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './financ
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
 import { createPushDevice } from "./push-device.js";
 import { buildWidgetSnapshot, snapshotFingerprint, parseWidgetUrl } from './calendar/widget-snapshot.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeCallTest, nativeLivePush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, nativeAudiobooks, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeLivePush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, nativeAudiobooks, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { signInWithAppleNative } from './apple-signin.js';
 import { syncLivShareKey, LIV_SHARE_OFF_KEY, LIV_SHARE_ID_KEY } from './liv-share-key.js';
@@ -906,6 +906,9 @@ const secondStep = createSecondStepModule({
   nativeDocumentsLock,
   isNativeApp,
   storage: localStorage,
+  // The authenticator just went on: the server now refuses share tokens minted
+  // before it, so the share sheet gets a fresh one.
+  onEnrolled: () => { syncShareTokenForSession(true, { force: true }); },
 });
 // Memoized getPlanEventsForRange results, keyed by range; a small LRU so paging
 // months/weeks and the zoom ladder can reuse recent ranges. Cleared on persist,
@@ -3132,7 +3135,7 @@ function bindEvents() {
     openContextSettingsDialog("general");
   }));
   elements.contextSettingsBackBtn.addEventListener("click", () => renderContextSettingsDialog(elements.contextSettingsBackBtn.dataset.parent || "general"));
-  elements.contextSettingsDialog.addEventListener("close", () => { stopVoicePreview(); closeCallTest(); });
+  elements.contextSettingsDialog.addEventListener("close", () => { stopVoicePreview(); });
   elements.contextSettingsBody.addEventListener("click", handleContextSettingsAction);
   elements.contextSettingsBody.addEventListener("change", handleContextSettingsChange);
   // Right-click label/sub/account management inside the Accounts panel (mirrors
@@ -3810,13 +3813,14 @@ async function initializeSupabaseAuth() {
 
 // iPhone app only: keep the Share Extension's receipt share token in step with
 // sign-in (mint on sign-in / app start, clear on sign-out). No-op on the web.
-function syncShareTokenForSession(signedIn) {
+function syncShareTokenForSession(signedIn, { force = false } = {}) {
   const plugin = nativeShareToken();
   if (!plugin) return Promise.resolve("unavailable");
   syncLivShareKeyForSession(signedIn).catch(() => {});
   return syncReceiptShareToken({
     plugin,
     signedIn,
+    force,
     storage: localStorage,
     mint: () => callNetlifyFunction("share-receipt", { action: "mint" }),
   }).catch(() => "failed");
@@ -21626,11 +21630,6 @@ function renderLinkTestPanel() {
   });
 }
 
-// Call Test (Settings › Beta, admin; CALLS_DESIGN.md §3). messaging/call-test.js does
-// the call; this only mounts it. Signaling uses a private Realtime channel for the
-// household (else just me), checked by doc_can_access (migrations/2026-11-29-call-test.sql).
-let callTestHandle = null;
-
 // iPhone push (IOS_NOTIFICATIONS_DESIGN.md §6, CALLS_DESIGN.md §2): push-device.js uploads
 // this iPhone's alert and VoIP tokens to the `push` Edge Function — only when one changes,
 // so an ordinary launch or return to the app sends nothing. No polling.
@@ -21653,44 +21652,11 @@ function initPushDevice() {
   run();
   window.setTimeout(run, 8000); // the VoIP token can land a moment after launch
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") run(); });
-  // A ring answered while Liv was closed or on another page: open Call Test, which joins.
-  nativeCallTest()?.addListener?.("callEvent", (e) => {
-    if (e?.type === "answer" && !callTestHandle) openContextSettingsDialog("call-test");
-  });
 }
 async function forgetPushDevice() {
   const dev = pushDevice();
   if (!dev) return;
   await Promise.race([dev.forget().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
-}
-
-function closeCallTest() {
-  if (!callTestHandle) return;
-  try { callTestHandle.destroy(); } catch { /* gone */ }
-  callTestHandle = null;
-}
-async function renderCallTestPanel() {
-  closeCallTest();
-  const body = elements.contextSettingsBody;
-  const { mountCallTest } = await import("./messaging/call-test.js");
-  if (contextSettingsKind !== "call-test") return;
-  const scope = userGroup?.id || (authSession?.user?.id ? `u-${authSession.user.id}` : "");
-  if (!scope || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection !== "function") {
-    body.innerHTML = `<p class="settings-panel-note">${!scope ? "Sign in to use the call test." : "This device can't make WebRTC calls."}</p>`;
-    return;
-  }
-  const ua = navigator.userAgent || "";
-  const deviceLabel = isNativeApp() ? (/Macintosh/.test(ua) || navigator.maxTouchPoints === 0 ? "Mac app" : "iPhone") : (/Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser");
-  body.innerHTML = `<div data-call-test></div>`;
-  callTestHandle = mountCallTest(body.querySelector("[data-call-test]"), {
-    openChannel: (topic, handlers) => openLiveDocChannel(topic, handlers),
-    scope,
-    native: nativeCallTest(),
-    push: pushDevice(),
-    deviceLabel,
-    escapeHtml,
-    toast: (text) => showMailToast(text),
-  });
 }
 
 // Photos Check (Settings › Beta, admin; PHOTOS_DESIGN.md §12 step 1). The iPhone's
@@ -22073,7 +22039,7 @@ async function forgetPhotoSyncDevice() {
 }
 
 // Where a Settings panel's back arrow goes (anything not listed → the main list).
-const SETTINGS_PANEL_PARENT = { "display-teams": "display", assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "call-test": "beta", "assistant-keys": "beta" };
+const SETTINGS_PANEL_PARENT = { "display-teams": "display", assistant: "beta", "ai-log": "beta", "link-test": "beta", "photos-check": "beta", "assistant-keys": "beta" };
 // Settings › Beta › Connected Assistants (assistant-connectors-ui.js).
 const assistantConnectorsPanel = createAssistantConnectorsPanel({
   baseUrl: () => supabaseBaseUrl(),
@@ -22392,7 +22358,6 @@ function pageAccessListTemplate({ attr, isOn, isLocked = () => false }) {
 
 function renderContextSettingsDialog(kind) {
   if (kind !== "voice") stopVoicePreview(); // leaving the Voice panel silences any preview
-  if (kind !== "call-test") closeCallTest(); // leaving Call Test hangs up
   contextSettingsKind = kind;
   const titles = {
     general: "Settings",
@@ -22414,7 +22379,6 @@ function renderContextSettingsDialog(kind) {
     "beta": "Beta",
     "link-test": "Link Test",
     "photos-check": "Photos Check",
-    "call-test": "Call Test",
     "apple-health": "Apple Health",
     "assistant-keys": "Connected Assistants",
     "ai-log": "AI Action Log",
@@ -22486,7 +22450,6 @@ function renderContextSettingsDialog(kind) {
         <button type="button" data-context-settings-action="ai-log">AI Action Log</button>
         <button type="button" data-context-settings-action="link-test">Link Test</button>
         <button type="button" data-context-settings-action="photos-check">Photos Check</button>
-        <button type="button" data-context-settings-action="call-test">Call Test</button>
         <button type="button" data-context-settings-action="assistant-keys">Connected Assistants</button>
       </div>
     `;
@@ -22510,13 +22473,6 @@ function renderContextSettingsDialog(kind) {
 
   if (kind === "photos-check") {
     renderPhotosCheckPanel();
-    return;
-  }
-
-  // Call Test (admin, CALLS_DESIGN.md §3 step 0): a throwaway WebRTC call to check
-  // locked-phone / background audio and the iOS call screen before calls are built.
-  if (kind === "call-test") {
-    renderCallTestPanel();
     return;
   }
 
@@ -23367,7 +23323,6 @@ function handleContextSettingsAction(event) {
     "beta": () => renderContextSettingsDialog("beta"),
     "link-test": () => renderContextSettingsDialog("link-test"),
     "photos-check": () => renderContextSettingsDialog("photos-check"),
-    "call-test": () => renderContextSettingsDialog("call-test"),
     "assistant-keys": () => renderContextSettingsDialog("assistant-keys"),
     "paper-signin": () => signInToArticlePaper(SUBSCRIBER_PAPERS.find((p) => p.key === button.dataset.paper)),
     "paper-signout": async () => {

@@ -53,7 +53,7 @@ function verifyOAuthState(state, secret, { purpose = DEFAULT_PURPOSE, now = Date
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     if (!parsed || typeof parsed.userId !== "string" || !parsed.userId) return null;
     if (!Number.isFinite(parsed.exp) || parsed.exp < now) return null;
-    return { userId: parsed.userId, native: parsed.native === true };
+    return { userId: parsed.userId, native: parsed.native === true, exp: parsed.exp };
   } catch {
     return null;
   }

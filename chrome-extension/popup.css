@@ -74,3 +74,18 @@ button.secondary-action {
 button.secondary-action:hover {
   background: #edf7f4;
 }
+
+label {
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+input {
+  min-height: 36px;
+  border: 1px solid #ded7cb;
+  border-radius: 8px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 1.1rem;
+  letter-spacing: 0.2em;
+}

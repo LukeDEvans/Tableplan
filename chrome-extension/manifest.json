@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Live",
-  "version": "0.7.3",
-  "description": "Import recipes and save articles to the Live app.",
+  "name": "Liv",
+  "version": "0.8.0",
+  "description": "Import recipes and save articles to the Liv app.",
   "icons": {
     "16": "icon-16.png",
     "32": "icon-32.png",
@@ -10,7 +10,7 @@
     "128": "icon-128.png"
   },
   "action": {
-    "default_title": "Live",
+    "default_title": "Liv",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icon-16.png",

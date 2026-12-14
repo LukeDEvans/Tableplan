@@ -1,6 +1,8 @@
-# Eat Recipe Importer
+# Liv for Chrome
 
-Local Chrome extension for importing web recipe links directly into Eat.
+Chrome extension that saves the page you're on to Liv: articles (and PDFs) to
+News › Saved, recipes to the Recipe Box review, order pages to Finance receipts, and
+NYT / Economist saved lists in one go.
 
 ## Install locally
 
@@ -12,10 +14,8 @@ Local Chrome extension for importing web recipe links directly into Eat.
 ## Use
 
 - Click the extension icon and connect with Google once.
-- Keep the import target on Live for normal use.
-- Switch the import target to Local when testing parser changes against `http://localhost:4174`.
-- Open a recipe page.
-- Click the Eat extension icon in Chrome's toolbar.
-- Click Import current page.
-
-Imported recipes are saved to Unfiled in Eat.
+- If you've turned on the authenticator code in Liv (Profile › Sign-in), the
+  extension asks for the 6-digit code after Google, the same as the app. Until it's
+  entered nothing can be saved: Liv refuses a sign-in that skipped the code.
+- Open a page and click **Add to Tableplan** (or **Save receipt to Finance** on a store's
+  order page).

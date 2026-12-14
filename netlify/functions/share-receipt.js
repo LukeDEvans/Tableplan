@@ -19,6 +19,11 @@
 // new table or env var. It can do exactly one thing: add receipts to the
 // inbox of the household the user currently belongs to. To revoke every
 // token, bump SHARE_TOKEN_PURPOSE.
+//
+// Authenticator code (ISSUES P2, 2026-11-17): minting needs a sign-in that passed the
+// code (authUserFetch refuses aal1 once a factor is verified), and a token minted
+// before the user's newest verified factor is refused, so turning the code on retires
+// every older token. The app re-mints right after the factor is verified.
 const { createOAuthState, verifyOAuthState } = require("./_oauth-state.js");
 const { getUserIdFromToken, getUserGroupId } = require("./_state-sections.js");
 const { loadFinanceCategories } = require("./_finance-categories.js");
@@ -57,6 +62,9 @@ exports.handler = async (event) => {
 
     const claim = verifyOAuthState(bearer, serviceKey, { purpose: SHARE_TOKEN_PURPOSE });
     if (!claim) return cors(json(401, { error: "Open the Liv app once to reconnect sharing." }));
+    const factorAt = await newestFactorAt(serviceKey, claim.userId);
+    if (factorAt === undefined) return cors(json(503, { error: "Couldn't check sharing just now. Try again in a minute." }));
+    if (factorAt && claim.exp - SHARE_TOKEN_TTL_MS < factorAt) return cors(json(401, { error: "Open the Liv app once to reconnect sharing." }));
     const groupId = await getUserGroupId(serviceKey, claim.userId);
     if (!groupId) return cors(json(403, { error: "No household group." }));
 
@@ -165,3 +173,22 @@ async function storeShareImages(serviceKey, userId, parts) {
   }
   return refs;
 }
+
+// When the user's newest verified authenticator was set up (ms), null when there's
+// none, undefined when it couldn't be read (the share is refused, not let through).
+async function newestFactorAt(serviceKey, userId, fetchImpl = fetch) {
+  try {
+    const base = (process.env.SUPABASE_URL || "https://noyocjcltrenwdovqrql.supabase.co").replace(/\/+$/, "");
+    const res = await fetchImpl(`${base}/auth/v1/admin/users/${encodeURIComponent(userId)}`, { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } });
+    if (!res.ok) return undefined;
+    const user = await res.json();
+    const times = (Array.isArray(user?.factors) ? user.factors : [])
+      .filter((f) => f && f.status === "verified")
+      // created_at: when it was set up. (updated_at can move on later sign-ins, which
+      // would retire good tokens.)
+      .map((f) => Date.parse(f.created_at))
+      .filter(Number.isFinite);
+    return times.length ? Math.max(...times) : null;
+  } catch { return undefined; }
+}
+exports.newestFactorAt = newestFactorAt;

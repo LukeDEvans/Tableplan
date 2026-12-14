@@ -7,7 +7,7 @@ const { createOAuthState } = require("../netlify/functions/_oauth-state.js");
 // share-receipt: iPhone share-sheet screenshots of an order → finreceipts_ inbox
 // (source "share"). Authenticated by a share token minted from a real session.
 const IMG = "data:image/jpeg;base64,QUJD";
-let calls, inbox, aiReply, groupFor;
+let calls, inbox, aiReply, groupFor, factors, adminDown;
 
 function fakeFetch(url, opts = {}) {
   const u = String(url);
@@ -16,6 +16,7 @@ function fakeFetch(url, opts = {}) {
   if (u.includes("/auth/v1/user")) {
     return opts.headers?.Authorization === "Bearer session" ? ok({ id: "u1" }) : { ok: false, status: 401, json: async () => ({}) };
   }
+  if (u.includes("/auth/v1/admin/users/")) return adminDown ? { ok: false, status: 500, json: async () => ({}) } : ok({ id: "u1", factors });
   if (u.includes("live_group_members")) return ok(groupFor ? [{ group_id: groupFor }] : []);
   if (u.includes("api.anthropic.com")) return ok({ content: [{ text: JSON.stringify(aiReply) }] });
   if (u.includes("id=eq.g1%3Afinance")) return ok([{ groups: [{ id: "home", label: "Home", categories: [{ id: "sup", name: "Supplies" }] }] }]);
@@ -32,7 +33,7 @@ const call = (bearer, body) => handler({ httpMethod: "POST", headers: { authoriz
 const shareToken = (overrides = {}) => createOAuthState("u1", "svc", { purpose: "receipt-share-v1", ttlMs: 60000, ...overrides });
 
 beforeEach(() => {
-  calls = []; inbox = []; groupFor = "g1";
+  calls = []; inbox = []; groupFor = "g1"; factors = []; adminDown = false;
   aiReply = { receipts: [{ merchant: "Amazon", date: "2026-10-10", total: 31.47, items: [{ name: "Paper towels", price: 24.99, category: "cat:home:sup" }, { name: "Mystery", price: null, category: "cat:nope:x" }] }] };
   process.env.SUPABASE_SERVICE_ROLE_KEY = "svc";
   process.env.ANTHROPIC_API_KEY = "key";
@@ -53,6 +54,23 @@ describe("share-receipt mint", () => {
 
   it("refuses to mint without a valid session", async () => {
     expect((await call("garbage", { action: "mint" })).statusCode).toBe(401);
+  });
+});
+
+describe("share tokens and the authenticator code", () => {
+  const YEAR = 365 * 24 * 3600 * 1000;
+  const mintedAt = (ms) => createOAuthState("u1", "svc", { purpose: "receipt-share-v1", ttlMs: YEAR, now: ms });
+  it("a token minted before the authenticator was set up is refused; one minted after works", async () => {
+    const setUp = Date.now() - 3600_000;
+    factors = [{ id: "f", status: "verified", factor_type: "totp", created_at: new Date(setUp).toISOString(), updated_at: new Date().toISOString() }];
+    expect((await call(mintedAt(setUp - 60_000), { images: [IMG] })).statusCode).toBe(401);
+    expect((await call(mintedAt(setUp + 60_000), { images: [IMG] })).statusCode).toBe(200);
+  });
+  it("an unverified factor changes nothing; an unreadable account refuses rather than lets through", async () => {
+    factors = [{ id: "f", status: "unverified", created_at: new Date().toISOString() }];
+    expect((await call(mintedAt(Date.now() - 86400_000), { images: [IMG] })).statusCode).toBe(200);
+    adminDown = true;
+    expect((await call(mintedAt(Date.now()), { images: [IMG] })).statusCode).toBe(503);
   });
 });
 

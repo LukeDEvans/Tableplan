@@ -127,14 +127,14 @@ as security-critical.
 - Calls ride on messaging: offers/answers are a sealed `call` envelope type; a per-call
   key encrypts the fast signals on a private Realtime channel. 1:1 and groups up to 4
   (mesh), same contacts as Messages, CallKit + VoIP push on the iPhone, Cloudflare TURN.
-- **Step 0 test only so far:** `messaging/call-test.js` (Settings › Beta › Call Test,
-  admin) with the `CallTest` plugin in `MainViewController.swift` and
-  `migrations/2026-11-29-call-test.sql`. Throwaway — plain JSON signaling, STUN only.
-  QA: `npm run qa:call-test`. Delete it (and the two `calltest:` realtime policies) when
-  the real calls build replaces it.
+- **Step 0's Call Test was removed (Luke, 2026-12-13):** the Beta page, its messaging module
+  and the `CallTest` plugin are gone; its two `calltest:` realtime policies are dropped by
+  `migrations/2026-12-13-remove-call-test.sql` (Luke runs it — DROP). Nothing calls yet;
+  real calls start at CALLS_DESIGN.md step 1. What step 0 learned is in CALLS_DESIGN.md.
 - **Push for calls (2026-11-30):** `ios/App/App/CallCenter.swift` — the one CallKit provider +
   PushKit registry, started in AppDelegate (a VoIP push must be reported to CallKit at once or
-  iOS stops delivering them), plus the `LivePush` (tokens) and `CallTest` plugins.
+  iOS stops delivering them), plus the `LivePush` (tokens) plugin. `CallCenter` still queues call events for the
+  calls plugin to come.
   `push-device.js` uploads tokens; `supabase/functions/push` sends (test alerts, VoIP rings).
   Step 0 found: the `voip` background mode is required for the call screen at all, and a
   locked phone can only be rung by a VoIP push.
