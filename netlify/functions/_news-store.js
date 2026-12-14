@@ -540,7 +540,9 @@ async function applyDecisions(serviceKey, userId, decisions, { saveToMedia, fetc
     if (!d?.id) continue;
     const cur = last.get(d.id) || {};
     if (d.decision === "hide") cur.hide = true;
-    else if (d.decision === "send") cur.send = true;
+    else if (d.decision === "send") { cur.send = true; cur.unsend = false; }
+    // Saved, then taken back out (News' already-read notice → Remove): not sent after all.
+    else if (d.decision === "unsend") { cur.send = false; cur.unsend = true; }
     else if (d.decision === "read" || d.decision === "unread" || d.decision === "listen") cur.read = d.decision !== "unread";
     last.set(d.id, cur);
   }
@@ -554,6 +556,7 @@ async function applyDecisions(serviceKey, userId, decisions, { saveToMedia, fetc
     for (const r of rows) await saveToMedia(acceptedArticleRecord(cardFromRow(r)));
     await patchRows(serviceKey, userId, rows.map((r) => r.id), { sent_at: now }, "", { fetchImpl });
   }
+  await patchRows(serviceKey, userId, ids((v) => v.unsend), { sent_at: null }, "", { fetchImpl });
   await patchRows(serviceKey, userId, ids((v) => v.read === true && !v.hide), { read_at: now }, "&read_at=is.null", { fetchImpl });
   await patchRows(serviceKey, userId, ids((v) => v.read === false && !v.hide), { read_at: null }, "", { fetchImpl });
   await recordReads(serviceKey, userId, ids((v) => v.read === true && !v.hide), ids((v) => v.read === false && !v.hide), { fetchImpl, nowIso: now });
