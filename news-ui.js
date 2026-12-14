@@ -59,6 +59,10 @@ export const NEWS_PAPERS = [
   { key: "nyt", label: "New York Times", mark: "T" },
   { key: "economist", label: "The Economist", mark: "E" },
   { key: "startribune", label: "Star Tribune", mark: "S" },
+  // Dow Jones bundle (Luke, 2026-12-14).
+  { key: "wsj", label: "Wall Street Journal", mark: "W" },
+  { key: "barrons", label: "Barron's", mark: "B" },
+  { key: "marketwatch", label: "MarketWatch", mark: "M" },
   // Free to read: no sign-in, so no "Not signed in" note (Luke, 2026-11-14).
   { key: "npr", label: "NPR", mark: "N", free: true },
   { key: "athletic", label: "The Athletic", mark: "A" }
@@ -66,6 +70,8 @@ export const NEWS_PAPERS = [
 const SECTION_LABEL = Object.fromEntries(NEWS_SECTIONS.map((s) => [s.key, s.label]));
 const PAPER = Object.fromEntries(NEWS_PAPERS.map((p) => [p.key, p]));
 const signInPaperFor = (paper) => (paper === "athletic" ? "nyt" : paper);
+// The papers with a sign-in of their own (not free, not following another's).
+const SIGNIN_PAPER_KEYS = NEWS_PAPERS.filter((p) => !p.free && p.key !== "athletic").map((p) => p.key);
 
 const ms = (iso) => { const t = Date.parse(iso || ""); return Number.isNaN(t) ? 0 : t; };
 const cardTime = (c) => ms(c.publishedAt) || ms(c.discoveredAt);
@@ -245,7 +251,7 @@ export function isNewsletterBriefing(a) {
 
 // Does the sign-in status need a fresh check (any paper never checked, or over 24 h)?
 export function signInsNeedCheck(signIns, nowMs = Date.now()) {
-  return ["nyt", "economist", "startribune"].some((p) => {
+  return SIGNIN_PAPER_KEYS.some((p) => {
     const at = ms(signIns?.[p]?.checkedAt);
     return !at || nowMs - at > SIGNIN_RECHECK_MS;
   });
@@ -258,7 +264,7 @@ export function signInsNeedCheck(signIns, nowMs = Date.now()) {
 // a device with no sign-in saved never runs a check, so "unknown" stays forever.
 export function signInBannerKind(signIns, { loaded = false, verifying = false } = {}) {
   if (!loaded) return "";
-  const statuses = ["nyt", "economist", "startribune"].map((p) => signIns?.[p]?.status || "unknown");
+  const statuses = SIGNIN_PAPER_KEYS.map((p) => signIns?.[p]?.status || "unknown");
   if (statuses.some((s) => s === "signed-in" || s === "unverified")) return statuses.includes("expired") ? "expired" : "";
   if (statuses.includes("expired")) return "expired";
   return verifying ? "" : "prompt";

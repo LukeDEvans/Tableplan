@@ -108,6 +108,10 @@ an email gets **Save to News** at the top of its long-press menu (web + `LinkOut
   Scores themselves are never stored.
 
 ## Luke's decisions (keep them)
+- **Dow Jones bundle (Luke, 2026-12-14; DOW_JONES_NEWS_DESIGN.md):** WSJ (`wsj`), Barron's
+  (`barrons`) and MarketWatch (`marketwatch`) are papers like the others — email intake toggles,
+  hourly feeds (WSJ, MarketWatch; Barron's has none), one phone sign-in each, the subscriber reader,
+  paper-app hand-off. A new paper needs `news_articles_paper_check` widened in a migration first.
 - **(2026-12-13) Remove after Save is an `unsend`**: news-ui.js `unsend(id)` drops a queued
   save or sends `{ decision: "unsend" }` alone (never retried — an older server 400s);
   `_news-store.js` `applyDecisions` clears `sent_at`.

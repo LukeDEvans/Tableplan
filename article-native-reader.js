@@ -33,6 +33,29 @@ export const SUBSCRIBER_PAPERS = [
     hostRe: /(^|\.)startribune\.com$/i,
     cookieDomain: "startribune.com",
     loginUrl: "https://www.startribune.com/"
+  },
+  // Dow Jones bundle (Luke, 2026-12-14). One Dow Jones account signs in to all
+  // three; once one is signed in, the others' sheets usually only need a tap.
+  {
+    key: "wsj",
+    name: "The Wall Street Journal",
+    hostRe: /(^|\.)wsj\.com$/i,
+    cookieDomain: "wsj.com",
+    loginUrl: "https://www.wsj.com/"
+  },
+  {
+    key: "barrons",
+    name: "Barron's",
+    hostRe: /(^|\.)barrons\.com$/i,
+    cookieDomain: "barrons.com",
+    loginUrl: "https://www.barrons.com/"
+  },
+  {
+    key: "marketwatch",
+    name: "MarketWatch",
+    hostRe: /(^|\.)marketwatch\.com$/i,
+    cookieDomain: "marketwatch.com",
+    loginUrl: "https://www.marketwatch.com/"
   }
 ];
 

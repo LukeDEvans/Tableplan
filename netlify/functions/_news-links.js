@@ -1,5 +1,6 @@
 // News intake (NEWS_INTAKE_DESIGN.md, NEWS_PAGE_DESIGN.md): every article LINKED
-// in an email from NYT / The Economist / the Star Tribune / The Athletic becomes
+// in an email from NYT / The Economist / the Star Tribune / The Athletic / WSJ /
+// Barron's / MarketWatch becomes
 // one card on the News page, tagged with a newspaper section. Never the same
 // article twice (a compact "seen" record), never stale news (3-day cutoff), and
 // only from papers Luke is signed in to (the sign-in status row, see Storage).
@@ -65,8 +66,37 @@ const NEWS_LINK_SOURCES = [
     articleRe: /^https?:\/\/(?:www\.)?startribune\.com\/[a-z0-9-]+\/\d{6,}(?=[/?#"'\s]|$)/i,
     trackerRe: /^https?:\/\/(?!www\.)[^/]*startribune\.com\/|^https?:\/\/[^/]*(?:exacttarget|sailthru|cmail\d*|list-manage|sendgrid|braze|newsmemory|bnc\.lt)\.[^/]+\//i,
     titleSuffixRe: /\s*[-–|]\s*(?:Star ?Tribune|startribune\.com)\s*$/i
-  }
+  },
+  // Dow Jones bundle (Luke, 2026-12-14: subscribed to WSJ + Barron's + MarketWatch).
+  // One Dow Jones account, but each site keeps its own session, so each is its own
+  // sign-in. Article addresses end in "-<8+ hex id>" (wsj.com/<section>/…/<slug>-1a2b3c4d,
+  // barrons.com/articles/…, marketwatch.com/story/…), or are live coverage pages.
+  // Barron's mail is matched before WSJ's: Dow Jones mail can come from either.
+  dowJones({
+    key: "barronsNewsLinks", paper: "barrons", name: "Barron's",
+    senderRe: /barrons\.com|\bbarron'?s\b/i, host: "barrons\\.com", nameRe: "Barron'?s"
+  }),
+  dowJones({
+    key: "marketwatchNewsLinks", paper: "marketwatch", name: "MarketWatch",
+    senderRe: /marketwatch\.com|\bmarketwatch\b/i, host: "marketwatch\\.com", nameRe: "MarketWatch"
+  }),
+  dowJones({
+    key: "wsjNewsLinks", paper: "wsj", name: "The Wall Street Journal",
+    senderRe: /wsj\.com|dowjones\.com|\bwall street journal\b/i, host: "wsj\\.com", nameRe: "(?:The )?(?:Wall Street Journal|WSJ)"
+  })
 ];
+
+// A Dow Jones paper's source entry. Not commerce (/buyside), video, podcasts or
+// graphics pages; tracking hosts are the paper's own subdomains (not www) and the
+// usual email services. Pure.
+function dowJones({ key, paper, name, senderRe, host, nameRe }) {
+  return {
+    key, paper, name, senderRe,
+    articleRe: new RegExp(`^https?:\\/\\/(?:www\\.)?${host}\\/(?:livecoverage\\/[a-z0-9-]+|(?!buyside|video|podcasts|graphics|market-data|quote|tools)(?:[a-z0-9-]+\\/){1,3}[a-z0-9-]+-[0-9a-f]{8,})(?=[/?#"'\\s]|$)`, "i"),
+    trackerRe: new RegExp(`^https?:\\/\\/(?!www\\.)[^/]*(?:${host}|dowjones\\.com)\\/|^https?:\\/\\/[^/]*(?:exacttarget|sailthru|cmail\\d*|list-manage|sendgrid|braze|bnc\\.lt)\\.[^/]+\\/`, "i"),
+    titleSuffixRe: new RegExp(`\\s*[-–|]\\s*${nameRe}\\s*$`, "i")
+  };
+}
 
 function enabledNewsLinkSources(mailAiSettings) {
   return NEWS_LINK_SOURCES.filter((s) => mailAiSettings?.[s.key] !== false);
@@ -276,6 +306,18 @@ const ECONOMIST_SECTIONS = {
   leaders: "opinion", letters: "opinion", "by-invitation": "opinion",
   culture: "culture"
 };
+// WSJ: the first path segment (the newer addresses carry the section; the old
+// /articles/ ones don't, and fall to the label). Barron's and MarketWatch are
+// markets papers: everything is Business, except their opinion columns.
+const WSJ_SECTIONS = {
+  world: "world", "us-news": "us", politics: "politics",
+  economy: "business", business: "business", finance: "business", tech: "business",
+  "personal-finance": "business", "real-estate": "business",
+  health: "science", science: "science",
+  opinion: "opinion",
+  "arts-culture": "culture", lifestyle: "culture", style: "culture", books: "culture",
+  sports: "sports"
+};
 // A free-text section label (article:section meta — the Star Tribune's only
 // source, and the fallback for every paper). Inferred labels; unknown → null.
 function sectionFromLabel(label) {
@@ -305,6 +347,13 @@ function sectionFor(url, meta, paper) {
   if (paper === "economist") {
     const hit = ECONOMIST_SECTIONS[path.split("/")[0]];
     if (hit) return hit;
+  }
+  if (paper === "wsj") {
+    const hit = WSJ_SECTIONS[path.split("/")[0]];
+    if (hit) return hit;
+  }
+  if (paper === "barrons" || paper === "marketwatch") {
+    return /\b(opinion|commentary|editorial)\b/i.test(String(meta?.section || "")) ? "opinion" : "business";
   }
   return sectionFromLabel(meta?.section) || "more";
 }
@@ -423,7 +472,10 @@ function prunePending(list, nowMs = Date.now()) {
 //   expired     the paper answered as signed out
 //   none        no sign-in saved
 // The Athletic is an NYT product and follows the NYT sign-in.
-const SIGNIN_PAPERS = ["nyt", "economist", "startribune"];
+// The Dow Jones papers (WSJ, Barron's, MarketWatch) are signed in only on the
+// phone, one sheet each (pasted cookies are gone, Luke 2026-10-14), so they have
+// no cookie field and no server check.
+const SIGNIN_PAPERS = ["nyt", "economist", "startribune", "wsj", "barrons", "marketwatch"];
 const SIGNIN_COOKIE_FIELDS = { nyt: "nytCookie", economist: "economistCookie", startribune: "stribCookie" };
 const signInPaperFor = (paper) => (paper === "athletic" ? "nyt" : paper);
 const SIGNIN_RECHECK_MS = DAY_MS;
@@ -439,7 +491,7 @@ function paperSignedIn(signIns, paper) {
 async function checkPaperSignIn(paper, cookie, { fetchImpl = fetch } = {}) {
   const c = String(cookie || "").trim();
   if (!c) return "none";
-  if (paper === "startribune") return "unverified"; // no known subscriber page to check yet
+  if (paper !== "nyt" && paper !== "economist") return "unverified"; // no known subscriber page to check (Star Tribune, Dow Jones)
   const target = paper === "nyt"
     // Same signed-out markers sync-saved-articles.js uses for this page.
     ? { url: "https://www.nytimes.com/saved", cookie: `NYT-S=${c}`, out: /\/login\?|"isLoggedIn"\s*:\s*false|data-testid="login-button"/i }

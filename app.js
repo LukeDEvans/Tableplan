@@ -6100,7 +6100,9 @@ async function persistImmediately(label = "saving") {
 
 // Free papers saved articles can come from that aren't sign-in papers, so they're not
 // in readPublications (ISSUES 2026-11-14: NPR was filed as "other").
-const FREE_PUBLICATION_LABELS = { npr: "NPR", wikipedia: "Wikipedia" };
+// The Dow Jones papers (2026-12-14) are listed too: a reading list saved before
+// they were added doesn't name them.
+const FREE_PUBLICATION_LABELS = { npr: "NPR", wikipedia: "Wikipedia", wsj: "Wall Street Journal", barrons: "Barron's", marketwatch: "MarketWatch" };
 function publicationLabelFor(key) {
   return getReadPublications().find((p) => p.key === key)?.label || FREE_PUBLICATION_LABELS[key] || "";
 }
@@ -6109,7 +6111,10 @@ function defaultReadPublications() {
   return [
     { key: "nyt", label: "New York Times", domain: "nytimes.com" },
     { key: "economist", label: "The Economist", domain: "economist.com" },
-    { key: "startribune", label: "Star Tribune", domain: "startribune.com" }
+    { key: "startribune", label: "Star Tribune", domain: "startribune.com" },
+    { key: "wsj", label: "Wall Street Journal", domain: "wsj.com" },
+    { key: "barrons", label: "Barron's", domain: "barrons.com" },
+    { key: "marketwatch", label: "MarketWatch", domain: "marketwatch.com" }
   ];
 }
 
@@ -21316,6 +21321,24 @@ const MAIL_AI_FEATURES = [
     defaultOn: true,
     label: "Star Tribune articles → News",
     desc: "Same for the Minnesota Star Tribune's emails."
+  },
+  {
+    key: "wsjNewsLinks",
+    defaultOn: true,
+    label: "WSJ articles → News",
+    desc: "Same for The Wall Street Journal's emails, while you're signed in to WSJ in the iPhone app."
+  },
+  {
+    key: "barronsNewsLinks",
+    defaultOn: true,
+    label: "Barron's articles → News",
+    desc: "Same for Barron's emails. Barron's has no news feed, so its emails are how its stories reach News."
+  },
+  {
+    key: "marketwatchNewsLinks",
+    defaultOn: true,
+    label: "MarketWatch articles → News",
+    desc: "Same for MarketWatch's emails."
   },
   {
     key: "athleticNewsLinks",

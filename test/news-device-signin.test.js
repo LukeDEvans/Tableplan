@@ -75,7 +75,7 @@ describe("deviceSignInsNeedCheck", () => {
   it("true when any paper was never reported from a phone, or over a day ago", () => {
     expect(deviceSignInsNeedCheck({}, NOW)).toBe(true);
     expect(deviceSignInsNeedCheck({ nyt: { deviceAt: at(1) }, economist: { deviceAt: at(1) } }, NOW)).toBe(true);
-    const fresh = { nyt: { deviceAt: at(1) }, economist: { deviceAt: at(2) }, startribune: { deviceAt: at(23) } };
+    const fresh = { nyt: { deviceAt: at(1) }, economist: { deviceAt: at(2) }, startribune: { deviceAt: at(23) }, wsj: { deviceAt: at(3) }, barrons: { deviceAt: at(3) }, marketwatch: { deviceAt: at(3) } };
     expect(deviceSignInsNeedCheck(fresh, NOW)).toBe(false);
     expect(deviceSignInsNeedCheck({ ...fresh, startribune: { deviceAt: at(25) } }, NOW)).toBe(true);
   });
@@ -97,8 +97,9 @@ describe("checkDeviceSignIns", () => {
         return { json: JSON.stringify({ url: "https://myaccount.economist.com/s/login/", signedOut: false }), finalUrl: "https://myaccount.economist.com/s/login/" };
       }
     };
-    const out = await checkDeviceSignIns(reader, { isMarked: (k) => k === "startribune" });
-    expect(out).toEqual({ nyt: "signed-in", economist: "none", startribune: "unverified" });
+    const out = await checkDeviceSignIns(reader, { isMarked: (k) => k === "startribune" || k === "wsj" });
+    // The Dow Jones papers have no check page: a completed sheet ("wsj") counts as unverified.
+    expect(out).toEqual({ nyt: "signed-in", economist: "none", startribune: "unverified", wsj: "unverified", barrons: "none", marketwatch: "none" });
     expect(calls.filter((c) => c[0] === "extract").map((c) => c[1]).sort()).toEqual(["https://www.economist.com/for-you/bookmarks", "https://www.nytimes.com/saved"]);
   });
   it("leaves a paper out when the phone couldn't find out", async () => {
