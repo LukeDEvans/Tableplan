@@ -15,7 +15,21 @@
 // Pure: the model call, the tool runner and the event sink are injected. No
 // network, no Deno, no DOM.
 
-export const MAX_ROUNDS = 6;
+// 8 since 2026-12-13 (was 6): a request that needs the plan, the rules, the recipes
+// and the household notes before it can act used up 6 on lookups.
+export const MAX_ROUNDS = 8;
+
+// On the last round Liv is told so, in the same turn as the tool results, so it acts
+// or answers with what it has instead of looking something else up (the eval's
+// "plan the empty nights" read everything and ran out without a word). A
+// change it makes still goes through its usual Approve card.
+export const LAST_STEP_NOTE = "(Last step for this request: make the change now if you have what you need, or answer with what you've found — don't look anything else up.)";
+export function withLastStepNote(convo) {
+  const last = convo[convo.length - 1];
+  if (!last || last.role !== "user") return convo;
+  const content = Array.isArray(last.content) ? [...last.content, { type: "text", text: LAST_STEP_NOTE }] : `${last.content}\n\n${LAST_STEP_NOTE}`;
+  return [...convo.slice(0, -1), { ...last, content }];
+}
 
 // Events (on top of the gateway's text / meta / notice / done / error):
 //   { type: "tool_ran", name, input, text, change_id, is_error }   a server tool ran
@@ -47,7 +61,7 @@ export async function runAgentLoop({ messages, callModel, classify, runServerToo
   let convo = [...messages];
   const added = [];
   for (let round = 0; round < maxRounds; round++) {
-    const reply = await callModel(convo);
+    const reply = await callModel(round > 0 && round === maxRounds - 1 ? withLastStepNote(convo) : convo);
     const calls = Array.isArray(reply?.calls) ? reply.calls : [];
     if (!calls.length) {
       const text = String(reply?.text || "");

@@ -307,7 +307,7 @@ export const TOOLS = [
   {
     name: "search_recipes",
     title: "Search recipes",
-    description: "Search the household recipe box by name, tag or ingredient.",
+    description: "Search the household recipe box by name, tag or ingredient. With no query, tag or ingredient it lists the whole box (up to 30) with each recipe's tags — one call when choosing among them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -459,15 +459,20 @@ const HANDLERS = {
     if (!mw) return "The meal plan is a Household page, and Household isn't available.";
     const lines = [`MEAL PLAN — week of ${weekdayLabel(mw.week)} (${mw.week})`];
     if (mw.notes) lines.push(`Notes: ${mw.notes}`);
+    // Every day is listed, an empty one as such, and the nights with no dinner are
+    // named up front — so filling the gaps needs no second look (2026-12-13).
     let any = false;
+    const noDinner = [];
+    const days = [];
     for (const d of PREP_DAYS) {
       const meals = formatDayMeals(mw.slots[d.id], mw.recipesById, mw.mealNotes?.[d.id], mw.combined?.[d.id]);
-      if (!meals.length) continue;
-      any = true;
       const date = addDaysKey(mw.week, d.offset);
-      lines.push(`\n${weekdayLabel(date)} (${date}):`, ...meals.map((m) => `  ${m}`));
+      if (!meals.some((m) => /^Dinner: (?!—)/.test(m))) noDinner.push(`${weekdayLabel(date)} (${date})`);
+      if (meals.length) any = true;
+      days.push(`\n${weekdayLabel(date)} (${date}):`, ...(meals.length ? meals.map((m) => `  ${m}`) : ["  (nothing planned)"]));
     }
-    if (!any) lines.push("Nothing planned yet this week.");
+    if (!any) return [...lines, "Nothing planned yet this week.", `No dinner yet: every night (${weekdayLabel(mw.week)} – ${weekdayLabel(addDaysKey(mw.week, 6))}).`].join("\n");
+    lines.push(noDinner.length ? `No dinner yet: ${noDinner.join(", ")}.` : "Every night has a dinner.", ...days);
     return lines.join("\n");
   },
 
@@ -504,7 +509,7 @@ const HANDLERS = {
     const q = String(args.query || "").toLowerCase().trim();
     const tag = String(args.tag || "").toLowerCase().trim();
     const ing = String(args.ingredient || "").toLowerCase().trim();
-    const limit = Math.min(30, Math.max(1, Number(args.limit) || 10));
+    const limit = Math.min(30, Math.max(1, Number(args.limit) || (q || tag || ing ? 10 : 30)));
     const all = await loadRecipes(db);
     const items = (r) => (Array.isArray(r.ingredients) ? r.ingredients : []).map((i) => String(i?.item || "").toLowerCase());
     const tags = (r) => (Array.isArray(r.tags) ? r.tags : []).map((t) => String(t).toLowerCase());

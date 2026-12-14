@@ -591,7 +591,7 @@ var PAGES = Object.freeze({
   leisure: "Leisure"
 });
 var HOME_TOOL_ACTIONS = Object.freeze(["turn_on", "turn_off", "toggle", "set_brightness", "set_temperature", "open", "close", "stop", "lock", "unlock", "activate", "arm", "disarm"]);
-var PLAYBACK_ACTIONS = Object.freeze(["play", "pause", "toggle", "skip_forward", "skip_back"]);
+var PLAYBACK_ACTIONS = Object.freeze(["play", "pause", "toggle", "skip_forward", "skip_back", "next"]);
 var DEVICE_TOOLS = Object.freeze([
   {
     name: "open_page",
@@ -600,7 +600,7 @@ var DEVICE_TOOLS = Object.freeze([
   },
   {
     name: "playback",
-    description: "Control what's playing in Listen (podcast, audiobook, article read aloud, radio): play, pause, toggle, skip_forward (30 s) or skip_back (15 s).",
+    description: "Control what's playing in Listen (podcast, audiobook, article read aloud, radio, music): play, pause, toggle, skip_forward (30 s), skip_back (15 s), or next \u2014 the next episode / article in Up Next (or the album's next song); the one left goes to the back of Up Next, not marked played.",
     input_schema: { type: "object", properties: { action: { type: "string", enum: [...PLAYBACK_ACTIONS] } }, required: ["action"] }
   },
   {
@@ -1360,7 +1360,16 @@ function toolAllowed(name, access = {}) {
 }
 
 // assistant-agent-loop.js
-var MAX_ROUNDS = 6;
+var MAX_ROUNDS = 8;
+var LAST_STEP_NOTE = "(Last step for this request: make the change now if you have what you need, or answer with what you've found \u2014 don't look anything else up.)";
+function withLastStepNote(convo) {
+  const last = convo[convo.length - 1];
+  if (!last || last.role !== "user") return convo;
+  const content = Array.isArray(last.content) ? [...last.content, { type: "text", text: LAST_STEP_NOTE }] : `${last.content}
+
+${LAST_STEP_NOTE}`;
+  return [...convo.slice(0, -1), { ...last, content }];
+}
 var CHANGE_RE = /\[change ([0-9a-f-]{36})\]\s*$/i;
 function changeIdOf(text3) {
   const m = CHANGE_RE.exec(String(text3 || ""));
@@ -1373,7 +1382,7 @@ async function runAgentLoop({ messages, callModel, classify, runServerTool, send
   let convo = [...messages];
   const added = [];
   for (let round = 0; round < maxRounds; round++) {
-    const reply = await callModel(convo);
+    const reply = await callModel(round > 0 && round === maxRounds - 1 ? withLastStepNote(convo) : convo);
     const calls = Array.isArray(reply?.calls) ? reply.calls : [];
     if (!calls.length) {
       const text3 = String(reply?.text || "");
@@ -5226,7 +5235,7 @@ var TOOLS = [
   {
     name: "search_recipes",
     title: "Search recipes",
-    description: "Search the household recipe box by name, tag or ingredient.",
+    description: "Search the household recipe box by name, tag or ingredient. With no query, tag or ingredient it lists the whole box (up to 30) with each recipe's tags \u2014 one call when choosing among them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -5380,15 +5389,18 @@ ${trips.map((t) => `  - ${t}`).join("\n")}`);
     const lines = [`MEAL PLAN \u2014 week of ${weekdayLabel(mw.week)} (${mw.week})`];
     if (mw.notes) lines.push(`Notes: ${mw.notes}`);
     let any = false;
+    const noDinner = [];
+    const days = [];
     for (const d of PREP_DAYS2) {
       const meals = formatDayMeals(mw.slots[d.id], mw.recipesById, mw.mealNotes?.[d.id], mw.combined?.[d.id]);
-      if (!meals.length) continue;
-      any = true;
       const date = addDaysKey2(mw.week, d.offset);
-      lines.push(`
-${weekdayLabel(date)} (${date}):`, ...meals.map((m) => `  ${m}`));
+      if (!meals.some((m) => /^Dinner: (?!—)/.test(m))) noDinner.push(`${weekdayLabel(date)} (${date})`);
+      if (meals.length) any = true;
+      days.push(`
+${weekdayLabel(date)} (${date}):`, ...meals.length ? meals.map((m) => `  ${m}`) : ["  (nothing planned)"]);
     }
-    if (!any) lines.push("Nothing planned yet this week.");
+    if (!any) return [...lines, "Nothing planned yet this week.", `No dinner yet: every night (${weekdayLabel(mw.week)} \u2013 ${weekdayLabel(addDaysKey2(mw.week, 6))}).`].join("\n");
+    lines.push(noDinner.length ? `No dinner yet: ${noDinner.join(", ")}.` : "Every night has a dinner.", ...days);
     return lines.join("\n");
   },
   async get_meal_plan_rules(db, ctx) {
@@ -5421,7 +5433,7 @@ ${items.map((i) => `  - ${i}`).join("\n")}` : "The hand-added shopping list is e
     const q = String(args.query || "").toLowerCase().trim();
     const tag = String(args.tag || "").toLowerCase().trim();
     const ing = String(args.ingredient || "").toLowerCase().trim();
-    const limit = Math.min(30, Math.max(1, Number(args.limit) || 10));
+    const limit = Math.min(30, Math.max(1, Number(args.limit) || (q || tag || ing ? 10 : 30)));
     const all = await loadRecipes(db);
     const items = (r) => (Array.isArray(r.ingredients) ? r.ingredients : []).map((i) => String(i?.item || "").toLowerCase());
     const tags = (r) => (Array.isArray(r.tags) ? r.tags : []).map((t) => String(t).toLowerCase());
@@ -6131,14 +6143,14 @@ function shareProposal(found) {
 
 // assistant-evals.js
 var EVAL_NOW = "Sunday, December 6, 2026, 11:30 AM (America/Chicago)";
-var EVAL_MAX_ROUNDS = 5;
+var EVAL_MAX_ROUNDS = MAX_ROUNDS;
 var EVAL_WORLD = Object.freeze({
   liv_today: "Today (Sun Dec 6): 10:00 AM Sophia swim lesson (Household). Dinner: Chicken tikka masala. Tasks due: Renew library books. MJ Work: off today; Mon Dec 7 7:00 AM\u20137:00 PM Wards.",
   get_calendar_range: "Mon Dec 7: 7:00 AM\u20137:00 PM MJ Work \u2014 Wards (Household) [event e1]\nTue Dec 8: 6:30 PM Book club (Personal) [event e2]\nWed Dec 9: 7:00 PM\u20137:00 AM MJ Work \u2014 Nights (Household) [event e3]\nFri Dec 11: 5:30 PM Dinner with the Pattersons (Household) [event e4]\nSat Dec 12: 9:00 AM Sophia swim lesson (Household) [event e5]",
-  get_meal_plan: "Week of Dec 7: Mon \u2014 Lentil soup [recipe r2]; Tue \u2014 (empty); Wed \u2014 Sheet-pan salmon [recipe r3]; Thu \u2014 (empty); Fri \u2014 out (Pattersons); Sat \u2014 Homemade pizza [recipe r4]; Sun \u2014 Chicken tikka masala [recipe r1]",
+  get_meal_plan: "Week of Dec 7. No dinner yet: Tue Dec 8, Thu Dec 10.\nMon \u2014 Lentil soup [recipe r2]; Tue \u2014 (nothing planned); Wed \u2014 Sheet-pan salmon [recipe r3]; Thu \u2014 (nothing planned); Fri \u2014 out (Pattersons); Sat \u2014 Homemade pizza [recipe r4]; Sun \u2014 Chicken tikka masala [recipe r1]",
   list_tasks: "Open tasks: Renew library books (today) [task t1]; Call the plumber (Tue) [task t2]; Book Sophia's dentist (no date) [task t3]",
   get_shopping_list: "Shopping list: milk, eggs, bananas, coffee [Household]",
-  search_recipes: "Recipes: Chicken tikka masala [r1] (45 min); Lentil soup [r2] (40 min, vegetarian); Sheet-pan salmon [r3] (30 min); Homemade pizza [r4] (60 min); Black bean tacos [r5] (20 min, vegetarian)",
+  search_recipes: "Recipes: Chicken tikka masala [r1] (45 min) [curry, spicy]; Lentil soup [r2] (40 min) [vegetarian, soup]; Sheet-pan salmon [r3] (30 min) [fish]; Homemade pizza [r4] (60 min) [mild]; Black bean tacos [r5] (20 min) [vegetarian, mild]",
   get_recipe: (input) => recipeFor(input),
   get_watchlist: "Watch list (Household): The Bear (series, watching) [w1]; Dune: Part Two (film, to watch) [w2]; Paddington 2 (film, to watch) [w3]",
   search: (input) => searchWorld(input),
@@ -6504,7 +6516,7 @@ async function runEvalTurns({ prompts, access = {}, world = {}, callModel, class
     const calls = [];
     let text3 = "";
     for (let round = 0; round < maxRounds; round++) {
-      const reply = await callModel(convo);
+      const reply = await callModel(round > 0 && round === maxRounds - 1 ? withLastStepNote(convo) : convo);
       const made = Array.isArray(reply?.calls) ? reply.calls : [];
       text3 = String(reply?.text || "");
       if (!made.length) {

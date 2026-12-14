@@ -1,6 +1,6 @@
 // Liv's server-side agent loop and tool layer (AI_ASSISTANT_DESIGN.md step 2).
 import { describe, it, expect } from "vitest";
-import { runAgentLoop, mergeToolResults, createCollector, changeIdOf, forModel } from "../assistant-agent-loop.js";
+import { runAgentLoop, mergeToolResults, createCollector, changeIdOf, forModel, MAX_ROUNDS, LAST_STEP_NOTE } from "../assistant-agent-loop.js";
 import { classifyTool, agentToolSpecs, serverNeedsConfirm, DEVICE_TOOL_NAMES, SERVER_TOOL_NAMES, COVERED_BY_SERVER, toolRanLine } from "../assistant-tool-layer.js";
 import { ASSISTANT_TOOLS } from "../assistant-tools.js";
 
@@ -69,6 +69,20 @@ describe("runAgentLoop", () => {
     });
     expect(out.rounds).toBe(3);
     expect(events.at(-1).stop_reason).toBe("max_rounds");
+  });
+
+  it("tells Liv on the last round to act or answer, without changing the transcript", async () => {
+    const seen = [];
+    const events = [];
+    const callModel = async (convo) => { seen.push(convo); return seen.length < MAX_ROUNDS ? { text: "", calls: [{ id: `r${seen.length}`, name: "list_tasks", input: {} }] } : { text: "Here's what I found.", calls: [] }; };
+    const out = await runAgentLoop({ messages: [user("plan it")], callModel, send: (e) => events.push(e), classify: (n, i) => classifyTool(n, i), runServerTool: async () => ({ text: "ok" }) });
+    expect(MAX_ROUNDS).toBe(8);
+    const lastBlock = (c) => (Array.isArray(c.at(-1).content) ? c.at(-1).content.at(-1) : null);
+    expect(seen.slice(0, -1).every((c) => lastBlock(c)?.text !== LAST_STEP_NOTE)).toBe(true);
+    expect(lastBlock(seen.at(-1))).toEqual({ type: "text", text: LAST_STEP_NOTE });
+    expect(out.rounds).toBe(MAX_ROUNDS);
+    expect(JSON.stringify(out.messages)).not.toContain("Last step");
+    expect(events.at(-1).stop_reason).not.toBe("max_rounds");
   });
 
   it("turns a failing tool into an error result instead of crashing", async () => {
