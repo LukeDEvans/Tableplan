@@ -7,7 +7,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const MIGRATION = ["2026-10-30-messaging.sql", "2026-10-31-messaging-limits.sql", "2026-11-24-msg-device-removals.sql", "2026-12-12-msg-can-see.sql", "2026-12-12-msg-pq-prekeys.sql"]
+const MIGRATION = ["2026-10-30-messaging.sql", "2026-10-31-messaging-limits.sql", "2026-11-24-msg-device-removals.sql", "2026-12-12-msg-can-see.sql", "2026-12-12-msg-pq-prekeys.sql", "2026-12-13-msg-photos.sql"]
   .map((f) => readFileSync(fileURLToPath(new URL(`../migrations/${f}`, import.meta.url)), "utf8"))
   .join("\n");
 
@@ -112,9 +112,9 @@ export function pgliteTransport(db, userId) {
     async rpc(name, args) {
       const keys = Object.keys(args);
       const params = keys.map((k) => (Array.isArray(args[k]) || (args[k] && typeof args[k] === "object") ? JSON.stringify(args[k]) : args[k]));
-      const casts = { p_members: "::uuid[]", p_items: "::jsonb", p_conv: "::uuid", p_device: "::uuid", p_sender_device: "::uuid", p_user: "::uuid", p_sign_pub: "::text" };
+      const casts = { p_blob: "::uuid", p_size: "::integer", p_members: "::uuid[]", p_items: "::jsonb", p_conv: "::uuid", p_device: "::uuid", p_sender_device: "::uuid", p_user: "::uuid", p_sign_pub: "::text" };
       const argSql = keys.map((k, i) => {
-        if (k === "p_members") return `${k} => (select array_agg(x::uuid) from jsonb_array_elements_text($${i + 1}::jsonb) x)`;
+        if (k === "p_members" || k === "p_readers") return `${k} => (select array_agg(x::uuid) from jsonb_array_elements_text($${i + 1}::jsonb) x)`;
         return `${k} => $${i + 1}${casts[k] || ""}`;
       }).join(", ");
       const rows = await as(`select * from public.${name}(${argSql})`, params);

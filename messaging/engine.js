@@ -26,7 +26,7 @@
 //   - local reads-then-writes of a conversation run under one lock per conversation.
 
 import { emptyRecord, startSession, sealEnvelope, openEnvelope, toB64, fromB64 } from "./crypto/index.js";
-import { DEFAULT_TIMER_SECS, TIMER_CHOICES, ENVELOPE_VERSION } from "./envelope.js";
+import { DEFAULT_TIMER_SECS, TIMER_CHOICES, ENVELOPE_VERSION, parseEnvelope } from "./envelope.js";
 import { withLock } from "./keystore.js";
 import { MessagingError, pqTableMissing } from "./account.js";
 
@@ -43,6 +43,9 @@ export const PQ_RECHECK_MS = 24 * 3600 * 1000;
 const SEEN_IDS_KEEP_MS = 14 * 24 * 3600 * 1000;
 const DONE_ROWS_KEEP_MS = 40 * 24 * 3600 * 1000;
 const BATCH = 100;
+
+// What a person sends and reads (as opposed to control, receipts and sync).
+export const CONTENT_TYPES = new Set(["text", "card", "photo"]);
 
 export function createMessagingEngine({ account, server, store, userId, now = () => Date.now(), newId = () => crypto.randomUUID() }) {
   const listeners = new Set();
@@ -257,7 +260,7 @@ export function createMessagingEngine({ account, server, store, userId, now = ()
       const c = await getConv(convId);
       if (c) {
         c.lastAt = Math.max(c.lastAt || 0, msg.sentAtMs);
-        if (msg.from !== userId && !msg.readAt && (msg.type === "text" || msg.type === "card")) c.unread = (c.unread || 0) + 1;
+        if (msg.from !== userId && !msg.readAt && CONTENT_TYPES.has(msg.type)) c.unread = (c.unread || 0) + 1;
         await store.set(convKey(convId), c);
       }
       return true;
@@ -487,6 +490,13 @@ export function createMessagingEngine({ account, server, store, userId, now = ()
       const list = (kept.get(k) || []).sort((x, y) => x.at - y.at);
       if (list.length) await store.set(k, list); else await store.remove(k);
     }
+    // Downloaded photos go with their message (expired, deleted, conversation left).
+    const photoKeys = await store.keys("photo:");
+    if (photoKeys.length) {
+      const live = new Set();
+      for (const c of await allConvs()) for (const m of await getMsgs(c.id)) if (m.type === "photo" && m.body?.blob) live.add(m.body.blob);
+      for (const k of photoKeys) if (!live.has(k.slice(6))) { await store.remove(k); n++; }
+    }
     return n;
   }
 
@@ -639,7 +649,7 @@ export function createMessagingEngine({ account, server, store, userId, now = ()
       return "ok";
     }
 
-    // text / card from someone else (my own copies arrive as sync "sent")
+    // text / card / photo from someone else (my own copies arrive as sync "sent")
     if (fromMe) return "dropped: own content without sync";
     await addLocalMessage(c.id, {
       id: env.id, from: sender.userId, fromDevice: sender.deviceId, type: env.type, body: env.body,
@@ -654,7 +664,7 @@ export function createMessagingEngine({ account, server, store, userId, now = ()
     const c = await getConv(env.conv);
     if (!c) return "unknown";
     if (c.left) return "dropped: left";
-    if (env.type === "text" || env.type === "card") {
+    if (CONTENT_TYPES.has(env.type)) {
       const t = Date.parse(env.sentAt) || now();
       await addLocalMessage(env.conv, { id: env.id, from: userId, fromDevice: sender.deviceId, type: env.type, body: env.body, sentAtMs: t, readAt: t, status: "sent", expireSecs: env.expireSecs, expiresAt: env.expireSecs ? t + env.expireSecs * 1000 : null, readBy: {} });
       emit({ type: "message", conv: env.conv, id: env.id });
@@ -826,6 +836,11 @@ export function createMessagingEngine({ account, server, store, userId, now = ()
     conversations, messages, createConversation,
     sendText: (convId, text) => sendContent(convId, "text", { text: String(text) }),
     sendCard: (convId, card) => sendContent(convId, "card", card),
+    // body: what messaging/photos.js uploadPhoto returned (checked like a received one).
+    sendPhoto: (convId, body) => sendContent(convId, "photo", parseEnvelope(envelopeFor(convId, "photo", body, null)).body),
+    // A downloaded photo's bytes, kept with the message (removed by sweepAll with it).
+    cachedPhoto: async (blobId) => (await store.get(`photo:${blobId}`))?.bytes || null,
+    cachePhoto: (blobId, bytes) => store.set(`photo:${blobId}`, { bytes, at: now() }),
     retry, renameGroup, setTimer, addMembers, removeMember, leave,
     deleteForEveryone, deleteForMe, markRead, setReadReceipts, prefs,
     receive, sweepAll, acknowledgeSafetyChange,

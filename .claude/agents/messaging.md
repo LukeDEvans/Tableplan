@@ -140,6 +140,7 @@ as security-critical.
   locked phone can only be rung by a VoIP push.
 
 - **Crypto-chunk integrity check (2026-12-13):** `messaging/integrity.js` + `messaging/crypto/version.js` + the `crypto-integrity` plugin in vite.config.mjs. **Any change in messaging/crypto/ (or the libsodium pin) bumps `CRYPTO_VERSION` and `SOURCE_HASH`** — test/messaging-integrity.test.js prints the new hash.
+- **Photos (2026-12-13, MESSAGING_DESIGN §20):** `messaging/photos.js` + `messaging/crypto/attachments.js`; encrypted blobs in R2 `m/<id>` via doc-storage tier `msg`; `msg_blobs` + `msg_blob_claim/readable/deletable` (migration 2026-12-13-msg-photos.sql); R2 lifecycle deletes `m/` after 30 days.
 - **Messages is only for Liv users** (Luke, 2026-12-13): no invite links or SMS for people outside Liv.
 
 ## Ownership (checked by CI)
