@@ -104,7 +104,6 @@
     "pdfjs-dist": "^4.10.38",
     "qrcode-generator": "2.0.4",
     "tldts": "7.5.5",
-    "web-push": "^3.6.7",
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.33"
   },
