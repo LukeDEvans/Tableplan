@@ -18,7 +18,7 @@ Goal: workouts recorded on Luke's Apple Watch appear in Liv's **Exercise** page 
 - Everything is entered by hand today.
 
 **iOS shell:**
-- Capacitor 6 with Liv's own Swift plugins (`PhotoLibraryPlugin`, `LiveClockPlugin`, …). No HealthKit capability, entitlement or usage strings.
+- Capacitor 6 with Liv's own Swift plugins (`PhotoLibraryPlugin`, `LivClockPlugin`, …). No HealthKit capability, entitlement or usage strings.
 - `UIBackgroundModes`: audio, fetch.
 - **`PhotoSyncEngine.swift`** is the model to copy. It syncs natively without the web view, uses a scoped **device key** kept in the Keychain (never the sign-in), and talks plain HTTP + JSON to a **Supabase edge function** (`supabase/functions/photo-sync`), so any other client could speak the same protocol later.
 
@@ -159,7 +159,7 @@ When a Health workout arrives (on the phone, or the next time any device opens E
 - `register` (with the sign-in) and `put` (with `x-health-device`).
 - Checked live: an unknown device gets 401, no sign-in gets 401, and a malformed workout gets 400.
 
-**iPhone** (`HealthSyncEngine.swift`, `LiveHealthPlugin.swift` registered as `LiveHealth`):
+**iPhone** (`HealthSyncEngine.swift`, `LivHealthPlugin.swift` registered as `LivHealth`):
 - HealthKit plus background-delivery entitlements, and `NSHealthShareUsageDescription`. There's no write permission.
 - At launch, `AppDelegate` starts the workout observer query, which uses `.immediate` background delivery. `SceneDelegate` syncs on open, at most every 10 minutes.
 - Workouts come through an anchored query in batches of 200. The anchor is saved only after the server has the batch.

@@ -106,7 +106,7 @@ describe("native wiring", () => {
     expect(swift).not.toContain("isExcludedFromBackup");
   });
   it("the player has a sleep timer the page can call", () => {
-    const swift = read("ios/App/App/LiveTtsPlugin.swift");
+    const swift = read("ios/App/App/LivTtsPlugin.swift");
     expect(swift).toContain('CAPPluginMethod(name: "sleepAfter"');
     expect(swift).toContain("@objc func sleepAfter");
   });

@@ -5,7 +5,7 @@ import ActivityKit
 import SwiftUI
 
 // The utilities menu's Clock (UTILITIES_MENU_DESIGN.md §6), exposed as the
-// "LiveClock" plugin (native-bridge.js → nativeClock()). Alarms and timers go
+// "LivClock" plugin (native-bridge.js → nativeClock()). Alarms and timers go
 // through AlarmKit (iOS 26+): they ring full screen, through silent mode and a
 // Focus, on this phone only. The recipe timer uses scheduleTimer too.
 //
@@ -25,10 +25,10 @@ import SwiftUI
 // Lock Screen, in the Dynamic Island and on the Apple Watch, with Pause / Resume and
 // Cancel (the widget extension's LivTimerActivity.swift draws it).
 
-@objc(LiveClockPlugin)
-public class LiveClockPlugin: CAPPlugin, CAPBridgedPlugin {
-    public let identifier = "LiveClockPlugin"
-    public let jsName = "LiveClock"
+@objc(LivClockPlugin)
+public class LivClockPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "LivClockPlugin"
+    public let jsName = "LivClock"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "authorization", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestAuthorization", returnType: CAPPluginReturnPromise),

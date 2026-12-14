@@ -7,33 +7,33 @@ import AppIntents
 //
 // Registers the app's own Swift plugins in code. `npx cap sync` rewrites the
 // bundled capacitor.config.json's packageClassList with ONLY the plugins it finds
-// in npm packages, so plugins that live in this Xcode project (LiveTts,
-// AppleMusic, ArticleReader, DocumentScanner, WebAuth, LiveLocation, ShareToken, AppIcon, AttachmentPreview, LiveLanguage, LinkOut, MessagingKeys, QrScan, DocumentsLock, PdfExport, PhotoLibrary, LivBrowser) listed there are dropped on every sync and never load. Registering
+// in npm packages, so plugins that live in this Xcode project (LivTts,
+// AppleMusic, ArticleReader, DocumentScanner, WebAuth, LivLocation, ShareToken, AppIcon, AttachmentPreview, LivLanguage, LinkOut, MessagingKeys, QrScan, DocumentsLock, PdfExport, PhotoLibrary, LivBrowser) listed there are dropped on every sync and never load. Registering
 // them here doesn't depend on that list.
 class MainViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
-        bridge?.registerPluginInstance(LiveTtsPlugin())
+        bridge?.registerPluginInstance(LivTtsPlugin())
         bridge?.registerPluginInstance(AppleMusicPlugin())
         bridge?.registerPluginInstance(ArticleReaderPlugin())
         bridge?.registerPluginInstance(DocumentScannerPlugin())
         bridge?.registerPluginInstance(WebAuthPlugin())
-        bridge?.registerPluginInstance(LiveLocationPlugin())
+        bridge?.registerPluginInstance(LivLocationPlugin())
         bridge?.registerPluginInstance(ShareTokenPlugin())
         bridge?.registerPluginInstance(AppIconPlugin())
         bridge?.registerPluginInstance(AttachmentPreviewPlugin())
-        bridge?.registerPluginInstance(LiveLanguagePlugin())
+        bridge?.registerPluginInstance(LivLanguagePlugin())
         bridge?.registerPluginInstance(LinkOutPlugin())
         bridge?.registerPluginInstance(MessagingKeysPlugin())
         bridge?.registerPluginInstance(QrScanPlugin())
         bridge?.registerPluginInstance(DocumentsLockPlugin())
         bridge?.registerPluginInstance(PdfExportPlugin())
         bridge?.registerPluginInstance(PhotoLibraryPlugin())
-        bridge?.registerPluginInstance(LiveClockPlugin())
-        bridge?.registerPluginInstance(LiveCameraPlugin())
+        bridge?.registerPluginInstance(LivClockPlugin())
+        bridge?.registerPluginInstance(LivCameraPlugin())
         bridge?.registerPluginInstance(SongRecognizerPlugin())
-        bridge?.registerPluginInstance(LiveHealthPlugin())
+        bridge?.registerPluginInstance(LivHealthPlugin())
         bridge?.registerPluginInstance(StatusBarStylePlugin())
-        bridge?.registerPluginInstance(LivePushPlugin())
+        bridge?.registerPluginInstance(LivPushPlugin())
         bridge?.registerPluginInstance(LivWidgetPlugin())
         bridge?.registerPluginInstance(LivBrowserPlugin())
         bridge?.registerPluginInstance(LivAudiobooksPlugin())

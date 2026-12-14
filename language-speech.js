@@ -1,7 +1,7 @@
 // Dutch practice audio (LANGUAGE_PRACTICE.md §16): speaking words aloud,
 // recognizing what the learner says, and recording for shadowing.
 //
-// On the iPhone this uses the LiveLanguage plugin (LiveLanguagePlugin.swift:
+// On the iPhone this uses the LivLanguage plugin (LivLanguagePlugin.swift:
 // Apple's Dutch voices, Apple's speech recognizer, on-device where supported).
 // In a browser it uses the Web Speech API (speechSynthesis + SpeechRecognition)
 // and MediaRecorder, where the browser has them. Nothing is stored or uploaded

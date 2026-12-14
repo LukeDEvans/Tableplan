@@ -73,7 +73,7 @@ changes to the Health / Nutrition / Exercise domain only.
   their own `activity-lift-*.png`; any other Strength card keeps `activity-weightlifting.png`.
 
 - **Apple Health** (Luke, 2026-11-24; HEALTH_DESIGN.md): the iPhone reads workout
-  summaries and daily rings from Health (`LiveHealthPlugin.swift` +
+  summaries and daily rings from Health (`LivHealthPlugin.swift` +
   `HealthSyncEngine.swift`, background delivery, a health-only device key) into
   `live_health_workouts` / `live_health_days` through `supabase/functions/health-sync`
   (migration `2026-11-24c-health.sql`). **Read only — Liv never writes to Health, probably

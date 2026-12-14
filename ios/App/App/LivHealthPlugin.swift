@@ -1,7 +1,7 @@
 import Foundation
 import Capacitor
 
-// Apple Health, exposed as the "LiveHealth" plugin (native-bridge.js → nativeHealth()).
+// Apple Health, exposed as the "LivHealth" plugin (native-bridge.js → nativeHealth()).
 // HEALTH_DESIGN.md §3. Liv only READS workouts and activity rings; it never asks to
 // write to Health (decision 5). The work is HealthSyncEngine's; these calls drive it:
 //   • available() → { available }
@@ -14,10 +14,10 @@ import Capacitor
 //   • sync()      → a sync now; rejects NOT_SET_UP / BUSY.
 //   • forget()    → turns it off on this phone (key, progress, background delivery).
 //   • event "healthSyncDone" — { at, trigger, workouts, days, error? } after every run.
-@objc(LiveHealthPlugin)
-public class LiveHealthPlugin: CAPPlugin, CAPBridgedPlugin {
-    public let identifier = "LiveHealthPlugin"
-    public let jsName = "LiveHealth"
+@objc(LivHealthPlugin)
+public class LivHealthPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "LivHealthPlugin"
+    public let jsName = "LivHealth"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "available", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),

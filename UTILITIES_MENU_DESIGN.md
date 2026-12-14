@@ -32,7 +32,7 @@ Goal: turn the scan button in the top-right corner into one menu of utilities: t
 
 - **The corner button:** `#receiptScannerBtn` (index.html:189) opens `#receiptScannerMenu`, which has two items: *Camera* (take a picture of a receipt) and *Photo* (upload). It already is a dropdown (`app-menu`), so the menu work extends it rather than replacing it.
 - **Separate scanners already exist:** receipt (`receipt-scan.js`, `receipt-scan-queue.js`), document (`document-scan.js`), recipe (`recipe-scan.js`), article (`article-scan.js`, the News scan dialog) and booking (`booking-scan.js`). Scan images are stored through `scan-content.js` (content store, never in synced state).
-- **Speech is already on the phone:** `language-speech.js` plus the `LiveLanguage` iOS plugin (recognition and recording for Dutch), and the Apple voice and TTS stack (`voice-service.js`, `tts-provider.js`).
+- **Speech is already on the phone:** `language-speech.js` plus the `LivLanguage` iOS plugin (recognition and recording for Dutch), and the Apple voice and TTS stack (`voice-service.js`, `tts-provider.js`).
 - **The in-app assistant** (chat panel, `netlify/functions/chat.js`, `assistant-tools.js`) still exists, though Luke doesn't use it yet.
 - **Link-outs to other apps** go through `link-out.js` / `LinkOutPlugin.swift` (APP_LINKS_DESIGN).
 - **The recipe timer** lives in `recipes-ui.js`.
@@ -128,10 +128,10 @@ All seven steps are written and checked in a browser; the iPhone parts need a Te
 - **Menu:** `#utilitiesBtn` (nine dots → sound wave while held) and `utilities-ui.js` (`bindUtilitiesMenu`, `openUtilitySheet`). Tap opens the list; hold 0.42 s talks; sliding 60 px away cancels. ⌘K / Ctrl-K opens Chat.
 - **Scan:** Scan → Camera / Photo library (straight to the library when there's no document camera). The phone reads the text and `scan-route.js` suggests **Receipt, Document, Recipe or Article**; one tap runs the existing pipeline. Document asks Household/Personal, folder and name, and files a PDF tagged `scan`. A receipt still lands in the Receipts folder as before.
 - **Chat with Liv:** the old chat panel, renamed, with **New chat** (no confirm) and instant results under the box from every view (`liv-search.js`), "Ask Liv: …" first. The in-app assistant has the `search` tool, and the chat prompt tells it to search first (server change: needs the Netlify deploy).
-- **Talk to Liv:** speech through the `LiveLanguage` recognizer in English (the Dutch plugin), the words shown as you speak, sent on release; the reply is spoken only when you talked.
+- **Talk to Liv:** speech through the `LivLanguage` recognizer in English (the Dutch plugin), the words shown as you speak, sent on release; the reply is spoken only when you talked.
 - **Calculator:** `calculator.js` (no `eval`; phone-style %), keyboard on a laptop, tape on the device.
-- **Clock:** Alarms (iPhone only) and Timers through AlarmKit (`LiveClockPlugin.swift`), Stopwatch in the app; timers on a laptop beep in the page. **The recipe timer also schedules an AlarmKit timer.** iOS minimum is now **26.0**.
-- **Camera:** `LiveCameraPlugin.swift` opens the iPhone camera (photo or video) and saves to the photo library.
+- **Clock:** Alarms (iPhone only) and Timers through AlarmKit (`LivClockPlugin.swift`), Stopwatch in the app; timers on a laptop beep in the page. **The recipe timer also schedules an AlarmKit timer.** iOS minimum is now **26.0**.
+- **Camera:** `LivCameraPlugin.swift` opens the iPhone camera (photo or video) and saves to the photo library.
 - **Shazam:** `song-recognizer.js` (swappable adapters) + `SongRecognizerPlugin.swift` (ShazamKit). History per person (`state.songMatches`, recreate section), Save to Listen (Apple Music ID → the music library) and Play.
 - **Wallet:** Household (`state.walletCards`, config) and Personal (`state.walletCardsPersonal`, recreate); Code 128 and QR drawn in-house (`barcode.js`); scan a card's barcode with the camera; Open Apple Wallet / Google Wallet; a link to the Safe for IDs.
 

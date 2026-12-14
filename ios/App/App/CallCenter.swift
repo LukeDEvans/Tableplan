@@ -223,16 +223,16 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
     func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) { emit("audioOff") }
 }
 
-// This device's push tokens, exposed as "LivePush" (native-bridge.js → nativeLivePush();
+// This device's push tokens, exposed as "LivPush" (native-bridge.js → nativeLivPush();
 // push-device.js uploads them to the `push` Edge Function).
 //   • tokens() → { voip, alert, alertStatus, onMac } — alertStatus is iOS's notification
 //     permission: authorized | denied | notDetermined | provisional | ephemeral
 //   • requestAlerts() → { granted, alert } — asks for permission (once; iOS remembers),
 //     then registers and waits up to 10 s for the token
-@objc(LivePushPlugin)
-public class LivePushPlugin: CAPPlugin, CAPBridgedPlugin {
-    public let identifier = "LivePushPlugin"
-    public let jsName = "LivePush"
+@objc(LivPushPlugin)
+public class LivPushPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "LivPushPlugin"
+    public let jsName = "LivPush"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "tokens", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestAlerts", returnType: CAPPluginReturnPromise)
@@ -253,7 +253,7 @@ public class LivePushPlugin: CAPPlugin, CAPBridgedPlugin {
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             DispatchQueue.main.async {
                 let c = CallCenter.shared
-                let status = LivePushPlugin.statusName(settings.authorizationStatus)
+                let status = LivPushPlugin.statusName(settings.authorizationStatus)
                 // Already allowed but no token this launch: ask for it (arrives shortly).
                 if status == "authorized" && c.alertToken == nil { UIApplication.shared.registerForRemoteNotifications() }
                 var out: [String: Any] = ["alertStatus": status, "onMac": c.onMac]
