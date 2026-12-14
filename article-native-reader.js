@@ -158,7 +158,8 @@ export function narrationLengthFits(durationSec, html) {
 
 // Runs INSIDE the publisher's page (evaluated by the native web view), so it must
 // be self-contained: no imports, no closure over this module. Returns a JSON
-// string of { title, author, date, text } (text = <p>/<h3> HTML), or "null".
+// string of { title, author, date, text } (text = <p>/<h3> HTML plus the
+// article's photos as <figure><img>), or "null".
 // Adapted from the Chrome extension's extractArticleTextFromDOM
 // (chrome-extension/background.js), plus selectors for the three papers.
 export function articleDomExtractor() {
@@ -202,6 +203,7 @@ export function articleDomExtractor() {
   function collectBlocks(containers) {
     const seen = new Set();
     const blocks = [];
+    const blockEls = []; // the element behind each block, for placing photos among them
     let totalLen = 0;
     containers.forEach(function (container) {
       const els = /^(P|H2|H3|H4|BLOCKQUOTE)$/.test(container.tagName)
@@ -217,10 +219,96 @@ export function articleDomExtractor() {
         seen.add(text);
         const tag = el.tagName.toLowerCase();
         blocks.push(tag === "p" || tag === "blockquote" ? "<p>" + esc(text) + "</p>" : "<h3>" + esc(text) + "</h3>");
+        blockEls.push(el);
         totalLen += text.length;
       });
     });
-    return { blocks: blocks, totalLen: totalLen };
+    return { blocks: blocks, els: blockEls, totalLen: totalLen };
+  }
+
+  // ── Photos ──
+  const PHOTO_SKIP_RE = /logo|icon|avatar|sprite|badge|byline|author|headshot|promo|newsletter|advert|\bads?\b|sponsor|tracking|pixel|placeholder|spacer|blank/i;
+  // The largest picture an <img> (or its <picture>) offers: srcset/data-srcset
+  // widest first, then the loaded or lazy-load address. https only, no SVG.
+  function photoUrl(img) {
+    const cands = [];
+    function fromSrcset(v) {
+      String(v || "").split(/,\s+(?=\S)/).forEach(function (part) {
+        const bits = part.trim().split(/\s+/);
+        const w = parseInt(bits[1], 10);
+        if (bits[0]) cands.push({ u: bits[0], w: isNaN(w) ? 0 : w });
+      });
+    }
+    const pic = img.closest ? img.closest("picture") : null;
+    if (pic) Array.prototype.forEach.call(pic.querySelectorAll("source"), function (sEl) {
+      fromSrcset(sEl.getAttribute("srcset") || sEl.getAttribute("data-srcset"));
+    });
+    fromSrcset(img.getAttribute("srcset"));
+    fromSrcset(img.getAttribute("data-srcset"));
+    cands.sort(function (a, b) { return b.w - a.w; });
+    const singles = [img.currentSrc, img.getAttribute("data-src"), img.getAttribute("data-original"), img.getAttribute("data-lazy-src"), img.getAttribute("src")];
+    const list = cands.map(function (c) { return c.u; }).concat(singles);
+    for (let i = 0; i < list.length; i++) {
+      let u = String(list[i] || "").trim();
+      if (!u || /^data:/i.test(u)) continue;
+      try { u = new URL(u, location.href).href; } catch (e) { continue; }
+      if (!/^https:\/\//i.test(u) || /\.svg(?:[?#]|$)/i.test(u) || u.length > 1000) continue;
+      return u;
+    }
+    return "";
+  }
+  function isArticlePhoto(img) {
+    if (img.closest && img.closest("nav, aside, footer, header, [aria-hidden='true']")) return false;
+    const cls = (img.getAttribute("class") || "") + " " +
+      ((img.parentElement && img.parentElement.getAttribute("class")) || "") + " " + (img.getAttribute("src") || "");
+    if (PHOTO_SKIP_RE.test(cls)) return false;
+    const w = img.naturalWidth || parseInt(img.getAttribute("width"), 10) || 0;
+    const h = img.naturalHeight || parseInt(img.getAttribute("height"), 10) || 0;
+    if ((w && w < 200) || (h && h < 120)) return false;
+    return true;
+  }
+  function photoHtml(url, alt) {
+    return '<figure class="article-photo"><img src="' + esc(url) + '" alt="' + esc(String(alt || "").replace(/\s+/g, " ").trim().slice(0, 300)) + '"></figure>';
+  }
+  function addArticlePhotos(found) {
+    const first = found.els[0];
+    const last = found.els[found.els.length - 1];
+    let root = first && first.parentElement;
+    while (root && last && !root.contains(last)) root = root.parentElement;
+    if (!root || root === document.body || root === document.documentElement) {
+      root = document.querySelector("article") || document.querySelector("main") || root;
+    }
+    // Paragraph-per-match pages (The Economist) give a tight root; widen one step
+    // so a lead figure just above the body counts too.
+    if (root && root.parentElement && root.parentElement !== document.body && root.querySelectorAll("img").length === 0) root = root.parentElement;
+    const photos = [];
+    const used = {};
+    if (root && root.querySelectorAll) {
+      Array.prototype.forEach.call(root.querySelectorAll("img"), function (img) {
+        if (photos.length >= 8 || !isArticlePhoto(img)) return;
+        const url = photoUrl(img);
+        if (!url || used[url]) return;
+        used[url] = 1;
+        const anchor = (img.closest && (img.closest("figure") || img.closest("picture"))) || img;
+        photos.push({ el: anchor, html: photoHtml(url, img.getAttribute("alt")) });
+      });
+    }
+    if (photos.length && first && first.compareDocumentPosition) {
+      const items = found.els.map(function (el, i) { return { el: el, html: found.blocks[i] }; }).concat(photos);
+      items.sort(function (a, b) {
+        if (a.el === b.el) return 0;
+        return a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1; // 4 = b follows a
+      });
+      found.blocks = items.map(function (it) { return it.html; });
+      return;
+    }
+    // None inside the article: the page's lead picture, above the text.
+    const lead = getMeta("og:image") || getMeta("og:image:secure_url") || getMeta("twitter:image");
+    let leadUrl = "";
+    try { leadUrl = lead ? new URL(lead, location.href).href : ""; } catch (e) { leadUrl = ""; }
+    if (/^https:\/\//i.test(leadUrl) && leadUrl.length <= 1000 && !/\.svg(?:[?#]|$)/i.test(leadUrl)) {
+      found.blocks.unshift(photoHtml(leadUrl, ""));
+    }
   }
 
   let best = null;
@@ -280,6 +368,13 @@ export function articleDomExtractor() {
       }
     } catch (e) { /* no resource list */ }
   } catch (e) { /* no audio is fine */ }
+  // The article's photos (Luke, 2026-12-13: articles opened from an email showed
+  // no photos). Figures inside the article, in place among its paragraphs, else
+  // the page's lead picture on top. Text-free markup, so the spoken text, word
+  // highlighting and the TTS cache key are unchanged.
+  if (best && best.blocks.length >= 3) {
+    try { addArticlePhotos(best); } catch (e) { /* photos are optional */ }
+  }
   if (!best || best.blocks.length < 3) {
     // No article: say why when the page shows it. A bot check (NYT uses
     // DataDome; others Cloudflare) or the paper's sign-in wall.

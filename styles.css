@@ -17571,6 +17571,17 @@ body:has(#watchMainPage:not([hidden])) #watchMainPage { flex: 1; min-height: 0; 
   color: var(--ink);
 }
 .article-reader-text p { margin: 0 0 1em; }
+/* The article's photos (Luke, 2026-12-13). */
+.article-reader-text figure { margin: 0 0 1.1em; }
+.article-reader-text img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 70vh;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--surface);
+}
 /* Read-aloud word highlight (karaoke). .tts-word is invisible until active. */
 .tts-word { border-radius: 3px; }
 .tts-word--active {
