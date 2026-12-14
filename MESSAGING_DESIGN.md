@@ -273,7 +273,7 @@ Watch the Supabase API logs for 48 h after steps 2 and 7.
 ## 13. Later & open
 
 - Photos (compress on device, encrypted, size-capped, deleted after delivery).
-- Phone numbers: SMS can't be E2E; send an invite link into the app.
+- ~~Phone numbers / invite links~~ — **not planned** (Luke, 2026-12-13): Messages is only for Liv users; no invites for people outside Liv.
 - Group admins (any-member is the v1 rule).
 - History transfer when linking (much less useful with disappearing messages; likely dropped).
 - Post-quantum key agreement (PQXDH) if a suitable audited library appears.
@@ -355,7 +355,7 @@ Who can message whom: people sharing a household group or business space (`msg_c
 - **Content to my own devices** travels as `sync` copies; group changes go to all my devices directly; receipts never go to my own devices.
 - **Contacts "Message" button** deferred: nothing links a contact card to an app user yet. Start a conversation from Messages › New (lists household and business people).
 - **Settings**: Messaging's settings live in Messages › ⋯ (Devices & security: devices, link a device, read receipts, crypto check, reset), not the global Settings dialog.
-- **Crypto-chunk integrity check** (§2): not built yet.
+- **Crypto-chunk integrity check** (§2): built 2026-12-13 — `vite.config.mjs` builds messaging/crypto/ and libsodium into their own chunks and writes `/crypto-integrity.json` (files + `CRYPTO_VERSION` from `messaging/crypto/version.js`); `messaging/integrity.js` hashes the served files (SHA-256, WebCrypto) and the Messages tab warns when they change while the version doesn't ("I expected it" accepts). Web only; the iPhone ships its code in the app. `test/messaging-integrity.test.js` fails when messaging/crypto/ changes without a version bump.
 
 **Native (needs a TestFlight build):** `MessagingKeysPlugin.swift` (Keychain wrapping key, …ThisDeviceOnly) and `QrScanPlugin.swift` (AVFoundation QR scanner, iOS 15), registered in `MainViewController`, added to the Xcode project; camera permission text updated. Compile-checked by CI's unsigned `xcodebuild`, **not run on a phone**.
 
@@ -367,7 +367,7 @@ Who can message whom: people sharing a household group or business space (`msg_c
 
 **Still to do:**
 - **Step 6, push**: after notifications Phase 2 (APNs) is applied — then a notify function + the Notification Service Extension (sender only).
-- The crypto-chunk integrity check (§2).
+- ~~The crypto-chunk integrity check (§2).~~ Built 2026-12-13 (see §17).
 - Daily cleanup: `msg_prune()` is now called from the daily maintenance function (`daily-briefing.js`) — live once deployed.
 - **Deploy** (Luke's OK required) + TestFlight build; then Marijane installs TestFlight, sets up on her phone, and links her browser.
 

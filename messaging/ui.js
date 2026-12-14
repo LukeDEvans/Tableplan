@@ -22,6 +22,7 @@ import { createMessagingAccount, MessagingError } from "./account.js";
 import { createMessagingEngine } from "./engine.js";
 import { TIMER_CHOICES } from "./envelope.js";
 import { runCryptoSelfTest } from "./crypto/selftest.js";
+import { checkCryptoIntegrity } from "./integrity.js";
 
 const POLL_MS = 30 * 1000;
 const LINK_POLL_MS = 3000;
@@ -65,6 +66,15 @@ export async function mountMessages(root, deps) {
   const account = createMessagingAccount({ server, store, userId });
   const engine = createMessagingEngine({ account, server, store, userId });
 
+  // Crypto-chunk integrity (§2, web only): a warning if the encryption code changed
+  // without a version bump. Runs once per mount, in the background.
+  let integrity = null;
+  if (!deps.isNative) {
+    checkCryptoIntegrity({ isNative: false }).then((r) => {
+      if (r?.status === "changed") { integrity = r; if (visible) render(); }
+    }).catch(() => {});
+  }
+
   const ui = { view: "loading", convId: null, linkCode: null, linkTries: 0, error: "", busy: false, contacts: null, people: {}, verifyFor: null };
   let pollTimer = null;
   let linkTimer = null;
@@ -85,6 +95,7 @@ export async function mountMessages(root, deps) {
   function frame(inner, { title = "", back = null, actions = "" } = {}) {
     return `<div class="msg-pane">
       ${title || back ? `<header class="msg-head">${back ? `<button type="button" class="msg-icon-btn" data-act="${back}" aria-label="Back">‹</button>` : ""}<h2 class="msg-title">${title}</h2><div class="msg-head-actions">${actions}</div></header>` : ""}
+      ${integrity ? `<p class="msg-error msg-integrity" role="alert">The encryption code for Messages changed without an app update. If you didn't expect that, don't send anything private and tell Luke. <button type="button" class="link-btn" data-act="integrity-ok">I expected it</button></p>` : ""}
       ${ui.error ? `<p class="msg-error" role="alert">${esc(ui.error)}</p>` : ""}
       ${inner}
     </div>`;
@@ -326,6 +337,7 @@ export async function mountMessages(root, deps) {
   }
 
   const actions = {
+    "integrity-ok": async () => { integrity?.accept?.(); integrity = null; await render(); },
     "setup-phone": () => guarded(async () => {
       try {
         await account.setupPhone();

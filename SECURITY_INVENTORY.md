@@ -19,6 +19,7 @@ Last full review: 2026-12-11.
 | iPhone lock (`DocumentsLockPlugin.swift`) | Keychain item, `.userPresence` (Face ID), WhenPasscodeSetThisDeviceOnly | Unlocking the Safe | |
 | Device key stores (`MessagingKeysPlugin.swift`, `messaging/keystore.js`) | Keychain (AfterFirstUnlockThisDeviceOnly); WebCrypto AES-GCM non-extractable wrapping key in IndexedDB | Device keys at rest | |
 | 2FA codes (`documents/passwords/totp.js`, Supabase MFA) | TOTP (HMAC-SHA1/256) | Sign-in second step; stored 2FA secrets | |
+| Messages code integrity (`messaging/integrity.js`, `/crypto-integrity.json`) | SHA-256 (WebCrypto) over the built crypto chunks, compared with the last run | Shows a silent change to the encryption code on the web (not a defence against a malicious deploy) | A false alarm or a missed warning |
 | Leak check (`documents/passwords/checks.js`) | SHA-1 k-anonymity prefix to Have I Been Pwned | Password breach check | Only 5 hex chars leave the device |
 | OAuth state, presynth keys (`netlify/functions/_oauth-state.js`, `_presynth-key.mjs`) | HMAC-SHA256 | OAuth flows, signed URLs | |
 | R2 presigned URLs (`documents/s3-presign.js`, `doc-storage`, `photo-sync`) | AWS SigV4 (HMAC-SHA256) | Upload and download of ciphertext and thumbnails | |
