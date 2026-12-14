@@ -51,6 +51,23 @@ export function createPhotosCache() {
       for (const r of rows) store.put({ ...r, scope });
       await new Promise((resolve, reject) => { t.oncomplete = resolve; t.onerror = () => reject(t.error); });
     },
+    async removeMany(scope, ids) {
+      if (!ids.length) return;
+      const t = await tx("items", "readwrite");
+      const store = t.objectStore("items");
+      for (const id of ids) store.delete([scope, id]);
+      await new Promise((resolve, reject) => { t.oncomplete = resolve; t.onerror = () => reject(t.error); });
+    },
+    async clearScope(scope) {
+      const t = await tx("items", "readwrite");
+      const idx = t.objectStore("items").index("scope");
+      await new Promise((resolve, reject) => {
+        const req = idx.openKeyCursor(IDBKeyRange.only(scope));
+        req.onsuccess = () => { const c = req.result; if (c) { t.objectStore("items").delete(c.primaryKey); c.continue(); } };
+        req.onerror = () => reject(req.error);
+        t.oncomplete = resolve; t.onerror = () => reject(t.error);
+      });
+    },
     async getThumb(id) { return (await promise((await tx("thumbs", "readonly")).objectStore("thumbs").get(id))) || null; },
     async putThumb(id, blob) { await promise((await tx("thumbs", "readwrite")).objectStore("thumbs").put(blob, id)); },
     async dropThumb(id) { await promise((await tx("thumbs", "readwrite")).objectStore("thumbs").delete(id)); },

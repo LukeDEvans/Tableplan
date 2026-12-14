@@ -60,7 +60,9 @@ public class PhotoLibraryPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "favorite", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "deletePhotos", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "markup", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "markup", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "albums", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "albumAssets", returnType: CAPPluginReturnPromise)
     ]
 
     private let queue = DispatchQueue(label: "live.photos.probe", qos: .utility)
@@ -196,6 +198,38 @@ public class PhotoLibraryPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
             }
             call.resolve(["total": total, "items": items])
+        }
+    }
+
+    // The person's own albums (for Photos' auto-share rules, PHOTOS_DESIGN.md §19):
+    // [{ id, title, count }]. Smart albums (Recents, Screenshots…) aren't offered.
+    @objc func albums(_ call: CAPPluginCall) {
+        guard readable() else { call.reject("Photo access is off for Live", "DENIED"); return }
+        queue.async {
+            let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
+            var out: [[String: Any]] = []
+            collections.enumerateObjects { c, _, _ in
+                let n = PHAsset.fetchAssets(in: c, options: nil).count
+                out.append(["id": c.localIdentifier, "title": c.localizedTitle ?? "Album", "count": n])
+            }
+            call.resolve(["albums": out])
+        }
+    }
+
+    // The library ids of the photos and videos in one album: { ids } (at most 20,000).
+    @objc func albumAssets(_ call: CAPPluginCall) {
+        guard readable() else { call.reject("Photo access is off for Live", "DENIED"); return }
+        guard let id = call.getString("id"), !id.isEmpty else { call.reject("No album", "BAD_REQUEST"); return }
+        queue.async {
+            let found = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil)
+            guard let album = found.firstObject else { call.resolve(["ids": []]); return }
+            let assets = PHAsset.fetchAssets(in: album, options: nil)
+            var ids: [String] = []
+            assets.enumerateObjects { a, i, stop in
+                ids.append(a.localIdentifier)
+                if i >= 19_999 { stop.pointee = true }
+            }
+            call.resolve(["ids": ids])
         }
     }
 

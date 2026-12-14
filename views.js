@@ -30,11 +30,11 @@ export const VIEW_LABELS = Object.freeze({
 // Calendar, Weather opens from the dock, and Scores is News → Sports — none of
 // those three has a menu entry. Document (Luke, 2026-11-03; renamed 2026-11-04) is in Household
 // (shared) and Personal (Luke only), each with its own encrypted vault. Photos
-// (PHOTOS_DESIGN.md) is Personal only until photos can be shared into Household
-// (step 4; Luke, 2026-11-16).
+// (PHOTOS_DESIGN.md) is in Personal and, since step 4 (2026-12-13), Household: the
+// shared library photos are moved or auto-shared into.
 export const VIEW_PAGES = Object.freeze({
   personal: Object.freeze(["plan", "news", "finance", "documents", "watch", "read", "photos", "mail", "play", "recreate"]),
-  household: Object.freeze(["plan", "eat", "finance", "shop", "documents", "watch", "read", "explore"]),
+  household: Object.freeze(["plan", "eat", "finance", "shop", "documents", "watch", "read", "photos", "explore"]),
   business: Object.freeze(["plan", "documents"]),
 });
 

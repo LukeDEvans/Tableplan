@@ -14,6 +14,8 @@ function fakeStore() {
     setMeta: async (s, m) => { meta.set(s, m); },
     getAll: async (s) => [...(items.get(s) || new Map()).values()],
     putMany: async (s, rows) => { if (!items.has(s)) items.set(s, new Map()); for (const r of rows) items.get(s).set(r.id, r); },
+    removeMany: async (s, ids) => { for (const i of ids) items.get(s)?.delete(i); },
+    clearScope: async (s) => { items.delete(s); },
     getThumb: async (i) => thumbs.get(i) || null,
     putThumb: async (i, b) => { thumbs.set(i, b); },
     dropThumb: async (i) => { thumbs.delete(i); },
@@ -21,15 +23,21 @@ function fakeStore() {
 }
 
 // A server holding rows; answers the library's paged, cursor-filtered reads.
-function fakeServer(rows) {
+function fakeServer(rows, moves = []) {
   const calls = [];
   const rest = async (path, opts = {}) => {
     calls.push({ path, ...opts });
     if (opts.method === "PATCH") {
       const m = path.match(/id=eq\.([^&]+)/);
       const r = rows.find((x) => x.id === decodeURIComponent(m[1]));
+      if (opts.body.scope && opts.body.scope !== r.scope) moves.push({ photo_id: r.id, from_scope: r.scope, moved_at: "2026-11-20T00:00:00.000Z" });
       Object.assign(r, opts.body, { updated_at: "2026-11-20T00:00:00.000Z" });
       return { data: null };
+    }
+    if (path.startsWith("photo_moves?")) {
+      const q = new URLSearchParams(path.split("?")[1]);
+      const since = (q.get("moved_at") || "").replace(/^gt\./, "");
+      return { data: moves.filter((m) => `eq.${m.from_scope}` === q.get("from_scope") && (!since || m.moved_at > since)) };
     }
     const q = new URLSearchParams(path.split("?")[1]);
     let out = rows.filter((r) => `eq.${r.scope}` === q.get("scope"));
@@ -45,6 +53,48 @@ function fakeServer(rows) {
 }
 
 const row = (n, extra = {}) => ({ id: id(n), scope: "u-1", kind: "photo", taken_at: `2026-0${1 + (n % 9)}-01T00:00:00.000Z`, favorite: false, has_thumb: true, deleted_at: null, updated_at: "2026-11-16T10:00:00.000Z", ...extra });
+
+describe("moving between libraries (step 4)", () => {
+  it("a photo moved to Household leaves Personal on this device at once, and on another device at its next pull", async () => {
+    const rows = [row(1), row(2)];
+    const moves = [];
+    const here = fakeServer(rows, moves);
+    const there = fakeStore();
+    const other = createPhotoLibrary({ rest: here.rest, presign: async () => [], store: there });
+    await other.open("u-1");
+    const lib = createPhotoLibrary({ rest: here.rest, presign: async () => [], store: fakeStore() });
+    await lib.open("u-1");
+    expect(await lib.update(id(1), { scope: "g-1" })).toBeNull();
+    expect(lib.items().map((r) => r.id)).toEqual([id(2)]);
+    const again = createPhotoLibrary({ rest: here.rest, presign: async () => [], store: there });
+    const { items } = await again.open("u-1");
+    expect(items.map((r) => r.id)).toEqual([id(2)]);
+    const house = createPhotoLibrary({ rest: here.rest, presign: async () => [], store: fakeStore() });
+    expect((await house.open("g-1")).items.map((r) => r.id)).toEqual([id(1)]);
+  });
+
+  it("a copy more than 80 days old starts afresh", async () => {
+    const rows = [row(1)];
+    const store = fakeStore();
+    let t = Date.parse("2026-11-16T12:00:00Z");
+    const lib = createPhotoLibrary({ rest: fakeServer(rows).rest, presign: async () => [], store, now: () => t });
+    await lib.open("u-1");
+    store.items.get("u-1").set(id(9), row(9)); // a row the server no longer has here
+    t += 81 * 24 * 3600 * 1000;
+    const { items } = await createPhotoLibrary({ rest: fakeServer(rows).rest, presign: async () => [], store, now: () => t }).open("u-1");
+    expect(items.map((r) => r.id)).toEqual([id(1)]);
+  });
+
+  it("the phone carries out only removals its owner chose", async () => {
+    const calls = [];
+    const rest = async (path) => { calls.push(path); return { data: [] }; };
+    const lib = createPhotoLibrary({ rest, presign: async () => [], store: fakeStore(), userId: "u1d" });
+    await lib.open("g-1");
+    await lib.pendingPhoneDeletes("dev-1");
+    const q = calls.find((c) => c.startsWith("photo_sources?"));
+    expect(decodeURIComponent(q)).toContain("photo_items.or=(deleted_by.is.null,deleted_by.eq.u1d)");
+  });
+});
 
 describe("pulling changes", () => {
   it("pages through a big library without skipping rows written in one statement", async () => {
@@ -70,7 +120,7 @@ describe("pulling changes", () => {
     const { changed } = await lib.open("u-1", { onCached: (items) => { cached = items.length; } });
     expect(cached).toBe(2);
     expect(changed).toBe(1);
-    expect(again.calls[0].path).toContain("or=");
+    expect(again.calls.find((c) => c.path.startsWith("photo_items?")).path).toContain("or=");
   });
 
   it("keeps libraries apart", async () => {
