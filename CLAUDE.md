@@ -273,7 +273,7 @@ until that map exists.
 
 **STATUS (2026-09-19):** Phases 0–3 done (`state.calendarSources` is a forward-only
 derived mirror; readers repointed; fetch/cache unified). **Phase 4 (authority flip)
-is HELD** — the read-compat shim has a delete-resurrection gap that needs a scoped
+is NOT PLANNED — revisit only if needed (Luke, 2026-12-13); it was HELD because** — the read-compat shim has a delete-resurrection gap that needs a scoped
 `mergeStates` tombstone-routing fix first, and there is **no** `STATE_SCHEMA_VERSION`
 bump (it's finance-only). Full record + the prerequisite fix: **[CALENDAR_AUTHORITY_FLIP.md](CALENDAR_AUTHORITY_FLIP.md)**.
 
