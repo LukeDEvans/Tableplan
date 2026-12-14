@@ -31,6 +31,7 @@ export function createSafeDocStore({ storage, transport, library, scope, fileId,
   const seenGen = () => { try { return Number(globalThis.localStorage?.getItem(SEEN_KEY)) || 0; } catch { return 0; } };
   const rememberGen = (n) => { try { if (n > seenGen()) globalThis.localStorage?.setItem(SEEN_KEY, String(n)); } catch { /* storage unavailable */ } };
   let gen = 0;
+  let contentEtag = null; // the content's ETag as last read (conditional save)
   async function readGen() {
     try { const b = await storage.get(scope, id, "g"); const o = JSON.parse(td.decode(openPart(fileKey, id, "gen", b))); return Number.isInteger(o?.n) && o.n > 0 ? o.n : 0; }
     catch { return 0; } // none yet (older saves) or unreadable: no claim either way
@@ -48,7 +49,10 @@ export function createSafeDocStore({ storage, transport, library, scope, fileId,
     cacheSeal: { seal: async (b) => sealPart(fileKey, id, "cache", b), open: async (b) => openPart(fileKey, id, "cache", b) },
     async loadContent() {
       let blob;
-      try { blob = await storage.get(scope, id, "content"); } catch (e) { if (e?.code === "MISSING" || e?.status === 404) return null; throw e; }
+      try {
+        if (typeof storage.getWithEtag === "function") { const got = await storage.getWithEtag(scope, id, "content"); blob = got.bytes; contentEtag = got.etag; }
+        else { blob = await storage.get(scope, id, "content"); contentEtag = null; }
+      } catch (e) { if (e?.code === "MISSING" || e?.status === 404) { contentEtag = null; return null; } throw e; }
       const n = await readGen();
       if (n && n < seenGen()) { this.rolledBack = true; warn?.("The saved copy of this document is older than one this device has seen. This device's copy is kept."); }
       gen = Math.max(gen, n);
@@ -62,7 +66,10 @@ export function createSafeDocStore({ storage, transport, library, scope, fileId,
       const n = Math.max(gen, seenGen()) + 1;
       try { await storage.putPart(scope, id, "g", sealPart(fileKey, id, "gen", te.encode(JSON.stringify({ n })))); gen = n; rememberGen(n); }
       catch { /* storage that doesn't take the counter yet: the save itself still goes ahead */ }
-      await storage.putPart(scope, id, "content", encryptBlob(fileKey, id, "content", bytes));
+      // Conditional on the content as last read (see store-everyday.js): a write in
+      // between fails with CONFLICT and mergeAndSave merges again.
+      await storage.putPart(scope, id, "content", encryptBlob(fileKey, id, "content", bytes), { ifMatch: contentEtag });
+      contentEtag = null;
     },
     async saveRow({ bodyText }) {
       if (bodyText == null) return;

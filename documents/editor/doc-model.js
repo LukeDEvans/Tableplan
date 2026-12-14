@@ -138,7 +138,17 @@ export function sameState(a, b) {
 // store: { loadContent() → bytes | null, saveContent(bytes) }.
 // Merges what's stored into ydoc (origin "remote"), then writes ydoc if storage lacks
 // anything it has. Returns { wrote, merged, bytes }.
-export async function mergeAndSave(ydoc, store, { force = false } = {}) {
+// A store whose save is conditional (store-everyday / store-safe with ETags) throws
+// CONFLICT when another device saved between our read and our write; then this reads
+// and merges again (Yjs merges are safe to repeat), a few times at most.
+export const SAVE_TRIES = 3;
+export async function mergeAndSave(ydoc, store, opts = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await mergeAndSaveOnce(ydoc, store, opts); }
+    catch (e) { if (e?.code !== "CONFLICT" || attempt >= SAVE_TRIES) throw e; }
+  }
+}
+async function mergeAndSaveOnce(ydoc, store, { force = false } = {}) {
   const stored = await store.loadContent();
   let storedDoc = null;
   let merged = false;
