@@ -3971,7 +3971,7 @@ input.live-toggle:checked::before,
 }
 
 .auto-rule-trash-target.drag-over {
-  background: #f7d9d1;
+  background: var(--tomato-soft);
   outline: 3px solid color-mix(in srgb, var(--tomato) 34%, transparent);
   outline-offset: 3px;
 }
@@ -4713,7 +4713,7 @@ input.live-toggle:checked::before,
 }
 
 .meal-trash-target.drag-over {
-  background: #f7d9d1;
+  background: var(--tomato-soft);
   outline: 3px solid color-mix(in srgb, var(--tomato) 34%, transparent);
   outline-offset: 3px;
 }
@@ -21053,11 +21053,11 @@ body:has(#overflowMainPage:not([hidden])) .travel-page { flex: 1; min-height: 0;
 /* ── Travel day card ────────────────────────────────────────────────── */
 .travel-day-card--travel {
   background: color-mix(in srgb, #3b82f6 6%, var(--surface));
-  border-color: #bfdbfe;
+  border-color: color-mix(in srgb, #3b82f6 30%, var(--surface));
 }
 .travel-day-card--travel .travel-day-header {
   background: color-mix(in srgb, #0ea5e9 14%, var(--surface));
-  border-bottom: 1px solid #bfdbfe;
+  border-bottom: 1px solid color-mix(in srgb, #3b82f6 30%, var(--surface));
 }
 
 /* From → To route row */
@@ -21107,7 +21107,7 @@ body:has(#overflowMainPage:not([hidden])) .travel-page { flex: 1; min-height: 0;
 }
 .travel-leg {
   background: var(--surface);
-  border: 1.5px solid #bfdbfe;
+  border: 1.5px solid color-mix(in srgb, #3b82f6 30%, var(--surface));
   border-radius: 8px;
   padding: 8px 10px;
   display: flex;
@@ -21160,7 +21160,7 @@ body:has(#overflowMainPage:not([hidden])) .travel-page { flex: 1; min-height: 0;
 .travel-leg-time {
   font-size: 0.85rem;
   padding: 4px 6px;
-  border: 1.5px solid #bfdbfe;
+  border: 1.5px solid color-mix(in srgb, #3b82f6 30%, var(--surface));
   border-radius: 5px;
   background: color-mix(in srgb, #3b82f6 6%, var(--surface));
   color: var(--text-primary);
@@ -22656,7 +22656,7 @@ body:has(#overflowMainPage:not([hidden])) .travel-page { flex: 1; min-height: 0;
   object-fit: cover;
   border-radius: 5px;
   flex-shrink: 0;
-  background: #f0f0f0;
+  background: color-mix(in srgb, var(--ink) 6%, var(--surface));
 }
 .att-icon {
   width: 52px;
