@@ -91,6 +91,14 @@ final class PhotoSyncEngine {
     private let lastKey = "live.photos.sync.last"
     private func sinceKey(_ deviceKey: String) -> String { "live.photos.sync.since.\(deviceKey)" }
     private let historyKey = "live.photos.sync.changeToken"
+    // Photos whose thumbnail didn't go up, with how many runs have tried them
+    // (localIdentifier → tries). They're retried at the start of each run instead of
+    // holding the "listed up to" time back, so one unreadable photo no longer makes
+    // every run list the whole library (ISSUES P3, 2026-11-16). Given up after
+    // `retryLimit` runs; the photo keeps its record, just no thumbnail.
+    private func retryKey(_ deviceKey: String) -> String { "live.photos.sync.retry.\(deviceKey)" }
+    private static let retryLimit = 5
+    private static let retryMax = 500
 
     private init() {
         pathMonitor.pathUpdateHandler = { [weak self] path in
@@ -533,7 +541,7 @@ final class PhotoSyncEngine {
 
             // Makes thumbnails for these photos (records already on the server), uploads
             // them straight to storage and marks them done. Returns how many went up.
-            let uploadThumbs = { (pairs: [(PHAsset, String)]) throws -> Int in
+            let uploadThumbs = { (pairs: [(PHAsset, String)]) throws -> Set<String> in
                 var thumbs: [String: Data] = [:]
                 for (asset, id) in pairs {
                     autoreleasepool {
@@ -570,7 +578,43 @@ final class PhotoSyncEngine {
                     wait.wait()
                 }
                 if !uploaded.isEmpty { _ = try call(["op": "done", "ids": uploaded, "bytes": sizes]) }
-                return uploaded.count
+                return Set(uploaded)
+            }
+
+            // Thumbnails that didn't go up this run, to try again next run.
+            var retry = (defaults.dictionary(forKey: retryKey(deviceKey)) as? [String: Int]) ?? [:]
+            let noteFailures = { (pairs: [(PHAsset, String)], up: Set<String>) in
+                for (asset, id) in pairs {
+                    if up.contains(id) { retry.removeValue(forKey: asset.localIdentifier) }
+                    else { retry[asset.localIdentifier] = (retry[asset.localIdentifier] ?? 0) + 1 }
+                }
+            }
+
+            // 0. Last run's failed thumbnails first (records are already on the server).
+            if !retry.isEmpty {
+                let found = PHAsset.fetchAssets(withLocalIdentifiers: Array(retry.keys), options: nil)
+                var again: [PHAsset] = []
+                found.enumerateObjects { asset, _, _ in again.append(asset) }
+                let present = Set(again.map { $0.localIdentifier })
+                for key in retry.keys where !present.contains(key) { retry.removeValue(forKey: key) } // gone from the phone
+                var k = 0
+                while k < again.count {
+                    lock.lock(); let stopNow = stopRequested; lock.unlock()
+                    if stopNow || shouldStop() { stopped = true; break }
+                    let batch = Array(again[k..<min(again.count, k + Self.batchSize)])
+                    k += Self.batchSize
+                    let ids = batch.map { Self.photoId(deviceKey: deviceKey, localId: $0.localIdentifier) }
+                    let mine = try call(["op": "mine", "ids": ids])
+                    let rows = (mine["items"] as? [[String: Any]]) ?? []
+                    let known = Set(rows.compactMap { ($0["id"] as? String)?.lowercased() })
+                    let done = Set(rows.compactMap { ($0["has_thumb"] as? Bool) == true ? ($0["id"] as? String)?.lowercased() : nil })
+                    for (asset, id) in zip(batch, ids) where done.contains(id) || !known.contains(id) { retry.removeValue(forKey: asset.localIdentifier) } // done, or the listing re-adds it
+                    let pairs = zip(batch, ids).filter { known.contains($0.1) && !done.contains($0.1) }
+                    if pairs.isEmpty { continue }
+                    let up = try uploadThumbs(pairs)
+                    noteFailures(pairs, up)
+                }
+                for (key, tries) in retry where tries > Self.retryLimit { retry.removeValue(forKey: key) }
             }
 
             // 1. What changed on the phone since the last clean run (iOS 16+'s change
@@ -606,7 +650,8 @@ final class PhotoSyncEngine {
                     let reThumb = pairs.filter { tracked.updated.contains($0.0.localIdentifier) }
                     if !reThumb.isEmpty {
                         let up = try uploadThumbs(reThumb)
-                        failed += reThumb.count - up
+                        failed += reThumb.count - up.count
+                        noteFailures(reThumb, up)
                     }
                 }
               } catch SyncError.http(400, let op) where op == "gone" || op == "update" {
@@ -652,16 +697,23 @@ final class PhotoSyncEngine {
                     _ = try call(["op": "add", "items": items])
                     let up = try uploadThumbs(Array(todo))
                     added += todo.count
-                    failed += todo.count - up
+                    failed += todo.count - up.count
+                    noteFailures(Array(todo), up)
                 }
                 start = end
                 setProgress(trigger, phase: "syncing", done: start, total: total, added: added)
                 report(start, total)
             }
-            if !stopped && failed == 0 {
+            // A finished run moves "listed up to" on even when some thumbnails failed:
+            // those are on the retry list, tried first next time.
+            if !stopped {
                 defaults.set(started.timeIntervalSince1970 * 1000, forKey: sinceKey(deviceKey))
                 if let mark = historyMark { defaults.set(mark, forKey: historyKey) }
             }
+            if retry.count > Self.retryMax {
+                for key in retry.sorted(by: { $0.value > $1.value }).prefix(retry.count - Self.retryMax).map({ $0.key }) { retry.removeValue(forKey: key) }
+            }
+            defaults.set(retry, forKey: retryKey(deviceKey))
         } catch let e as SyncError {
             errorText = e.text
             if case .revoked = e { clearKey() }
