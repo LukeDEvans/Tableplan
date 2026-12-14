@@ -20,7 +20,7 @@ Economist stories pile up unheard while other papers keep themselves current.
   loads the page in an invisible web view and runs `ARTICLE_DOM_EXTRACTOR_SOURCE` in it
   (`article-native-reader.js`). The server fetch is anonymous and gets a teaser. Only the phone can see
   the subscriber-only parts of the page, the narration among them.
-- Listen's native player (`LiveTtsPlugin`) already plays an article as an **audio file** (`kind: "audio"`,
+- Listen's native player (`LivTtsPlugin`) already plays an article as an **audio file** (`kind: "audio"`,
   Emily's path, `articleAudioItem`): read marks, lock screen and the queue's look-ahead all work for it.
 - **Not checked:** an Economist article page itself. economist.com is blocked for the build sandbox's web
   tools, and Claude in Chrome wasn't connected. So the narration's exact place in the page, and whether its

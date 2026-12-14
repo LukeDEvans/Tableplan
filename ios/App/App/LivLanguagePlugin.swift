@@ -4,7 +4,7 @@ import Speech
 import Capacitor
 
 // Dutch practice audio (LANGUAGE_PRACTICE.md §16), exposed to the web app as the
-// "LiveLanguage" plugin (native-bridge.js → nativeLanguage(), used by
+// "LivLanguage" plugin (native-bridge.js → nativeLanguage(), used by
 // language-speech.js).
 //
 //   speak({ text, lang, rate, voiceId? })   says a word or sentence with the best
@@ -24,14 +24,14 @@ import Capacitor
 //   playRecording()                          plays the last recording; resolves when done
 //   discardRecording()
 //
-// Kept separate from LiveTts (the media player): short practice audio must not
+// Kept separate from LivTts (the media player): short practice audio must not
 // touch the player's queue, lock-screen controls or Now Playing. Recordings are
 // a temp file that the next recording, discardRecording() or the OS removes;
 // nothing is uploaded.
-@objc(LiveLanguagePlugin)
-public class LiveLanguagePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
-    public let identifier = "LiveLanguagePlugin"
-    public let jsName = "LiveLanguage"
+@objc(LivLanguagePlugin)
+public class LivLanguagePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+    public let identifier = "LivLanguagePlugin"
+    public let jsName = "LivLanguage"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "speak", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopSpeaking", returnType: CAPPluginReturnPromise),
@@ -109,12 +109,12 @@ public class LiveLanguagePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesize
         let lang = call.getString("lang") ?? "nl-NL"
         let base = String(lang.prefix(2))
         let voices = AVSpeechSynthesisVoice.speechVoices()
-            .filter { $0.language.hasPrefix(base) && !LiveLanguagePlugin.isNovelty($0) }
+            .filter { $0.language.hasPrefix(base) && !LivLanguagePlugin.isNovelty($0) }
             .map { v -> [String: Any] in
-                ["id": v.identifier, "name": v.name, "lang": v.language, "quality": LiveLanguagePlugin.qualityName(v)]
+                ["id": v.identifier, "name": v.name, "lang": v.language, "quality": LivLanguagePlugin.qualityName(v)]
             }
         var out: [String: Any] = ["voices": voices]
-        if let best = LiveLanguagePlugin.bestVoice(lang: lang, preferredId: nil) { out["bestId"] = best.identifier }
+        if let best = LivLanguagePlugin.bestVoice(lang: lang, preferredId: nil) { out["bestId"] = best.identifier }
         call.resolve(out)
     }
 
@@ -140,7 +140,7 @@ public class LiveLanguagePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesize
             self.finishPlayback()
             self.ensurePlaybackSession()
             let u = AVSpeechUtterance(string: text)
-            u.voice = LiveLanguagePlugin.bestVoice(lang: lang, preferredId: voiceId)
+            u.voice = LivLanguagePlugin.bestVoice(lang: lang, preferredId: voiceId)
             u.rate = AVSpeechUtteranceDefaultSpeechRate * min(1.2, max(0.5, rate))
             self.currentUtterance = u
             self.speakCall = call
@@ -273,7 +273,7 @@ public class LiveLanguagePlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesize
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
-            throw NSError(domain: "LiveLanguage", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone input"])
+            throw NSError(domain: "LivLanguage", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone input"])
         }
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true

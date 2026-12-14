@@ -133,7 +133,7 @@ as security-critical.
   real calls start at CALLS_DESIGN.md step 1. What step 0 learned is in CALLS_DESIGN.md.
 - **Push for calls (2026-11-30):** `ios/App/App/CallCenter.swift` — the one CallKit provider +
   PushKit registry, started in AppDelegate (a VoIP push must be reported to CallKit at once or
-  iOS stops delivering them), plus the `LivePush` (tokens) plugin. `CallCenter` still queues call events for the
+  iOS stops delivering them), plus the `LivPush` (tokens) plugin. `CallCenter` still queues call events for the
   calls plugin to come.
   `push-device.js` uploads tokens; `supabase/functions/push` sends (test alerts, VoIP rings).
   Step 0 found: the `voip` background mode is required for the call screen at all, and a

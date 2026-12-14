@@ -7,7 +7,7 @@
 // play as: intro → song 1's write-up → song 1 → song 2's write-up → song 2 → …
 //
 // This module decides which shows are waiting, turns a show into the ordered
-// segments the iPhone's native player runs (LiveTtsPlugin: "speech" items and
+// segments the iPhone's native player runs (LivTtsPlugin: "speech" items and
 // "appleMusic" items), and matches a song to an Apple Music search result when
 // the newsletter's link couldn't be resolved.
 

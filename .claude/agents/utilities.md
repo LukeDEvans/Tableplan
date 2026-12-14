@@ -69,7 +69,7 @@ the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.
   Personal purchase (`view: "personal"` rides on the receipt queue item) and files it
   straight into Personal › Receipts; Business files it only as a document in
   Business › Receipts (no Business books yet, so it never reaches Finance).
-- **Timers' time left comes from their Live Activity** (2026-12-13): `LiveClockPlugin.list()`
+- **Timers' time left comes from their Live Activity** (2026-12-13): `LivClockPlugin.list()`
   reads `AlarmPresentationState` (fire date / total − elapsed), so a pause from the Watch is
   exact; the "from now" estimate is only a fallback.
 - **Calculator and Clock look and work like the iPhone's** (2026-11-20). Calculator:
@@ -96,10 +96,10 @@ the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.
   Wallet / Google Wallet; payment cards stay in those wallets.
 
 ## Native pieces
-- `ios/App/App/LiveClockPlugin.swift` (AlarmKit), `ios/App/Shared/LivClockShared.swift`
+- `ios/App/App/LivClockPlugin.swift` (AlarmKit), `ios/App/Shared/LivClockShared.swift`
   (alarm metadata, the stored timer details, the Live Activity's intents — in both the
   app and widget targets), `ios/App/LivWidget/LivTimerActivity.swift` (the timer Live
-  Activity), `LiveCameraPlugin.swift` (camera →
+  Activity), `LivCameraPlugin.swift` (camera →
   photo library), `SongRecognizerPlugin.swift` (ShazamKit — needs the ShazamKit App
   Service on the App ID), and `QrScanPlugin.swift`'s `barcodes: true` option for Wallet.
   Seams in `native-bridge.js`: `nativeClock`, `nativeCamera`, `nativeSongRecognizer`.

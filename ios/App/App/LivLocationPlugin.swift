@@ -3,7 +3,7 @@ import CoreLocation
 import Capacitor
 
 // The device's location for the web app (local weather), exposed as the
-// "LiveLocation" plugin (native-bridge.js → nativeLocation()).
+// "LivLocation" plugin (native-bridge.js → nativeLocation()).
 //
 // The app's WKWebView can't use navigator.geolocation reliably: without the
 // Info.plist usage string iOS refuses it silently, and with it iOS asks twice
@@ -13,10 +13,10 @@ import Capacitor
 //   • requestPermission() → same shape; shows the iOS prompt if not asked yet
 //   • getCurrentPosition() → { latitude, longitude, accuracy }; asks first if
 //     needed; rejects with code "DENIED" or "UNAVAILABLE".
-@objc(LiveLocationPlugin)
-public class LiveLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelegate {
-    public let identifier = "LiveLocationPlugin"
-    public let jsName = "LiveLocation"
+@objc(LivLocationPlugin)
+public class LivLocationPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDelegate {
+    public let identifier = "LivLocationPlugin"
+    public let jsName = "LivLocation"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "checkPermission", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestPermission", returnType: CAPPluginReturnPromise),

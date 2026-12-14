@@ -60,7 +60,7 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   *and* the assistant), `voice-registry.js`, `voice-prefs.js`, `tts-provider.js`,
   `tts-cache-identity.js`, `tts-article-text.mjs`, `tts-cache-sweep.mjs`,
   `kokoro-core.mjs` / `kokoro-store.mjs` / `kokoro-server/`, native
-  `ios/App/App/LiveTtsPlugin.swift`; server `generate-tts.js`, `kokoro-tts.mjs`,
+  `ios/App/App/LivTtsPlugin.swift`; server `generate-tts.js`, `kokoro-tts.mjs`,
   `presynth-*.mjs`, `_presynth-key.mjs`, `tts-cache-cleanup.js`; Supabase Edge Function
   `supabase/functions/azure-tts` (Azure neural voices — key in function secrets
   `AZURE_SPEECH_KEY` / `AZURE_SPEECH_REGION`, Free F0 tier, audio cached in
@@ -79,7 +79,7 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   month's 500K, counted in `azure_tts_usage`). Audio lives in the public
   **`voice-audio`** bucket (NOT `article-audio`, whose nightly sweep would delete it);
   parked text in the private `tts-jobs` bucket. In the iPhone app an Emily article
-  plays on LiveTtsPlugin's AVPlayer as an `audio` item (JS session kind
+  plays on LivTtsPlugin's AVPlayer as an `audio` item (JS session kind
   `articleAudio`, `startListenNativeArticleAudio`), so it keeps reading locked; the
   lookahead queues the next articles the same way. The top 3 saved articles are
   prepared when the list shows (`prepareEmilyArticles`).
@@ -189,7 +189,7 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
   The Amplifier is parsed by the inbox sweep (`netlify/functions/_music-show.js`, no
   AI; Mail → Automation toggle `amplifierToListen`) into a saved article `show-<gmail
   id>` carrying `musicShow`. The bell (`media-music-show-ui.js`) lists unfinished
-  shows; Play hands the whole show to `LiveTtsPlugin` as "speech" items (intro, each
+  shows; Play hands the whole show to `LivTtsPlugin` as "speech" items (intro, each
   song's write-up) and "appleMusic" items (each song, through MusicKit's
   ApplicationMusicPlayer), so it runs with the phone locked. Finishing or dismissing
   marks the article read. Outside the iPhone app Play opens it to read. Pure helpers
@@ -236,7 +236,7 @@ through the engine.
 - TTS cache identity is content-addressed — changing what feeds the hash invalidates
   every cached clip (cost + egress). Flag before changing it.
 - Podcasts play from a download on the iPhone (Luke, 2026-11-11, "download then play"):
-  `EpisodeDownload` + "Episode downloads" in `LiveTtsPlugin.swift`. A downloaded file
+  `EpisodeDownload` + "Episode downloads" in `LivTtsPlugin.swift`. A downloaded file
   plays first (Caches/LivePodcasts; removed when the episode finishes, after 3 weeks
   unplayed, or over 2 GB). A new episode started from the beginning plays from its
   download as it arrives, so what is heard and what is kept are one fetch. An episode
@@ -246,7 +246,7 @@ through the engine.
   untouched. No web-code change: the plugin decides. Why: hosts put ads in per request,
   so a stream that reconnects can continue in a different file (the jump back).
 - An episode stuck short of its end (iPhone): the native player's stall watch
-  (`checkAudioStall` in `LiveTtsPlugin.swift`) treats a stall in the last stretch, with
+  (`checkAudioStall` in `LivTtsPlugin.swift`) treats a stall in the last stretch, with
   the network up, as finished, and reconnects a stall earlier in the episode (twice at
   most). Offline is never "finished". Play after a stall reopens the episode at the same
   spot (Luke, 2026-11-11).

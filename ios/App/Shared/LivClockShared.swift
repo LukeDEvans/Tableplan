@@ -2,7 +2,7 @@ import Foundation
 import AlarmKit
 import AppIntents
 
-// Shared by the app (LiveClockPlugin.swift) and the widget extension
+// Shared by the app (LivClockPlugin.swift) and the widget extension
 // (LivTimerActivity.swift): the AlarmKit metadata type, the timer details kept
 // beside each alarm, and the Lock Screen / Dynamic Island buttons.
 // UTILITIES_MENU_DESIGN.md §6 and §13.

@@ -11,7 +11,7 @@ import CryptoKit
 // Native playback queue for the Media "listen" flow: on-device text-to-speech
 // (AVSpeechSynthesizer) for articles, plus an AVPlayer for audio files (podcast
 // episodes), in one ordered queue. Exposed to the web app as
-// window.Capacitor.Plugins.LiveTts.
+// window.Capacitor.Plugins.LivTts.
 //
 // Why native: the WKWebView's JavaScript is SUSPENDED while the app is
 // backgrounded unless the PAGE itself is playing media — native speech doesn't
@@ -36,10 +36,10 @@ import CryptoKit
 // Speech voices: this can use ALL of the device's installed voices, including the
 // downloadable Enhanced/Premium ones — the closest thing to Siri a third-party
 // app can use.
-@objc(LiveTtsPlugin)
-public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDelegate {
-    public let identifier = "LiveTtsPlugin"
-    public let jsName = "LiveTts"
+@objc(LivTtsPlugin)
+public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDelegate {
+    public let identifier = "LivTtsPlugin"
+    public let jsName = "LivTts"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "getVoices", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "speak", returnType: CAPPluginReturnPromise),
@@ -218,7 +218,7 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
             DispatchQueue.main.async { self?.networkUp = up }
         }
         pathMonitor.start(queue: DispatchQueue.global(qos: .utility))
-        DispatchQueue.global(qos: .utility).async { LiveTtsPlugin.pruneEpisodes(keeping: []) }
+        DispatchQueue.global(qos: .utility).async { LivTtsPlugin.pruneEpisodes(keeping: []) }
     }
 
     @objc func getVoices(_ call: CAPPluginCall) {
@@ -227,13 +227,13 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
                 "id": v.identifier,
                 "name": v.name,
                 "lang": v.language,
-                "quality": LiveTtsPlugin.qualityName(v),
-                "novelty": LiveTtsPlugin.isNovelty(v)
+                "quality": LivTtsPlugin.qualityName(v),
+                "novelty": LivTtsPlugin.isNovelty(v)
             ]
         }
         // The voice the plugin uses when the app hasn't picked one ("Automatic").
         var out: [String: Any] = ["voices": voices]
-        if let best = LiveTtsPlugin.bestVoice() { out["defaultId"] = best.identifier }
+        if let best = LivTtsPlugin.bestVoice() { out["defaultId"] = best.identifier }
         call.resolve(out)
     }
 
@@ -303,7 +303,7 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
     // Start any queue item now (speech or audio), replacing whatever was playing
     // and clearing the upcoming list. { item, voiceId?, rate? }
     @objc func play(_ call: CAPPluginCall) {
-        guard let obj = call.getObject("item"), let item = LiveTtsPlugin.parseItem(obj) else {
+        guard let obj = call.getObject("item"), let item = LivTtsPlugin.parseItem(obj) else {
             call.reject("valid item required")
             return
         }
@@ -348,7 +348,7 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
     // Song:   { id, kind: "appleMusic", songId, title, subtitle }
     @objc func setUpcoming(_ call: CAPPluginCall) {
         let raw = call.getArray("items", JSObject.self) ?? []
-        let items: [Item] = raw.compactMap { LiveTtsPlugin.parseItem($0) }
+        let items: [Item] = raw.compactMap { LivTtsPlugin.parseItem($0) }
         DispatchQueue.main.async {
             self.upcoming = items
             self.prefetchSongs(items)
@@ -523,7 +523,7 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
 
     // { name } → { url } when that file was staged before, else { url: null }.
     @objc func stagedFile(_ call: CAPPluginCall) {
-        guard let path = LiveTtsPlugin.stagePath(call.getString("name") ?? "") else { call.reject("bad name"); return }
+        guard let path = LivTtsPlugin.stagePath(call.getString("name") ?? "") else { call.reject("bad name"); return }
         if FileManager.default.fileExists(atPath: path.path) {
             try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: path.path) // LRU touch
             call.resolve(["url": path.absoluteString])
@@ -534,12 +534,12 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
 
     // { name, data (base64) } → { url }
     @objc func stageFile(_ call: CAPPluginCall) {
-        guard let path = LiveTtsPlugin.stagePath(call.getString("name") ?? "") else { call.reject("bad name"); return }
+        guard let path = LivTtsPlugin.stagePath(call.getString("name") ?? "") else { call.reject("bad name"); return }
         guard let b64 = call.getString("data"), let data = Data(base64Encoded: b64) else { call.reject("data required"); return }
         DispatchQueue.global(qos: .utility).async {
             do {
                 try data.write(to: path, options: .atomic)
-                LiveTtsPlugin.pruneStaged(keeping: path)
+                LivTtsPlugin.pruneStaged(keeping: path)
                 call.resolve(["url": path.absoluteString])
             } catch {
                 call.reject("Couldn't save the file: \(error.localizedDescription)")
@@ -667,7 +667,7 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
         musicDuration = 0
         musicLastTime = 0
         musicPausedAt = nil
-        LiveTtsPlugin.ownsAppleMusicPlayer = true
+        LivTtsPlugin.ownsAppleMusicPlayer = true
         let songId = item.songId
         let cached = songCache[songId]
         Task { @MainActor in
@@ -718,7 +718,7 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
                 self.checkAppleMusic(token)
                 guard self.musicToken == token else { return } // the song ended just now
                 if self.userPaused, let since = self.musicPausedAt {
-                    if Date().timeIntervalSince(since) > LiveTtsPlugin.keepAlivePauseLimit { self.stopKeepAlive() }
+                    if Date().timeIntervalSince(since) > LivTtsPlugin.keepAlivePauseLimit { self.stopKeepAlive() }
                 } else if self.keepAliveEngine?.isRunning != true {
                     self.restartKeepAlive() // a route change (headphones) stops the engine
                 }
@@ -813,7 +813,7 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
                 ApplicationMusicPlayer.shared.stop()
                 // Hand the player back only once it's stopped, so the stop itself
                 // never reaches the web music player as a song ending.
-                if !self.musicActive { LiveTtsPlugin.ownsAppleMusicPlayer = false }
+                if !self.musicActive { LivTtsPlugin.ownsAppleMusicPlayer = false }
             }
         }
     }
@@ -824,7 +824,7 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
     private func releaseAppleMusicPlayerSoon() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             guard let self = self, !self.musicActive else { return }
-            LiveTtsPlugin.ownsAppleMusicPlayer = false
+            LivTtsPlugin.ownsAppleMusicPlayer = false
         }
     }
 
@@ -921,9 +921,9 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
         if let vid = voiceId, !vid.isEmpty, let voice = AVSpeechSynthesisVoice(identifier: vid) {
             utterance.voice = voice
         } else {
-            utterance.voice = LiveTtsPlugin.bestVoice()
+            utterance.voice = LivTtsPlugin.bestVoice()
         }
-        utterance.rate = LiveTtsPlugin.avSpeechRate(rate * speechSpeed)
+        utterance.rate = LivTtsPlugin.avSpeechRate(rate * speechSpeed)
         currentUtterance = utterance
         synth.speak(utterance)
     }
@@ -1026,20 +1026,20 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
 
     // What the player should play for this item, and where it comes from.
     private func episodeSource(for item: Item, url: URL, at position: Double) -> (AVPlayerItem, AudioSource) {
-        guard LiveTtsPlugin.isEpisode(item, url: url) else { return (AVPlayerItem(url: url), .stream) }
-        if let file = LiveTtsPlugin.downloadedEpisode(item.id) {
+        guard LivTtsPlugin.isEpisode(item, url: url) else { return (AVPlayerItem(url: url), .stream) }
+        if let file = LivTtsPlugin.downloadedEpisode(item.id) {
             try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
             // Exact length and exact seeking: free for a file on the phone.
             let asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             return (AVPlayerItem(asset: asset), .file)
         }
-        guard !streamOnly.contains(item.id), LiveTtsPlugin.hasRoomForEpisodes(),
+        guard !streamOnly.contains(item.id), LivTtsPlugin.hasRoomForEpisodes(),
               let d = ensureDownload(item, url: url, forPlayback: true, fromStart: position <= 1) else {
             return (AVPlayerItem(url: url), .stream)
         }
         // A download can only be joined at its start. Picking up part-way streams
         // this time; the file is there for the next start.
-        guard position <= 1, !UserDefaults.standard.bool(forKey: LiveTtsPlugin.feedOffKey) else {
+        guard position <= 1, !UserDefaults.standard.bool(forKey: LivTtsPlugin.feedOffKey) else {
             return (AVPlayerItem(url: url), .stream)
         }
         return (AVPlayerItem(asset: d.makeAsset()), .feeding)
@@ -1062,7 +1062,7 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
             d.cancel()
             downloads[item.id] = nil
         }
-        guard let base = LiveTtsPlugin.episodeBase(item.id) else { return nil }
+        guard let base = LivTtsPlugin.episodeBase(item.id) else { return nil }
         let d = EpisodeDownload(id: item.id, remote: url, base: base, allowsExpensive: forPlayback)
         let id = item.id
         d.onFinished = { [weak self, weak d] file in
@@ -1080,24 +1080,24 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
         if file != nil {
             // Keep the object while it is still feeding the player.
             if !(playingIt && audioSource == .feeding) { downloads[id] = nil }
-            NSLog("[LiveTts] episode downloaded")
+            NSLog("[LivTts] episode downloaded")
             let keep = Set([current?.id].compactMap { $0 } + upcoming.map { $0.id })
-            DispatchQueue.global(qos: .utility).async { LiveTtsPlugin.pruneEpisodes(keeping: keep) }
+            DispatchQueue.global(qos: .utility).async { LivTtsPlugin.pruneEpisodes(keeping: keep) }
             prefetchNextEpisode()
             return
         }
         downloads[id] = nil
         streamOnly.insert(id)
-        NSLog("[LiveTts] episode download gave up — streaming it instead")
+        NSLog("[LivTts] episode download gave up — streaming it instead")
         if playingIt && audioSource == .feeding { _ = fallBackToStream(reason: "download gave up") }
     }
 
     // Fetch the next episode in the queue ahead of time (Wi-Fi only, one at a
     // time, and only once nothing else is downloading).
     private func prefetchNextEpisode() {
-        guard downloads.values.allSatisfy({ $0.isDone }), LiveTtsPlugin.hasRoomForEpisodes() else { return }
-        for item in upcoming where LiveTtsPlugin.isEpisode(item, url: item.url) {
-            if LiveTtsPlugin.downloadedEpisode(item.id) != nil { continue }
+        guard downloads.values.allSatisfy({ $0.isDone }), LivTtsPlugin.hasRoomForEpisodes() else { return }
+        for item in upcoming where LivTtsPlugin.isEpisode(item, url: item.url) {
+            if LivTtsPlugin.downloadedEpisode(item.id) != nil { continue }
             if streamOnly.contains(item.id) { continue }
             if let url = item.url { _ = ensureDownload(item, url: url, forPlayback: false, fromStart: true) }
             return
@@ -1107,7 +1107,7 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
     // A played episode's file isn't needed again.
     private func removeEpisode(_ id: String) {
         if let d = downloads[id] { d.cancel(); downloads[id] = nil }
-        if let file = LiveTtsPlugin.downloadedEpisode(id) { try? FileManager.default.removeItem(at: file) }
+        if let file = LivTtsPlugin.downloadedEpisode(id) { try? FileManager.default.removeItem(at: file) }
     }
 
     // The current episode isn't playing from its download or its file: carry on
@@ -1116,14 +1116,14 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
     @discardableResult
     private func fallBackToStream(reason: String) -> Bool {
         guard let item = current, item.kind == .audio, audioSource != .stream else { return false }
-        NSLog("[LiveTts] episode %@ — streaming it instead", reason)
-        if audioSource == .file, let file = LiveTtsPlugin.downloadedEpisode(item.id) {
+        NSLog("[LivTts] episode %@ — streaming it instead", reason)
+        if audioSource == .file, let file = LivTtsPlugin.downloadedEpisode(item.id) {
             try? FileManager.default.removeItem(at: file) // a file that won't play is no use
         }
         if audioSource == .feeding, let d = downloads[item.id] {
             // Data was arriving and the player still wouldn't take it: that is this
             // code's fault, not the network's. Don't try it again on this build.
-            if d.progress().0 > 2 * 1024 * 1024 { UserDefaults.standard.set(true, forKey: LiveTtsPlugin.feedOffKey) }
+            if d.progress().0 > 2 * 1024 * 1024 { UserDefaults.standard.set(true, forKey: LivTtsPlugin.feedOffKey) }
         }
         streamOnly.insert(item.id)
         if let d = downloads[item.id] { d.cancel(); downloads[item.id] = nil }
@@ -1154,7 +1154,7 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
             feedWaitSince = Date()
             return true
         }
-        if Date().timeIntervalSince(since) >= LiveTtsPlugin.feedStartWait {
+        if Date().timeIntervalSince(since) >= LivTtsPlugin.feedStartWait {
             feedWaitSince = nil
             fallBackToStream(reason: "didn't start from its download")
         }
@@ -1248,25 +1248,25 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
             return
         }
         let stalledFor = now.timeIntervalSince(since)
-        if stalledFor >= LiveTtsPlugin.stallEndWait { audioStuck = true }
+        if stalledFor >= LivTtsPlugin.stallEndWait { audioStuck = true }
         guard networkUp else { return }
         let dur = currentAudioDuration()
         // Waiting on a download that hasn't all arrived is not "the sound ran out".
         let stillArriving = audioSource == .feeding && !(downloads[item.id]?.isDone ?? true)
-        let nearEnd = dur > 0 && dur - pos <= LiveTtsPlugin.stallTail(dur) && !stillArriving
+        let nearEnd = dur > 0 && dur - pos <= LivTtsPlugin.stallTail(dur) && !stillArriving
         if nearEnd {
-            let wait = stallPlayerMoved ? LiveTtsPlugin.stallEndWait : LiveTtsPlugin.stallEndWaitFresh
+            let wait = stallPlayerMoved ? LivTtsPlugin.stallEndWait : LivTtsPlugin.stallEndWaitFresh
             guard stalledFor >= wait else { return }
-            NSLog("[LiveTts] episode stuck %.0f s short of its end — treating it as finished", dur - pos)
+            NSLog("[LivTts] episode stuck %.0f s short of its end — treating it as finished", dur - pos)
             clearStall()
             itemFinished(failed: false)
-        } else if stalledFor >= LiveTtsPlugin.stallReconnectWait {
+        } else if stalledFor >= LivTtsPlugin.stallReconnectWait {
             if stallReconnectId != item.id || pos > stallReconnectPos + 30 { stallReconnects = 0 }
-            guard stallReconnects < LiveTtsPlugin.stallMaxReconnects else { return }
+            guard stallReconnects < LivTtsPlugin.stallMaxReconnects else { return }
             stallReconnects += 1
             stallReconnectId = item.id
             stallReconnectPos = pos
-            NSLog("[LiveTts] episode stuck at %.0f s — reconnecting (try %ld)", pos, stallReconnects)
+            NSLog("[LivTts] episode stuck at %.0f s — reconnecting (try %ld)", pos, stallReconnects)
             start(item, audioPosition: pos)
         }
     }
@@ -1284,7 +1284,7 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
         }
         if parts.isEmpty && ended { parts.append("stream ended right away") }
         liveLastError = "\(url.host ?? url.absoluteString): " + (parts.isEmpty ? "failed" : parts.joined(separator: " · "))
-        NSLog("[LiveTts] live stream stopped — %@", liveLastError)
+        NSLog("[LivTts] live stream stopped — %@", liveLastError)
     }
 
     private func currentAudioPosition() -> Double {
@@ -1524,7 +1524,7 @@ public class LiveTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDele
             } else if type == .ended {
                 let optValue = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
                 let opts = AVAudioSession.InterruptionOptions(rawValue: optValue)
-                let short = self.interruptedAt.map { Date().timeIntervalSince($0) <= LiveTtsPlugin.shortInterruption } ?? false
+                let short = self.interruptedAt.map { Date().timeIntervalSince($0) <= LivTtsPlugin.shortInterruption } ?? false
                 if self.interrupted && self.current != nil && (opts.contains(.shouldResume) || short) {
                     self.doResume(notify: true)
                 }

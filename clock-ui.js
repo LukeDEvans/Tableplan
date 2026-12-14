@@ -6,7 +6,7 @@
 //
 // • World Clock: cities you add, each with its time and its offset from here.
 // • Alarms: rows with a switch; tap a row (or +) for the editor with a wheel time
-//   picker, Repeat and Label. They ring through AlarmKit (deps.clock = the LiveClock
+//   picker, Repeat and Label. They ring through AlarmKit (deps.clock = the LivClock
 //   plugin): full screen, through Focus and silent mode, on this phone only. The
 //   switch cancels the AlarmKit alarm and keeps the row, so it can be switched back.
 // • Stopwatch: big digits, Lap/Reset and Start/Stop, fastest lap green, slowest red.

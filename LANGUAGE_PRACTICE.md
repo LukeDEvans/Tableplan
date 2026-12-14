@@ -147,7 +147,7 @@ Rosetta Stone's content isn't available to the app (LANGUAGE_PRACTICE §4), so L
 
 - **Say it:** the Dutch (and its English) is shown; tap the mic, say it; the app shows what it heard and whether it matches (any of the recognizer's top guesses, compared leniently). **Not a pronunciation score** — just "it understood you". No grade feeds the schedule.
 - **Shadow:** hear the word or sentence, record yourself, then play yours and the model back to back. Recordings live only in memory (web) or a temp file deleted on the next recording or when leaving (iPhone); never uploaded.
-- **iPhone:** a new native plugin, **`LiveLanguage`** (`ios/App/App/LiveLanguagePlugin.swift`): speaks with the best installed Dutch voice (AVSpeechSynthesizer; download *Dutch (Premium/Enhanced)* in iOS Settings › Accessibility › Spoken Content for a better voice), recognizes Dutch with Apple's speech recognizer (`nl-NL`, on-device when the phone supports it) and records at the same time. Needs `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` (added), and a TestFlight build. Asks for permission the first time Speak is used.
+- **iPhone:** a new native plugin, **`LivLanguage`** (`ios/App/App/LivLanguagePlugin.swift`): speaks with the best installed Dutch voice (AVSpeechSynthesizer; download *Dutch (Premium/Enhanced)* in iOS Settings › Accessibility › Spoken Content for a better voice), recognizes Dutch with Apple's speech recognizer (`nl-NL`, on-device when the phone supports it) and records at the same time. Needs `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` (added), and a TestFlight build. Asks for permission the first time Speak is used.
 - **Browser (laptop):** the Web Speech API for voice and recognition where the browser has them (Chrome: yes; it sends audio to Google for recognition), `MediaRecorder` for shadowing. Missing pieces hide their buttons with a one-line note.
 - Media playing in the app is paused before the mic opens.
 
@@ -163,7 +163,7 @@ Rosetta Stone's content isn't available to the app (LANGUAGE_PRACTICE §4), so L
 1. Pure cores: `language-srs.js`, `language-words.js` (user bank, paste parser, course builder), `language-drills.js` (de/het, listening, minimal pairs, answer checking), `language-sentences.js` (tiles, checking) + `language-nl-sentences.js` (starter sentences).
 2. State: four new keys in `STATE_SECTIONS.recreate` with merge rules; `languagePrefs` in `TRACKED_SETTINGS`.
 3. UI: the hub, Add words / Word list, flashcards, match upgrade, de/het, listening, sentences, speaking (`language-ui*.js`).
-4. Speech: `language-speech.js` (native plugin or Web Speech) and the `LiveLanguage` Swift plugin.
+4. Speech: `language-speech.js` (native plugin or Web Speech) and the `LivLanguage` Swift plugin.
 5. Tests + `qa:language` extended.
 
 ## 19. As built (branch `claude/dutch-learning`, 2026-10-26)
@@ -174,10 +174,10 @@ Rosetta Stone's content isn't available to the app (LANGUAGE_PRACTICE §4), so L
 | `language-srs.js` | FSRS-4.5 (`reviewCard`, `previewIntervals`, `pullForward`), compact card tuples + merge, `buildSession`, `deckCounts` | yes |
 | `language-drills.js` | typed-answer check (exact / close: accent, article, one slip / wrong), speech match, de/het items, weighted picks, listening choices, minimal pairs | yes |
 | `language-sentences.js` + `language-nl-sentences.js` | tiles, checking (with accepted alternatives); 38 provisional starter sentences | yes / data |
-| `language-speech.js` | speak / listen / record: `LiveLanguage` plugin on the iPhone, Web Speech + MediaRecorder in a browser | platform |
+| `language-speech.js` | speak / listen / record: `LivLanguage` plugin on the iPhone, Web Speech + MediaRecorder in a browser | platform |
 | `language-ui.js` | hub, lesson screen, settings, router; still runs the matching board (now with Listen mode) | DOM |
 | `language-ui-cards.js` · `language-ui-drills.js` · `language-ui-words.js` | flashcards + de/het · listen, sentences, speak · add words, word list | DOM |
-| `ios/App/App/LiveLanguagePlugin.swift` | AVSpeechSynthesizer (best Dutch voice), SFSpeechRecognizer `nl-NL` (on-device when supported) + recording, playback | native |
+| `ios/App/App/LivLanguagePlugin.swift` | AVSpeechSynthesizer (best Dutch voice), SFSpeechRecognizer `nl-NL` (on-device when supported) + recording, playback | native |
 
 - **State** (personal `recreate` row): `languageCards`, `languageUserLessons`, `languageUserWords`, `languagePrefs` (TRACKED_SETTINGS `"fields"`), plus the existing `languageWords` / `languageSessions` (sessions now carry `kind`). Merge rules in `mergeStates`. No migration, no new tables or functions.
 - **Leisure row:** Dutch (hub) · Flashcards (what's due) · lessons (yours first) · **+ Add words**. A lesson card opens the lesson screen.

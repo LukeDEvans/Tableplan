@@ -1,14 +1,14 @@
-// The web code talks to the iPhone's LiveTts plugin through a proxy that sends
+// The web code talks to the iPhone's LivTts plugin through a proxy that sends
 // any method name across, so a method the Swift side never registered fails only
 // on the phone ("not implemented"). Check every call against pluginMethods.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
-const swift = read("ios/App/App/LiveTtsPlugin.swift");
+const swift = read("ios/App/App/LivTtsPlugin.swift");
 const registered = new Set([...swift.matchAll(/CAPPluginMethod\(name: "(\w+)"/g)].map((m) => m[1]));
 
-describe("LiveTts plugin contract", () => {
+describe("LivTts plugin contract", () => {
   it("registers every method the web code calls", () => {
     const called = new Set();
     for (const file of ["app.js", "media-music-show-ui.js"]) {

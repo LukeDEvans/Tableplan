@@ -1,6 +1,6 @@
 ---
 name: language
-description: Use for changes scoped to Dutch practice — the hub on Leisure › Dutch with spaced-repetition flashcards, the timed matching game, de/het, listening, sentence building and speaking; Luke's own Rosetta Stone words (pasted in) plus the provisional starter set; per-word progress and schedules; the LiveLanguage iOS plugin. All code is in the language-*.js modules.
+description: Use for changes scoped to Dutch practice — the hub on Leisure › Dutch with spaced-repetition flashcards, the timed matching game, de/het, listening, sentence building and speaking; Luke's own Rosetta Stone words (pasted in) plus the provisional starter set; per-word progress and schedules; the LivLanguage iOS plugin. All code is in the language-*.js modules.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
@@ -18,7 +18,7 @@ single-page, vanilla-ESM web app. Dutch practice is self-contained in the
 - files: `language-*.js`, `netlify/functions/dutch-reader.js`
 - state: `language*`
 
-Also yours (not checked by CI): `ios/App/App/LiveLanguagePlugin.swift` (registered in
+Also yours (not checked by CI): `ios/App/App/LivLanguagePlugin.swift` (registered in
 `MainViewController.swift`), `nativeLanguage()` in `native-bridge.js`, the Dutch block in
 `styles.css`, and the `mic` / `flashcards` / `wordTiles` / `pairs` icons in `live-icons.js`.
 The Leisure row's Dutch hobby card shows `activity-dutch.png` (windmill scene, Luke 2026-10-28;
