@@ -906,6 +906,9 @@ const secondStep = createSecondStepModule({
   nativeDocumentsLock,
   isNativeApp,
   storage: localStorage,
+  // The authenticator just went on: the server now refuses share tokens minted
+  // before it, so the share sheet gets a fresh one.
+  onEnrolled: () => { syncShareTokenForSession(true, { force: true }); },
 });
 // Memoized getPlanEventsForRange results, keyed by range; a small LRU so paging
 // months/weeks and the zoom ladder can reuse recent ranges. Cleared on persist,
@@ -3820,13 +3823,14 @@ async function initializeSupabaseAuth() {
 
 // iPhone app only: keep the Share Extension's receipt share token in step with
 // sign-in (mint on sign-in / app start, clear on sign-out). No-op on the web.
-function syncShareTokenForSession(signedIn) {
+function syncShareTokenForSession(signedIn, { force = false } = {}) {
   const plugin = nativeShareToken();
   if (!plugin) return Promise.resolve("unavailable");
   syncLivShareKeyForSession(signedIn).catch(() => {});
   return syncReceiptShareToken({
     plugin,
     signedIn,
+    force,
     storage: localStorage,
     mint: () => callNetlifyFunction("share-receipt", { action: "mint" }),
   }).catch(() => "failed");
