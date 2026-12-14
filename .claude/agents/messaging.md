@@ -129,7 +129,7 @@ as security-critical.
   (mesh), same contacts as Messages, CallKit + VoIP push on the iPhone, Cloudflare TURN.
 - **Step 0's Call Test was removed (Luke, 2026-12-13):** the Beta page, its messaging module
   and the `CallTest` plugin are gone; its two `calltest:` realtime policies are dropped by
-  `migrations/2026-12-13-remove-call-test.sql` (Luke runs it — DROP). Nothing calls yet;
+  `migrations/2026-12-13-remove-call-test.sql` (applied 2026-12-13). Nothing calls yet;
   real calls start at CALLS_DESIGN.md step 1. What step 0 learned is in CALLS_DESIGN.md.
 - **Push for calls (2026-11-30):** `ios/App/App/CallCenter.swift` — the one CallKit provider +
   PushKit registry, started in AppDelegate (a VoIP push must be reported to CallKit at once or
@@ -138,6 +138,10 @@ as security-critical.
   `push-device.js` uploads tokens; `supabase/functions/push` sends (test alerts, VoIP rings).
   Step 0 found: the `voip` background mode is required for the call screen at all, and a
   locked phone can only be rung by a VoIP push.
+
+- **Crypto-chunk integrity check (2026-12-13):** `messaging/integrity.js` + `messaging/crypto/version.js` + the `crypto-integrity` plugin in vite.config.mjs. **Any change in messaging/crypto/ (or the libsodium pin) bumps `CRYPTO_VERSION` and `SOURCE_HASH`** — test/messaging-integrity.test.js prints the new hash.
+- **Photos (2026-12-13, MESSAGING_DESIGN §20):** `messaging/photos.js` + `messaging/crypto/attachments.js`; encrypted blobs in R2 `m/<id>` via doc-storage tier `msg`; `msg_blobs` + `msg_blob_claim/readable/deletable` (migration 2026-12-13-msg-photos.sql); R2 lifecycle deletes `m/` after 30 days.
+- **Messages is only for Liv users** (Luke, 2026-12-13): no invite links or SMS for people outside Liv.
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are

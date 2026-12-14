@@ -1,5 +1,5 @@
 -- Remove Call Test (Luke, 2026-12-13): the throwaway WebRTC check is gone from the app,
 -- so the two realtime policies migrations/2026-11-29-call-test.sql added go too.
--- Contains DROP, so Luke runs it in the Supabase SQL editor.
+-- Applied 2026-12-13 through execute_sql (Luke approved the prompt).
 drop policy if exists "calltest: members receive" on realtime.messages;
 drop policy if exists "calltest: members send" on realtime.messages;

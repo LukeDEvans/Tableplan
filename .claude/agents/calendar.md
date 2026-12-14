@@ -93,7 +93,7 @@ changes to the Calendar (and its sibling Tasks) domain only.
 - **iPhone calendar widget (Luke, 2026-12-03):** `calendar/widget-snapshot.js` turns `getPlanEventsForRange` (today + 13 days) into one snapshot per view, written through the `LivWidget` plugin into the shared keychain group; the widget (`ios/App/LivWidget/`) reads nothing else and never the network. Events and open tasks only — meals, workouts, bills stay off. `planRangeCache.clear()` schedules the write, so any new calendar data path that clears the cache reaches the widget for free. CAPACITOR.md → Calendar widget.
 
 ## Domain landmines (do NOT change without flagging)
-- **The authority flip is HELD.** Never make `calendarSources` authoritative or
+- **The authority flip is NOT PLANNED — revisit only if a feature needs it (Luke, 2026-12-13).** Never make `calendarSources` authoritative or
   write to it directly, and don't touch the calendar tombstone handling in
   `mergeStates` — see CALENDAR_AUTHORITY_FLIP.md (delete-resurrection).
 - **Google-backed calendars are Google-authoritative.** Their events are fetched and

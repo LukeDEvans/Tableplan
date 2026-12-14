@@ -22,6 +22,9 @@ import { createMessagingAccount, MessagingError } from "./account.js";
 import { createMessagingEngine } from "./engine.js";
 import { TIMER_CHOICES } from "./envelope.js";
 import { runCryptoSelfTest } from "./crypto/selftest.js";
+import { checkCryptoIntegrity } from "./integrity.js";
+import { preparePhoto, uploadPhoto, loadPhoto, createPhotoStorage, PhotoError } from "./photos.js";
+import { edgePresigner, bytesUploadFetch } from "../documents/storage.js";
 
 const POLL_MS = 30 * 1000;
 const LINK_POLL_MS = 3000;
@@ -64,6 +67,27 @@ export async function mountMessages(root, deps) {
   const userId = deps.userId;
   const account = createMessagingAccount({ server, store, userId });
   const engine = createMessagingEngine({ account, server, store, userId });
+  // Photos (§20): encrypted blobs through doc-storage, tier "msg".
+  const photoStorage = createPhotoStorage({
+    presign: edgePresigner({
+      functionsUrl: `${deps.baseUrl()}/functions/v1`,
+      getToken: async () => String(deps.headers()?.Authorization || deps.headers()?.authorization || "").replace(/^Bearer\s+/i, ""),
+    }),
+    putFetch: bytesUploadFetch(),
+  });
+  const photoCache = { get: (id) => engine.cachedPhoto(id), set: (id, bytes) => engine.cachePhoto(id, bytes) };
+  const photoUrls = new Map(); // blob id → object URL, for this mount
+  const photoFailed = new Map(); // blob id → message
+  const photoThread = new Map(); // blob id → conversation it was shown in
+
+  // Crypto-chunk integrity (§2, web only): a warning if the encryption code changed
+  // without a version bump. Runs once per mount, in the background.
+  let integrity = null;
+  if (!deps.isNative) {
+    checkCryptoIntegrity({ isNative: false }).then((r) => {
+      if (r?.status === "changed") { integrity = r; if (visible) render(); }
+    }).catch(() => {});
+  }
 
   const ui = { view: "loading", convId: null, linkCode: null, linkTries: 0, error: "", busy: false, contacts: null, people: {}, verifyFor: null };
   let pollTimer = null;
@@ -85,12 +109,14 @@ export async function mountMessages(root, deps) {
   function frame(inner, { title = "", back = null, actions = "" } = {}) {
     return `<div class="msg-pane">
       ${title || back ? `<header class="msg-head">${back ? `<button type="button" class="msg-icon-btn" data-act="${back}" aria-label="Back">‹</button>` : ""}<h2 class="msg-title">${title}</h2><div class="msg-head-actions">${actions}</div></header>` : ""}
+      ${integrity ? `<p class="msg-error msg-integrity" role="alert">The encryption code for Messages changed without an app update. If you didn't expect that, don't send anything private and tell Luke. <button type="button" class="link-btn" data-act="integrity-ok">I expected it</button></p>` : ""}
       ${ui.error ? `<p class="msg-error" role="alert">${esc(ui.error)}</p>` : ""}
+      ${ui.photoNote ? `<p class="msg-muted" aria-live="polite">${esc(ui.photoNote)}</p>` : ""}
       ${inner}
     </div>`;
   }
 
-  async function render() {
+  async function render({ skipPhotos = false } = {}) {
     ui.error = ui.error || "";
     let html = "";
     try {
@@ -103,6 +129,7 @@ export async function mountMessages(root, deps) {
     if (input && !deps.isNative) input.focus();
     const list = root.querySelector(".msg-thread-list");
     if (list) list.scrollTop = list.scrollHeight;
+    if (!skipPhotos && ui.view === "thread") loadThreadPhotos();
   }
 
   const views = {
@@ -143,9 +170,9 @@ export async function mountMessages(root, deps) {
     list: async () => {
       const convs = await engine.conversations();
       const rows = await Promise.all(convs.map(async (c) => {
-        const msgs = (await engine.messages(c.id)).filter((m) => m.type === "text" || m.type === "card" || m.type === "deleted");
+        const msgs = (await engine.messages(c.id)).filter((m) => m.type === "text" || m.type === "card" || m.type === "photo" || m.type === "deleted");
         const last = msgs.at(-1);
-        const preview = !last ? "No messages yet" : last.type === "card" ? `${CARD_LABEL[last.body.kind] || "Card"}: ${last.body.snapshot.title}` : last.type === "deleted" ? "Message deleted" : last.body.text;
+        const preview = !last ? "No messages yet" : last.type === "card" ? `${CARD_LABEL[last.body.kind] || "Card"}: ${last.body.snapshot.title}` : last.type === "deleted" ? "Message deleted" : last.type === "photo" ? `📷 Photo${last.body.caption ? `: ${last.body.caption}` : ""}` : last.body.text;
         return `<li><button type="button" class="msg-conv" data-act="open" data-id="${esc(c.id)}">
           <span class="msg-conv-title">${esc(convTitle(c))}${c.unread ? `<span class="msg-dot" aria-label="${c.unread} unread"></span>` : ""}</span>
           <span class="msg-conv-preview">${esc(String(preview).slice(0, 140))}</span>
@@ -176,7 +203,7 @@ export async function mountMessages(root, deps) {
         ? `<div class="msg-banner msg-banner-warn">${esc(changed.map(nameOf).join(", "))}'s security code changed. <button type="button" class="link-btn" data-act="verify" data-id="${esc(changed[0])}">Verify</button></div>`
         : unverified.length ? `<div class="msg-banner">Not verified · <button type="button" class="link-btn" data-act="verify" data-id="${esc(unverified[0])}">Verify</button></div>` : "";
       const msgs = await engine.messages(c.id);
-      const lastMine = [...msgs].reverse().find((m) => m.from === userId && (m.type === "text" || m.type === "card"));
+      const lastMine = [...msgs].reverse().find((m) => m.from === userId && (m.type === "text" || m.type === "card" || m.type === "photo"));
       const items = msgs.map((m) => {
         if (m.type === "system") return `<li class="msg-system">${esc(systemText(m))}</li>`;
         const mine = m.from === userId;
@@ -184,6 +211,7 @@ export async function mountMessages(root, deps) {
         let body;
         if (m.type === "deleted") body = `<span class="msg-muted">Message deleted</span>`;
         else if (m.type === "card") body = cardHtml(m);
+        else if (m.type === "photo") body = photoHtml(m);
         else body = `<span class="msg-text">${esc(m.body.text)}</span>`;
         const read = mine && m.status === "failed"
           ? `<span class="msg-read">Not delivered · <button type="button" class="link-btn" data-act="retry" data-id="${esc(m.id)}">Retry</button></span>`
@@ -195,6 +223,7 @@ export async function mountMessages(root, deps) {
         <ol class="msg-thread-list">${items.join("") || `<li class="msg-system">${c.timerSecs ? `Messages here disappear ${esc(timerLabel(c.timerSecs))} after they're read.` : "Messages here don't disappear."}</li>`}</ol>
         <form class="msg-compose" data-form="send">
           <button type="button" class="msg-icon-btn" data-act="card-picker" aria-label="Share a recipe, event, trip or shop item">+</button>
+          <label class="msg-icon-btn msg-photo-pick" aria-label="Send a photo">📷<input type="file" accept="image/*" data-act-change="photo" hidden></label>
           <textarea name="text" rows="1" maxlength="4000" placeholder="Message" aria-label="Message" data-autofocus data-autogrow></textarea>
           <button type="submit" class="primary-btn">Send</button>
         </form>`, { title: esc(convTitle(c)), back: "to-list", actions: `<button type="button" class="msg-icon-btn" data-act="info" aria-label="Conversation info">ⓘ</button>` });
@@ -278,6 +307,44 @@ export async function mountMessages(root, deps) {
     }
   }
 
+  function photoHtml(m) {
+    const b = m.body || {};
+    const url = photoUrls.get(b.blob);
+    const failed = photoFailed.get(b.blob);
+    const src = url || (b.preview ? `data:image/jpeg;base64,${b.preview}` : "");
+    const ratio = b.w && b.h ? `aspect-ratio: ${b.w} / ${b.h};` : "";
+    return `<button type="button" class="msg-photo ${url ? "" : "is-loading"}" data-act="open-photo" data-blob="${esc(b.blob)}" style="${ratio}" aria-label="Photo">
+        ${src ? `<img src="${esc(src)}" alt="" ${url ? "" : 'class="is-preview"'}>` : ""}
+        ${failed ? `<span class="msg-photo-note">${esc(failed)}</span>` : ""}
+      </button>${b.caption ? `<span class="msg-text">${esc(b.caption)}</span>` : ""}`;
+  }
+
+  // Fetch and decrypt the thread's photos that this mount hasn't shown yet, then redraw.
+  let photoLoading = false;
+  async function loadThreadPhotos() {
+    if (photoLoading || ui.view !== "thread") return;
+    photoLoading = true;
+    let changed = false;
+    try {
+      const msgs = await engine.messages(ui.convId);
+      // Let go of photos whose message has gone (expired, deleted) in this thread.
+      const here = new Set(msgs.filter((m) => m.type === "photo").map((m) => m.body.blob));
+      for (const [blob, url] of photoUrls) if (!here.has(blob) && photoThread.get(blob) === ui.convId) { URL.revokeObjectURL(url); photoUrls.delete(blob); photoThread.delete(blob); }
+      for (const m of msgs) {
+        if (m.type !== "photo" || photoUrls.has(m.body.blob) || photoFailed.has(m.body.blob)) continue;
+        try {
+          const bytes = await loadPhoto(m.body, { storage: photoStorage, cache: photoCache });
+          photoUrls.set(m.body.blob, URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })));
+          photoThread.set(m.body.blob, ui.convId);
+        } catch (e) {
+          photoFailed.set(m.body.blob, e instanceof PhotoError ? e.message : "The photo couldn't be opened.");
+        }
+        changed = true;
+      }
+    } finally { photoLoading = false; }
+    if (changed && ui.view === "thread") await render({ skipPhotos: true });
+  }
+
   function cardHtml(m) {
     const s = m.body.snapshot || {};
     return `<button type="button" class="msg-card" data-act="open-card" data-kind="${esc(m.body.kind)}" data-ref="${esc(m.body.ref)}">
@@ -326,6 +393,7 @@ export async function mountMessages(root, deps) {
   }
 
   const actions = {
+    "integrity-ok": async () => { integrity?.accept?.(); integrity = null; await render(); },
     "setup-phone": () => guarded(async () => {
       try {
         await account.setupPhone();
@@ -423,6 +491,18 @@ export async function mountMessages(root, deps) {
       await engine.sendCard(ui.convId, { kind: el.dataset.kind, ref: item.ref, snapshot: { title: String(item.title).slice(0, 200), subtitle: item.subtitle ? String(item.subtitle).slice(0, 200) : null, date: item.date || null, thumb: null } });
       await go("thread");
     }),
+    "open-photo": (el) => {
+      const blob = el.dataset.blob;
+      if (photoFailed.has(blob)) { photoFailed.delete(blob); loadThreadPhotos(); return; } // tap to try again
+      const url = photoUrls.get(blob);
+      if (!url) return;
+      const view = document.createElement("div");
+      view.className = "msg-photo-view";
+      view.innerHTML = `<img alt="Photo"><button type="button" class="msg-icon-btn msg-photo-close" aria-label="Close">✕</button>`;
+      view.querySelector("img").src = url;
+      view.addEventListener("click", () => view.remove());
+      root.appendChild(view);
+    },
     "open-card": (el) => {
       if (!deps.openCard?.(el.dataset.kind, el.dataset.ref)) deps.toast?.("That isn't something you can open — it's someone else's private item.");
     },
@@ -431,7 +511,11 @@ export async function mountMessages(root, deps) {
       const m = msgs.find((x) => x.id === el.dataset.id);
       if (!m) return;
       const canEveryone = m.from === userId && Date.now() - m.sentAtMs < 24 * 3600 * 1000;
-      if (canEveryone && window.confirm("Delete this message for everyone?")) await engine.deleteForEveryone(ui.convId, m.id);
+      if (canEveryone && window.confirm("Delete this message for everyone?")) {
+        await engine.deleteForEveryone(ui.convId, m.id);
+        // A photo's stored copy goes too (only its sender may delete it).
+        if (m.type === "photo" && m.body?.blob) photoStorage.remove(m.body.blob).catch(() => {});
+      }
       else if (window.confirm("Delete this message from this device?")) await engine.deleteForMe(ui.convId, m.id);
       await render();
     }),
@@ -440,6 +524,35 @@ export async function mountMessages(root, deps) {
   const changes = {
     timer: (el) => guarded(async () => { await engine.setTimer(ui.convId, el.value === "off" ? null : Number(el.value)); await render(); }),
     receipts: (el) => guarded(async () => { await engine.setReadReceipts(el.checked); }),
+    // A picked photo: shrink, encrypt, upload for this conversation's members, send.
+    // Any text typed in the box goes with it as the caption.
+    photo: (el) => {
+      const file = el.files?.[0];
+      el.value = "";
+      if (!file) return;
+      const box = root.querySelector(".msg-compose textarea");
+      const caption = box?.value.trim() || null;
+      if (ui.busy) { deps.toast?.("One moment — try the photo again when this finishes."); return; }
+      return guarded(async () => {
+        const c = (await engine.conversations()).find((x) => x.id === ui.convId);
+        if (!c || c.left) throw new Error("That conversation isn't open on this device.");
+        ui.photoNote = "Sending photo…";
+        await render();
+        try {
+          const prepared = await preparePhoto(file);
+          const body = await uploadPhoto(prepared, { storage: photoStorage, readers: c.members, caption });
+          await engine.cachePhoto(body.blob, prepared.bytes);
+          await engine.sendPhoto(c.id, body);
+        } catch (e) {
+          ui.photoNote = "";
+          await render();
+          const again = root.querySelector(".msg-compose textarea");
+          if (again && caption && !again.value) again.value = caption; // keep what was typed
+          throw e;
+        } finally { ui.photoNote = ""; }
+        await render();
+      });
+    },
   };
 
   const forms = {
@@ -550,6 +663,8 @@ export async function mountMessages(root, deps) {
     // Sign-out: stop everything and let go of the store so it can be deleted.
     destroy() {
       this.hide();
+      for (const url of photoUrls.values()) URL.revokeObjectURL(url);
+      photoUrls.clear();
       root.innerHTML = "";
       store.close();
     },

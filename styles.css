@@ -3971,7 +3971,7 @@ input.live-toggle:checked::before,
 }
 
 .auto-rule-trash-target.drag-over {
-  background: #f7d9d1;
+  background: var(--tomato-soft);
   outline: 3px solid color-mix(in srgb, var(--tomato) 34%, transparent);
   outline-offset: 3px;
 }
@@ -4713,7 +4713,7 @@ input.live-toggle:checked::before,
 }
 
 .meal-trash-target.drag-over {
-  background: #f7d9d1;
+  background: var(--tomato-soft);
   outline: 3px solid color-mix(in srgb, var(--tomato) 34%, transparent);
   outline-offset: 3px;
 }
@@ -21053,11 +21053,11 @@ body:has(#overflowMainPage:not([hidden])) .travel-page { flex: 1; min-height: 0;
 /* ── Travel day card ────────────────────────────────────────────────── */
 .travel-day-card--travel {
   background: color-mix(in srgb, #3b82f6 6%, var(--surface));
-  border-color: #bfdbfe;
+  border-color: color-mix(in srgb, #3b82f6 30%, var(--surface));
 }
 .travel-day-card--travel .travel-day-header {
   background: color-mix(in srgb, #0ea5e9 14%, var(--surface));
-  border-bottom: 1px solid #bfdbfe;
+  border-bottom: 1px solid color-mix(in srgb, #3b82f6 30%, var(--surface));
 }
 
 /* From → To route row */
@@ -21107,7 +21107,7 @@ body:has(#overflowMainPage:not([hidden])) .travel-page { flex: 1; min-height: 0;
 }
 .travel-leg {
   background: var(--surface);
-  border: 1.5px solid #bfdbfe;
+  border: 1.5px solid color-mix(in srgb, #3b82f6 30%, var(--surface));
   border-radius: 8px;
   padding: 8px 10px;
   display: flex;
@@ -21160,7 +21160,7 @@ body:has(#overflowMainPage:not([hidden])) .travel-page { flex: 1; min-height: 0;
 .travel-leg-time {
   font-size: 0.85rem;
   padding: 4px 6px;
-  border: 1.5px solid #bfdbfe;
+  border: 1.5px solid color-mix(in srgb, #3b82f6 30%, var(--surface));
   border-radius: 5px;
   background: color-mix(in srgb, #3b82f6 6%, var(--surface));
   color: var(--text-primary);
@@ -22656,7 +22656,7 @@ body:has(#overflowMainPage:not([hidden])) .travel-page { flex: 1; min-height: 0;
   object-fit: cover;
   border-radius: 5px;
   flex-shrink: 0;
-  background: #f0f0f0;
+  background: color-mix(in srgb, var(--ink) 6%, var(--surface));
 }
 .att-icon {
   width: 52px;
@@ -26815,6 +26815,14 @@ body[data-theme="dark"] .grocery-store-app { color: var(--accent); }
 .msg-card { appearance: none; text-align: left; background: var(--card, var(--surface)); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 2px; cursor: pointer; font: inherit; min-width: 180px; }
 .msg-card-kind { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .msg-card-title { font-weight: 600; }
+.msg-photo { appearance: none; position: relative; display: block; width: min(240px, 62vw); max-height: 320px; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: color-mix(in srgb, var(--ink) 8%, var(--surface)); cursor: pointer; }
+.msg-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.msg-photo img.is-preview { filter: blur(8px); transform: scale(1.08); }
+.msg-photo-note { position: absolute; inset: auto 6px 6px 6px; font-size: 0.75rem; color: var(--ink); background: color-mix(in srgb, var(--surface) 88%, transparent); border-radius: 8px; padding: 4px 6px; }
+.msg-photo-pick { display: inline-grid; place-items: center; cursor: pointer; }
+.msg-photo-view { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 92%, transparent); padding: calc(var(--safe-top) + 12px) 12px calc(var(--safe-bottom) + 12px); }
+.msg-photo-view img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.msg-photo-close { position: absolute; top: calc(var(--safe-top) + 10px); right: 12px; color: var(--surface); }
 .msg-compose { display: flex; gap: 8px; align-items: flex-end; padding-top: 6px; border-top: 1px solid var(--line); }
 .msg-compose textarea { flex: 1; min-width: 0; resize: none; height: 40px; min-height: 40px; max-height: 140px; box-sizing: border-box; line-height: 1.35; font: inherit; padding: 8px 10px; border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .msg-form { display: flex; flex-direction: column; gap: 8px; }
