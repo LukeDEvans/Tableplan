@@ -13,9 +13,9 @@
 export const ENVELOPE_VERSION = 1;
 export const TIMER_CHOICES = [3600, 86400, 604800, 2419200]; // 1 h, 1 day, 1 week, 4 weeks
 export const DEFAULT_TIMER_SECS = 604800; // 1 week (Luke, 2026-10-30)
-export const LIMITS = { text: 4000, name: 80, members: 32, readIds: 500, snapshotField: 200 };
+export const LIMITS = { text: 4000, name: 80, members: 32, readIds: 500, snapshotField: 200, photoBytes: 6291456, photoSide: 10000, preview: 6000 };
 
-const TYPES = new Set(["text", "card", "control", "receipt", "sync"]);
+const TYPES = new Set(["text", "card", "photo", "control", "receipt", "sync"]);
 const CARD_KINDS = new Set(["recipe", "event", "trip", "shop"]);
 const CONTROL_OPS = new Set([
   "group_create", "group_rename", "member_add", "member_remove", "member_leave",
@@ -23,6 +23,10 @@ const CONTROL_OPS = new Set([
 ]);
 const SYNC_KINDS = new Set(["sent", "verified", "read", "conv"]);
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const BLOB_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const KEY_RE = /^[A-Za-z0-9_-]{43}$/; // 32 bytes, base64url without padding
+const SHA_RE = /^[0-9a-f]{64}$/;
+const B64_RE = /^[A-Za-z0-9+/_-]+={0,2}$/;
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 function fail(msg) {
@@ -70,6 +74,25 @@ function parseBody(type, b) {
           date: optStr(s.date, 40, "card date"),
           thumb,
         },
+      };
+    }
+    case "photo": {
+      // An encrypted photo stored at m/<blob> (MESSAGING_DESIGN.md §20). The key and the
+      // blob's hash are here, inside the encryption; the preview is a tiny JPEG.
+      const intIn = (v, lo, hi, what) => (Number.isInteger(v) && v >= lo && v <= hi ? v : fail(`bad ${what}`));
+      if (typeof b.blob !== "string" || !BLOB_RE.test(b.blob)) fail("bad photo blob");
+      if (typeof b.key !== "string" || !KEY_RE.test(b.key)) fail("bad photo key");
+      if (typeof b.sha256 !== "string" || !SHA_RE.test(b.sha256)) fail("bad photo hash");
+      if (b.mime !== "image/jpeg") fail("bad photo type");
+      const preview = optStr(b.preview, LIMITS.preview, "photo preview");
+      if (preview && !B64_RE.test(preview)) fail("bad photo preview");
+      const caption = optStr(b.caption, LIMITS.text, "photo caption");
+      return {
+        blob: b.blob, key: b.key, sha256: b.sha256, mime: "image/jpeg",
+        size: intIn(b.size, 1, LIMITS.photoBytes, "photo size"),
+        w: intIn(b.w, 1, LIMITS.photoSide, "photo width"),
+        h: intIn(b.h, 1, LIMITS.photoSide, "photo height"),
+        preview, caption: caption && caption.trim() ? caption : null,
       };
     }
     case "control": {

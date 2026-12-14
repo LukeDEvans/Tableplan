@@ -6,5 +6,5 @@
 // A browser that sees the encryption code change while this number stays the same
 // shows a warning, so an unannounced change to the code that guards messages is
 // visible instead of silent.
-export const CRYPTO_VERSION = 1;
-export const SOURCE_HASH = "89b4386267f99a144abec11356a4d5e5a01d41aeffa8a4c7fd219deb913a44b4";
+export const CRYPTO_VERSION = 2; // 2: attachments.js (photos in Messages)
+export const SOURCE_HASH = "909c13855f7754f3ca6099bf9d854e8429408d902637c8545890add0507a0107";

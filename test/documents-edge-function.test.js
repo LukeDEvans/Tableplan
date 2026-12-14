@@ -17,6 +17,8 @@ let allowed = new Set();
 let deletable = new Set();
 const realFetch = globalThis.fetch;
 let mfaChecks = 0;
+let msgAllow = new Set();
+let msgCalls = [];
 
 beforeAll(async () => {
   globalThis.Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
@@ -38,6 +40,13 @@ beforeAll(async () => {
     if (String(url).endsWith("/rest/v1/rpc/doc_pblob_deletable")) {
       const { p_scope, p_file } = JSON.parse(init.body);
       return new Response(JSON.stringify(deletable.has(`p/${p_scope}/${p_file}`)), { status: 200 });
+    }
+    if (/\/rest\/v1\/rpc\/msg_blob_(claim|readable|deletable)$/.test(String(url))) {
+      const fn = String(url).split("/").pop();
+      const b = JSON.parse(init.body);
+      msgCalls.push({ fn, ...b });
+      const ok = init.headers.authorization === "Bearer good.token" && msgAllow.has(`${fn}:${b.p_blob}`);
+      return new Response(JSON.stringify(ok), { status: 200 });
     }
     if (String(url).endsWith("/rest/v1/rpc/session_meets_mfa")) {
       mfaChecks++;
@@ -195,5 +204,36 @@ describe("doc-storage", () => {
     env = { ...ENV, DOC_S3_SECRET_ACCESS_KEY: undefined };
     expect((await call({ op: "get", items: [{ scope, fileId, part: "content" }] })).status).toBe(503);
     env = { ...ENV };
+  });
+});
+
+describe("doc-storage: Messages photos (tier msg)", () => {
+  const blob = "e0000000-0000-0000-0000-0000000000b1";
+  const reader = "f0000000-0000-0000-0000-0000000000c2";
+  it("an upload claims the id for its readers and signs m/<id>", async () => {
+    msgAllow = new Set([`msg_blob_claim:${blob}`]); msgCalls = [];
+    const res = await call({ op: "put", items: [{ tier: "msg", fileId: blob, part: "blob", size: 1000, readers: [reader] }] });
+    expect(res.status).toBe(200);
+    const { urls } = await res.json();
+    expect(urls[0].url).toContain(`/liv-documents/m/${blob}`);
+    expect(msgCalls).toEqual([{ fn: "msg_blob_claim", p_blob: blob, p_size: 1000, p_readers: [reader] }]);
+  });
+  it("refuses an upload the server won't claim, a missing reader list, a scope, or an oversize blob", async () => {
+    msgAllow = new Set();
+    expect((await call({ op: "put", items: [{ tier: "msg", fileId: blob, part: "blob", size: 1000, readers: [reader] }] })).status).toBe(403);
+    msgAllow = new Set([`msg_blob_claim:${blob}`]);
+    expect((await call({ op: "put", items: [{ tier: "msg", fileId: blob, part: "blob", size: 1000 }] })).status).toBe(400);
+    expect((await call({ op: "put", items: [{ tier: "msg", scope, fileId: blob, part: "blob", size: 1000, readers: [reader] }] })).status).toBe(400);
+    expect((await call({ op: "put", items: [{ tier: "msg", fileId: blob, part: "blob", size: 7 * 1024 * 1024, readers: [reader] }] })).status).toBe(400);
+    expect((await call({ op: "put", items: [{ tier: "msg", fileId: blob, part: "content", size: 10, readers: [reader] }] })).status).toBe(400);
+  });
+  it("a download needs msg_blob_readable, a delete msg_blob_deletable", async () => {
+    msgAllow = new Set([`msg_blob_readable:${blob}`]);
+    expect((await call({ op: "get", items: [{ tier: "msg", fileId: blob, part: "blob" }] })).status).toBe(200);
+    expect((await call({ op: "delete", items: [{ tier: "msg", fileId: blob, part: "blob" }] })).status).toBe(403);
+    msgAllow = new Set([`msg_blob_deletable:${blob}`]);
+    expect((await call({ op: "get", items: [{ tier: "msg", fileId: blob, part: "blob" }] })).status).toBe(403);
+    expect((await call({ op: "delete", items: [{ tier: "msg", fileId: blob, part: "blob" }] })).status).toBe(200);
+    expect((await call({ op: "get", items: [{ tier: "msg", fileId: blob, part: "blob" }] }, { auth: "Bearer bad.token" })).status).toBe(403);
   });
 });

@@ -3,7 +3,9 @@
 // documents (§25: kept under "p/", not encrypted on the device; deletes checked with
 // doc_pblob_deletable), and with tier "photos", for photo thumbnails (PHOTOS_DESIGN.md
 // §3: 'ph/<photo id>/thumb', each checked with photo_blob_allowed, which also says
-// whether one may be deleted). Supabase Edge Function (Deno).
+// whether one may be deleted), and with tier "msg", for Messages' encrypted photos
+// (MESSAGING_DESIGN.md §20: 'm/<blob id>', checked with msg_blob_claim / msg_blob_readable /
+// msg_blob_deletable). Supabase Edge Function (Deno).
 //
 // The store's secret key lives only here (function secrets). A caller gets URLs
 // only for scopes they may use, checked by asking Postgres as them
@@ -30,6 +32,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SCOPE_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PART_BYTES = 70 * 1024 * 1024;
 const MAX_PHOTO_THUMB_BYTES = 2 * 1024 * 1024;
+const MAX_MSG_BLOB_BYTES = 6 * 1024 * 1024; // keep in step with msg_blobs.size and messaging/photos.js
+const MAX_MSG_READERS = 33;
 const MAX_BATCH = 25;
 const EXPIRES = 600;
 const METHOD: Record<string, string> = { put: "PUT", get: "GET", delete: "DELETE" };
@@ -97,7 +101,7 @@ Deno.serve(async (req) => {
   if (!/^Bearer [A-Za-z0-9._-]+$/.test(auth)) return reply(401, { error: "sign in" }, origin);
   if (!(await meetsMfa(auth))) return reply(401, { error: "authenticator code" }, origin);
 
-  type Item = { scope?: string; fileId?: string; part?: string; size?: number; tier?: string };
+  type Item = { scope?: string; fileId?: string; part?: string; size?: number; tier?: string; readers?: string[] };
   let body: { op?: string; items?: Array<Item | null> };
   try { body = await req.json(); } catch { return reply(400, { error: "json" }, origin); }
   const op = (body && typeof body.op === "string" && body.op) || "";
@@ -105,6 +109,15 @@ Deno.serve(async (req) => {
   if (!METHOD[op] || items.length < 1 || items.length > MAX_BATCH) return reply(400, { error: "request" }, origin);
   for (const it of items) {
     if (!it || typeof it !== "object") return reply(400, { error: "item" }, origin);
+    if (it.tier === "msg") {
+      // A Messages photo: one encrypted blob; an upload names who may read it.
+      if (it.scope !== undefined || !UUID_RE.test(it.fileId || "") || it.part !== "blob") return reply(400, { error: "item" }, origin);
+      if (op === "put") {
+        if (!(Number.isInteger(it.size) && it.size! >= 1 && it.size! <= MAX_MSG_BLOB_BYTES)) return reply(400, { error: "size" }, origin);
+        if (!Array.isArray(it.readers) || it.readers.length < 1 || it.readers.length > MAX_MSG_READERS || !it.readers.every((r) => UUID_RE.test(String(r)))) return reply(400, { error: "item" }, origin);
+      }
+      continue;
+    }
     if (it.tier === "photos") {
       // A photo's thumbnail: no scope (a photo can move between scopes), one part.
       if (it.scope !== undefined || !UUID_RE.test(it.fileId || "") || it.part !== "thumb") return reply(400, { error: "item" }, origin);
@@ -122,7 +135,16 @@ Deno.serve(async (req) => {
   const photoIds = [...new Set(items.filter((i) => i.tier === "photos").map((i) => i.fileId!.toLowerCase()))];
   const photoOk = await Promise.all(photoIds.map((id) => ask("photo_blob_allowed", { p_photo: id, p_delete: op === "delete" }, auth)));
   if (photoOk.some((ok) => !ok)) return reply(403, { error: op === "delete" ? "not deletable yet" : "photo" }, origin);
-  const docItems = items.filter((i) => i.tier !== "photos");
+  // Messages photos: an upload claims the id (once, for the named readers); a download
+  // needs the caller to be the sender or a reader; a delete needs the sender.
+  for (const it of items.filter((i) => i.tier === "msg")) {
+    const id = it.fileId!.toLowerCase();
+    const ok = op === "put"
+      ? await ask("msg_blob_claim", { p_blob: id, p_size: it.size, p_readers: it.readers!.map((r) => String(r).toLowerCase()) }, auth)
+      : await ask(op === "get" ? "msg_blob_readable" : "msg_blob_deletable", { p_blob: id }, auth);
+    if (!ok) return reply(403, { error: "message photo" }, origin);
+  }
+  const docItems = items.filter((i) => i.tier !== "photos" && i.tier !== "msg");
   for (const scope of new Set(docItems.map((i) => i.scope!))) {
     if (!(await ask("doc_can_access", { p_scope: scope }, auth))) return reply(403, { error: "scope" }, origin);
   }
@@ -137,7 +159,9 @@ Deno.serve(async (req) => {
 
   const region = Deno.env.get("DOC_S3_REGION") || "auto";
   const urls = await Promise.all(items.map(async (it) => {
-    const key = it.tier === "photos"
+    const key = it.tier === "msg"
+      ? `m/${it.fileId!.toLowerCase()}`
+      : it.tier === "photos"
       ? `ph/${it.fileId!.toLowerCase()}/thumb`
       : `${it.tier === "everyday" ? "p/" : ""}${it.scope}/${it.fileId!.toLowerCase()}/${it.part}`;
     const headers: Record<string, string> = op === "put" ? { "content-length": String(it.size) } : {};

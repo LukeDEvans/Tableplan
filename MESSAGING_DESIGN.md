@@ -272,7 +272,7 @@ Watch the Supabase API logs for 48 h after steps 2 and 7.
 
 ## 13. Later & open
 
-- Photos (compress on device, encrypted, size-capped, deleted after delivery).
+- ~~Photos (compress on device, encrypted, size-capped, deleted after delivery).~~ Built 2026-12-13 (§20).
 - ~~Phone numbers / invite links~~ — **not planned** (Luke, 2026-12-13): Messages is only for Liv users; no invites for people outside Liv.
 - Group admins (any-member is the v1 rule).
 - History transfer when linking (much less useful with disappearing messages; likely dropped).
@@ -422,3 +422,14 @@ a server that cleared the mark kept it in everyone's fan-out.
   a fresh list. A failed read counts as "no list" — what's already been seen still holds.
 - Tests: `test/messaging-device-removals.test.js` (a server clearing `revoked_at`, a
   rolled-back list, a forged list, a linked-device removal, row security).
+
+## 20. Photos in messages (2026-12-13)
+
+Luke asked for photos (the "later" list, §13). Built as designed there: compressed on the device, encrypted, size-capped, gone after delivery.
+
+- **On the device** (`messaging/photos.js`): the picked picture is redrawn as a JPEG, longest side 1600 px (re-encoding drops location and camera details), under 6 MB, plus a 24 px preview. `messaging/crypto/attachments.js` encrypts it with a fresh 32-byte key (XChaCha20-Poly1305, blob = "LMA1" ‖ nonce ‖ ciphertext).
+- **Stored** encrypted in R2 at `m/<blob id>` through the doc-storage Edge Function (tier `msg`). Uploading first claims the id with `msg_blob_claim` (migration `2026-12-13-msg-photos.sql`), naming the conversation's members as its readers (each must be someone the sender can message); 60 an hour per person. Only the sender and the readers get a download link (`msg_blob_readable`), only the sender a delete link. The table holds no key.
+- **The envelope** (type `photo`) carries the blob id, the key, the blob's SHA-256, size, width, height, the preview and an optional caption — all inside the Double Ratchet. A receiver checks the size and hash before decrypting, so a store that swaps the bytes is refused ("This photo didn't match what was sent").
+- **How long:** R2 deletes `m/` objects after 30 days (bucket lifecycle rule "Messages photos 30 days", set 2026-12-13). A device that has downloaded a photo keeps it with its message and drops it when the message goes (expired, deleted, conversation left: `sweepAll`). The longest disappearing timer is 4 weeks, so photos in timed conversations are gone everywhere before the store's copy expires; in a conversation with the timer off, a device that never opened a photo within 30 days sees "This photo is no longer available".
+- **Not done:** several photos at once, video, saving to the camera roll, full-resolution originals.
+- Tests: `test/messaging-photos.test.js` (crypto, envelope rules, the access functions in Postgres, end to end with a tampered blob), `test/documents-edge-function.test.js` (tier `msg`).
