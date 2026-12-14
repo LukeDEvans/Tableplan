@@ -184,7 +184,7 @@ exports.handler = async (event) => {
   if (action === "updateNews") {
     const decisions = Array.isArray(body.decisions) ? body.decisions.slice(0, 500) : [];
     // listen / more / less / mute come from For you builds; older builds send only the first four.
-    const DECISIONS = ["read", "unread", "send", "hide", "listen", "more", "less", "mute", "skip"];
+    const DECISIONS = ["read", "unread", "send", "unsend", "hide", "listen", "more", "less", "mute", "skip"];
     if (!decisions.length || decisions.some((d) => !d?.id || !DECISIONS.includes(d.decision))) {
       return json(400, { error: `decisions: [{ id, decision: ${DECISIONS.join("|")} }] required` });
     }

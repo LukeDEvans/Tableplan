@@ -106,6 +106,9 @@ an email gets **Save to News** at the top of its long-press menu (web + `LinkOut
   Scores themselves are never stored.
 
 ## Luke's decisions (keep them)
+- **(2026-12-13) Remove after Save is an `unsend`**: news-ui.js `unsend(id)` drops a queued
+  save or sends `{ decision: "unsend" }` alone (never retried — an older server 400s);
+  `_news-store.js` `applyDecisions` clears `sent_at`.
 - **Titles are real headlines (Luke, 2026-10-28; NEWS_TITLES_DESIGN.md):** a story's
   title is never the bit of newsletter text that happened to be linked ("your most
   pressing questions"). Email intake uses the page's headline, else headline-like link

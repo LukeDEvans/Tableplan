@@ -166,4 +166,20 @@ describe("news_articles store", () => {
     ]);
     expect(patches[1].u).toContain("read_at=is.null");
   });
+  it("applyDecisions: unsend clears sent_at; send then unsend in one batch saves nothing", async () => {
+    const calls = [];
+    const fetchImpl = async (u, opts = {}) => {
+      calls.push({ u: decodeURIComponent(String(u)), method: opts.method || "GET", body: opts.body ? JSON.parse(opts.body) : null });
+      if ((opts.method || "GET") === "GET") return { ok: true, json: async () => [] };
+      return { ok: true, text: async () => "" };
+    };
+    const saved = [];
+    await S.applyDecisions("svc", U, [{ id: "a", decision: "send" }, { id: "a", decision: "unsend" }, { id: "b", decision: "unsend" }], { saveToMedia: async (r) => saved.push(r), fetchImpl });
+    expect(saved).toEqual([]);
+    const patches = calls.filter((c) => c.method === "PATCH");
+    expect(patches).toHaveLength(1);
+    expect(patches[0].u).toMatch(/id=in\.\("a","b"\)/);
+    expect(patches[0].body.sent_at).toBeNull();
+    expect(calls.some((c) => c.method === "GET" && c.u.includes("sent_at=is.null"))).toBe(false); // nothing to send
+  });
 });
