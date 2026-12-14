@@ -8,7 +8,6 @@
 // createPushDevice({ plugin, functionsUrl, getToken, userId, storage, fetchImpl })
 //   .sync({ ask })   — upload changed tokens; ask: true asks iOS for alert permission first
 //   .test()          — "Test from Liv" to each of my iPhones
-//   .ring({ delaySecs, video }) — a VoIP ring to each of my iPhones (Call Test)
 //   .forget()        — remove this device's rows (sign-out) and the remembered tokens
 //   .deviceId()
 
@@ -87,7 +86,6 @@ export function createPushDevice({ plugin, functionsUrl, getToken, userId, stora
     deviceId,
     sync,
     test: () => call({ op: "test" }),
-    ring: ({ delaySecs = 0, video = true } = {}) => call({ op: "ring", delaySecs, video }),
     async forget() {
       try { await call({ op: "unregister", deviceId: deviceId() }); } finally { write(SENT_KEY, "{}"); }
     },

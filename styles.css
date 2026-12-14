@@ -28882,3 +28882,23 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .chat-doc-item:disabled { opacity: 0.6; }
 .chat-doc-name { overflow-wrap: anywhere; }
 .chat-doc-meta { font-size: 0.85em; color: var(--muted); }
+
+/* ── Calls (messaging/call-ui.js, CALLS_DESIGN.md §6) ─────────────────────── */
+.call-screen { position: fixed; inset: 0; z-index: 1200; background: color-mix(in srgb, var(--ink) 94%, var(--surface)); color: var(--surface); display: grid; }
+.call-screen[hidden] { display: none; }
+.call-ring { display: grid; place-content: center; justify-items: center; gap: 10px; padding: calc(var(--safe-top) + 40px) 20px calc(var(--safe-bottom) + 40px); text-align: center; }
+.call-who { margin: 0; font-size: 1.6rem; font-weight: 600; }
+.call-what, .call-status { margin: 0; opacity: 0.8; }
+.call-ring-btns { display: flex; gap: 64px; margin-top: 48px; }
+.call-btn { width: 60px; height: 60px; border-radius: 50%; border: 0; font: inherit; font-size: 1.5rem; display: grid; place-items: center; background: color-mix(in srgb, var(--surface) 22%, transparent); color: var(--surface); cursor: pointer; }
+.call-btn[aria-pressed="true"] { background: var(--surface); color: var(--ink); }
+.call-btn-ok { background: var(--accent); color: var(--on-accent); }
+.call-btn-end { background: var(--tomato); }
+.call-stage { position: absolute; inset: 0; display: grid; }
+.call-stage.is-grid { grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 2px; }
+.call-tile { position: relative; display: grid; place-items: center; overflow: hidden; background: color-mix(in srgb, var(--ink) 80%, var(--surface)); }
+.call-tile video { width: 100%; height: 100%; object-fit: cover; }
+.call-avatar { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; font-size: 2.4rem; background: color-mix(in srgb, var(--surface) 20%, transparent); }
+.call-self { position: absolute; right: 12px; bottom: calc(var(--safe-bottom) + 100px); width: 28vw; max-width: 160px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 12px; border: 2px solid color-mix(in srgb, var(--surface) 60%, transparent); transform: scaleX(-1); }
+.call-top { position: absolute; top: calc(var(--safe-top) + 16px); left: 0; right: 0; text-align: center; text-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 60%, transparent); }
+.call-controls { position: absolute; left: 0; right: 0; bottom: calc(var(--safe-bottom) + 24px); display: flex; justify-content: center; gap: 22px; }

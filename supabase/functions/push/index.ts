@@ -20,9 +20,12 @@
 //              in a document comment (WORD_PROCESSOR_DESIGN §19), only people who share a
 //              household with the caller, at most 5, no document name or text (Safe
 //              documents are encrypted). At most one every 20 s per caller.
-//   ring       { delaySecs ≤ 15, video } — a VoIP ring to each of my iPhones, this one
-//              included (for calls; nothing in the app sends one since Call Test went, 2026-12-13).
-//              Same 20 s limit. The Mac app never registers for calls.
+//   call       { to: [userId ≤ 3], conv, callId, video } — a VoIP ring to the callees'
+//              iPhones (CALLS_DESIGN.md §2): only people the caller can message
+//              (msg_can_see, asked as the caller); call id, conversation id, the caller's
+//              household name and audio/video only. 30 an hour per caller. CALLS_DISABLED=1
+//              turns calls off. The Mac app never registers for calls.
+//   missed     { to, callId } — "Missed call from <name>" to the same people.
 // Replies list what Apple said per device: { sent, results: [{ device, status, reason }] }.
 //
 // Secrets: APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID, APNS_BUNDLE_ID.
@@ -149,6 +152,32 @@ async function takeMentionCooldown(userId: string): Promise<boolean> {
   return true;
 }
 
+// Calls (CALLS_DESIGN.md §5): at most 30 rings an hour per caller (per running copy of
+// this function; a ring that gets through still only reaches people the caller can message).
+const callRings = new Map<string, number[]>();
+function takeCallRing(userId: string): boolean {
+  const now = Date.now();
+  const recent = (callRings.get(userId) || []).filter((t) => now - t < 3600_000);
+  if (recent.length >= 30) { callRings.set(userId, recent); return false; }
+  recent.push(now);
+  callRings.set(userId, recent);
+  return true;
+}
+// Can the caller message this person? Asked as the caller (msg_can_see: a contact, or
+// someone they share a conversation with), so the database's own rule decides.
+async function canSee(auth: string, other: string): Promise<boolean> {
+  const res = await fetch(`${SUPABASE_URL()}/rest/v1/rpc/msg_can_see`, {
+    method: "POST",
+    headers: { apikey: Deno.env.get("SUPABASE_ANON_KEY")!, authorization: auth, "content-type": "application/json" },
+    body: JSON.stringify({ p_other: other }),
+  });
+  return res.ok && (await res.json().catch(() => false)) === true;
+}
+async function callerName(userId: string): Promise<string> {
+  const rows: { display_name: string | null }[] = await rest(`live_group_members?select=display_name&user_id=eq.${userId}&display_name=not.is.null&limit=1`).catch(() => []);
+  return (rows[0]?.display_name || "Someone").normalize("NFC").replace(/[^\p{L}\p{M} '\-]/gu, "").trim().slice(0, 40) || "Someone";
+}
+
 Deno.serve(async (req) => {
   const origin = req.headers.get("origin");
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
@@ -207,17 +236,33 @@ Deno.serve(async (req) => {
       return reply(200, { ok: true }, origin);
     }
 
-    if (op === "test" || op === "ring") {
-      const platform = op === "test" ? "apns" : "apns-voip";
-      const targets: Row[] = await rest(`live_push_subscriptions?select=id,device_id,platform,env,subscription&user_id=eq.${userId}&platform=eq.${platform}`);
-      if (!targets.length) return reply(200, { sent: 0, results: [], note: op === "ring" ? "no iPhone has registered for calls yet" : "no iPhone has registered for notifications yet" }, origin);
+    if (op === "test") {
+      const targets: Row[] = await rest(`live_push_subscriptions?select=id,device_id,platform,env,subscription&user_id=eq.${userId}&platform=eq.apns`);
+      if (!targets.length) return reply(200, { sent: 0, results: [], note: "no iPhone has registered for notifications yet" }, origin);
       if (!(await takeCooldown(userId))) return reply(429, { error: "wait a few seconds" }, origin);
-      if (op === "test") {
-        return reply(200, await sendTo(targets, "alert", alertPayload("Test from Liv", "Notifications are working.")), origin);
-      }
-      const delay = Math.max(0, Math.min(15, Number(body.delaySecs) || 0));
-      if (delay) await new Promise((r) => setTimeout(r, delay * 1000));
-      return reply(200, await sendTo(targets, "voip", ringPayload(crypto.randomUUID(), "Call Test", body.video !== false)), origin);
+      return reply(200, await sendTo(targets, "alert", alertPayload("Test from Liv", "Notifications are working.")), origin);
+    }
+
+    // A call (CALLS_DESIGN.md §2): ring the callees' iPhones with a VoIP push holding
+    // only the call id, the conversation id, the caller's name and audio/video. The
+    // invite itself (with the call's key) is sealed in their inbox. "missed": a plain
+    // alert, "Missed call from <name>", once the caller gives up.
+    if (op === "call" || op === "missed") {
+      if (Deno.env.get("CALLS_DISABLED") === "1") return reply(503, { error: "calls are off" }, origin);
+      const to = [...new Set((Array.isArray(body.to) ? body.to : []).map(String))].filter((id) => UUID_RE.test(id) && id !== userId).slice(0, 3);
+      const callId = String(body.callId || "");
+      if (!to.length || !UUID_RE.test(callId)) return reply(400, { error: "to" }, origin);
+      if (op === "call" && !UUID_RE.test(String(body.conv || ""))) return reply(400, { error: "conv" }, origin);
+      const allowed: string[] = [];
+      for (const id of to) if (await canSee(auth, id)) allowed.push(id);
+      if (!allowed.length) return reply(200, { sent: 0, results: [] }, origin);
+      if (!takeCallRing(userId)) return reply(429, { error: "too many calls" }, origin); // rings and missed-call alerts share the 30/hour
+      const name = await callerName(userId);
+      const platform = op === "call" ? "apns-voip" : "apns";
+      const targets: Row[] = await rest(`live_push_subscriptions?select=id,device_id,platform,env,subscription&user_id=in.(${allowed.join(",")})&platform=eq.${platform}`);
+      if (!targets.length) return reply(200, { sent: 0, results: [] }, origin);
+      if (op === "missed") return reply(200, await sendTo(targets, "alert", alertPayload("Liv", `Missed call from ${name}`, "#mail")), origin);
+      return reply(200, await sendTo(targets, "voip", { ...ringPayload(callId, name, body.video !== false), conv: String(body.conv) }), origin);
     }
 
     // Liv finished while the app was away (AI_ASSISTANT_DESIGN.md #29). Fixed words

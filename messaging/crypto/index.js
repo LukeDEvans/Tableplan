@@ -21,6 +21,7 @@ export {
 export { emptyRecord, hasSession, startSession } from "./session.js";
 export { generatePqPrekey, verifyPqPrekey, PQ_PUB_BYTES } from "./pq.js";
 export { sealAttachment, openAttachment } from "./attachments.js";
+export { newCallKey, sealSignal, openSignal } from "./callkey.js";
 
 // Encrypt one envelope for one device. Returns { record, wire }; store the record
 // before sending the wire.

@@ -140,6 +140,7 @@ as security-critical.
   locked phone can only be rung by a VoIP push.
 
 - **Crypto-chunk integrity check (2026-12-13):** `messaging/integrity.js` + `messaging/crypto/version.js` + the `crypto-integrity` plugin in vite.config.mjs. **Any change in messaging/crypto/ (or the libsodium pin) bumps `CRYPTO_VERSION` and `SOURCE_HASH`** — test/messaging-integrity.test.js prints the new hash.
+- **Calls (2026-12-14, CALLS_DESIGN):** `messaging/calls.js` (the manager: invite over the ratchet, sealed signals on `call:<conv>:<call>`, mesh ≤ 4, 45 s ring, busy/declined/missed/answered-elsewhere), `messaging/crypto/callkey.js`, `messaging/call-ui.js` (ring + in-call screen), the 📞/🎥 buttons in a thread, envelope type `call` (never stored; the thread gets a system `call` line). Rings: `push` op `call`/`missed` (callees checked with `msg_can_see` as the caller) and `ring:<user>` pings while the page is visible (app.js `syncRingChannel`). iOS: `LivCallPlugin` in `CallCenter.swift`. Migration 2026-12-14-calls.sql (topic functions + 4 realtime.messages policies). STUN only — the TURN Worker waits for Luke's Cloudflare key; no rekey on leave, no Calls tab or Join bar yet.
 - **Photos (2026-12-13, MESSAGING_DESIGN §20):** `messaging/photos.js` + `messaging/crypto/attachments.js`; encrypted blobs in R2 `m/<id>` via doc-storage tier `msg`; `msg_blobs` + `msg_blob_claim/readable/deletable` (migration 2026-12-13-msg-photos.sql); R2 lifecycle deletes `m/` after 30 days.
 - **Messages is only for Liv users** (Luke, 2026-12-13): no invite links or SMS for people outside Liv.
 

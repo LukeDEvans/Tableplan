@@ -34,6 +34,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(LivHealthPlugin())
         bridge?.registerPluginInstance(StatusBarStylePlugin())
         bridge?.registerPluginInstance(LivPushPlugin())
+        bridge?.registerPluginInstance(LivCallPlugin())
         bridge?.registerPluginInstance(LivWidgetPlugin())
         bridge?.registerPluginInstance(LivBrowserPlugin())
         bridge?.registerPluginInstance(LivAudiobooksPlugin())
