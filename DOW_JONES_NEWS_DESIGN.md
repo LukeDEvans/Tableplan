@@ -2,10 +2,10 @@
 
 Status: **Built on branch `claude/dow-jones-papers` (2026-12-14).** Luke, 2026-12-14: "Last night, I
 subscribed to a bundle for the Wall Street Journal, Barron's, and MarketWatch. Could we build in native
-compatibility for these into the app and news page." **Needs before the deploy:** the migration
-`migrations/2026-12-14-news-articles-paper-dow-jones.sql` (auto mode blocked it from a chat because it
-drops and re-adds a check; Luke runs it in the SQL editor). Without it every hourly feed run and email
-batch carrying one of these papers fails, as NPR's did on 2026-11-18.
+compatibility for these into the app and news page." The migration
+`migrations/2026-12-14-news-articles-paper-dow-jones.sql` was **applied 2026-12-14** with Luke's approval
+(schema_migrations 20261214181900). Without it every hourly feed run and email batch carrying one of these
+papers would fail, as NPR's did on 2026-11-18.
 
 ## 1. What each paper gets
 
