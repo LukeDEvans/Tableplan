@@ -63,6 +63,17 @@ export function createDocumentsStorage({ presign, fetchImpl = (...a) => globalTh
     return out;
   }
 
+  // The bytes and the part's ETag. The ETag is null unless the bucket's CORS exposes
+  // it (ExposeHeaders: ["etag"]); conditional saves switch on only when it's there.
+  async function getWithEtag(scope, fileId, part) {
+    const [signed] = await urls("get", [{ scope, fileId, part }]);
+    const res = await fetchImpl(signed.url, { method: "GET", headers: signed.headers || {} });
+    if (res.status === 404) throw new StorageError("MISSING", "That file isn't in storage.", 404);
+    if (!res.ok) throw new StorageError("DOWNLOAD", `Download failed (${res.status}).`, res.status);
+    const etag = typeof res.headers?.get === "function" ? res.headers.get("etag") : null;
+    return { bytes: new Uint8Array(await res.arrayBuffer()), etag: etag || null };
+  }
+
   return {
     // parts: { content: bytes, thumb?: bytes, text?: bytes } — all for one file.
     async put(scope, fileId, parts) {
@@ -81,22 +92,26 @@ export function createDocumentsStorage({ presign, fetchImpl = (...a) => globalTh
     },
 
     // One part on its own (the word processor's version slots and images).
-    async putPart(scope, fileId, part, bytes) {
+    // ifMatch: the ETag this write expects the stored part still to have (R2's
+    // conditional PUT) — the store answers 412 when someone else wrote in between, and
+    // this throws CONFLICT so the caller can merge again (WORD_PROCESSOR_DESIGN.md;
+    // ISSUES P2 2026-11-09). Unsigned header; the bucket's CORS must allow it.
+    async putPart(scope, fileId, part, bytes, { ifMatch = null } = {}) {
       if (!(bytes instanceof Uint8Array) || !bytes.length) throw new Error("storage: parts must be bytes");
       if (bytes.length > MAX_PART_BYTES) throw new StorageError("TOO_LARGE", "That file is too large.");
       const [signed] = await urls("put", [{ scope, fileId, part, size: bytes.length }]);
-      const res = await putImpl(signed.url, { method: "PUT", headers: signed.headers || {}, body: bytes });
+      const headers = { ...(signed.headers || {}), ...(ifMatch ? { "if-match": ifMatch } : {}) };
+      const res = await putImpl(signed.url, { method: "PUT", headers, body: bytes });
+      if (res.status === 412) throw new StorageError("CONFLICT", "Someone else saved this just now.", 412);
       if (!res.ok) throw new StorageError("UPLOAD", `Upload failed (${res.status}).`, res.status);
       return bytes.length;
     },
 
     async get(scope, fileId, part) {
-      const [signed] = await urls("get", [{ scope, fileId, part }]);
-      const res = await fetchImpl(signed.url, { method: "GET", headers: signed.headers || {} });
-      if (res.status === 404) throw new StorageError("MISSING", "That file isn't in storage.", 404);
-      if (!res.ok) throw new StorageError("DOWNLOAD", `Download failed (${res.status}).`, res.status);
-      return new Uint8Array(await res.arrayBuffer());
+      return (await getWithEtag(scope, fileId, part)).bytes;
     },
+
+    getWithEtag,
 
     async remove(scope, fileId, parts = tier === "everyday" ? ["content", "thumb"] : ["content", "thumb", "text"]) {
       for (let i = 0; i < parts.length; i += MAX_BATCH) {
@@ -129,8 +144,12 @@ export function edgePresigner({ functionsUrl, getToken, fetchImpl = (...a) => gl
 
 // An in-memory object store with the same shape, for tests and local development.
 // canAccess(scope) stands in for the server's access check.
-export function memoryObjectStore({ canAccess = () => true } = {}) {
+// etags: true answers with an ETag and honours If-Match (as R2 does once the bucket's
+// CORS exposes it); off, it behaves like today's bucket.
+export function memoryObjectStore({ canAccess = () => true, etags = false } = {}) {
   const objects = new Map();
+  const versions = new Map();
+  let n = 0;
   const presign = async (op, items) => items.map((it) => {
     if (!canAccess(it.scope)) { const e = new StorageError("FORBIDDEN", "no", 403); throw e; }
     return { url: `mem://${op}/${objectKey(it)}`, headers: op === "put" ? { "content-length": String(it.size) } : {} };
@@ -141,18 +160,23 @@ export function memoryObjectStore({ canAccess = () => true } = {}) {
     if (init.method === "PUT") {
       if (op !== "put") return { ok: false, status: 403 };
       if (Number(init.headers["content-length"]) !== init.body.length) return { ok: false, status: 403 };
+      const want = init.headers["if-match"];
+      if (etags && want && want !== versions.get(key)) return { ok: false, status: 412 };
       objects.set(key, init.body.slice());
+      versions.set(key, `"v${++n}"`);
       return { ok: true, status: 200 };
     }
     if (init.method === "GET") {
       if (op !== "get") return { ok: false, status: 403 };
       if (!objects.has(key)) return { ok: false, status: 404 };
       const b = objects.get(key);
-      return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) };
+      const headers = new Map(etags ? [["etag", versions.get(key)]] : []);
+      return { ok: true, status: 200, headers, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) };
     }
     if (init.method === "DELETE") {
       if (op !== "delete") return { ok: false, status: 403 };
       objects.delete(key);
+      versions.delete(key);
       return { ok: true, status: 204 };
     }
     return { ok: false, status: 405 };

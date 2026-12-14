@@ -49,11 +49,18 @@ Nothing below needs doing again; it's kept for the home-server move.
       "http://localhost:4174"
     ],
     "AllowedMethods": ["GET", "PUT", "DELETE"],
-    "AllowedHeaders": ["content-type", "content-length"],
+    "AllowedHeaders": ["content-type", "content-length", "if-match"],
+    "ExposeHeaders": ["etag"],
     "MaxAgeSeconds": 3600
   }
 ]
 ```
+
+`if-match` and `etag` (added 2026-12-13) make document saves conditional: a save
+only goes through if nobody else saved since this device read the document, and
+otherwise the app merges again (ISSUES P2, the word processor's lost-write race). The
+app switches this on by itself once it can see the `etag` header, so **add both lines in
+the same edit** — with `etag` exposed but `if-match` not allowed, saves would fail.
 
 ## 5. Make an access key for the bucket
 

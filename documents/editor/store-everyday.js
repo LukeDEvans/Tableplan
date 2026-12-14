@@ -21,11 +21,25 @@ export function createEverydayDocStore({ storage, transport, scope, fileId }) {
   const id = fileId.toLowerCase();
   let rows = null;
 
+  // The content's ETag as last read: the next save is conditional on it (R2 If-Match),
+  // so a save that would drop another device's write in between fails with CONFLICT
+  // and mergeAndSave merges again. Null (no ETag visible, or nothing stored yet): the
+  // save is unconditional, as before.
+  let etag = null;
   async function loadContent() {
-    try { return await storage.get(scope, id, "content"); } catch (e) {
-      if (e?.code === "MISSING" || e?.status === 404) return null;
+    try {
+      if (typeof storage.getWithEtag !== "function") { etag = null; return await storage.get(scope, id, "content"); }
+      const got = await storage.getWithEtag(scope, id, "content");
+      etag = got.etag;
+      return got.bytes;
+    } catch (e) {
+      if (e?.code === "MISSING" || e?.status === 404) { etag = null; return null; }
       throw e;
     }
+  }
+  async function saveContent(bytes) {
+    await storage.putPart(scope, id, "content", bytes, { ifMatch: etag });
+    etag = null; // the new ETag isn't known until the next read
   }
 
   return {
@@ -35,7 +49,7 @@ export function createEverydayDocStore({ storage, transport, scope, fileId }) {
     channel: `livedoc:${scope}:${id}`,
     encrypt: null, // everyday documents travel as they are (sign-in + row security)
     loadContent,
-    saveContent: (bytes) => storage.putPart(scope, id, "content", bytes),
+    saveContent,
     async saveRow({ bodyText, size, pages }) {
       const patch = {};
       if (bodyText != null) patch.body_text = String(bodyText).slice(0, 100000);
