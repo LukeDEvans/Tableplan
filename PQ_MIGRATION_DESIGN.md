@@ -1,6 +1,6 @@
 # Post-quantum migration: design and plan
 
-Status: **Step 1 (the Safe's vault keys) built, PR #485, 2026-12-09. Migration applied 2026-12-09. Step 3 (Liv's memory) built 2026-12-12, migration applied.** Steps 2 and 4 not started.
+Status: **Step 1 (the Safe's vault keys) built, PR #485, 2026-12-09. Migration applied 2026-12-09. Step 3 (Liv's memory) built 2026-12-12, migration applied.** Step 2 (Messaging) built 2026-12-12. Step 5 (hybrid signatures) designed 2026-12-14, not built — waiting on Luke. Step 4 not started.
 
 ## Why (Luke, 2026-12-09)
 
@@ -17,15 +17,17 @@ The risk to Liv is **harvest now, decrypt later**: someone copies encrypted rows
 | Vault keys → recovery sheet (sealed top-ups) | X25519 `crypto_box_seal` | **Harvestable** (anchors are symmetric and fine). |
 | Messaging / Calls | X3DH + Double Ratchet (X25519) | Harvestable traffic; messages expire after a week. |
 | Liv's memory facts | X25519 sealed boxes (`assistant-memory-crypto.js`) | Harvestable. → X-Wing from step 3. |
-| Signatures (Ed25519, passkeys) | — | Only future forgery, not old data. Lower priority. |
+| Signatures (Ed25519: device certificates, box/KEM keys, grants, prekeys, identity statements) | — | No old data exposed, but **these decide who may hold keys**. Whoever can forge them can add a device and be handed future vault keys and sessions, and the hybrid KEMs don't stop that (their keys are vouched for by Ed25519). Was "lower priority"; raised 2026-12-14 → step 5. |
+| P-256 (APNs ES256 token; passkey ES256 assertions) | — | APNs: a forged token could send fake notifications at most. Passkeys: the web lock's key comes from the PRF (HMAC on the authenticator), not from the signature, so the Safe isn't exposed through P-256. Apple's to change. Web Push (VAPID, P-256 aes128gcm) is no longer sent; the unused `web-push` package was removed 2026-12-14. |
 | TLS | Providers' job | Keep platforms updated. |
 
 ## Plan
 
-1. **The Safe's vault keys: hybrid X-Wing.** ← this step
+1. **The Safe's vault keys: hybrid X-Wing.** ← built 2026-12-09
 2. Messaging and Calls: PQXDH (Signal's spec), using the same library. ← built 2026-12-12 (below)
-3. Liv's memory facts: seal to an X-Wing key.
+3. Liv's memory facts: seal to an X-Wing key. ← built 2026-12-12
 4. Add all of this to the independent security review that comes before Marijane gets Household passwords.
+5. **Hybrid signatures (Ed25519 + ML-DSA-65)** on identities, device certificates and everything they sign. ← designed 2026-12-14 (below), not built
 
 ## Step 1: what was built
 
@@ -95,3 +97,65 @@ A separate reviewer attacked the first version. Fixed: no key rotation after the
 - `test/messaging-crypto-pqxdh.test.js` (8): ML-KEM-1024 sizes and seed round trip; signatures bound to key, kind, id, time and device; both sides agree and differ from classic; a swapped key refused; a full session over a type-3 first message with a one-time key used once; the last-resort key reusable; a missing key, a changed ciphertext byte and a bad kind refused; classic unchanged without a PQ key.
 - `test/messaging-pqxdh-engine.test.js` (6, real migrations and row security in PGlite): setup publishes 1 + 20 keys of the right size; a new conversation is PQXDH both ways and the one-time key is consumed; an older build still gets classic; a classic session moves to PQXDH after the other phone updates; hiding PQ keys after they've been seen stops the send; a validly signed key from another device is refused.
 - Every existing messaging test still passes (classic sessions, groups, removals, the review regressions).
+
+## Step 5: hybrid signatures — design (2026-12-14, not built)
+
+### Why now
+
+Steps 1–3 protect what is *encrypted* against harvest-now-decrypt-later. They don't protect *who may hold keys*: every KEM public key, grant and prekey is trusted because an Ed25519 signature says so, and every Ed25519 device key is trusted because the person's Ed25519 identity certified it. Since this plan was written, reporting has put the Anthropic/OpenAI weakness in elliptic curves, and industry moves point at 256-bit curves. Chrome and Edge stop trusting P-256 CAs on 15 March 2027. Mozilla is moving off P-256 and X25519. OpenSSH dev code demotes Ed25519. None of this is official (security watch, 2026-12-14; improvement log). If Ed25519 forgery became practical, an attacker who also controls the server could certify a device of their own under Luke's or Marijane's identity and be handed new vault keys and message sessions.
+
+**The cheapest moment is before any break.** The new post-quantum identity keys have to be introduced to the other person's devices with an Ed25519 signature. That introduction is only trustworthy while Ed25519 still is. Done now, each device pins the new key once and needs both signatures from then on. Done after a break, it needs an in-person safety-number check.
+
+### What gets a second signature
+
+Every `crypto_sign_detached` in the crypto code (inventory, 2026-12-14):
+
+| Signer | What | Where |
+|---|---|---|
+| Identity (phone) | device certificate (`identitySig`) | `messaging/crypto/keys.js` |
+| Identity | vault-settled, recovery key, recovery KEM statements | `documents/crypto/statements.js` |
+| Identity | device removal statements | `messaging/crypto/removals.js` |
+| Device | certificate self-signature (`deviceSig`) | `keys.js` |
+| Device | signed prekey; PQ prekeys | `keys.js`; `messaging/crypto/pq.js` |
+| Device | box key; KEM key; classic and X-Wing grants | `documents/crypto/grants.js` |
+
+One-time X25519 prekeys aren't signed today and don't need to be.
+
+### The construction
+
+- **Algorithm:** ML-DSA-65 (FIPS 204), from the `@noble/post-quantum` 0.8.0 already pinned (`ml-dsa.js`). No new library. Public key 1,952 bytes, signature 3,309 bytes. Keep only a 32-byte seed, as step 1 does for the KEM. Measured in Node: about 2.4 ms to sign and 1.2 ms to verify. Measure WebKit on the phone in the self-test.
+- **Hybrid = both, always.** Each key pair (identity and every device) gains an ML-DSA-65 key. A v2 signature is the Ed25519 signature followed by the ML-DSA signature over the **same** bytes, with a **new label** per message kind (`…/v2`), so a v1 and a v2 signature can never be swapped. It verifies only if both verify. Use hedged ML-DSA signing (noble's default), not deterministic. Put the hybrid code in one module (`messaging/crypto/sig.js`: `hybridSign`, `hybridVerify`, `requireSigPub`), the way `pq.js` holds the KEMs.
+- **The certificate gains the device's ML-DSA public key** (cert v2). Both the identity's and the device's own signatures are hybrid. So a device's ML-DSA key is trusted exactly the way its Ed25519 key is today.
+- **Identity upgrade statement:** the phone publishes `LiveMsg/identity-pq/v1 ‖ userId ‖ ed25519 identity pub ‖ ML-DSA identity pub`. The Ed25519 identity key signs it, and the ML-DSA key signs it too as proof of possession.
+- **Pinning:** a device that has pinned someone's Ed25519 identity accepts their ML-DSA identity the first time it sees a valid statement, and then **never accepts a different one or a classic-only signature from that person again**. This is the same rule as step 2's `pqPeers`. The phone that owns the identity pins its own key at creation.
+- **Safety numbers v2** take in the ML-DSA identity key, so Luke's and Marijane's numbers change once. They compare them once (QR scan), and that closes the gap if the server ever hid the statement from first contact.
+
+### Rollout (no flag day)
+
+1. **Publish.** A build that has step 5 creates the ML-DSA keys, publishes the identity statement, re-certifies its own devices with v2 certificates and re-signs its box key, KEM key and prekeys as v2. Linked devices need to be online once so they can make their key and self-sign. New certificates, grants and statements are hybrid from then on. Devices still read v1.
+2. **Re-sign what's stored.** Each device re-signs the live grants it issued. A device that receives a grant keeps the vault key in its locked store, so a grant only matters while it is waiting to be opened. Check this in `vaults.js` before building, because it decides how many grants need re-signing.
+3. **Require.** Once all of Luke's and Marijane's devices show v2, the phone signs a "signatures v2 required" statement under both keys, and devices refuse v1 from then on. The phone signs it, not a server setting, so the server can't downgrade anyone. Older builds stop working with the Safe and Messages until they update. That only affects the two of them.
+
+### Server and storage
+
+- New columns or tables for the ML-DSA public keys and the identity statement. They follow the existing pattern: insert-only own rows, row security and the restrictive MFA policy. Applied through `execute_sql` and logged in `schema_migrations`.
+- Rows get bigger: about 3.3 KB more per signature and 1.9 KB per key. With two people and a few devices that is negligible, and PQ prekeys are only 21 per device.
+
+### Not covered (and why)
+
+- **APNs token (ES256):** Apple sets the algorithm. A forgery means fake notifications at most, and notifications only name the sender.
+- **Passkeys (ES256):** the web lock's key comes from the PRF, so the Safe isn't exposed. Follow Apple/FIDO if they add ML-DSA passkeys.
+- **TLS and call media (DTLS):** the platforms' job.
+- **The Double Ratchet's later X25519 steps:** PQXDH mixes the KEM secret into the root key, so later chains still depend on it. Signal's triple ratchet (SPQR) is the next step if the threat firms up. It isn't part of this step.
+
+### Tests and review (before merge)
+
+- Unit: every signed kind round-trips; v1 and v2 labels can't be swapped; either half missing or changed is refused; a pinned ML-DSA key can't be replaced; once "required", v1 is refused; a different identity's ML-DSA key is refused.
+- Engine (PGlite with real migrations): publish → re-certify → a linked device upgrades → a grant made and opened as v2 → the "required" statement switches v1 off. An older build keeps working until then.
+- Self-test on the phone (WebKit timing). Then an **independent review** by a fresh agent, as for step 1, and fold the result into step 4's review.
+
+### Decisions for Luke
+
+1. Build now, or wait for the algorithm to be named? The recommendation is now, for the "cheapest moment" reason above.
+2. Compare safety numbers with Marijane once after both phones update (step 3 of the rollout needs it).
+3. When to require v2 (rollout step 3). The suggestion is a week after both phones are on the new build.

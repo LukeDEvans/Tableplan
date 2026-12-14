@@ -25,7 +25,7 @@ Last full review: 2026-12-11. Services and Edge Functions brought up to date by 
 | Leak check (`documents/passwords/checks.js`) | SHA-1 k-anonymity prefix to Have I Been Pwned | Password breach check | Only 5 hex chars leave the device |
 | OAuth state, presynth keys (`netlify/functions/_oauth-state.js`, `_presynth-key.mjs`) | HMAC-SHA256 | OAuth flows, signed URLs | |
 | R2 presigned URLs (`documents/s3-presign.js`, `doc-storage`, `photo-sync`) | AWS SigV4 (HMAC-SHA256) | Upload and download of ciphertext and thumbnails | |
-| Push (`supabase/functions/push/apns.ts`, `web-push`) | APNs ES256 JWT (P-256 ECDSA); Web Push VAPID (P-256) + aes128gcm | Notifications | Notifications show the sender only |
+| Push (`supabase/functions/push/apns.ts`) | APNs ES256 JWT (P-256 ECDSA) | Notifications (iPhone only; Web Push is no longer sent, `web-push` removed 2026-12-14) | Notifications show the sender only, never message or document content (PQ_MIGRATION_DESIGN.md) |
 | Hashing (photos, health, content store, extension) | SHA-256 | Dedupe ids, not secrets | |
 | Transport | TLS run by Supabase, Netlify, Cloudflare, Apple and Google | Everything in transit | Nothing for Liv to configure |
 
@@ -37,7 +37,6 @@ Pinned exact unless noted. Check releases and advisories for each:
 - `@noble/post-quantum` 0.8.0 (and its `@noble/hashes`, `@noble/curves`): X-Wing — the Safe, and since 2026-12-12 Liv's memory (bundled into the `liv-memory` and `liv-assistant` seal bundles); ML-KEM-1024 — Messaging's PQXDH (2026-12-12).
 - `tldts` 7.5.5: password-to-site matching (Public Suffix List).
 - `qrcode-generator` 2.0.4: device linking QR.
-- `web-push` ^3.6.7: server-side push.
 - **Parsers of untrusted files** (a parsing bug in any of these is a real risk): `fast-xml-parser` ^5.12.1 (MusicXML, xlsx and docx import, news feeds, the Dutch reader), `pdfjs-dist` ^4.10 (PDF viewing), `docx`, `fflate` (zip), `katex`, `opensheetmusicdisplay`, the `@tiptap/*` / `yjs` / `y-protocols` editors.
 - `@capacitor/*` 6.x: the iPhone shell and plugin bridge.
 - Build-time only, never shipped in the app or functions: `node-gyp` (via `opensheetmusicdisplay` → `gl`) brings in `tar` and `undici`. Advisories against these are low priority (see ISSUES.md).
