@@ -39807,6 +39807,8 @@ function startPodcastPlayback(episode, show, { autoplay = true, advance = false,
     navigator.mediaSession.setActionHandler("pause", () => podcastAudio?.pause());
     navigator.mediaSession.setActionHandler("seekbackward", () => skipPodcast(-15));
     navigator.mediaSession.setActionHandler("seekforward", () => skipPodcast(30));
+    // Lock Screen / headphones "next": the next item in Up Next (this one goes to the back, unplayed).
+    try { navigator.mediaSession.setActionHandler("nexttrack", () => nowPlayingEpisodeStep(1)); } catch { /* unsupported */ }
   }
 
   updatePodcastPlayBtn();
@@ -42400,11 +42402,11 @@ function nowPlayingHasEpisodeNav() { const k = nowPlayingKind(); return k === "p
 // item being left goes to the back of the line (it wasn't finished). Previous
 // goes back to what was playing before, else to the item listed above.
 function nowPlayingEpisodeStep(dir) {
-  if (!nowPlayingHasEpisodeNav()) return;
+  if (!nowPlayingHasEpisodeNav()) return false;
   const items = getAllListenList({ hoist: false }).filter(mediaItemPlayable);
   const curId = nowPlayingQueueId();
   const idx = items.findIndex((i) => i.id === curId);
-  if (idx === -1) return;
+  if (idx === -1) return false;
   const playable = items.map((i) => i.id);
   let targetId = null;
   if (dir > 0) {
@@ -42416,11 +42418,21 @@ function nowPlayingEpisodeStep(dir) {
     targetId = previousFromTrail(mediaAllQueueTrail, playable, curId) || items[idx - 1]?.id || null;
     if (targetId) mediaAllQueueTrail = mediaAllQueueTrail.filter((id) => id !== targetId);
   }
-  if (!targetId) return; // nothing to step to
+  if (!targetId) return false; // nothing to step to
   playAllQueueFrom(targetId);
   if (dir < 0) mediaAllQueueTrail = mediaAllQueueTrail.filter((id) => id !== curId); // going back isn't "what played before"
   updateNowPlayingModal();
   refreshMiniPlayerFromNowPlaying();
+  return true;
+}
+// "Next" from anywhere (Liv's playback tool, the Lock Screen): a song moves to the
+// album's next track; an episode or article to the top of Up Next, the one left
+// going to the back of the line unplayed (as the Now Playing window's Next does).
+// Radio has no next. → true when something new started.
+function nowPlayingNext() {
+  const k = nowPlayingKind();
+  if (k === "music") { onMusicEnded(); return true; }
+  return nowPlayingEpisodeStep(1);
 }
 function nowPlayingSeekFraction(f) {
   if (nowPlayingIsLive()) return; // live: no seek
@@ -49359,6 +49371,12 @@ async function executeChatTool(name, input) {
         if (action === "toggle") { nowPlayingToggle(); return playing ? "Paused." : "Playing."; }
         if (action === "skip_forward") { nowPlayingSkip(30); return "Skipped ahead 30 seconds."; }
         if (action === "skip_back") { nowPlayingSkip(-15); return "Went back 15 seconds."; }
+        if (action === "next") {
+          if (kind === "radio") return "Radio is live — there's no next item. Pick another station in Listen.";
+          if (!nowPlayingNext()) return "There's nothing after this in Up Next.";
+          const title = nowPlayingKind() === "podcast" ? podcastCurEpisode?.title : nowPlayingKind() === "tts" ? listenArticle?.title : null;
+          return title ? `Playing the next one: ${title}.` : "Playing the next one.";
+        }
         return `Unknown playback action "${action}".`;
       }
       case "set_timer": {

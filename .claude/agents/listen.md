@@ -213,6 +213,12 @@ menu (restored 2026-10-17, Luke), and still opens from the **bottom dock's mini-
 
 **Audiobooks (Luke, 2026-12-10; AUDIOBOOKS_DESIGN.md):** stay inside every service's terms, even ones that seem silly — no DRM removal, no unofficial Audible/Libby APIs, never pull audio out of Libby's or Audible's players. Audible and Libby books are **handed off** (Books panel: **Open in Libby** / **Open in Audible**, `book-links.js` → link-out.js, app first; Libby falls back to libbyapp.com in Liv's own browser, not Safari). Liv plays only LibriVox (public domain — search shows an **Audiobooks · LibriVox** section; a book is added like a podcast feed, chapters in order, the first 50 for now) and DRM-free files Luke owns (Libro.fm / Downpour, step 3). Luke is starting a Libro.fm membership for new purchases. **Connecting Libby / Audible (Luke, 2026-12-11):** exactly two ways, for both services — **share a book to Liv** (share sheet › Add to Books; `ShareTokenStore.bookAddAccount` → `LivAudiobooks.takeSharedBooks`) and **import the service's own export** (Libby: Timeline › Export Timeline › Data link; Audible: the account-data library CSV/ZIP). No sign-in, no reading their pages, no extra emails. A book's `sources` (`book-sources.js`) give its exact Open link; the Libby tab lists books with a Libby source, Audible lists Audible-source books plus audiobooks not from Libby.
 
+- **(2026-12-13) "Next" from anywhere** goes through app.js `nowPlayingNext()` — Liv's
+  `playback` next and the web Lock Screen / headphone next-track for podcasts. Same rule as
+  the Now Playing window's Next (`nowPlayingEpisodeStep(1)`): the top of Up Next plays and the
+  item left goes to the back of the line, not marked played; a song moves to the album's next
+  track; radio has none.
+
 ## Shared infrastructure you steward (flag cross-domain effects)
 `playback-engine.js`, `playback-coordinator.js`, `playback-speed.js` (one speed for
 every player), `media-provider.js` and the rest of the media hub are used by **music**

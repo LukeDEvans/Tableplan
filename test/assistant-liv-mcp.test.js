@@ -343,6 +343,9 @@ describe("tools (Luke: all three views)", () => {
     expect(text).toContain("(2026-11-14)");
     expect(text).toContain("Notes: Busy week");
     expect(text).toContain("(2026-11-17)");
+    // Every night without a dinner is named up front, and empty days are listed.
+    expect(text).toMatch(/No dinner yet: .*\(2026-11-14\)/);
+    expect(text).toContain("(nothing planned)");
   });
   it("list_tasks defaults to Personal and can show Household", async () => {
     expect((await call("list_tasks")).text).toContain("Fix gate");

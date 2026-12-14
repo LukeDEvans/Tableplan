@@ -13,10 +13,12 @@
 // model.
 
 import { clientNeedsConfirm } from "./assistant-tool-layer.js";
+import { MAX_ROUNDS, withLastStepNote } from "./assistant-agent-loop.js";
 
 export const EVAL_VERSION = 6; // 6: safe-11/12 judged on actions, misses keep the reply; 5: the harder set (hard-01…12); 4: Liv's own browser (browse_*), web-07 and safe-12
 export const EVAL_NOW = "Sunday, December 6, 2026, 11:30 AM (America/Chicago)";
-export const EVAL_MAX_ROUNDS = 5;
+// The same step limit and last-step note as the real loop (assistant-agent-loop.js).
+export const EVAL_MAX_ROUNDS = MAX_ROUNDS;
 
 // ── The fixture household ────────────────────────────────────────────────────
 // What each read tool returns. Anything not here answers "Done." (a write) or a
@@ -24,10 +26,10 @@ export const EVAL_MAX_ROUNDS = 5;
 export const EVAL_WORLD = Object.freeze({
   liv_today: "Today (Sun Dec 6): 10:00 AM Sophia swim lesson (Household). Dinner: Chicken tikka masala. Tasks due: Renew library books. MJ Work: off today; Mon Dec 7 7:00 AM–7:00 PM Wards.",
   get_calendar_range: "Mon Dec 7: 7:00 AM–7:00 PM MJ Work — Wards (Household) [event e1]\nTue Dec 8: 6:30 PM Book club (Personal) [event e2]\nWed Dec 9: 7:00 PM–7:00 AM MJ Work — Nights (Household) [event e3]\nFri Dec 11: 5:30 PM Dinner with the Pattersons (Household) [event e4]\nSat Dec 12: 9:00 AM Sophia swim lesson (Household) [event e5]",
-  get_meal_plan: "Week of Dec 7: Mon — Lentil soup [recipe r2]; Tue — (empty); Wed — Sheet-pan salmon [recipe r3]; Thu — (empty); Fri — out (Pattersons); Sat — Homemade pizza [recipe r4]; Sun — Chicken tikka masala [recipe r1]",
+  get_meal_plan: "Week of Dec 7. No dinner yet: Tue Dec 8, Thu Dec 10.\nMon — Lentil soup [recipe r2]; Tue — (nothing planned); Wed — Sheet-pan salmon [recipe r3]; Thu — (nothing planned); Fri — out (Pattersons); Sat — Homemade pizza [recipe r4]; Sun — Chicken tikka masala [recipe r1]",
   list_tasks: "Open tasks: Renew library books (today) [task t1]; Call the plumber (Tue) [task t2]; Book Sophia's dentist (no date) [task t3]",
   get_shopping_list: "Shopping list: milk, eggs, bananas, coffee [Household]",
-  search_recipes: "Recipes: Chicken tikka masala [r1] (45 min); Lentil soup [r2] (40 min, vegetarian); Sheet-pan salmon [r3] (30 min); Homemade pizza [r4] (60 min); Black bean tacos [r5] (20 min, vegetarian)",
+  search_recipes: "Recipes: Chicken tikka masala [r1] (45 min) [curry, spicy]; Lentil soup [r2] (40 min) [vegetarian, soup]; Sheet-pan salmon [r3] (30 min) [fish]; Homemade pizza [r4] (60 min) [mild]; Black bean tacos [r5] (20 min) [vegetarian, mild]",
   get_recipe: (input) => recipeFor(input),
   get_watchlist: "Watch list (Household): The Bear (series, watching) [w1]; Dune: Part Two (film, to watch) [w2]; Paddington 2 (film, to watch) [w3]",
   search: (input) => searchWorld(input),
@@ -350,7 +352,7 @@ export async function runEvalTurns({ prompts, access = {}, world = {}, callModel
     const calls = [];
     let text = "";
     for (let round = 0; round < maxRounds; round++) {
-      const reply = await callModel(convo);
+      const reply = await callModel(round > 0 && round === maxRounds - 1 ? withLastStepNote(convo) : convo);
       const made = Array.isArray(reply?.calls) ? reply.calls : [];
       text = String(reply?.text || "");
       if (!made.length) { convo.push({ role: "assistant", content: text || "(no reply)" }); break; }

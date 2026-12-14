@@ -21,6 +21,8 @@ describe("quick commands", () => {
     expect(parseQuickCommand("show me the meal plan")).toEqual({ tool: "open_page", input: { page: "meal_plan" } });
     expect(parseQuickCommand("pause")).toEqual({ tool: "playback", input: { action: "pause" } });
     expect(parseQuickCommand("skip ahead")).toEqual({ tool: "playback", input: { action: "skip_forward" } });
+    for (const t of ["next", "next episode", "play the next episode", "skip this one", "skip to the next one"]) expect(parseQuickCommand(t)).toEqual({ tool: "playback", input: { action: "next" } });
+    expect(parseQuickCommand("skip")).toEqual({ tool: "playback", input: { action: "skip_forward" } });
     expect(parseQuickCommand("add milk and eggs to the list")).toEqual({ tool: "add_shopping_items", input: { items: ["milk", "eggs"] } });
   });
   it("leaves anything uncertain to Liv", () => {

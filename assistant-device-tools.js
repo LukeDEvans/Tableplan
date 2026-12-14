@@ -30,7 +30,7 @@ const PAGE_WORDS = {
 // home-assistant.js's HOME_ACTIONS (kept in step by test/home-assistant.test.js).
 export const HOME_TOOL_ACTIONS = Object.freeze(["turn_on", "turn_off", "toggle", "set_brightness", "set_temperature", "open", "close", "stop", "lock", "unlock", "activate", "arm", "disarm"]);
 
-export const PLAYBACK_ACTIONS = Object.freeze(["play", "pause", "toggle", "skip_forward", "skip_back"]);
+export const PLAYBACK_ACTIONS = Object.freeze(["play", "pause", "toggle", "skip_forward", "skip_back", "next"]);
 
 export const DEVICE_TOOLS = Object.freeze([
   {
@@ -40,7 +40,7 @@ export const DEVICE_TOOLS = Object.freeze([
   },
   {
     name: "playback",
-    description: "Control what's playing in Listen (podcast, audiobook, article read aloud, radio): play, pause, toggle, skip_forward (30 s) or skip_back (15 s).",
+    description: "Control what's playing in Listen (podcast, audiobook, article read aloud, radio, music): play, pause, toggle, skip_forward (30 s), skip_back (15 s), or next — the next episode / article in Up Next (or the album's next song); the one left goes to the back of Up Next, not marked played.",
     input_schema: { type: "object", properties: { action: { type: "string", enum: [...PLAYBACK_ACTIONS] } }, required: ["action"] },
   },
   {
@@ -141,6 +141,7 @@ export function parseQuickCommand(text) {
 
   if (/^(?:pause|stop)(?: (?:it|the podcast|playback|the audio))?$/.test(low)) return { tool: "playback", input: { action: "pause" } };
   if (/^(?:play|resume|keep playing|continue)(?: (?:it|the podcast|playback))?$/.test(low)) return { tool: "playback", input: { action: "play" } };
+  if (/^(?:next|next (?:episode|one|item|article|song|track)|play the next (?:episode|one|item|article|song|track)|skip (?:this|this one|this episode|to the next(?: one| episode)?))$/.test(low)) return { tool: "playback", input: { action: "next" } };
   if (/^(?:skip ahead|skip forward|forward|skip)$/.test(low)) return { tool: "playback", input: { action: "skip_forward" } };
   if (/^(?:go back|skip back|back up|rewind)$/.test(low)) return { tool: "playback", input: { action: "skip_back" } };
 
