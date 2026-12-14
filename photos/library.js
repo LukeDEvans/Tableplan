@@ -116,6 +116,19 @@ export function createPhotoLibrary({ rest, presign, store, fetchImpl = (...a) =>
       return (Array.isArray(data) ? data : []).map((r) => ({ id: r.photo_id, localId: r.local_id }));
     },
 
+    // Favourites changed in Liv (by a person) after `since`, with this phone's own id
+    // for each photo it holds, oldest change first, so the phone can take them.
+    async favouritesSince(since, deviceKey, limit = 200) {
+      if (!deviceKey) return [];
+      const after = since ? `&favorite_at=gt.${enc(since)}` : "&favorite_at=not.is.null";
+      const { data } = await rest(`photo_items?select=id,favorite,favorite_at&scope=eq.${enc(scope)}${after}&order=favorite_at.asc&limit=${limit}`);
+      const rows = Array.isArray(data) ? data : [];
+      if (!rows.length) return [];
+      const src = await rest(`photo_sources?select=photo_id,local_id&photo_id=in.(${rows.map((r) => enc(r.id)).join(",")})&kind=eq.iphone&device_key=eq.${enc(deviceKey)}&missing_at=is.null`);
+      const local = new Map((Array.isArray(src.data) ? src.data : []).map((s) => [s.photo_id, s.local_id]));
+      return rows.map((r) => ({ id: r.id, favorite: !!r.favorite, at: r.favorite_at, localId: local.get(r.id) || null }));
+    },
+
     async markMissing(ids, deviceKey) {
       if (!ids.length) return;
       await rest(`photo_sources?photo_id=in.(${ids.map(enc).join(",")})&kind=eq.iphone&device_key=eq.${enc(deviceKey)}`, { method: "PATCH", prefer: "return=minimal", body: { missing_at: new Date(now()).toISOString() } });

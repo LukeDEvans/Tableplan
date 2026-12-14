@@ -442,6 +442,7 @@ final class PhotoSyncEngine {
         if asset.mediaType == .video { item["duration"] = asset.duration }
         if let burst = asset.burstIdentifier, burst.count <= 100 { item["burst_id"] = burst }
         if let made = asset.creationDate { item["taken_at"] = iso.string(from: made) }
+        if let changed = asset.modificationDate { item["modified_at"] = iso.string(from: changed) }
         if let loc = asset.location {
             item["lat"] = loc.coordinate.latitude
             item["lng"] = loc.coordinate.longitude
