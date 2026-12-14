@@ -29,6 +29,12 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
     private(set) var voipToken: String?
     private(set) var alertToken: String?
     private(set) var lastError = ""
+    /// The Liv call (ids from the VoIP push) on iOS's call screen, so the page can find
+    /// its invite: { callId, conv }.
+    private(set) var livCall: [String: String] = [:]
+    /// Called when a VoIP push arrives while the page is running (not queued): the page
+    /// fetches its inbox so it holds the invite before anyone answers.
+    var onWake: (() -> Void)?
     private var alertWaiters: [(String?) -> Void] = []
 
     /// Set by the calls plugin once calls are built (CALLS_DESIGN.md): (type, data). Events before that are queued.
@@ -74,6 +80,12 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
         for (t, d) in items { listener(t, d) }
     }
 
+    private func withLiv(_ data: [String: Any]) -> [String: Any] {
+        var out = data
+        for (k, v) in livCall { out[k] = v }
+        return out
+    }
+
     private static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
 
     private func configureAudioSession() {
@@ -86,7 +98,7 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
 
     // MARK: incoming / outgoing
 
-    func reportIncoming(name: String, video: Bool, completion: (() -> Void)? = nil) {
+    func reportIncoming(name: String, video: Bool, liv: [String: String] = [:], completion: (() -> Void)? = nil) {
         let id = UUID()
         let update = CXCallUpdate()
         update.remoteHandle = CXHandle(type: .generic, value: name)
@@ -102,8 +114,10 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
                     self.emit("error", ["message": "incoming call refused: \(ns.domain) code \(ns.code)"])
                 } else {
                     self.callId = id
+                    self.livCall = liv
                     self.lastError = ""
-                    self.emit("ringing", ["video": video])
+                    self.emit("ringing", self.withLiv(["video": video]))
+                    self.onWake?()
                 }
                 completion?()
             }
@@ -116,6 +130,7 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
         action.isVideo = video
         callIsVideo = video
         isOutgoing = true
+        livCall = [:]
         controller.request(CXTransaction(action: action)) { [weak self] error in
             DispatchQueue.main.async {
                 if let error = error {
@@ -182,7 +197,13 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
         let dict = payload.dictionaryPayload
         let name = (dict["from"] as? String).map { String($0.prefix(60)) } ?? "Liv"
         let video = (dict["video"] as? Bool) ?? true
-        reportIncoming(name: name.isEmpty ? "Liv" : name, video: video, completion: completion)
+        // Liv's ids, only if they look like ids (the page checks them again).
+        var liv: [String: String] = [:]
+        let idRe = try? NSRegularExpression(pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+        for key in ["callId", "conv"] {
+            if let v = dict[key] as? String, let re = idRe, re.firstMatch(in: v, range: NSRange(v.startIndex..., in: v)) != nil { liv[key] = v }
+        }
+        reportIncoming(name: name.isEmpty ? "Liv" : name, video: video, liv: liv, completion: completion)
     }
 
     // MARK: CXProviderDelegate
@@ -190,6 +211,7 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
     func providerDidReset(_ provider: CXProvider) {
         callId = nil
         answeredPending = false
+        livCall = [:]
         emit("reset")
     }
 
@@ -204,14 +226,16 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
         configureAudioSession()
         answeredPending = true
         action.fulfill()
-        emit("answer", ["video": callIsVideo])
+        emit("answer", withLiv(["video": callIsVideo]))
     }
 
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
+        let ended = withLiv([:])
         callId = nil
         answeredPending = false
+        livCall = [:]
         action.fulfill()
-        emit("end")
+        emit("end", ended)
     }
 
     func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
@@ -221,6 +245,64 @@ final class CallCenter: NSObject, CXProviderDelegate, PKPushRegistryDelegate {
 
     func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) { emit("audioOn") }
     func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) { emit("audioOff") }
+}
+
+// Calls on the iPhone, exposed as "LivCall" (native-bridge.js → nativeLivCall();
+// messaging/calls.js). iOS's own call screen for Liv calls (CALLS_DESIGN.md §2):
+//   • startOutgoing({ name, video }), connected(), end()
+//   • pending() → { callId, conv, answered } for a call on the screen now, else {}
+//   • events "callEvent" { type: ringing | answer | end | mute | outgoing | audioOn |
+//     audioOff | reset | error, callId?, conv? } — kept until the page reads them; and
+//     "callWake" — a VoIP push arrived while Liv is running (fetch the inbox now).
+@objc(LivCallPlugin)
+public class LivCallPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "LivCallPlugin"
+    public let jsName = "LivCall"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "startOutgoing", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "connected", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "end", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pending", returnType: CAPPluginReturnPromise)
+    ]
+
+    override public func load() {
+        CallCenter.shared.callListener = { [weak self] type, data in
+            var payload = data
+            payload["type"] = type
+            self?.notifyListeners("callEvent", data: payload, retainUntilConsumed: true)
+        }
+        CallCenter.shared.onWake = { [weak self] in
+            self?.notifyListeners("callWake", data: [:])
+        }
+    }
+
+    @objc func startOutgoing(_ call: CAPPluginCall) {
+        let name = String((call.getString("name") ?? "Liv").prefix(60))
+        let video = call.getBool("video") ?? true
+        DispatchQueue.main.async {
+            CallCenter.shared.startOutgoing(name: name.isEmpty ? "Liv" : name, video: video) { error in
+                if let error = error { call.reject(error, "CALLKIT") } else { call.resolve() }
+            }
+        }
+    }
+
+    @objc func connected(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { CallCenter.shared.joined(); call.resolve() }
+    }
+
+    @objc func end(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { CallCenter.shared.end(); call.resolve() }
+    }
+
+    @objc func pending(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let c = CallCenter.shared
+            guard c.callId != nil, !c.isOutgoing else { call.resolve([:]); return }
+            var out: [String: Any] = ["answered": c.answeredPending]
+            for (k, v) in c.livCall { out[k] = v }
+            call.resolve(out)
+        }
+    }
 }
 
 // This device's push tokens, exposed as "LivPush" (native-bridge.js → nativeLivPush();

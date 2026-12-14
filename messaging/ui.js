@@ -5,7 +5,9 @@
 // deps (from app.js): userId, baseUrl(), headers(), isNative, nativeMessagingKeys(),
 //   nativeQrScan(), toast(text), cardSources() → { recipe:[…], event:[…], trip:[…],
 //   shop:[…] } each { ref, title, subtitle?, date?, thumb? }, openCard(kind, ref) → bool,
-//   onUnreadChange(hasUnread).
+//   onUnreadChange(hasUnread), openChannel(topic, handlers) (private Realtime broadcast),
+//   ring(userIds, payload) (ring channels), pushCall(body) (push function), nativeCall
+//   (LivCall plugin or null).
 //
 // Everything a person typed or a message carries is escaped before it reaches the
 // page. Card thumbnails are never loaded automatically (§5): they'd tell the sender
@@ -25,6 +27,9 @@ import { runCryptoSelfTest } from "./crypto/selftest.js";
 import { checkCryptoIntegrity } from "./integrity.js";
 import { preparePhoto, uploadPhoto, loadPhoto, createPhotoStorage, PhotoError } from "./photos.js";
 import { edgePresigner, bytesUploadFetch } from "../documents/storage.js";
+import { createCallManager, callLineText } from "./calls.js";
+import { mountCallScreen } from "./call-ui.js";
+import { newCallKey, sealSignal, openSignal } from "./crypto/index.js";
 
 const POLL_MS = 30 * 1000;
 const LINK_POLL_MS = 3000;
@@ -76,6 +81,28 @@ export async function mountMessages(root, deps) {
     putFetch: bytesUploadFetch(),
   });
   const photoCache = { get: (id) => engine.cachedPhoto(id), set: (id, bytes) => engine.cachePhoto(id, bytes) };
+
+  // Calls (CALLS_DESIGN.md): the manager and its screen live as long as Messages does.
+  const convTitles = new Map();
+  const calls = deps.openChannel ? createCallManager({
+    engine, userId,
+    openChannel: deps.openChannel,
+    ring: deps.ring,
+    pushCall: deps.pushCall,
+    native: deps.nativeCall || null,
+    crypto: { newCallKey, sealSignal, openSignal },
+    nameOf: (uid) => nameOf(uid),
+    onChange: (st) => {
+      callScreen?.render(st);
+      if (st.phase === "incoming" && !ui.contacts) loadContacts().then(() => callScreen?.render(calls.state())).catch(() => {});
+      if (st.phase === "idle" && visible && ui.view === "thread") render();
+    },
+  }) : null;
+  const callScreen = calls ? mountCallScreen(calls, { nameOf: (uid) => nameOf(uid), convTitle: (id) => convTitles.get(id) || "Call" }) : null;
+  if (calls) {
+    engine.on((ev) => calls.onEngineEvent(ev));
+    deps.nativeCall?.addListener?.("callEvent", (e) => calls.onNative(e));
+  }
   const photoUrls = new Map(); // blob id → object URL, for this mount
   const photoFailed = new Map(); // blob id → message
   const photoThread = new Map(); // blob id → conversation it was shown in
@@ -219,6 +246,7 @@ export async function mountMessages(root, deps) {
         const menu = m.type !== "deleted" ? `<button type="button" class="msg-more" data-act="msg-menu" data-id="${esc(m.id)}" aria-label="Message options">⋯</button>` : "";
         return `<li class="msg-bubble ${mine ? "is-mine" : ""}">${who}${body}<span class="msg-time">${esc(timeLabel(m.sentAtMs))}</span>${read}${menu}</li>`;
       });
+      convTitles.set(c.id, convTitle(c));
       return frame(`${banner}
         <ol class="msg-thread-list">${items.join("") || `<li class="msg-system">${c.timerSecs ? `Messages here disappear ${esc(timerLabel(c.timerSecs))} after they're read.` : "Messages here don't disappear."}</li>`}</ol>
         <form class="msg-compose" data-form="send">
@@ -226,7 +254,7 @@ export async function mountMessages(root, deps) {
           <label class="msg-icon-btn msg-photo-pick" aria-label="Send a photo">📷<input type="file" accept="image/*" data-act-change="photo" hidden></label>
           <textarea name="text" rows="1" maxlength="4000" placeholder="Message" aria-label="Message" data-autofocus data-autogrow></textarea>
           <button type="submit" class="primary-btn">Send</button>
-        </form>`, { title: esc(convTitle(c)), back: "to-list", actions: `<button type="button" class="msg-icon-btn" data-act="info" aria-label="Conversation info">ⓘ</button>` });
+        </form>`, { title: esc(convTitle(c)), back: "to-list", actions: `${calls && c.members.length > 1 && c.members.length <= 4 ? `<button type="button" class="msg-icon-btn" data-act="call-audio" aria-label="Audio call">📞</button><button type="button" class="msg-icon-btn" data-act="call-video" aria-label="Video call">🎥</button>` : ""}<button type="button" class="msg-icon-btn" data-act="info" aria-label="Conversation info">ⓘ</button>` });
     },
 
     new: async () => {
@@ -302,6 +330,7 @@ export async function mountMessages(root, deps) {
       case "added": return `${who} added someone.`;
       case "removed": return `${who} removed someone.`;
       case "left": return `${who} left.`;
+      case "call": return callLineText({ kind: m.body.kind, secs: m.body.secs, missed: m.body.missed, mine: m.from === userId });
       case "undecryptable": return `A message from ${who} couldn't be decrypted. Asked their device to start over.`;
       default: return "";
     }
@@ -491,6 +520,8 @@ export async function mountMessages(root, deps) {
       await engine.sendCard(ui.convId, { kind: el.dataset.kind, ref: item.ref, snapshot: { title: String(item.title).slice(0, 200), subtitle: item.subtitle ? String(item.subtitle).slice(0, 200) : null, date: item.date || null, thumb: null } });
       await go("thread");
     }),
+    "call-audio": () => guarded(async () => { await calls.start(ui.convId, "audio"); }),
+    "call-video": () => guarded(async () => { await calls.start(ui.convId, "video"); }),
     "open-photo": (el) => {
       const blob = el.dataset.blob;
       if (photoFailed.has(blob)) { photoFailed.delete(blob); loadThreadPhotos(); return; } // tap to try again
@@ -660,9 +691,14 @@ export async function mountMessages(root, deps) {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
     },
+    // A ring ping or a push: fetch the inbox now (an invite inside starts the ring).
+    checkNow: () => engine.receive().catch(() => null),
+    calls,
     // Sign-out: stop everything and let go of the store so it can be deleted.
     destroy() {
       this.hide();
+      calls?.destroy();
+      callScreen?.destroy();
       for (const url of photoUrls.values()) URL.revokeObjectURL(url);
       photoUrls.clear();
       root.innerHTML = "";

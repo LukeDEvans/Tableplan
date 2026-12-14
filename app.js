@@ -81,7 +81,7 @@ import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './financ
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
 import { createPushDevice } from "./push-device.js";
 import { buildWidgetSnapshot, snapshotFingerprint, parseWidgetUrl } from './calendar/widget-snapshot.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeLivPush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, nativeAudiobooks, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeLivPush, nativeLivCall, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, nativeAudiobooks, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { signInWithAppleNative } from './apple-signin.js';
 import { syncLivShareKey, LIV_SHARE_OFF_KEY, LIV_SHARE_ID_KEY } from './liv-share-key.js';
@@ -3613,6 +3613,8 @@ async function initializeApp() {
   initGoogleCalendarSync(); // Google Calendar API: OAuth return, calendar discovery, 5-min refresh while visible
   initEventReminders(); // per-user reminders: prefs refresh, legacy fold, iPhone local notifications
   initPushDevice(); // iPhone push tokens (alerts + call rings) → the push function, only when they change
+  syncRingChannel(); // calls: listen for rings while Liv is visible
+  initNativeCalls();
   startReceiptScanQueue(); // scan and go: resend anything cut off, import receipts read meanwhile
   initAiChatPanel();
   initRecipeTimer();
@@ -10527,7 +10529,78 @@ function messagingDeps() {
     cardSources: messagingCardSources,
     openCard: openMessagingCard,
     onUnreadChange: (unread) => setMessagesUnread(unread),
+    // Calls (CALLS_DESIGN.md): the call's encrypted channel, ring pings, VoIP pushes.
+    openChannel: (topic, handlers) => openLiveDocChannel(topic, handlers),
+    ring: (userIds, payload) => sendRingPings(userIds, payload),
+    pushCall: (body) => callPushFunction(body),
+    nativeCall: nativeLivCall(),
   };
+}
+
+// ---- Call rings (CALLS_DESIGN.md §2 "Ringing") -------------------------------------
+// A browser or the app with Liv open listens on 'ring:<my id>' while visible (no
+// connection while hidden). A ping only says "check your inbox"; the invite itself is
+// sealed in the inbox. Messages loads (hidden) to read it, and its call screen rings.
+async function ensureMessagesUi() {
+  if (messagesUi) return messagesUi;
+  if (localDevMode || !authSession?.user?.id) return null;
+  const pane = document.getElementById("messagesPane");
+  if (!pane) return null;
+  try {
+    messagesUiLoading ||= import("./messaging/ui.js").then((m) => m.mountMessages(pane, messagingDeps()));
+    messagesUi = await messagesUiLoading;
+    return messagesUi;
+  } catch (e) { messagesUiLoading = null; console.warn("Messages failed to load:", e); return null; }
+}
+async function checkCallsNow() {
+  const ui = await ensureMessagesUi();
+  await ui?.checkNow?.();
+}
+let ringChannel = null;
+function syncRingChannel() {
+  const uid = authSession?.user?.id;
+  const want = !!uid && !localDevMode && document.visibilityState === "visible";
+  if (want && !ringChannel) {
+    ringChannel = openLiveDocChannel(`ring:${uid}`, {
+      message: (p) => { if (p && typeof p === "object" && p.t === "ring") checkCallsNow(); },
+      presence: () => {},
+    });
+  } else if (!want && ringChannel) {
+    ringChannel.close();
+    ringChannel = null;
+  }
+}
+document.addEventListener("visibilitychange", () => syncRingChannel());
+// One ping to each person's ring channel: join, send once joined, leave.
+function sendRingPings(userIds, payload) {
+  if (!supabaseClient?.channel || !authSession?.access_token) return;
+  for (const uid of [...new Set(userIds)].slice(0, 3)) {
+    try {
+      const ch = supabaseClient.channel(`ring:${uid}`, { config: { private: true, broadcast: { self: false, ack: false } } });
+      const done = () => { try { supabaseClient.removeChannel(ch); } catch { /* gone */ } };
+      ch.subscribe((status) => {
+        if (status === "SUBSCRIBED") ch.send({ type: "broadcast", event: "m", payload: { t: "ring", conv: payload?.conv, callId: payload?.callId } }).finally?.(() => setTimeout(done, 1500));
+        else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") done();
+      });
+      setTimeout(done, 10000);
+    } catch { /* this ring goes by push only */ }
+  }
+}
+async function callPushFunction(body) {
+  if (!authSession?.access_token) return null;
+  const res = await fetch(`${supabaseBaseUrl()}/functions/v1/push`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${authSession.access_token}` },
+    body: JSON.stringify(body),
+  });
+  return res.ok ? res.json().catch(() => null) : null;
+}
+// The iPhone app: a VoIP push woke Liv or iOS's call screen was answered.
+function initNativeCalls() {
+  const plugin = nativeLivCall();
+  if (!plugin) return;
+  plugin.addListener?.("callWake", () => checkCallsNow());
+  plugin.pending?.().then((p) => { if (p?.callId) checkCallsNow(); }).catch?.(() => {});
 }
 
 async function applyMessageTab() {

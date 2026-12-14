@@ -15,12 +15,14 @@ export const TIMER_CHOICES = [3600, 86400, 604800, 2419200]; // 1 h, 1 day, 1 we
 export const DEFAULT_TIMER_SECS = 604800; // 1 week (Luke, 2026-10-30)
 export const LIMITS = { text: 4000, name: 80, members: 32, readIds: 500, snapshotField: 200, photoBytes: 6291456, photoSide: 10000, preview: 6000 };
 
-const TYPES = new Set(["text", "card", "photo", "control", "receipt", "sync"]);
+const TYPES = new Set(["text", "card", "photo", "call", "control", "receipt", "sync"]);
 const CARD_KINDS = new Set(["recipe", "event", "trip", "shop"]);
 const CONTROL_OPS = new Set([
   "group_create", "group_rename", "member_add", "member_remove", "member_leave",
   "timer_set", "delete_for_everyone", "reset_session",
 ]);
+const CALL_OPS = new Set(["invite", "answered", "end"]);
+const CALL_REASONS = new Set(["hangup", "declined", "missed", "busy", "failed"]);
 const SYNC_KINDS = new Set(["sent", "verified", "read", "conv"]);
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const BLOB_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -94,6 +96,24 @@ function parseBody(type, b) {
         h: intIn(b.h, 1, LIMITS.photoSide, "photo height"),
         preview, caption: caption && caption.trim() ? caption : null,
       };
+    }
+    case "call": {
+      // A call (CALLS_DESIGN.md §4): "invite" carries the call's key (the fast signals
+      // on the call's channel are encrypted with it); "answered" tells my other devices
+      // to stop ringing; "end" says the caller gave up (missed) or hung up.
+      if (!CALL_OPS.has(b.op)) fail("bad call op");
+      if (typeof b.callId !== "string" || !BLOB_RE.test(b.callId)) fail("bad call id");
+      if (b.op === "invite") {
+        if (b.kind !== "audio" && b.kind !== "video") fail("bad call kind");
+        if (typeof b.callKey !== "string" || !KEY_RE.test(b.callKey)) fail("bad call key");
+        return { op: "invite", callId: b.callId, kind: b.kind, callKey: b.callKey };
+      }
+      if (b.op === "end") {
+        const reason = b.reason === undefined || b.reason === null ? "hangup" : b.reason;
+        if (!CALL_REASONS.has(reason)) fail("bad call reason");
+        return { op: "end", callId: b.callId, reason };
+      }
+      return { op: b.op, callId: b.callId };
     }
     case "control": {
       if (!CONTROL_OPS.has(b.op)) fail("bad control op");

@@ -649,6 +649,15 @@ export function createMessagingEngine({ account, server, store, userId, now = ()
       return "ok";
     }
 
+    if (env.type === "call") {
+      // Not stored: the call manager (messaging/calls.js) decides what to show. Only my
+      // own devices may tell me "answered"; anyone in the conversation may invite or end.
+      if (fromMe && env.body.op !== "answered" && env.body.op !== "end") return "dropped: own invite";
+      if (!fromMe && env.body.op === "answered") return "dropped: answered from someone else";
+      emit({ type: "call", conv: c.id, from: sender.userId, fromDevice: sender.deviceId, body: env.body, sentAtMs: Date.parse(env.sentAt) || t, receivedAt: t });
+      return "ok";
+    }
+
     // text / card / photo from someone else (my own copies arrive as sync "sent")
     if (fromMe) return "dropped: own content without sync";
     await addLocalMessage(c.id, {
@@ -838,6 +847,27 @@ export function createMessagingEngine({ account, server, store, userId, now = ()
     sendCard: (convId, card) => sendContent(convId, "card", card),
     // body: what messaging/photos.js uploadPhoto returned (checked like a received one).
     sendPhoto: (convId, body) => sendContent(convId, "photo", parseEnvelope(envelopeFor(convId, "photo", body, null)).body),
+    // A call signal (CALLS_DESIGN.md §4), sealed to the conversation's other members, or
+    // with selfOnly to my own other devices ("answered" elsewhere). Nothing is stored.
+    sendCall: async (convId, body, { selfOnly = false } = {}) => {
+      const c = await getConv(convId);
+      if (!c || c.left) throw new Error("That conversation isn't open on this device.");
+      const env = envelopeFor(convId, "call", body, null);
+      parseEnvelope(env); // refuse anything off-shape before it's sealed
+      if (selfOnly) return fanOut(convId, [], env, { includeSelf: true });
+      await ensureSendable(c.members);
+      return fanOut(convId, c.members, env);
+    },
+    // A line in the thread for a call ("Video call · 12 min", "Missed call"), on this
+    // device only; it goes with the thread's timer like any message.
+    addCallLine: async (convId, { from, kind, secs = 0, missed = false, at = now() }) => {
+      const c = await getConv(convId);
+      if (!c) return false;
+      return addLocalMessage(convId, {
+        id: newId(), from, type: "system", body: { op: "call", kind, secs, missed }, sentAtMs: at, readAt: at,
+        expireSecs: c.timerSecs, expiresAt: c.timerSecs ? at + c.timerSecs * 1000 : null,
+      });
+    },
     // A downloaded photo's bytes, kept with the message (removed by sweepAll with it).
     cachedPhoto: async (blobId) => (await store.get(`photo:${blobId}`))?.bytes || null,
     cachePhoto: (blobId, bytes) => store.set(`photo:${blobId}`, { bytes, at: now() }),

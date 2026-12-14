@@ -466,6 +466,22 @@ export function nativeLivPush() {
   return _livePush;
 }
 
+// Calls on the iPhone (LivCall plugin, CALLS_DESIGN.md §2): iOS's own call screen.
+// startOutgoing({ name, video }), connected(), end(), pending() → { callId, conv } | {},
+// and events "callEvent" { type: ringing | answer | end | mute | audioOn | audioOff | reset | error,
+// callId?, conv? } (kept until read) and "callWake" (a VoIP push arrived; not kept).
+// null in a browser or an app build from before calls.
+let _livCall;
+export function nativeLivCall() {
+  if (_livCall !== undefined) return _livCall;
+  try {
+    if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) { _livCall = null; return _livCall; }
+    const p = registerPlugin("LivCall");
+    _livCall = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LivCall")) ? p : null;
+  } catch { _livCall = null; }
+  return _livCall;
+}
+
 // Apple Health (LivHealth plugin, HEALTH_DESIGN.md §3): available(), status(),
 // authorize(), setup({ endpoint, apiKey, token, name }), sync(), forget(), and
 // addListener("healthSyncDone"). Reads only; Liv never writes to Health. null in a
