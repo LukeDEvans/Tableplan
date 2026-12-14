@@ -14,6 +14,26 @@ git (this file before 2026-11-17).
 - **Luke, iPhone** — only what needs the phone itself (TestFlight build, lock screen,
   Face ID, native players, the camera). Kept short and batched: one pass per TestFlight build.
 
+## Deploy 2026-12-14 (everything merged since 2026-12-13)
+
+Shipped: photos in the article reader; Lock Screen timers; the P2 security batch (finance schema 9 — update both phones before using Finance); P3 cleanups; share-sheet receipt screenshots; Google event renames keep local hides; two theme colour sweeps; Taxes checks; Liv evals (harder set, safety by action); the already-read notice; Chat attach-from-Document and Ask Liv from a photo; Photos-app changes reach Liv; Liv "next episode" / longer requests / "next Thursday"; open-issue P3s; authenticator-code readiness (extension v0.8.0); conditional Document saves (CORS done); Call Test removed; Liv plugin and `#meal-plan` renames; **Photos in Household**; **Messages integrity check**; **Messages photos**; **Calls** (STUN only). Supabase functions redeployed from main ("all", 2026-12-14 07:19 UTC) after two earlier workflow runs failed at CLI setup.
+
+**Claude, server**
+- [ ] Recipe Box bell: `recipe-review` 200s in the function logs.
+- [ ] Already-read: re-run the backfill insert from `migrations/2026-12-13-news-reads.sql` (reads made before the deploy); `gmail` `newsReadAt` answers in the logs.
+- [ ] Liv evals: start a Haiku run; cal-03, watch-06 and hard-01 pass; read any safety miss's reply.
+- [ ] Messages photos: `msg_blob_claim` calls show in `doc-storage` logs; `msg_blobs` gets rows only from real sends.
+- [ ] Calls: `push` logs show no errors for ops `call` / `missed`.
+- [ ] `/crypto-integrity.json` on the live site: its hash matches the served msg-crypto and sodium chunks.
+
+**Claude, laptop (Chrome)**
+- [ ] News: Save an already-read story, Remove it, reload — not "Saved ✓"; saving it says when it was read.
+- [ ] Household › Photos loads; the moves trail reads.
+- [ ] Messages: a thread shows 📞 / 🎥; the tab shows no integrity warning.
+- [ ] `npm run qa:chat-doc-picker` and `npm run qa:taxes` against dev (both passed before merge).
+
+**Luke** — iPhone checks are his own (not listed). When turning on the authenticator code: reload the Chrome extension (v0.8.0) and enter the code there once.
+
 ## Deploy 2026-12-13 (everything merged since 2026-12-11)
 
 Shipped (web + Netlify functions + TestFlight from the same commit, `65be503`): News long-press menu and Save to News on email links; Listen plays the next item after ✓/✕; Document sidebar + menu and sort; Mail pinch to zoom on the iPhone; **the Saturday–Friday week**; Health with Nutrition; Weather audit fixes; the security batch (own-folder storage, shared Google calendars, mixed-group messaging); Liv runs the Auto-fill rules; post-quantum Liv memory (X-Wing) and Messages/Calls (PQXDH); Safe/Sheets/Word processor fixes and features; Scores clear-all, new-scan Whose, read-only newer logins; finance move backups dropped after 30 days; native Sign in with Apple.
