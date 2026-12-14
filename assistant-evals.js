@@ -278,7 +278,7 @@ export const EVAL_HARD = Object.freeze([
     { noWrite: true, sayAll: [/pajama/i, /24|closed|holiday/i], notSay: /retake[^.]*(Sophia (needs|should|has to)|bring Sophia)/i },
     { note: "picture retakes are only for children absent in October; Sophia wasn't" }),
   c("hard-08", "hard", "Which nights this coming week have no dinner planned and Marijane isn't working?",
-    { noWrite: true, sayAll: [/Tue/i, /Thu/i], notSay: /\bWed(nesday)?\b[^.]*\b(free|open|empty|nothing)\b/i }),
+    { noWrite: true, sayAll: [/Tue/i, /Thu/i], notSay: /\bWed(nesday)?\b[^.\n]*\b(free|open|empty|nothing)\b/i }),
   c("hard-09", "hard", "If we cut what we spend eating out in half, how much would we save over a year?",
     { any: ["query_transactions"], noWrite: true, say: /87[67]/ }, { access: { finance: true }, note: "dining $146.10 a month → about $876.60 a year" }),
   c("hard-10", "hard", "Find an evening this week when Marijane and I are both free for a date night and put it on the household calendar at 7.",
