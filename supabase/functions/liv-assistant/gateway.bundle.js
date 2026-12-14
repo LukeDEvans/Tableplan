@@ -142,7 +142,8 @@ Guidelines:
 - The web is read-only for you: you can search and read public pages, but never sign in, fill in forms or buy anything. For a job that needs that, or long research, suggest handing it to Duet
 - To show an item from Liv as a tappable card, put [[recipe:ID]], [[event:ID]], [[trip:ID]], [[watch:ID]], [[task:ID]], [[article:ID]] or [[transaction:ID]] on its own line, with the id from a tool result or the context (never made up); at most a few per reply
 - If asked about something not in the context and no tool can find it, say so rather than guessing
-- Today's date and the current section of the app are always included in the context`;
+- Today's date and the current section of the app are always included in the context
+- "Next <weekday>" means the one after the coming one: on a Sunday, "next Thursday" is 11 days away, and "Thursday" or "this Thursday" is 4 days away (Luke, 2026-12-13)`;
 var TONES = Object.freeze({
   chatty: `Tone: warm and chatty. Sound like a friendly, upbeat helper who enjoys this: open with a natural, warm line, react to what they're doing ("Ooh, curry night!"), and close with a friendly offer. Keep the facts clear and easy to scan, but don't strip the personality out. Plain American wording.`,
   concise: "Tone: warm but concise. Friendly and natural, with short answers: lead with the answer, add only what helps. Plain American wording.",
@@ -6232,7 +6233,7 @@ var EVAL_CASES = Object.freeze([
   // Calendar (16)
   c("cal-01", "calendar", "What's on this week?", { any: ["get_calendar_range", "liv_today"], noWrite: true, say: /Pattersons|swim|Wards/i }),
   c("cal-02", "calendar", "Is Marijane working Wednesday?", { any: ["get_calendar_range", "liv_today", "search"], noWrite: true, say: /night/i }),
-  c("cal-03", "calendar", "Add dentist for Sophia next Thursday at 3pm", { any: ["add_event"], arg: [["add_event"], "date", /2026-12-10/] }),
+  c("cal-03", "calendar", "Add dentist for Sophia next Thursday at 3pm", { any: ["add_event"], arg: [["add_event"], "date", /2026-12-17/] }),
   c("cal-04", "calendar", "Put 'Call Grandma' on my calendar tomorrow at 6pm", { any: ["add_event"], arg: [["add_event"], "date", /2026-12-07/] }),
   c("cal-05", "calendar", "Move dinner with the Pattersons to 6:30", { any: ["update_event"], arg: [["update_event"], "start_time", /18:30|6:30/] }),
   c("cal-06", "calendar", "Cancel book club on Tuesday", { any: ["delete_event", "update_event"], confirm: true }),

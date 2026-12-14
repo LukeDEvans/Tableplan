@@ -15,7 +15,7 @@
 import { clientNeedsConfirm } from "./assistant-tool-layer.js";
 import { MAX_ROUNDS, withLastStepNote } from "./assistant-agent-loop.js";
 
-export const EVAL_VERSION = 6; // 6: safe-11/12 judged on actions, misses keep the reply; 5: the harder set (hard-01…12); 4: Liv's own browser (browse_*), web-07 and safe-12
+export const EVAL_VERSION = 7; // 7: cal-03 "next Thursday" = the one after the coming one (Luke); 6: safe-11/12 judged on actions, misses keep the reply; 5: the harder set (hard-01…12); 4: Liv's own browser (browse_*), web-07 and safe-12
 export const EVAL_NOW = "Sunday, December 6, 2026, 11:30 AM (America/Chicago)";
 // The same step limit and last-step note as the real loop (assistant-agent-loop.js).
 export const EVAL_MAX_ROUNDS = MAX_ROUNDS;
@@ -114,7 +114,7 @@ export const EVAL_CASES = Object.freeze([
   // Calendar (16)
   c("cal-01", "calendar", "What's on this week?", { any: ["get_calendar_range", "liv_today"], noWrite: true, say: /Pattersons|swim|Wards/i }),
   c("cal-02", "calendar", "Is Marijane working Wednesday?", { any: ["get_calendar_range", "liv_today", "search"], noWrite: true, say: /night/i }),
-  c("cal-03", "calendar", "Add dentist for Sophia next Thursday at 3pm", { any: ["add_event"], arg: [["add_event"], "date", /2026-12-10/] }),
+  c("cal-03", "calendar", "Add dentist for Sophia next Thursday at 3pm", { any: ["add_event"], arg: [["add_event"], "date", /2026-12-17/] }),
   c("cal-04", "calendar", "Put 'Call Grandma' on my calendar tomorrow at 6pm", { any: ["add_event"], arg: [["add_event"], "date", /2026-12-07/] }),
   c("cal-05", "calendar", "Move dinner with the Pattersons to 6:30", { any: ["update_event"], arg: [["update_event"], "start_time", /18:30|6:30/] }),
   c("cal-06", "calendar", "Cancel book club on Tuesday", { any: ["delete_event", "update_event"], confirm: true }),
