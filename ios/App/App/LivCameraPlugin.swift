@@ -5,16 +5,16 @@ import Photos
 import UniformTypeIdentifiers
 
 // The utilities menu's Camera (UTILITIES_MENU_DESIGN.md §6), exposed as the
-// "LiveCamera" plugin (native-bridge.js → nativeCamera()). It opens the iPhone's
+// "LivCamera" plugin (native-bridge.js → nativeCamera()). It opens the iPhone's
 // own camera (photo or video) and saves what you take to the photo library, from
 // where the Photos page picks it up through its normal sync. No camera of our own.
 //   • capture() → { saved: true, kind: "photo" | "video" } | { cancelled: true };
 //     rejects "DENIED" without camera or photo-library permission,
 //     "UNAVAILABLE" with no camera.
-@objc(LiveCameraPlugin)
-public class LiveCameraPlugin: CAPPlugin, CAPBridgedPlugin, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-    public let identifier = "LiveCameraPlugin"
-    public let jsName = "LiveCamera"
+@objc(LivCameraPlugin)
+public class LivCameraPlugin: CAPPlugin, CAPBridgedPlugin, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+    public let identifier = "LivCameraPlugin"
+    public let jsName = "LivCamera"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "capture", returnType: CAPPluginReturnPromise)
     ]

@@ -22,7 +22,7 @@ import UniformTypeIdentifiers
 // Files are copied into Application Support/Audiobooks/<id>/, which the iPhone
 // backup includes (Luke, 2026-12-10). Paths change when the app's container
 // moves, so book.json stores file names only and list() builds the URLs.
-// Nothing here is ever uploaded. The audio plays on LiveTtsPlugin's player like
+// Nothing here is ever uploaded. The audio plays on LivTtsPlugin's player like
 // a podcast file (kind "audio" with a file:// URL).
 @objc(LivAudiobooksPlugin)
 public class LivAudiobooksPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate {

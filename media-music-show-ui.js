@@ -2,7 +2,7 @@
 //
 // The bell lists shows waiting to be heard (saved articles carrying a
 // `musicShow`, written by the inbox sweep from NYT's The Amplifier). Play hands
-// the whole show to the iPhone's native player (LiveTtsPlugin) in one go — the
+// the whole show to the iPhone's native player (LivTtsPlugin) in one go — the
 // intro and each song's write-up as speech, each song as an Apple Music item —
 // and the player runs it by itself, so it keeps going with the phone locked.
 // This module only follows along: which part is playing (for the mini-player),

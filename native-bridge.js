@@ -30,7 +30,7 @@ export function nativePlatform() {
 // Each returns null until its native plugin is registered; a null result means
 // "no native path — use the existing web engine/speechSynthesis/MusicKit JS".
 export function nativeAudio() { return null; }       // background-audio queue plugin
-// Native on-device TTS (AVSpeechSynthesizer via the LiveTts plugin): getVoices,
+// Native on-device TTS (AVSpeechSynthesizer via the LivTts plugin): getVoices,
 // speak/pause/resume/stop, and addListener("ttsFinish"|"ttsRange"|"ttsNext").
 // null in a browser/PWA → callers fall back to the Web Speech API path.
 //
@@ -44,21 +44,21 @@ export function nativeAudio() { return null; }       // background-audio queue p
 // capacitor.config.json's packageClassList with npm plugins only). So: import registerPlugin
 // from @capacitor/core, call it once (cached), and only return the proxy when the
 // native side actually registered the plugin — otherwise null → Web Speech fallback.
-let _liveTts;
+let _livTts;
 export function nativeTts() {
-  if (_liveTts !== undefined) return _liveTts;
+  if (_livTts !== undefined) return _livTts;
   try {
     // Native shell only. On web there is no native plugin to route to.
     if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
-      _liveTts = null;
-      return _liveTts;
+      _livTts = null;
+      return _livTts;
     }
-    const p = registerPlugin("LiveTts");
+    const p = registerPlugin("LivTts");
     // isPluginAvailable checks the native-injected plugin header, so this is true
-    // only when LiveTtsPlugin is actually registered in the running app.
-    _liveTts = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LiveTts")) ? p : null;
-  } catch { _liveTts = null; }
-  return _liveTts;
+    // only when LivTtsPlugin is actually registered in the running app.
+    _livTts = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LivTts")) ? p : null;
+  } catch { _livTts = null; }
+  return _livTts;
 }
 // Native Apple Music (MusicKit via the AppleMusic plugin): sign-in, the Apple
 // Music API and playback. null in a browser/PWA → MusicKit JS as before.
@@ -128,7 +128,7 @@ export function nativeLocalNotifications() {
   return _localNotifications;
 }
 
-// Dutch practice audio (LiveLanguagePlugin.swift): speaks with the best Dutch
+// Dutch practice audio (LivLanguagePlugin.swift): speaks with the best Dutch
 // voice, recognizes speech and records for shadowing (language-speech.js).
 // null in a browser/PWA, or in an app build from before the plugin was added →
 // the Web Speech API instead.
@@ -140,8 +140,8 @@ export function nativeLanguage() {
       _language = null;
       return _language;
     }
-    const p = registerPlugin("LiveLanguage");
-    _language = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LiveLanguage")) ? p : null;
+    const p = registerPlugin("LivLanguage");
+    _language = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LivLanguage")) ? p : null;
   } catch { _language = null; }
   return _language;
 }
@@ -337,7 +337,7 @@ export function nativeApiPath(path) {
   return `/.netlify/functions/${NATIVE_API_ALIASES[name] || name}${rest}`;
 }
 
-// Native device location (LiveLocation plugin, CLLocationManager): checkPermission,
+// Native device location (LivLocation plugin, CLLocationManager): checkPermission,
 // requestPermission, getCurrentPosition. null in a browser/PWA, or in an app build
 // from before the plugin existed → callers use navigator.geolocation.
 let _location;
@@ -348,8 +348,8 @@ export function nativeLocation() {
       _location = null;
       return _location;
     }
-    const p = registerPlugin("LiveLocation");
-    _location = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LiveLocation")) ? p : null;
+    const p = registerPlugin("LivLocation");
+    _location = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LivLocation")) ? p : null;
   } catch { _location = null; }
   return _location;
 }
@@ -449,24 +449,24 @@ export function nativePhotoLibrary() {
   return _photoLibrary;
 }
 
-// Push tokens (LivePush plugin, CallCenter.swift; IOS_NOTIFICATIONS_DESIGN.md §6 and
+// Push tokens (LivPush plugin, CallCenter.swift; IOS_NOTIFICATIONS_DESIGN.md §6 and
 // CALLS_DESIGN.md §2): tokens() → { voip, alert, alertStatus, onMac }, requestAlerts()
 // → { granted, alert }. push-device.js uploads them. null in a browser or an older build.
 let _livePush;
-export function nativeLivePush() {
+export function nativeLivPush() {
   if (_livePush !== undefined) return _livePush;
   try {
     if (!(CapCore && typeof CapCore.isNativePlatform === "function" && CapCore.isNativePlatform())) {
       _livePush = null;
       return _livePush;
     }
-    const p = registerPlugin("LivePush");
-    _livePush = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LivePush")) ? p : null;
+    const p = registerPlugin("LivPush");
+    _livePush = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LivPush")) ? p : null;
   } catch { _livePush = null; }
   return _livePush;
 }
 
-// Apple Health (LiveHealth plugin, HEALTH_DESIGN.md §3): available(), status(),
+// Apple Health (LivHealth plugin, HEALTH_DESIGN.md §3): available(), status(),
 // authorize(), setup({ endpoint, apiKey, token, name }), sync(), forget(), and
 // addListener("healthSyncDone"). Reads only; Liv never writes to Health. null in a
 // browser or an app build from before the plugin.
@@ -478,8 +478,8 @@ export function nativeHealth() {
       _health = null;
       return _health;
     }
-    const p = registerPlugin("LiveHealth");
-    _health = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LiveHealth")) ? p : null;
+    const p = registerPlugin("LivHealth");
+    _health = (CapCore.isPluginAvailable && CapCore.isPluginAvailable("LivHealth")) ? p : null;
   } catch { _health = null; }
   return _health;
 }
@@ -509,21 +509,21 @@ export function nativeAudiobooks() {
   return _audiobooks;
 }
 
-// Alarms and timers through AlarmKit (LiveClockPlugin.swift, iOS 26+):
+// Alarms and timers through AlarmKit (LivClockPlugin.swift, iOS 26+):
 // authorization(), requestAuthorization(), list(), scheduleAlarm({ hour, minute,
 // label, weekdays }), scheduleTimer({ seconds, label }), cancel({ id }),
 // pause({ id }), resume({ id }).
 let _clock;
 export function nativeClock() {
-  if (_clock === undefined) _clock = _registerIfAvailable("LiveClock");
+  if (_clock === undefined) _clock = _registerIfAvailable("LivClock");
   return _clock;
 }
 
-// The iPhone's own camera, saving to the photo library (LiveCameraPlugin.swift):
+// The iPhone's own camera, saving to the photo library (LivCameraPlugin.swift):
 // capture() → { saved, kind: "photo"|"video" } | { cancelled }.
 let _camera;
 export function nativeCamera() {
-  if (_camera === undefined) _camera = _registerIfAvailable("LiveCamera");
+  if (_camera === undefined) _camera = _registerIfAvailable("LivCamera");
   return _camera;
 }
 

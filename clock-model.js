@@ -1,5 +1,5 @@
 // clock-model.js — Clock's alarms, timers and stopwatch (UTILITIES_MENU_DESIGN.md §6).
-// Pure. Alarms and timers ring through AlarmKit on the iPhone (LiveClock plugin,
+// Pure. Alarms and timers ring through AlarmKit on the iPhone (LivClock plugin,
 // iOS 26+); the laptop has timers and the stopwatch only (decision 11).
 
 export const WEEKDAYS = Object.freeze(["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]);
@@ -65,7 +65,7 @@ export function resumeTimer(t, now = Date.now()) { return t.endsAt ? t : { ...t,
 export function timerDone(t, now = Date.now()) { return Boolean(t.endsAt) && t.endsAt <= now; }
 
 // The iPhone's timers can be paused, resumed or cancelled from their Lock Screen
-// Live Activity (LiveClockPlugin list() → { id, kind: "timer", state, endsAt?,
+// Live Activity (LivClockPlugin list() → { id, kind: "timer", state, endsAt?,
 // remaining? }), so for a system timer the phone is the truth:
 // • gone from the phone before it was due → cancelled there, dropped here (one
 //   that has rung stays, and the done-timer sweep removes it as before);

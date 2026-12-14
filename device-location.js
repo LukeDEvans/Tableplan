@@ -1,6 +1,6 @@
 // device-location.js — the device's position, for local weather.
 //
-// In the iPhone app this goes through the native LiveLocation plugin
+// In the iPhone app this goes through the native LivLocation plugin
 // (CLLocationManager): the app's web view can't use navigator.geolocation
 // reliably. In a browser/PWA (or an app build without the plugin) it uses
 // navigator.geolocation. Coordinates are only ever passed to the weather lookup;

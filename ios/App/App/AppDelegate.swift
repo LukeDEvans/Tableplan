@@ -20,7 +20,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     // APNs alert token (IOS_NOTIFICATIONS_DESIGN.md §6): handed to CallCenter, which the
-    // LivePush plugin reads; push-device.js uploads it to the `push` Edge Function.
+    // LivPush plugin reads; push-device.js uploads it to the `push` Edge Function.
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         CallCenter.shared.alertTokenArrived(deviceToken)
     }

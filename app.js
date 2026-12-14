@@ -81,7 +81,7 @@ import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './financ
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
 import { createPushDevice } from "./push-device.js";
 import { buildWidgetSnapshot, snapshotFingerprint, parseWidgetUrl } from './calendar/widget-snapshot.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeLivePush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, nativeAudiobooks, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeLivPush, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, nativeAudiobooks, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { signInWithAppleNative } from './apple-signin.js';
 import { syncLivShareKey, LIV_SHARE_OFF_KEY, LIV_SHARE_ID_KEY } from './liv-share-key.js';
@@ -3633,7 +3633,7 @@ function handleHashNavigation() {
   const hashParams = new URLSearchParams(hashQuery || "");
   history.replaceState(null, "", location.pathname);
   const routes = {
-    eat: showEatApp, nourish: showEatApp,
+    "meal-plan": showEatApp, eat: showEatApp, nourish: showEatApp, // #eat is the old (app-name) route, kept as an alias
     do: showDoApp, maintain: showDoApp,
     sweat: showPlayApp,
     health: showPlayApp,
@@ -3661,6 +3661,16 @@ function handleHashNavigation() {
     mail: () => showMailApp(null, hashParams),
   };
   routes[hash]?.();
+}
+
+// The open page's key from the address ("household/meal-plan" → "eat"): the view
+// prefix and any ?query dropped, newer route names mapped to the page key the
+// chat context uses.
+const HASH_PAGE_KEYS = { "meal-plan": "eat" };
+function currentHashPage() {
+  const { rest } = splitViewHash(window.location.hash.slice(1));
+  const base = String(rest || "").split("?")[0].toLowerCase();
+  return HASH_PAGE_KEYS[base] || base || "home";
 }
 
 function setPageHash(hash) {
@@ -9762,7 +9772,7 @@ function showEatApp(event) {
   requestMealPlanTimeOfDaySnap();
   activateEatShell();
   setPageTitle("Meal Plan");
-  setPageHash("eat");
+  setPageHash("meal-plan");
   closePageTitleMenu();
   closeAppMenu();
 }
@@ -17275,7 +17285,7 @@ function renderPlayPlanner() {
 
 // ── Apple Health (HEALTH_DESIGN.md; Luke, 2026-11-24) ────────────────────────
 // The phone copies workout summaries and daily rings into live_health_workouts /
-// live_health_days (the LiveHealth plugin + the health-sync service). Here: read the
+// live_health_days (the LivHealth plugin + the health-sync service). Here: read the
 // unfiled workouts and this week's rings, file each workout into the Exercise
 // library (health-workouts.js decides where), and show the rings strip and the
 // "From Apple Watch" inbox. Luke only for now (decision 7). Reads are bounded and at
@@ -19849,7 +19859,7 @@ function bindUtilitiesMenuButton() {
       home: () => openUtilitySheetFor("home"),
       browse: () => (nativeBrowser() ? openLivBrowserPage("") : openBrowserListsSheet()),
       scan: () => (nativeDocumentScanner() ? openScanCamera() : elements.receiptScannerPhotoInput.click()),
-      camera: () => openLiveCamera(),
+      camera: () => openLivCamera(),
       shazam: () => openUtilitySheetFor("shazam"),
       calculator: () => openUtilitySheetFor("calculator"),
       clock: () => openUtilitySheetFor("clock"),
@@ -20225,7 +20235,7 @@ function bindLivButton() {
 
 // The iPhone's own camera; photos and videos go to the library, and from there
 // into the Photos page by its normal sync (decision: no camera of our own).
-async function openLiveCamera() {
+async function openLivCamera() {
   const camera = nativeCamera();
   if (!camera) return;
   try {
@@ -21632,7 +21642,7 @@ function renderLinkTestPanel() {
 let pushDeviceMem;
 function pushDevice() {
   if (pushDeviceMem !== undefined) return pushDeviceMem;
-  const plugin = nativeLivePush();
+  const plugin = nativeLivPush();
   pushDeviceMem = plugin ? createPushDevice({
     plugin,
     functionsUrl: () => `${supabaseBaseUrl()}/functions/v1`,
@@ -22610,7 +22620,7 @@ function renderContextSettingsDialog(kind) {
     // app or lock the screen" whenever ANY on-device voice was available
     // (device.length, true in both web and the native app, since it only checks
     // for window.speechSynthesis). That's true for the Web Speech fallback, but
-    // wrong and misleading for the native app: LiveTtsPlugin's AVSpeechSynthesizer
+    // wrong and misleading for the native app: LivTtsPlugin's AVSpeechSynthesizer
     // path explicitly supports background playback + lock-screen controls (its
     // whole reason for existing over Web Speech). Branch the copy on nativeMode.
     const onDeviceNote = nativeMode
@@ -28739,7 +28749,7 @@ function languageDeviceId() {
     return id;
   } catch { return "device"; }
 }
-// Dutch audio: the LiveLanguage plugin in the iPhone app, the Web Speech API in a
+// Dutch audio: the LivLanguage plugin in the iPhone app, the Web Speech API in a
 // browser (language-speech.js). Before the mic opens, anything the app is playing
 // pauses: a read-aloud/podcast in the native player, or any <audio>/<video>.
 const languageSpeech = createSpeech({
@@ -35738,7 +35748,7 @@ let radioCurStation = null;    // station object currently tuned
 let radioStreamCandidates = [];// ordered stream URLs for fallback
 let radioStreamIdx = 0;
 let radioReconnectTries = 0;   // guards live-stream reconnect loops
-// iPhone app: the station plays on the native player (LiveTtsPlugin, kind
+// iPhone app: the station plays on the native player (LivTtsPlugin, kind
 // "live"), which handles lock-screen / AirPods controls and reconnects itself.
 // { stationId, playing, subs } while active, else null. radioAudio stays null.
 let radioNative = null;
@@ -39596,7 +39606,7 @@ const MEDIA_KINDS = {
     open: () => { showMediaApp(); switchMediaTab("music"); },
     info: () => { const t = musicCurTrack; if (!t) return null; return { art: t.artworkUrl || "", title: t.title || "Untitled", show: t.artist || "", date: t.album || "", desc: "" }; },
   },
-  // A podcast episode the native plugin (LiveTtsPlugin's AVPlayer) is playing
+  // A podcast episode the native plugin (LivTtsPlugin's AVPlayer) is playing
   // because it came after an on-device-voice article in the listen queue. The
   // web engine isn't involved: transport goes to the plugin, and position
   // arrives as ttsPosition events (see startListenNativeTts).
@@ -39975,7 +39985,7 @@ function playMusicDescriptor(desc, url, { isBlob = false } = {}) {
 
 // ── Native song player (iPhone app) ──────────────────────────────────────────
 // In the app, songs that aren't Apple Music (Internet Archive, Jamendo, your
-// uploaded music) play on the native player (LiveTtsPlugin's AVPlayer), so the
+// uploaded music) play on the native player (LivTtsPlugin's AVPlayer), so the
 // lock screen and AirPods can pause AND resume them and the queue keeps going
 // with the phone locked. It sits in the same "owns its playback" slot Apple
 // Music uses (musicPlaybackProvider + musicOwnedNP), so the mini-player, the
@@ -40945,7 +40955,7 @@ async function saveJellyfinConfig(cfg) {
 // so a TestFlight build can be told apart from an older one.
 function appleMusicDiagnostic() {
   let plugins = [];
-  try { plugins = (globalThis.Capacitor?.PluginHeaders || []).map((h) => h.name).filter((n) => /^(AppleMusic|LiveTts)$/.test(n)); } catch { /* none */ }
+  try { plugins = (globalThis.Capacitor?.PluginHeaders || []).map((h) => h.name).filter((n) => /^(AppleMusic|LivTts)$/.test(n)); } catch { /* none */ }
   const bundle = (document.querySelector('script[type="module"][src*="index-"]')?.getAttribute("src") || "dev").split("/").pop();
   const native = isNativeApp();
   const path = !native ? "web (MusicKit JS)" : nativeAppleMusic() ? "native MusicKit" : "native app, but the Apple Music plugin is missing";
@@ -45112,7 +45122,7 @@ function buildTtsSource(article, urls) {
 
 function setListenMediaSession(article) {
   if (!("mediaSession" in navigator) || !article) return;
-  // Native (AVSpeechSynthesizer) voice: LiveTtsPlugin owns the lock screen and
+  // Native (AVSpeechSynthesizer) voice: LivTtsPlugin owns the lock screen and
   // AirPod controls through MPRemoteCommandCenter. The web handlers below would
   // compete for the same commands and drive the <audio> engine, which isn't
   // playing anything (and whose JS is suspended while the phone is locked).
@@ -45274,7 +45284,7 @@ function wordIndexAtCharOffset(text, charOffset) {
   return Math.max(0, idx);
 }
 
-// A native (LiveTtsPlugin) playback session: the plugin plays a queue of
+// A native (LivTtsPlugin) playback session: the plugin plays a queue of
 // items — "speech" (an article read by the Apple voice) or "audio" (a podcast
 // episode on AVPlayer) — and advances through it by itself, even while the
 // page's JS is suspended. `kind`/`currentId` track the item playing now.
@@ -45470,7 +45480,7 @@ async function startListenNativeArticleAudio(article, myGenId) {
 // on the plugin — podcasts included — so every hand-off (article→podcast,
 // podcast→article, podcast→podcast) happens natively and survives a locked
 // screen. Podcasts played from the Podcasts tab keep the web player.
-// In the iPhone app every podcast plays on the native player (LiveTtsPlugin's
+// In the iPhone app every podcast plays on the native player (LivTtsPlugin's
 // AVPlayer), like Apple Music: it keeps playing, pausing and resuming with the
 // phone locked and from AirPods, which the web view's player can't do once iOS
 // suspends the page. The web app keeps the web player.
@@ -45613,7 +45623,7 @@ async function nativePodcastItem(episode, show) {
 }
 
 // Hand the plugin the next few items so it can keep playing natively when one
-// finishes (see LiveTtsPlugin.swift). Re-run on every native advance to top the
+// finishes (see LivTtsPlugin.swift). Re-run on every native advance to top the
 // list back up; a newer run supersedes an older in-flight one.
 async function queueNativeUpcoming(session) {
   const tts = nativeTts();
@@ -46504,7 +46514,7 @@ async function playAudiobook(book, at = null) {
   if (!ok) showMailToast("Couldn't play that file");
 }
 // Each tap moves the timer on: 15 → 30 → 45 → 60 min → off. It runs on the
-// native player (LiveTtsPlugin sleepAfter), so it pauses with the phone locked.
+// native player (LivTtsPlugin sleepAfter), so it pauses with the phone locked.
 const AUDIOBOOK_SLEEP_STEPS = [15, 30, 45, 60, 0];
 async function chooseAudiobookSleep() {
   const tts = nativeTts();
@@ -48159,7 +48169,7 @@ async function sendChatMessage(text, { spoken = false } = {}) {
     return;
   }
 
-  const section = location.hash.replace("#", "") || "home";
+  const section = currentHashPage();
   let userContent = text;
   // Step 5: what's on screen (#24) goes with any message once it changes; the full
   // snapshot is re-sent on a new page and at least every 30 min so a long-open
@@ -54684,7 +54694,7 @@ async function sendDailyBriefing() {
   // Reset conversation so the full briefing context leads it
   chatMessages = [];
   chatContextSent = true;
-  chatLastSection = location.hash.replace("#", "") || "home";
+  chatLastSection = currentHashPage();
 
   chatMessages.push({ role: "user", content: userContent });
   appendChatBubble("user", "Daily briefing");
@@ -55137,7 +55147,7 @@ function toggleChatVoice() {
 
 // ── Talk to Liv (UTILITIES_MENU_DESIGN.md §4) ───────────────────────────────
 // Hold the corner button (or tap Talk to Liv / the panel's mic): speech becomes
-// text on the phone (LiveLanguage plugin; the Web Speech API in a browser), goes
+// text on the phone (LivLanguage plugin; the Web Speech API in a browser), goes
 // to the chat, and Liv answers aloud as well as on screen. A typed message gets
 // a written answer only (decision 13).
 let livTalk = null; // { hold, cancelled, partial }
