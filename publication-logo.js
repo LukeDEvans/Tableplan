@@ -47,6 +47,9 @@ const KNOWN_PAPERS = [
   { domain: "nytimes.com", re: /\bnew york times\b|\bnyt\b|\bthe morning\b/i },
   { domain: "economist.com", re: /\beconomist\b|\bworld in brief\b/i },
   { domain: "startribune.com", re: /\bstar ?tribune\b|\bstrib\b/i },
+  { domain: "barrons.com", re: /\bbarron'?s\b/i },
+  { domain: "marketwatch.com", re: /\bmarketwatch\b/i },
+  { domain: "wsj.com", re: /\bwall street journal\b|\bwsj\b/i },
 ];
 
 // Mailbox providers: a sender there is a person, not a publication.

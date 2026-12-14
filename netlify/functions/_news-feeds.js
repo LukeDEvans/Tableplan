@@ -1,4 +1,4 @@
-// News RSS intake (NEWS_PAGE_DESIGN.md §10): every section feed of the four papers,
+// News RSS intake (NEWS_PAGE_DESIGN.md §10): every section feed of the papers,
 // read hourly by the scheduled news-feeds function and inserted into news_articles
 // for each user signed in to that paper. Email intake (_news-links.js) keeps running
 // alongside; both share one article id (seenId of the canonical URL), so an article
@@ -78,6 +78,23 @@ function stribSection(categories) {
   }
   return null;
 }
+// Dow Jones (Luke's bundle, 2026-12-14). WSJ's feeds moved to
+// feeds.content.dowjones.io in January 2025 (the old feeds.a.dj.com ones stopped);
+// these section feeds were listed as working on 2026-10-03 (feeder.co). The label
+// places a story whose address carries no section (old /articles/ addresses).
+// MarketWatch has a top-stories and a bulletins feed. Barron's has no working
+// feed (barrons.com/xml/rss stopped in 2018–19): its stories come only from its
+// emails and from articles Luke opens or saves.
+const wsj = (name, label) => ({ paper: "wsj", url: `https://feeds.content.dowjones.io/public/rss/${name}`, label });
+const DOW_JONES_FEEDS = [
+  wsj("RSSWorldNews", "World"), wsj("RSSUSnews", "U.S."), wsj("socialpoliticsfeed", "Politics"),
+  wsj("socialeconomyfeed", "Economy"), wsj("WSJcomUSBusiness", "Business"), wsj("RSSMarketsMain", "Markets"),
+  wsj("RSSWSJD", "Technology"), wsj("RSSPersonalFinance", "Money"), wsj("latestnewsrealestate", "Real Estate"),
+  wsj("socialhealth", "Health"), wsj("RSSOpinion", "Opinion"), wsj("RSSArtsCulture", "Arts"),
+  wsj("RSSLifestyle", "Culture"), wsj("rsssportsfeed", "Sports"),
+  { paper: "marketwatch", url: "https://feeds.content.dowjones.io/public/rss/mw_topstories", label: "Markets" },
+  { paper: "marketwatch", url: "https://feeds.marketwatch.com/marketwatch/bulletins", label: "Markets" }
+];
 const athletic = (path) => ({ paper: "athletic", url: `https://www.nytimes.com/athletic/rss/${path}/`, label: "sports", athleticLeague: path });
 
 // ── The Athletic: favourite teams only (NEWS_RANKING_DESIGN.md §3.6) ─────────
@@ -157,6 +174,7 @@ const FEEDS = [
   // NPR: News (the main feed), then its sections so a story gets a real section.
   npr(1001), npr(1003, "National"), npr(1004, "World"), npr(1014, "Politics"), npr(1006, "Business"),
   npr(1019, "Technology"), npr(1007, "Science"), npr(1128, "Health"), npr(1008, "Arts & Culture"),
+  ...DOW_JONES_FEEDS,
   athletic("news"), athletic("nfl"), athletic("nba"), athletic("mlb"), athletic("nhl"),
   athletic("college-football"), athletic("football")
 ];
@@ -338,7 +356,7 @@ async function loadSignedInUsers(serviceKey, { fetchImpl = fetch } = {}) {
   const rows = await res.json();
   return rows.map((r) => {
     const userId = String(r.id).replace(/^mailnewssubs_/, "");
-    const papers = new Set(["nyt", "economist", "startribune", "athletic"].filter((p) => Links.paperSignedIn(r.state?.papers || {}, p)));
+    const papers = new Set([...Links.SIGNIN_PAPERS, "athletic"].filter((p) => Links.paperSignedIn(r.state?.papers || {}, p)));
     return { userId, papers };
   }).filter((u) => /^[0-9a-f-]{36}$/i.test(u.userId) && u.papers.size)
     // Someone who reads News (signed in to a paper) also gets the free papers.

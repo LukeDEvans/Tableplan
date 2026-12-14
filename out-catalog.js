@@ -110,6 +110,9 @@ export const PAPER_APPS = {
   npr:         { label: "NPR", hosts: ["npr.org"] },
   economist:   { label: "The Economist", hosts: ["economist.com"] },
   startribune: { label: "Star Tribune", hosts: ["startribune.com"] },
+  wsj:         { label: "WSJ", hosts: ["wsj.com"] },
+  barrons:     { label: "Barron's", hosts: ["barrons.com"] },
+  marketwatch: { label: "MarketWatch", hosts: ["marketwatch.com"] },
 };
 
 /** Lower case, punctuation and symbols to spaces, single spaces. */

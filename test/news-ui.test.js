@@ -65,7 +65,7 @@ describe("isNewsletterBriefing", () => {
 
 describe("sign-in status", () => {
   it("rechecks when any paper is unchecked or older than a day", () => {
-    const fresh = { nyt: { checkedAt: h(2) }, economist: { checkedAt: h(2) }, startribune: { checkedAt: h(2) } };
+    const fresh = { nyt: { checkedAt: h(2) }, economist: { checkedAt: h(2) }, startribune: { checkedAt: h(2) }, wsj: { checkedAt: h(2) }, barrons: { checkedAt: h(2) }, marketwatch: { checkedAt: h(2) } };
     expect(signInsNeedCheck(fresh, NOW)).toBe(false);
     expect(signInsNeedCheck({ ...fresh, economist: { checkedAt: h(30) } }, NOW)).toBe(true);
     expect(signInsNeedCheck({}, NOW)).toBe(true);

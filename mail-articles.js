@@ -24,12 +24,20 @@ const PAPERS = [
     trackerRe: /^https?:\/\/(?!www\.)[^/]*economist\.com\//i },
   { paper: "startribune", senderRe: /startribune\.com/i,
     articleRe: /^https?:\/\/(?:www\.)?startribune\.com\/[a-z0-9-]+\/\d{6,}(?=[/?#"'\s]|$)/i,
-    trackerRe: /^https?:\/\/(?!www\.)[^/]*startribune\.com\//i }
+    trackerRe: /^https?:\/\/(?!www\.)[^/]*startribune\.com\//i },
+  // Dow Jones (same patterns as _news-links.js dowJones()): Barron's before WSJ.
+  ...[["barrons", /barrons\.com|\bbarron'?s\b/i, "barrons\\.com"],
+      ["marketwatch", /marketwatch\.com|\bmarketwatch\b/i, "marketwatch\\.com"],
+      ["wsj", /wsj\.com|dowjones\.com|\bwall street journal\b/i, "wsj\\.com"]].map(([paper, senderRe, host]) => ({
+    paper, senderRe,
+    articleRe: new RegExp(`^https?:\\/\\/(?:www\\.)?${host}\\/(?:livecoverage\\/[a-z0-9-]+|(?!buyside|video|podcasts|graphics|market-data|quote|tools)(?:[a-z0-9-]+\\/){1,3}[a-z0-9-]+-[0-9a-f]{8,})(?=[/?#"'\\s]|$)`, "i"),
+    trackerRe: new RegExp(`^https?:\\/\\/(?!www\\.)[^/]*(?:${host}|dowjones\\.com)\\/`, "i")
+  }))
 ];
 // Email services' click-trackers (any sender).
 const ESP_TRACKER_RE = /^https?:\/\/(?:(?:click|clicks|link|links|email|e|t|go|trk|track|tracking|r)\.[^/]+\/|[^/]*(?:exacttarget|sailthru|cmail\d*|list-manage|sendgrid|braze|bnc\.lt|mailchimp|mcsv\.net|beehiiv|convertkit|ck\.page|mailgun|hubspotlinks|sparkpost|ctrk)[^/]*\/|(?:[^/]*\.)?substack\.com\/redirect\/)/i;
 // Newsletters that aren't one of the papers but are still news to read.
-const NEWS_SENDER_RE = /substack\.com|beehiiv\.com|ghost\.io|newsletter|\bnews\b|axios\.com|politico\.com|theatlantic\.com|washingtonpost\.com|wsj\.com|bloomberg\.(?:com|net)|ft\.com|npr\.org|bbc\.co|reuters\.com|apnews\.com|semafor\.com|vox\.com|minnpost\.com|sahanjournal\.com/i;
+const NEWS_SENDER_RE = /substack\.com|beehiiv\.com|ghost\.io|newsletter|\bnews\b|axios\.com|politico\.com|theatlantic\.com|washingtonpost\.com|wsj\.com|barrons\.com|marketwatch\.com|bloomberg\.(?:com|net)|ft\.com|npr\.org|bbc\.co|reuters\.com|apnews\.com|semafor\.com|vox\.com|minnpost\.com|sahanjournal\.com/i;
 
 // Links that are never articles, by address or by their words.
 const JUNK_URL_RE = /unsubscribe|opt-?out|optout|\/preferences|email-?prefs|manage[-_]?(?:subscription|account|email)|\/account\b|\/login|\/log-?in|\/sign-?in|\/signin|\/subscribe\b|\/subscriptions?\b|\/privacy|\/terms|\/help\b|\/contact|apps\.apple\.com|itunes\.apple\.com|play\.google\.com|facebook\.com|twitter\.com|\/\/x\.com|instagram\.com|linkedin\.com|youtube\.com|youtu\.be|tiktok\.com|threads\.net|maps\.(?:google|apple)\.|\/(?:products?|shop|store|cart|checkout|deals?|offers?|coupons?|events?\/tickets)\/|\.(?:png|jpe?g|gif|webp|svg|pdf|ics)(?:[?#]|$)/i;

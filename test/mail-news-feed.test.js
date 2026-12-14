@@ -173,7 +173,10 @@ describe("sign-in checks", () => {
     expect(junk).toEqual({
       nyt: { status: "none", checkedAt: new Date(NOW).toISOString() },
       economist: { status: "none", checkedAt: new Date(NOW).toISOString() },
-      startribune: { status: "none", checkedAt: new Date(NOW).toISOString() }
+      startribune: { status: "none", checkedAt: new Date(NOW).toISOString() },
+      wsj: { status: "none", checkedAt: new Date(NOW).toISOString() },
+      barrons: { status: "none", checkedAt: new Date(NOW).toISOString() },
+      marketwatch: { status: "none", checkedAt: new Date(NOW).toISOString() }
     });
   });
   it("cleanSignInTrail keeps a known paper's steps as short plain lines, never a query", () => {

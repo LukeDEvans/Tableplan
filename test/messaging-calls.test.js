@@ -161,7 +161,7 @@ describe("a call between Luke and Marijane", () => {
     expect(wife.state().connectedAt).toBeGreaterThan(0);
     // Every message on the channel is sealed; none carries the SDP in the clear.
     expect(hub.sent.length).toBeGreaterThan(1);
-    for (const m of hub.sent) { expect(Object.keys(m.payload)).toEqual(["s"]); expect(JSON.stringify(m.payload)).not.toMatch(/sdp/); }
+    for (const m of hub.sent) { expect(Object.keys(m.payload)).toEqual(["s"]); expect(JSON.stringify(m.payload)).not.toMatch(/offer-sdp|answer-sdp/); } // the plaintext SDPs; a bare /sdp/ also hit random ciphertext by chance (CI, 2026-12-14)
     await wife.hangup();
     await flush();
     expect(wife.state().phase).toBe("idle");

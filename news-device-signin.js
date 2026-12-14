@@ -20,8 +20,8 @@ export const DEVICE_RECHECK_MS = DAY_MS;
 //   checkUrl  a subscriber-only page: signed-out readers are sent to a login page
 //   signedOut markers of a signed-out page (the same ones the server check uses,
 //             netlify/functions/_news-links.js checkPaperSignIn)
-// Star Tribune has no known session cookie or subscriber page (as on the server),
-// so it counts as "unverified" once the reader has been through its sign-in sheet.
+// The Star Tribune and the Dow Jones papers have no known session cookie or
+// subscriber page (as on the server), so each counts as "unverified" once the reader has been through its sign-in sheet.
 export const DEVICE_SIGNIN_PAPERS = [
   {
     key: "nyt",
@@ -43,7 +43,18 @@ export const DEVICE_SIGNIN_PAPERS = [
     cookies: [],
     checkUrl: "",
     signedOut: null
-  }
+  },
+  // Dow Jones (Luke, 2026-12-14): one account for all three, but each site keeps
+  // its own session, so each has its own sheet. Like the Star Tribune, no session
+  // cookie or subscriber page is confirmed yet, so each counts as "unverified" once
+  // its sign-in sheet has been completed on this phone.
+  ...["wsj", "barrons", "marketwatch"].map((key) => ({
+    key,
+    cookieDomain: { wsj: "wsj.com", barrons: "barrons.com", marketwatch: "marketwatch.com" }[key],
+    cookies: [],
+    checkUrl: "",
+    signedOut: null
+  }))
 ];
 
 const LOGIN_URL_RE = /\/(?:login|signin|sign-in|auth\/login)(?:[/?#]|$)|^https?:\/\/myaccount\./i;

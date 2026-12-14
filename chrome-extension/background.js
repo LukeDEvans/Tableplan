@@ -519,6 +519,9 @@ function detectPublication(url) {
     if (h.includes("economist.com")) return "economist";
     if (h.includes("startribune.com")) return "startribune";
     if (h === "npr.org" || h.endsWith(".npr.org")) return "npr";
+    if (h === "wsj.com" || h.endsWith(".wsj.com")) return "wsj";
+    if (h === "barrons.com" || h.endsWith(".barrons.com")) return "barrons";
+    if (h === "marketwatch.com" || h.endsWith(".marketwatch.com")) return "marketwatch";
     if (h.includes("wikipedia.org")) return "wikipedia";
   } catch { /* ignore */ }
   return "other";
