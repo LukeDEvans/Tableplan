@@ -106,6 +106,8 @@ You are the **Photos** domain agent for **Live / Tableplan**.
   stamps `favorite_at`; the phone's wins only if changed later (`modified_at`); the phone
   takes Liv's favourites when Photos opens there (`takeLivFavourites`).
 
+- **Household (step 4, 2026-12-13, PHOTOS_DESIGN §19):** Photos is in Household too; To Household / To Personal; `photo_moves` tells other devices what left a library; a Household chip in Personal; others' photos are *removed* from Household, never deleted from their phone (`deleted_by`, Luke 2026-12-13); auto-share by Explore trip or iPhone album (`photos/share-rules.js`, `PhotoLibraryPlugin` `albums` / `albumAssets`), rules kept on the device.
+
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
