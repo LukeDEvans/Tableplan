@@ -122,6 +122,11 @@ export function createPhotoStorage({ presign, fetchImpl = (...a) => globalThis.f
       const res = await putFetch(signed.url, { method: "PUT", headers: signed.headers || {}, body: bytes });
       if (!res.ok) throw new PhotoError("UPLOAD", `The photo couldn't be uploaded (${res.status}).`);
     },
+    async remove(blob) {
+      const [signed] = await presign("delete", [item(blob)]);
+      const res = await fetchImpl(signed.url, { method: "DELETE", headers: signed.headers || {} });
+      if (!res.ok && res.status !== 404) throw new PhotoError("DELETE", `The photo couldn't be deleted (${res.status}).`);
+    },
     async get(blob) {
       const [signed] = await presign("get", [item(blob)]);
       const res = await fetchImpl(signed.url, { method: "GET", headers: signed.headers || {} });

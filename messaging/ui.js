@@ -78,6 +78,7 @@ export async function mountMessages(root, deps) {
   const photoCache = { get: (id) => engine.cachedPhoto(id), set: (id, bytes) => engine.cachePhoto(id, bytes) };
   const photoUrls = new Map(); // blob id → object URL, for this mount
   const photoFailed = new Map(); // blob id → message
+  const photoThread = new Map(); // blob id → conversation it was shown in
 
   // Crypto-chunk integrity (§2, web only): a warning if the encryption code changed
   // without a version bump. Runs once per mount, in the background.
@@ -326,11 +327,15 @@ export async function mountMessages(root, deps) {
     let changed = false;
     try {
       const msgs = await engine.messages(ui.convId);
+      // Let go of photos whose message has gone (expired, deleted) in this thread.
+      const here = new Set(msgs.filter((m) => m.type === "photo").map((m) => m.body.blob));
+      for (const [blob, url] of photoUrls) if (!here.has(blob) && photoThread.get(blob) === ui.convId) { URL.revokeObjectURL(url); photoUrls.delete(blob); photoThread.delete(blob); }
       for (const m of msgs) {
         if (m.type !== "photo" || photoUrls.has(m.body.blob) || photoFailed.has(m.body.blob)) continue;
         try {
           const bytes = await loadPhoto(m.body, { storage: photoStorage, cache: photoCache });
           photoUrls.set(m.body.blob, URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })));
+          photoThread.set(m.body.blob, ui.convId);
         } catch (e) {
           photoFailed.set(m.body.blob, e instanceof PhotoError ? e.message : "The photo couldn't be opened.");
         }
@@ -506,7 +511,11 @@ export async function mountMessages(root, deps) {
       const m = msgs.find((x) => x.id === el.dataset.id);
       if (!m) return;
       const canEveryone = m.from === userId && Date.now() - m.sentAtMs < 24 * 3600 * 1000;
-      if (canEveryone && window.confirm("Delete this message for everyone?")) await engine.deleteForEveryone(ui.convId, m.id);
+      if (canEveryone && window.confirm("Delete this message for everyone?")) {
+        await engine.deleteForEveryone(ui.convId, m.id);
+        // A photo's stored copy goes too (only its sender may delete it).
+        if (m.type === "photo" && m.body?.blob) photoStorage.remove(m.body.blob).catch(() => {});
+      }
       else if (window.confirm("Delete this message from this device?")) await engine.deleteForMe(ui.convId, m.id);
       await render();
     }),
@@ -523,6 +532,7 @@ export async function mountMessages(root, deps) {
       if (!file) return;
       const box = root.querySelector(".msg-compose textarea");
       const caption = box?.value.trim() || null;
+      if (ui.busy) { deps.toast?.("One moment — try the photo again when this finishes."); return; }
       return guarded(async () => {
         const c = (await engine.conversations()).find((x) => x.id === ui.convId);
         if (!c || c.left) throw new Error("That conversation isn't open on this device.");
@@ -533,7 +543,12 @@ export async function mountMessages(root, deps) {
           const body = await uploadPhoto(prepared, { storage: photoStorage, readers: c.members, caption });
           await engine.cachePhoto(body.blob, prepared.bytes);
           await engine.sendPhoto(c.id, body);
-          if (box) box.value = "";
+        } catch (e) {
+          ui.photoNote = "";
+          await render();
+          const again = root.querySelector(".msg-compose textarea");
+          if (again && caption && !again.value) again.value = caption; // keep what was typed
+          throw e;
         } finally { ui.photoNote = ""; }
         await render();
       });

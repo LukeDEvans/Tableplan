@@ -121,6 +121,21 @@ describe("msg_blobs access", () => {
 });
 
 describe("a photo end to end", () => {
+  it("works in a group mixing household and business people (readers need only share the conversation)", async () => {
+    const { lukePhone, wife } = await household();
+    const coworker = makeDevice("coworker");
+    await coworker.account.setupPhone();
+    const store = objectStore();
+    const g = await lukePhone.engine.createConversation([USERS.wife, USERS.coworker], { name: "Mixed" });
+    await wife.engine.receive();
+    await coworker.engine.receive();
+    const body = await uploadPhoto({ bytes: jpeg(), w: 10, h: 10 }, { storage: store.as(wife), readers: g.members });
+    await wife.engine.sendPhoto(g.id, body);
+    await coworker.engine.receive();
+    const got = (await coworker.engine.messages(g.id)).find((m) => m.type === "photo");
+    expect(await loadPhoto(got.body, { storage: store.as(coworker), cache: cacheOf(coworker) })).toEqual(jpeg());
+  });
+
   it("Marijane and Luke's browser get the same picture; a changed blob is refused; it goes with its message", async () => {
     const { lukePhone, lukeBrowser, wife } = await household();
     const store = objectStore();
