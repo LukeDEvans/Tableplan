@@ -96,6 +96,10 @@ You are the **Photos** domain agent for **Live / Tableplan**.
   button (photos only, any device) hands the photo to app.js's `askLiv` dep, which opens
   Chat with Liv with it attached — full size (2048) from this iPhone when it has the photo,
   otherwise the thumbnail.
+- **Failed thumbnails go on a retry list** (2026-12-13): `live.photos.sync.retry.<deviceKey>`
+  (iPhone, UserDefaults) / `liv-photos-sync-retry-v1` (web view, localStorage) — localId → tries,
+  retried first each run, dropped after 5, capped at 500. A finished run always moves
+  "listed up to" on.
 - **Changes from the Photos app (§18):** `migrations/2026-11-16c-photo-sync-changes.sql`
   (`photo_sync_update` / `photo_sync_gone`) and the `update` / `gone` ops are written
   applied 2026-12-13 (Luke: "go ahead"). Liv's newer favourite wins: a person's change
