@@ -97,7 +97,7 @@ describe("a joint return, end to end", () => {
     expect(f("childCreditBeforeLimit")).toBe(2200);
     expect(f("totalTax")).toBe(11900);
     expect(f("refund")).toBe(2100);
-    expect(r.federal.lines["11"]).toBe(150500);
+    expect(r.federal.lines["11a"]).toBe(150500);   // 2026 Form 1040 line 11a
   });
   it("Minnesota", () => {
     // 529: the credit ($250 after the joint phase-out) beats the $3,000 subtraction:

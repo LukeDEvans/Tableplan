@@ -25,8 +25,8 @@ describe("the return line by line", () => {
     const names = forms.map((f) => f.form);
     expect(names).toEqual(expect.arrayContaining(["1040", "Schedule 1", "Schedule 2", "Schedule B", "Schedule C", "Schedule SE", "M1"]));
     const line = (form, no) => forms.find((f) => f.form === form).lines.find((l) => l.line === no).value;
-    expect(line("1040", "11")).toBe(one.federal.result.value("agi"));
-    expect(line("1040", "24")).toBe(one.federal.result.value("totalTax"));
+    expect(line("1040", "11a")).toBe(one.federal.result.value("agi"));
+    expect(line("1040", "24a")).toBe(one.federal.result.value("totalTax"));
     expect(line("Schedule C", "31")).toBe(15000);
     expect(line("M1", "9")).toBe(one.minnesota.result.value("taxableIncome"));
   });

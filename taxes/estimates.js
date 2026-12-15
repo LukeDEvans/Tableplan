@@ -34,7 +34,11 @@ export const ESTIMATE_RULES = Object.freeze({
   2026: {
     due: ["2026-04-15", "2026-06-15", "2026-09-15", "2027-01-15"],
     returnDue: "2027-04-15",
-    federal: { floor: 1000, rates: [["2026-01-01", 0.07], ["2026-04-01", 0.06], ["2027-01-01", 0.08], ["2027-04-01", 0.08]] },
+    // IRS underpayment rate (irs.gov Quarterly interest rates, checked 2026-12-15): 7% Q1,
+    // 6% Q2, 7% Q3 (Rev. Rul. 2026-10) and Q4 2026, 8% Q1 2027; Q2 2027 isn't out yet
+    // (8% assumed — the January task checks it).
+    federal: { floor: 1000, rates: [["2026-01-01", 0.07], ["2026-04-01", 0.06], ["2026-07-01", 0.07], ["2027-01-01", 0.08], ["2027-04-01", 0.08]] },
+    // Minnesota: 7% for 2026 and 2027 (Penalties and Interest for Individuals).
     minnesota: { floor: 500, rates: [["2026-01-01", 0.07], ["2027-01-01", 0.07]] },
     highAgi: { other: 150000, mfs: 75000 },
     nextDue: ["2027-04-15", "2027-06-15", "2027-09-15", "2028-01-18"],

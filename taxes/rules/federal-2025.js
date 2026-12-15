@@ -74,4 +74,11 @@ export const P = Object.freeze({
 
 export const { dictionary, ordinaryTax, amtOrdinaryTax, qdcgTax, qdcgTaxWith1250, startupDeduction } = federalRules(P, TAX_YEAR);
 
-export { LINES } from "./federal-2026.js";
+// Form 1040 line numbers, 2025 form (2026 renumbered some — see federal-2026.js).
+export const LINES = Object.freeze({
+  "1z": "wages", "2a": "taxExemptInterest", "2b": "taxableInterest", "3a": "qualifiedDividends", "3b": "ordinaryDividends",
+  "4b": "iraTaxable", "5b": "pensionTaxable", "6a": "ssBenefits", "6b": "ssTaxable", "7": "capitalGainLine", "8": "schedule1Income",
+  "9": "totalIncome", "10": "adjustmentsTotal", "11": "agi", "12": "deduction", "13a": "qbiDeduction", "13b": "schedule1A", "15": "taxableIncome",
+  "16": "line16Tax", "23": "otherTaxes", "24": "totalTax", "25d": "withholding", "27": "earnedIncomeCredit", "28": "additionalChildCredit", "29": "aotcRefundable",
+  "33": "totalPayments", "34": "refund", "37": "owed",
+});
