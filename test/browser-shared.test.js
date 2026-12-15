@@ -136,6 +136,7 @@ describe("in the app and on the phone", () => {
     const reader = read("ios/App/App/ArticleReaderPlugin.swift");
     expect(reader).toContain('CAPPluginMethod(name: "useBrowserAccount"');
     expect(reader).toContain("LivBrowserStore.dataStore(account: a)");
-    expect((reader.match(/config\.websiteDataStore = ArticleReaderPlugin\.store\(\)/g) || []).length).toBe(2);
+    // The reader, the sign-in sheet and the hidden email-and-password sign-in (PaperSignInJob).
+    expect((reader.match(/config\.websiteDataStore = ArticleReaderPlugin\.store\(\)/g) || []).length).toBe(3);
   });
 });

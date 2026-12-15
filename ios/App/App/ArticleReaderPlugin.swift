@@ -37,7 +37,11 @@ public class ArticleReaderPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "extract", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "logout", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cookieNames", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "useBrowserAccount", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "useBrowserAccount", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "autoSignIn", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "hasPaperLogin", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "storePaperLogin", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "forgetPaperLogin", returnType: CAPPluginReturnPromise)
     ]
 
     // News uses the browser's sign-ins (Luke, 2026-12-10; BROWSER_DESIGN open question 5):
@@ -178,6 +182,336 @@ public class ArticleReaderPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve(["names": Array(names).sorted()])
             }
         }
+    }
+
+    // ── Paper sign-in by email and password (PAPER_AUTO_SIGNIN_DESIGN.md) ──
+    //   autoSignIn({ account, config, script, interactive, title, email?, password? })
+    //     Signs in to a paper in a hidden web view that shares the reader's cookies,
+    //     typing the email and password the web app passes, or — without them — the
+    //     Keychain copy (the password then never crosses into the web view). Resolves
+    //     { status: "signed-in" | "needs-person" | "rejected" | "failed" | "handed-over", why }.
+    //     interactive: when the site needs a person, the page slides up as the sign-in
+    //     sheet, filled in, and it resolves "handed-over" once the sheet closes.
+    //   hasPaperLogin({ account, group }) → { has }
+    //   storePaperLogin({ account, group, email, password }) — the copy for silent re-sign-in
+    //   forgetPaperLogin({ account, group })
+    private var signInJobs: [UUID: PaperSignInJob] = [:]
+
+    @objc func autoSignIn(_ call: CAPPluginCall) {
+        let account = call.getString("account") ?? ""
+        guard let config = call.getObject("config"),
+              let group = config["group"] as? String,
+              let raw = config["loginUrl"] as? String, let url = URL(string: raw), url.scheme == "https",
+              let hosts = config["hosts"] as? [String], !hosts.isEmpty,
+              PaperSignInJob.hostAllowed(url.host ?? "", hosts) else {
+            call.reject("A valid sign-in config is required.", "INVALID")
+            return
+        }
+        guard let script = call.getString("script"), !script.isEmpty else {
+            call.reject("A sign-in script is required.", "INVALID")
+            return
+        }
+        var email = call.getString("email") ?? ""
+        var password = call.getString("password") ?? ""
+        if email.isEmpty || password.isEmpty {
+            guard let saved = PaperLoginKeychain.read(account: account, group: group) else {
+                call.reject("No saved login for this paper.", "NO_LOGIN")
+                return
+            }
+            email = saved.email
+            password = saved.password
+        }
+        let interactive = call.getBool("interactive") ?? false
+        let title = call.getString("title") ?? ""
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            let host: UIView? = self.bridge?.viewController?.view.window ?? self.bridge?.viewController?.view
+            guard let hostView = host else { call.reject("No view to host the sign-in."); return }
+            let id = UUID()
+            let job = PaperSignInJob(url: url, config: config, script: script, email: email, password: password,
+                                     keepPageForPerson: interactive) { [weak self] status, why, page in
+                self?.signInJobs[id] = nil
+                guard status == "needs-person", interactive, let page = page,
+                      let presenter = self?.bridge?.viewController else {
+                    call.resolve(["status": status, "why": why])
+                    return
+                }
+                // The site wants Luke (a code, a check): show the page as it is, filled in.
+                let sheet = ArticleLoginViewController(adopting: page, titleText: title,
+                                                       hintText: "Finish signing in, then tap Done") { _ in
+                    call.resolve(["status": "handed-over", "why": why])
+                }
+                let nav = UINavigationController(rootViewController: sheet)
+                nav.modalPresentationStyle = .pageSheet
+                presenter.present(nav, animated: true)
+            }
+            self.signInJobs[id] = job
+            job.start(in: hostView)
+        }
+    }
+
+    @objc func hasPaperLogin(_ call: CAPPluginCall) {
+        let has = PaperLoginKeychain.read(account: call.getString("account") ?? "", group: call.getString("group") ?? "") != nil
+        call.resolve(["has": has])
+    }
+
+    @objc func storePaperLogin(_ call: CAPPluginCall) {
+        let ok = PaperLoginKeychain.save(account: call.getString("account") ?? "", group: call.getString("group") ?? "",
+                                         email: call.getString("email") ?? "", password: call.getString("password") ?? "")
+        if ok { call.resolve(["stored": true]) } else { call.reject("Couldn't keep the login on this phone.", "KEYCHAIN") }
+    }
+
+    @objc func forgetPaperLogin(_ call: CAPPluginCall) {
+        PaperLoginKeychain.delete(account: call.getString("account") ?? "", group: call.getString("group") ?? "")
+        call.resolve(["forgotten": true])
+    }
+}
+
+// The phone's copy of each paper login, for signing back in without Face ID (Luke,
+// 2026-12-15, decision 1): this device only, readable after the phone's first unlock,
+// never synced to iCloud, used only by autoSignIn. The master copy is the Personal Safe.
+enum PaperLoginKeychain {
+    static let service = "com.mrlukedevans.live.paper-logins"
+    static let groups: Set<String> = ["nyt", "economist", "startribune", "dowjones"]
+
+    private static func itemKey(_ account: String, _ group: String) -> String? {
+        guard LivBrowserStore.isValidAccount(account), groups.contains(group) else { return nil }
+        return "\(account):\(group)"
+    }
+    private static func base(_ key: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: key,
+         kSecAttrSynchronizable as String: false]
+    }
+
+    static func save(account: String, group: String, email: String, password: String) -> Bool {
+        guard let key = itemKey(account, group), !email.isEmpty, !password.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: ["email": email, "password": password]) else { return false }
+        SecItemDelete(base(key) as CFDictionary)
+        var add = base(key)
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func read(account: String, group: String) -> (email: String, password: String)? {
+        guard let key = itemKey(account, group) else { return nil }
+        var q = base(key)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: String],
+              let email = obj["email"], let password = obj["password"], !email.isEmpty, !password.isEmpty else { return nil }
+        return (email, password)
+    }
+
+    static func delete(account: String, group: String) {
+        guard let key = itemKey(account, group) else { return }
+        SecItemDelete(base(key) as CFDictionary)
+    }
+}
+
+// One hidden sign-in. Main thread only. Each step runs the web app's page script
+// (news-auto-signin.js pageStep) with the login as call ARGUMENTS, in WebKit's
+// separate client script world, in the main frame only — the page's own scripts can't
+// swap the function out, and nothing is typed into another site or a frame.
+final class PaperSignInJob: NSObject, WKNavigationDelegate {
+    private let url: URL
+    private let hosts: [String]
+    private let cookieDomain: String
+    private let cookieNames: [String]
+    private let loginRe: NSRegularExpression?
+    private let loginPattern: String
+    private let loginFlags: String
+    private let maxSeconds: TimeInterval
+    private let script: String
+    private let email: String
+    private let password: String
+    private let keepPageForPerson: Bool
+    private let completion: (String, String, WKWebView?) -> Void
+    private var webView: WKWebView?
+    private var finished = false
+    private var stepping = false
+    private var stepToken = 0
+    private var started = Date()
+    private var steps = 0
+    private var emailSent = 0
+    private var passwordSent = 0
+    private var linkClicks = 0
+    private var quiet = 0 // looks done / nothing to do, in a row
+    private static let maxSteps = 30
+
+    static func hostAllowed(_ host: String, _ hosts: [String]) -> Bool {
+        let h = host.lowercased()
+        return hosts.contains { h == $0.lowercased() || h.hasSuffix("." + $0.lowercased()) }
+    }
+
+    init(url: URL, config: [String: Any], script: String, email: String, password: String,
+         keepPageForPerson: Bool, completion: @escaping (String, String, WKWebView?) -> Void) {
+        self.url = url
+        self.hosts = (config["hosts"] as? [String]) ?? []
+        self.cookieDomain = ((config["cookieDomain"] as? String) ?? "").lowercased()
+        self.cookieNames = (config["cookies"] as? [String]) ?? []
+        self.loginPattern = (config["loginPattern"] as? String) ?? ""
+        self.loginFlags = (config["loginFlags"] as? String) ?? ""
+        loginRe = loginPattern.isEmpty ? nil
+            : try? NSRegularExpression(pattern: loginPattern, options: loginFlags.contains("i") ? [.caseInsensitive] : [])
+        let secs = (config["maxSeconds"] as? NSNumber)?.doubleValue ?? 40
+        self.maxSeconds = min(max(secs, 10), 90)
+        self.script = script
+        self.email = email
+        self.password = password
+        self.keepPageForPerson = keepPageForPerson
+        self.completion = completion
+        super.init()
+    }
+
+    func start(in host: UIView) {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = ArticleReaderPlugin.store() // the reader's (and the browser's) cookies
+        config.preferences.javaScriptCanOpenWindowsAutomatically = true
+        config.mediaTypesRequiringUserActionForPlayback = .all
+        config.applicationNameForUserAgent = ArticleWebIdentity.applicationName
+        let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
+        wv.navigationDelegate = self
+        wv.alpha = 0.01
+        wv.isUserInteractionEnabled = false
+        wv.accessibilityElementsHidden = true
+        host.insertSubview(wv, at: 0) // behind the app; must be in a window to run scripts
+        webView = wv
+        started = Date()
+        wv.load(URLRequest(url: url))
+        schedule(after: 3.0)
+        DispatchQueue.main.asyncAfter(deadline: .now() + maxSeconds + 1) { [weak self] in
+            self?.finish("needs-person", "timeout")
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        schedule(after: 1.2)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
+        if ns.domain == "WebKitErrorDomain" { return }
+        if steps == 0 { finish("failed", "offline") }
+    }
+
+    // Only web pages, and no app-store or custom-scheme hops out of the hidden view.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let scheme = navigationAction.request.url?.scheme?.lowercased() ?? ""
+        decisionHandler(scheme == "https" || scheme == "http" || scheme == "about" || scheme == "blob" || scheme == "data" ? .allow : .cancel)
+    }
+
+    private func schedule(after delay: TimeInterval) {
+        guard !finished else { return }
+        stepToken += 1
+        let token = stepToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self = self, token == self.stepToken else { return }
+            self.step()
+        }
+    }
+
+    private func step() {
+        guard !finished, !stepping, let wv = webView else { return }
+        steps += 1
+        if steps > Self.maxSteps || Date().timeIntervalSince(started) > maxSeconds {
+            finish("needs-person", "timeout")
+            return
+        }
+        stepping = true
+        let args: [String: Any] = [
+            "creds": ["email": email, "password": password],
+            "cfg": ["hosts": hosts, "loginPattern": loginPattern, "loginFlags": loginFlags],
+            "progress": ["emailSent": emailSent, "passwordSent": passwordSent, "linkClicks": linkClicks]
+        ]
+        wv.callAsyncJavaScript(script, arguments: args, in: nil, in: .defaultClient) { [weak self] result in
+            guard let self = self else { return }
+            self.stepping = false
+            guard !self.finished else { return }
+            guard case .success(let value) = result, let json = value as? String,
+                  let data = json.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                self.schedule(after: 1.0) // the page was changing under the script
+                return
+            }
+            let action = obj["action"] as? String ?? "idle"
+            let why = obj["why"] as? String ?? ""
+            let pageUrl = obj["url"] as? String ?? ""
+            let linkShowing = obj["link"] as? Bool ?? false
+            switch action {
+            case "email": self.emailSent += 1; self.quiet = 0; self.schedule(after: 2.0)
+            case "password": self.passwordSent += 1; self.quiet = 0; self.schedule(after: 2.5)
+            case "link": self.linkClicks += 1; self.quiet = 0; self.schedule(after: 2.0)
+            case "person": self.finish("needs-person", why)
+            case "rejected": self.finish("rejected", "wrong-login")
+            default: self.checkDone(pageUrl, linkShowing: linkShowing)
+            }
+        }
+    }
+
+    private func isLoginPage(_ s: String) -> Bool {
+        guard let re = loginRe else { return false }
+        return re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
+    }
+
+    // Nothing left to type: signed in? A known session cookie settles it; for papers
+    // without one, a page that has left the sign-in pages after the password went in.
+    private func checkDone(_ pageUrl: String, linkShowing: Bool) {
+        hasSessionCookie { [weak self] has in
+            guard let self = self, !self.finished else { return }
+            let unknownCookies = self.cookieNames.isEmpty
+            // Off the sign-in pages with no "Sign in" link left: what a signed-in page looks like.
+            let left = !self.isLoginPage(pageUrl) && !linkShowing
+            self.quiet += 1
+            if self.passwordSent > 0 {
+                if has || (unknownCookies && left && self.quiet >= 2) { self.finish("signed-in", ""); return }
+            } else if self.emailSent == 0 {
+                // Never shown a form: already signed in (a shared Dow Jones session, or a
+                // Sign in link that came straight back signed in), once the page settles.
+                if has || (unknownCookies && left && self.quiet >= 3) { self.finish("signed-in", "already"); return }
+            }
+            if self.quiet >= 6 { self.finish("needs-person", "stuck"); return }
+            self.schedule(after: 1.5)
+        }
+    }
+
+    private func hasSessionCookie(_ done: @escaping (Bool) -> Void) {
+        guard !cookieNames.isEmpty, let store = webView?.configuration.websiteDataStore.httpCookieStore else { done(false); return }
+        let domain = cookieDomain
+        let wanted = Set(cookieNames)
+        store.getAllCookies { cookies in
+            let now = Date()
+            let found = cookies.contains { c in
+                var host = c.domain.lowercased()
+                if host.hasPrefix(".") { host.removeFirst() }
+                guard host == domain || host.hasSuffix("." + domain) else { return false }
+                if let exp = c.expiresDate, exp < now { return false }
+                return wanted.contains(c.name) && !c.value.isEmpty
+            }
+            done(found)
+        }
+    }
+
+    private func finish(_ status: String, _ why: String) {
+        guard !finished else { return }
+        finished = true
+        stepToken += 1
+        let wv = webView
+        webView = nil
+        wv?.navigationDelegate = nil
+        if status == "needs-person" && keepPageForPerson, let page = wv {
+            completion(status, why, page) // the sign-in sheet takes the page over
+            return
+        }
+        wv?.stopLoading()
+        wv?.removeFromSuperview()
+        completion(status, why, nil)
     }
 }
 
@@ -334,7 +668,9 @@ final class ArticleExtractJob: NSObject, WKNavigationDelegate {
 
 // The in-app browser sheet used to sign in to a paper.
 final class ArticleLoginViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
-    private let startUrl: URL
+    private let startUrl: URL?
+    // A hidden sign-in's page, handed over when the site needs a person (autoSignIn).
+    private var adopted: WKWebView?
     private let titleText: String
     // One line over the page, e.g. how to sign in ("Google sign-in doesn't work here").
     private let hintText: String
@@ -357,6 +693,15 @@ final class ArticleLoginViewController: UIViewController, WKNavigationDelegate, 
         super.init(nibName: nil, bundle: nil)
     }
 
+    init(adopting page: WKWebView, titleText: String, hintText: String = "", onClose: @escaping ([String]) -> Void) {
+        self.startUrl = nil
+        self.adopted = page
+        self.titleText = titleText
+        self.hintText = hintText
+        self.onClose = onClose
+        super.init(nibName: nil, bundle: nil)
+    }
+
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     override func viewDidLoad() {
@@ -370,16 +715,25 @@ final class ArticleLoginViewController: UIViewController, WKNavigationDelegate, 
             UIBarButtonItem(barButtonSystemItem: .refresh, target: self, action: #selector(reload))
         ]
 
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = ArticleReaderPlugin.store()
-        // A provider's popup may open a moment after the tap (after the page asks
-        // its own server for the sign-in request), not directly inside it.
-        config.preferences.javaScriptCanOpenWindowsAutomatically = true
-        // Identify as Safari. A bare WKWebView user agent has no "Version/… Safari/…",
-        // and sign-in pages (Apple's included) treat it as an embedded browser and
-        // can take a path that never finishes.
-        config.applicationNameForUserAgent = ArticleWebIdentity.applicationName
-        webView = WKWebView(frame: .zero, configuration: config)
+        if let page = adopted {
+            // Already loaded and filled in by the hidden sign-in: bring it on screen.
+            page.removeFromSuperview()
+            page.alpha = 1
+            page.isUserInteractionEnabled = true
+            page.accessibilityElementsHidden = false
+            webView = page
+        } else {
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = ArticleReaderPlugin.store()
+            // A provider's popup may open a moment after the tap (after the page asks
+            // its own server for the sign-in request), not directly inside it.
+            config.preferences.javaScriptCanOpenWindowsAutomatically = true
+            // Identify as Safari. A bare WKWebView user agent has no "Version/… Safari/…",
+            // and sign-in pages (Apple's included) treat it as an embedded browser and
+            // can take a path that never finishes.
+            config.applicationNameForUserAgent = ArticleWebIdentity.applicationName
+            webView = WKWebView(frame: .zero, configuration: config)
+        }
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -400,7 +754,8 @@ final class ArticleLoginViewController: UIViewController, WKNavigationDelegate, 
             self?.progress.progress = Float(wv.estimatedProgress)
             self?.progress.isHidden = wv.estimatedProgress >= 1
         }
-        webView.load(URLRequest(url: startUrl))
+        if adopted == nil, let startUrl = startUrl { webView.load(URLRequest(url: startUrl)) }
+        adopted = nil
     }
 
     // ── Sign-in trail (diagnostics) ──

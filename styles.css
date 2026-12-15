@@ -24989,6 +24989,14 @@ button.wx-day:hover { background: color-mix(in srgb, var(--ink) 3%, transparent)
 .article-paper-login-row { padding: 12px 0 24px; }
 .article-fetch-prompt .article-paper-login-actions { margin-top: 12px; }
 .sync-context-field-header .article-paper-login-actions { flex-wrap: nowrap; flex-shrink: 0; gap: 6px; }
+/* Paper sign-in by email and password (news-auto-signin.js) */
+.sync-status-alert { background: var(--danger-bg); color: var(--danger); }
+.paper-login-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.paper-login-form .config-input { width: 100%; box-sizing: border-box; }
+.paper-login-form .article-paper-login-actions { justify-content: flex-end; }
+.paper-login-status:empty { display: none; }
+.paper-login-status { margin: 0; font-size: 0.85rem; color: var(--danger); }
+.paper-login-page { align-self: flex-start; }
 
 /* One receipts list (RECEIPTS.md): each receipt line's Finance budget category
    sits on its own full-width row under the line's fields. */

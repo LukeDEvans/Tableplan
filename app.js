@@ -90,7 +90,8 @@ import { reminderInstances, legacyReminderFolds, reminderSelectValue, reminderVa
 import { createReminderPrefsStore } from './calendar/reminder-prefs.js';
 import { createNativeReminderScheduler } from './calendar/reminders-native.js';
 import { SUBSCRIBER_PAPERS, subscriberPaperFor, looksLikeTeaser, bodyTextLength, chooseLongerResult, parseNativeExtractResult, parseNativeAudio, narrationLengthFits, nativeExtractBlockReason, ARTICLE_DOM_EXTRACTOR_SOURCE, TEASER_MAX_CHARS } from './article-native-reader.js';
-import { checkDeviceSignIns, deviceSignInsNeedCheck } from './news-device-signin.js';
+import { checkDeviceSignIns, deviceSignInsNeedCheck, DEVICE_SIGNIN_PAPERS } from './news-device-signin.js';
+import { createPaperAutoSignIn, paperLoginGroup, issueText as paperIssueText } from './news-auto-signin.js';
 import { saveFile } from './save-file.js';
 import { ATTACHMENT_ENDPOINT, ATTACHMENT_LEGACY_MAX_BYTES, chooseAttachmentRoute, gmailThreadUrl, base64UrlToBytes, fetchAttachmentBytes } from './mail-attachment-view.js';
 import { showMailAttachmentViewer } from './mail-attachment-viewers.js';
@@ -2080,7 +2081,14 @@ const _news = createNewsModule({
     const reader = newsArticleReader();
     if (!reader || typeof reader.cookieNames !== "function") return null;
     return {
-      check: () => checkDeviceSignIns(reader, { isMarked: paperSignInMarked }),
+      // After each check, papers found signed out are signed back in by themselves when
+      // their login is kept on this phone (news-auto-signin.js; not awaited, at most once a
+      // day per paper).
+      check: async () => {
+        const found = await checkDeviceSignIns(reader, { isMarked: paperSignInMarked });
+        paperAutoSignIn.resignLapsed(found).then((back) => { if (back.length) refreshPaperSignInSettings(); }).catch(() => {});
+        return found;
+      },
       needsCheck: (signIns) => deviceSignInsNeedCheck(signIns)
     };
   },
@@ -20012,6 +20020,8 @@ function newsArticleReader() {
   const via = (name) => async (opts) => { await ensureNewsReaderOnBrowser(r); return r[name](opts); };
   // addListener: the plugin's "extractPartial" early text (Luke, 2026-12-14).
   return { login: via("login"), extract: via("extract"), logout: via("logout"), cookieNames: via("cookieNames"),
+    // Paper sign-in by email and password (news-auto-signin.js).
+    autoSignIn: via("autoSignIn"), hasPaperLogin: via("hasPaperLogin"), storePaperLogin: via("storePaperLogin"), forgetPaperLogin: via("forgetPaperLogin"),
     addListener: typeof r.addListener === "function" ? (...a) => r.addListener(...a) : null };
 }
 // One browser for every view, kept apart per Liv account (Luke, 2026-12-09).
@@ -23016,6 +23026,7 @@ function renderContextSettingsDialog(kind) {
           : `<p class="settings-panel-note">Sign in to your newspapers from the iPhone app: News › Sync Settings there.</p>`}
       </div>
     `;
+    bindPaperLoginForm();
     // In the app, find out which papers this phone is signed in to (once per
     // opening), then show each row's one button.
     if (newsArticleReader() && !paperSignInCheckStarted && SUBSCRIBER_PAPERS.some((p) => paperSignInStateOnPhone(p.key) === null)) {
@@ -23455,13 +23466,39 @@ function handleContextSettingsAction(event) {
     "link-test": () => renderContextSettingsDialog("link-test"),
     "photos-check": () => renderContextSettingsDialog("photos-check"),
     "assistant-keys": () => renderContextSettingsDialog("assistant-keys"),
-    "paper-signin": () => signInToArticlePaper(SUBSCRIBER_PAPERS.find((p) => p.key === button.dataset.paper)),
+    // Sign in opens the email-and-password form under the paper (news-auto-signin.js).
+    "paper-signin": () => {
+      if (paperLoginBusy) return;
+      paperLoginFormKey = button.dataset.paper || "";
+      paperLoginNotice = "";
+      renderContextSettingsDialog("read-sync");
+    },
+    "paper-login-fill": async () => {
+      const form = button.closest("[data-paper-login-form]");
+      const key = form?.dataset.paperLoginForm;
+      if (!form || !key) return;
+      let login = null;
+      try { login = await paperAutoSignIn.savedLogin(key); }
+      catch (err) { if (err?.code !== "CANCELLED") paperLoginStatus(err?.message || "Couldn't open Passwords."); return; }
+      if (!login) { paperLoginStatus("No login for this paper in your Personal Passwords yet."); return; }
+      form.elements.paperEmail.value = login.email;
+      form.elements.paperPassword.value = login.password;
+      paperLoginStatus("");
+      submitPaperLoginForm(form);
+    },
+    "paper-login-page": () => {
+      const paper = SUBSCRIBER_PAPERS.find((p) => p.key === button.dataset.paper);
+      paperLoginFormKey = "";
+      signInToArticlePaper(paper);
+    },
     "paper-signout": async () => {
       const paper = SUBSCRIBER_PAPERS.find((p) => p.key === button.dataset.paper);
       const reader = newsArticleReader();
       if (!paper || !reader) return;
       try { await reader.logout({ domain: paper.cookieDomain }); showMailToast(`Signed out of ${paper.name} on this phone.`); }
       catch (err) { showMailToast(err?.message || "Couldn't sign out."); return; }
+      // No signing back in by itself after Sign out (until Luke signs in again).
+      await paperAutoSignIn.signedOut(paper.key).catch(() => {});
       markPaperSignIn(paper.key, false);
       // News stops collecting a paper this phone signed out of; the row flips to Sign in.
       await verifyNewsSignIns().catch(() => null);
@@ -44157,9 +44194,126 @@ function notePaperTeaser(paper) {
   paperTeaserSeen.add(paper.key);
   const st = paperSignInStateOnPhone(paper.key);
   if (st !== "signed-in" && st !== "unverified") return;
+  // With its login kept on this phone, sign back in quietly (once a day at most).
+  paperAutoSignIn.onTeaser(paper.key).then((ok) => {
+    if (ok) showMailToast(`Signed back in to ${paper.name}. Reload for the full article.`);
+    refreshPaperSignInSettings();
+  }).catch(() => {});
   verifyNewsSignIns().catch(() => null).finally(() => {
     if (contextSettingsKind === "read-sync" && elements.contextSettingsDialog.open) renderContextSettingsDialog("read-sync");
   });
+}
+
+// ── Paper sign-in by email and password (news-auto-signin.js; Luke, 2026-12-15) ──
+// Sync Settings asks for the paper's email and password; Liv signs in on the phone in a
+// hidden page, keeps a copy in the phone's Keychain for signing back in by itself, and
+// saves the login to the Personal Safe's Passwords. The paper's own page shows only when
+// the site needs Luke (a code, a check).
+const paperAutoSignIn = createPaperAutoSignIn({
+  plugin: () => newsArticleReader(),
+  account: () => livBrowserAccount(),
+  storage: (() => { try { return window.localStorage; } catch { return null; } })(),
+  markSignedIn: (key) => markPaperSignIn(key, true),
+  checkPapers: async (keys) => {
+    const reader = newsArticleReader();
+    if (!reader) return {};
+    return checkDeviceSignIns(reader, { isMarked: paperSignInMarked, papers: DEVICE_SIGNIN_PAPERS.filter((p) => keys.includes(p.key)) });
+  },
+  report: () => verifyNewsSignIns().catch(() => null),
+  safe: { find: (sites) => livSafePaperLogins(sites), save: (login) => livSavePaperLogin(login) },
+});
+// The Personal Safe (decision 3). People with Household only have no Personal Safe:
+// the login is then kept on the phone but not saved to Passwords.
+function personalSafeScope() {
+  return authSession?.user?.id && currentViewList().includes("personal") ? `u-${authSession.user.id}` : null;
+}
+async function livSafePaperLogins(sites) {
+  const scope = personalSafeScope();
+  if (!scope) return [];
+  await documentsUiMounted();
+  return documentsUi.loginsFor(sites, [scope]);
+}
+async function livSavePaperLogin(login) {
+  const scope = personalSafeScope();
+  if (!scope) return null;
+  await documentsUiMounted();
+  return documentsUi.saveSiteLogin([scope, userGroup?.id || null], login);
+}
+function refreshPaperSignInSettings() {
+  if (contextSettingsKind === "read-sync" && elements.contextSettingsDialog.open) renderContextSettingsDialog("read-sync");
+}
+
+// Sync Settings' form: which paper's form is open, whether it's working, and a note
+// left after a sign-in (a reused password).
+let paperLoginFormKey = "";
+let paperLoginBusy = false;
+let paperLoginNotice = "";
+const PAPER_LOGIN_FAIL = {
+  missing: "Enter the email and password for this paper.",
+  "wrong-login": "The paper says that email or password isn't right.",
+  "not-finished": "Not signed in yet. Finish on the paper's page, or try again.",
+  unavailable: "This needs the latest Liv on your iPhone.",
+};
+function paperLoginFormHtml(p) {
+  const g = paperLoginGroup(p.key);
+  const group = g?.group === "dowjones" ? `<p class="settings-panel-note">One Dow Jones login signs in to The Wall Street Journal, Barron's and MarketWatch.</p>` : "";
+  const dis = paperLoginBusy ? " disabled" : "";
+  return `
+        <form class="paper-login-form" data-paper-login-form="${escapeHtml(p.key)}" autocomplete="on">
+          ${group}
+          <input type="email" class="config-input" name="paperEmail" autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="Email" aria-label="${escapeHtml(p.name)} email"${dis} />
+          <input type="password" class="config-input" name="paperPassword" autocomplete="current-password" placeholder="Password" aria-label="${escapeHtml(p.name)} password"${dis} />
+          <div class="article-paper-login-actions">
+            <button type="button" class="secondary-btn compact-btn" data-context-settings-action="paper-login-fill" data-paper="${escapeHtml(p.key)}"${dis}>Fill from Passwords</button>
+            <button type="submit" class="primary-btn compact-btn"${dis}>${paperLoginBusy ? "Signing in…" : "Sign in"}</button>
+          </div>
+          <p class="paper-login-status" role="status" data-paper-login-status></p>
+          <button type="button" class="link-btn paper-login-page" data-context-settings-action="paper-login-page" data-paper="${escapeHtml(p.key)}"${dis}>Use ${escapeHtml(p.name)}'s own page instead</button>
+        </form>`;
+}
+function paperLoginStatus(text) {
+  const el = elements.contextSettingsBody.querySelector("[data-paper-login-status]");
+  if (el) el.textContent = text || "";
+}
+async function submitPaperLoginForm(form) {
+  const key = form?.dataset.paperLoginForm;
+  const paper = SUBSCRIBER_PAPERS.find((p) => p.key === key);
+  if (!paper || paperLoginBusy) return;
+  const email = form.elements.paperEmail?.value || "";
+  const password = form.elements.paperPassword?.value || "";
+  if (!email.trim() || !password) { paperLoginStatus(PAPER_LOGIN_FAIL.missing); return; }
+  paperLoginBusy = true;
+  for (const el of form.querySelectorAll("input, button")) el.disabled = true;
+  const submitBtn = form.querySelector("button[type=submit]");
+  if (submitBtn) submitBtn.textContent = "Signing in…";
+  paperLoginStatus("");
+  paperTeaserSeen.delete(paper.key);
+  let res = null;
+  try { res = await paperAutoSignIn.signInWithForm(paper.key, { email, password }); }
+  catch { res = { ok: false, why: "failed" }; }
+  paperLoginBusy = false;
+  if (!res.ok) {
+    if (contextSettingsKind !== "read-sync" || !elements.contextSettingsDialog.open) { showMailToast(PAPER_LOGIN_FAIL[res.why] || `Couldn't sign in to ${paper.name}.`); return; }
+    for (const el of form.querySelectorAll("input, button")) el.disabled = false;
+    if (submitBtn) submitBtn.textContent = "Sign in";
+    paperLoginStatus(PAPER_LOGIN_FAIL[res.why] || `Couldn't sign in to ${paper.name}. Try again, or use its own page.`);
+    return;
+  }
+  paperLoginFormKey = "";
+  const names = (res.also || []).map((k) => SUBSCRIBER_PAPERS.find((p) => p.key === k)?.name).filter(Boolean);
+  const also = names.length ? ` ${names.join(" and ")} too.` : "";
+  const saved = res.saved === "added" ? " Saved to Passwords." : res.saved === "updated" ? " Password updated in Passwords." : res.saved === "same" ? "" : " Not saved to Passwords.";
+  showMailToast(`Signed in to ${paper.name}.${also}${saved}`);
+  paperLoginNotice = res.reusedOn?.length
+    ? `This password is also used for ${res.reusedOn.join(", ")}. A unique one is safer: change it on ${paper.name}'s site, then sign in here again.`
+    : "";
+  refreshPaperSignInSettings();
+}
+function bindPaperLoginForm() {
+  const form = elements.contextSettingsBody.querySelector("[data-paper-login-form]");
+  if (!form) return;
+  form.addEventListener("submit", (e) => { e.preventDefault(); submitPaperLoginForm(form); });
+  if (!paperLoginBusy) form.elements.paperEmail?.focus();
 }
 
 async function signInToArticlePaper(paper) {
@@ -44227,7 +44381,8 @@ function articlePaperLoginsSettingsHtml() {
     const known = paperSignInStateOnPhone(p.key);
     const st = known === null && paperSignInCheckDone ? "none" : known;
     const signedIn = st === "signed-in" || st === "unverified";
-    const label = st === null ? "Checking…" : signedIn ? "Signed in" : st === "expired" ? "Signed out" : "Not signed in";
+    const issue = !signedIn && st !== null ? paperAutoSignIn.issue(p.key) : null;
+    const label = st === null ? "Checking…" : signedIn ? "Signed in" : issue ? `! ${paperIssueText(issue)}` : st === "expired" ? "Signed out" : "Not signed in";
     const btn = st === null
       ? `<button type="button" class="secondary-btn compact-btn" disabled>Sign in</button>`
       : signedIn
@@ -44238,10 +44393,10 @@ function articlePaperLoginsSettingsHtml() {
           <div class="sync-context-field-header">
             <span class="sync-context-label">${escapeHtml(p.name)}</span>
             <span class="article-paper-login-actions">
-              <span class="sync-context-status ${signedIn ? "sync-status-ok" : "sync-status-off"}">${label}</span>
-              ${btn}
+              <span class="sync-context-status ${signedIn ? "sync-status-ok" : issue ? "sync-status-alert" : "sync-status-off"}">${escapeHtml(label)}</span>
+              ${paperLoginFormKey === p.key && !signedIn ? "" : btn}
             </span>
-          </div>
+          </div>${paperLoginFormKey === p.key && !signedIn ? paperLoginFormHtml(p) : ""}
         </div>`;
   }).join("");
   return `
@@ -44249,13 +44404,19 @@ function articlePaperLoginsSettingsHtml() {
           <p class="sync-context-label">Newspaper sign-ins on this device</p>
           ${settingsInfoButton("paper-signins", "newspaper sign-ins")}
         </div>
-        <p class="settings-panel-note">${escapeHtml(PAPER_SIGNIN_HINT)}</p>
-        ${settingsInfoPanel("paper-signins", "Sign in to each paper once. News then collects its articles, and they load in full here, read with your subscription. Sign in with email and password: Apple and Google sign-in don't work inside apps.")}${rows}`;
+        ${paperLoginNotice ? `<p class="settings-panel-note paper-login-notice">${escapeHtml(paperLoginNotice)}</p>` : ""}
+        ${settingsInfoPanel("paper-signins", "Sign in to each paper once with its email and password: Liv signs in for you, keeps you signed in, and saves the login to Passwords in your Personal Safe. News then collects the paper's articles, and they load in full here. If the paper asks for a code or a quick check, its page opens for you to finish. Apple and Google sign-in don't work inside apps: if your paper account uses one, set a password with the paper's \"Forgot password\" link first.")}${rows}`;
 }
 
 function bindArticlePaperLoginActions(root, article) {
   const paper = subscriberPaperFor(article);
-  root.querySelector("[data-article-paper-login]")?.addEventListener("click", () => signInToArticlePaper(paper));
+  // Sign in opens Sync Settings with the paper's email-and-password form open.
+  root.querySelector("[data-article-paper-login]")?.addEventListener("click", () => {
+    if (!paper) return;
+    paperLoginFormKey = paper.key;
+    paperLoginNotice = "";
+    openContextSettingsDialog("read-sync");
+  });
   root.querySelector("[data-article-paper-reload]")?.addEventListener("click", () => refetchArticleWithLogin(article.id));
   root.querySelector("[data-article-paper-open]")?.addEventListener("click", () => openArticleInPaperSheet(article));
 }

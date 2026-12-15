@@ -18,6 +18,7 @@ Last full review: 2026-12-11. Services and Edge Functions brought up to date by 
 | Web lock (`documents/web-lock.js`) | WebAuthn passkey PRF → HKDF-SHA256 | Unlocking the Safe on a laptop | Passkey signatures are P-256 (ES256) |
 | iPhone lock (`DocumentsLockPlugin.swift`) | Keychain item, `.userPresence` (Face ID), WhenPasscodeSetThisDeviceOnly | Unlocking the Safe | |
 | Device key stores (`MessagingKeysPlugin.swift`, `messaging/keystore.js`) | Keychain (AfterFirstUnlockThisDeviceOnly); WebCrypto AES-GCM non-extractable wrapping key in IndexedDB | Device keys at rest | |
+| Newspaper logins for signing back in (`ArticleReaderPlugin.swift` `PaperLoginKeychain`, `news-auto-signin.js`) | Keychain generic password, service `com.mrlukedevans.live.paper-logins`, AfterFirstUnlockThisDeviceOnly, not synchronizable, **no Face ID** (Luke, 2026-12-15) | Each paper's email + password, so Liv can sign back in by itself | Plaintext to any code running in the app after first unlock. Typed into the paper's page from WebKit's isolated client world, main frame and the paper's own hosts only. Never sent to Liv's server; the master copy is the Personal Safe. PAPER_AUTO_SIGNIN_DESIGN.md |
 | 2FA codes (`documents/passwords/totp.js`, Supabase MFA) | TOTP (HMAC-SHA1/256) | Sign-in second step; stored 2FA secrets | |
 | Messages photos (`messaging/crypto/attachments.js`, `messaging/photos.js`) | XChaCha20-Poly1305 with a fresh 32-byte key per photo; SHA-256 of the blob; key and hash inside the ratchet envelope | Pictures sent in Messages (R2 `m/`, readers checked by `msg_blob_readable`) | Anyone with the key and the blob reads that one photo |
 | Calls (`messaging/calls.js`, `messaging/crypto/callkey.js`, `call-ui.js`) | A fresh 32-byte call key per call, sent inside the ratchet invite; every signal on the Realtime channel (SDP offers/answers with their DTLS fingerprints, ICE candidates, hang-ups) sealed with XChaCha20-Poly1305, call id as associated data. Media: WebRTC DTLS-SRTP device to device; STUN `stun.cloudflare.com` only (no relay yet). Rings: VoIP push (`push` op `call`, callees checked with `msg_can_see`) and `ring:<user>` pings | Audio/video calls, up to 4 people | The call key isn't replaced when someone leaves (later rekey). STUN sees each device's public IP; calls behind strict NATs fail until TURN. Not post-quantum (DTLS) |
@@ -59,7 +60,7 @@ Pinned exact unless noted. Check releases and advisories for each:
 
 ## 4. Where secrets live
 
-Netlify environment variables (vendor keys); GitHub repo secrets (Apple signing, `SUPABASE_ACCESS_TOKEN`); Supabase function secrets (APNs key, R2 keys, AI keys); device Keychain and IndexedDB (user keys, never on a server in plaintext). The Safe's contents are never readable by any server or by any AI, Liv included.
+Netlify environment variables (vendor keys); GitHub repo secrets (Apple signing, `SUPABASE_ACCESS_TOKEN`); Supabase function secrets (APNs key, R2 keys, AI keys); device Keychain and IndexedDB (user keys, never on a server in plaintext; newspaper logins in the Keychain without Face ID, 2026-12-15). The Safe's contents are never readable by any server or by any AI, Liv included.
 
 ## 5. What counts as relevant news
 
