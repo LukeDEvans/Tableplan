@@ -991,6 +991,14 @@ export async function mountDocumentPage(root, deps) {
       }
       return safe.loginsFor(pageUrl, scopes);
     },
+    // A paper's sign-in: save its login to the Safe (documents/ui.js saveSiteLogin).
+    async saveSiteLogin(scopes, login) {
+      if (!safe) {
+        safeLoading ||= import("./ui.js").then((m) => m.mountDocuments(safeBox(), { ...deps, everyday: library }));
+        safe = await safeLoading;
+      }
+      return safe.saveSiteLogin(scopes, login);
+    },
     async browserSyncKey(scope) {
       if (!safe) {
         safeLoading ||= import("./ui.js").then((m) => m.mountDocuments(safeBox(), { ...deps, everyday: library }));

@@ -348,3 +348,25 @@ describe("the data layer, against Postgres with row security", () => {
     await expect(br.logins.list(GROUP)).rejects.toThrow();
   });
 }, 120_000);
+
+// A paper's sign-in saving its login (PAPER_AUTO_SIGNIN_DESIGN.md).
+import { planSiteLoginSave } from "../documents/passwords/site.js";
+describe("planSiteLoginSave", () => {
+  const L = (o) => ({ kind: "login", sites: ["https://www.wsj.com"], username: "luke@x.com", password: "a", ...o });
+  const sites = ["https://www.wsj.com", "https://sso.accounts.dowjones.com"];
+  it("adds a new login", () => {
+    expect(planSiteLoginSave([], { sites, username: "luke@x.com", password: "a" })).toEqual({ prev: null, change: "add", reusedOn: [] });
+  });
+  it("updates the same site and username (any case), and leaves the same password alone", () => {
+    const prev = L({ sites: ["https://sso.accounts.dowjones.com/login"], username: "Luke@X.com " });
+    expect(planSiteLoginSave([prev], { sites, username: "luke@x.com", password: "b" })).toMatchObject({ prev, change: "update" });
+    expect(planSiteLoginSave([prev], { sites, username: "luke@x.com", password: "a" }).change).toBe("same");
+  });
+  it("ignores deleted logins and notes", () => {
+    expect(planSiteLoginSave([L({ deletedAt: "2026-12-01" }), L({ kind: "note" })], { sites, username: "luke@x.com", password: "a" }).change).toBe("add");
+  });
+  it("reports the same password on other sites only", () => {
+    const list = [L({}), L({ sites: ["https://bank.example.com"] }), L({ sites: ["https://shop.example.org"], password: "zz" })];
+    expect(planSiteLoginSave(list, { sites, username: "luke@x.com", password: "a" }).reusedOn).toEqual(["bank.example.com"]);
+  });
+});

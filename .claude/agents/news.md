@@ -80,6 +80,17 @@ an email gets **Save to News** at the top of its long-press menu (web + `LinkOut
   status and reports **only a status, never a cookie**, via `verifyNewsSignIns`),
   `article-native-reader.js` + `ios/App/App/ArticleReaderPlugin.swift` (full
   subscriber articles read on the phone). Native changes ship only via TestFlight.
+- **Paper sign-in by email and password** (Luke, 2026-12-15; PAPER_AUTO_SIGNIN_DESIGN.md):
+  `news-auto-signin.js` + `ArticleReaderPlugin.swift` (`autoSignIn`, `PaperSignInJob`,
+  `PaperLoginKeychain`). Sync Settings' Sign in opens an email + password form; Liv signs
+  in in a hidden page (login passed as script arguments, isolated world, main frame, the
+  paper's own hosts only), and the page slides up only when the site needs Luke.
+  Decisions: **silent re-sign-in** from a Keychain copy (this device, after first unlock,
+  no Face ID), at most once a day per paper, never after Sign out; a background failure
+  shows a red ! in Sync Settings (plus News's expired banner); the login is saved to
+  **Personal** Passwords (`documents/ui.js` `saveSiteLogin`), with a warning when the
+  password is used on other sites. One Dow Jones login signs in to all three papers.
+  Page script checked in Chrome by `npm run qa:paper-signin` (`--dist` for the build).
 - **Reader + Saved, hosted here:** the reader panel (`#articleReaderPanel`, beside
   `#newsContent`) and the Saved view (`#articleListPanel`, parked in
   `#newsSavedParking` when not shown). The **data and reader logic stay in app.js /

@@ -12,6 +12,7 @@
     "check:boot": "vite build && node scripts/check-boot.mjs",
     "check:mail-frame": "node scripts/check-mail-frame.mjs",
     "qa:mail-articles": "node scripts/qa-mail-articles.mjs",
+    "qa:paper-signin": "node scripts/qa-paper-signin.mjs",
     "qa:reader-fast-open": "node scripts/qa-reader-fast-open.mjs",
     "qa:mail-attachments": "node scripts/qa-mail-attachments.mjs",
     "assistant:check": "node scripts/check-assistant.mjs",

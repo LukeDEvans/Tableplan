@@ -280,6 +280,11 @@ Everyday files with `kind = 'doc'` are Live documents, edited in `documents/edit
   highest `rev` per login wins over a replayed row.
 - Tests: `test/documents-passwords.test.js`, `test/documents-logins-migration.test.js`,
   `npm run qa:documents-ui` (section "Passwords in the Safe").
+- **Paper sign-ins save here** (Luke, 2026-12-15; PAPER_AUTO_SIGNIN_DESIGN.md): `saveSiteLogin(scopes,
+  { sites, title, username, password })` (ui.js → page.js → app.js `livSavePaperLogin`) opens the Safe
+  (Face ID) for that alone and saves to the **Personal** scope: the same site + username updates the
+  one login (`site.js` `planSiteLoginSave`), and other sites with the same password are reported.
+  `loginsFor` also takes a list of addresses (one Face ID for all of a login's sites).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are

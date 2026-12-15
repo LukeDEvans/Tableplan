@@ -34,7 +34,7 @@ import { createDocumentsLibrary, RECENTLY_DELETED_DAYS } from "./library.js";
 import { createPasskeyLock, copyStore, WEB_LOCKED_DB } from "./web-lock.js";
 import { createBlobCache } from "./blob-cache.js";
 import { createLoginsLibrary } from "./passwords/library.js";
-import { loginMatches } from "./passwords/site.js";
+import { loginMatches, planSiteLoginSave } from "./passwords/site.js";
 import { sodium } from "../messaging/crypto/sodium.js";
 import { toB64 } from "../messaging/crypto/bytes.js";
 import { contextBytes } from "./crypto/wrap.js";
@@ -1319,7 +1319,9 @@ export async function mountDocuments(root, deps) {
     // store (Face ID on the iPhone) just for this, reads the logins of `scopes` whose
     // site matches the page (registrable domain, passwords/site.js), and locks again
     // unless the Safe is on screen. Returns only username, password and title.
+    // `pageUrl` may be a list (a paper's login covers several sites): one Face ID for all.
     async loginsFor(pageUrl, scopes) {
+      const urls = (Array.isArray(pageUrl) ? pageUrl : [pageUrl]).filter((u) => typeof u === "string");
       await unlock();
       try {
         const out = [];
@@ -1327,11 +1329,35 @@ export async function mountDocuments(root, deps) {
           let list = [];
           try { list = await logins.list(scope); } catch { continue; } // no access to that Safe on this device
           for (const l of list) {
-            if (l.deletedAt || l.kind === "note" || !l.password || !loginMatches(l, pageUrl)) continue;
+            if (l.deletedAt || l.kind === "note" || !l.password || !urls.some((u) => loginMatches(l, u))) continue;
             out.push({ username: l.username || "", password: l.password, title: l.title || "" });
           }
         }
         return out.slice(0, 20);
+      } finally {
+        if (!visible) lock();
+      }
+    },
+    // A paper's sign-in (PAPER_AUTO_SIGNIN_DESIGN.md): keep the login Liv just signed in
+    // with in the Safe of `scopes[0]` (Personal, Luke 2026-12-15) — the same site and
+    // username updates the one login — and say which other sites use the same password.
+    // Opens the Safe (Face ID) for this alone. Returns { saved: "added" | "updated" |
+    // "same", reusedOn: [hosts] }.
+    async saveSiteLogin(scopes, { sites, title, username, password }) {
+      const list = [...new Set((scopes || []).filter(Boolean))];
+      if (!list.length || !username || !password || !(sites || []).length) throw new Error("Nothing to save.");
+      await unlock();
+      try {
+        let all = [];
+        for (const scope of list) {
+          try { all = all.concat((await logins.list(scope)).map((l) => ({ ...l, scope }))); } catch { if (scope === list[0]) throw new Error("Passwords isn't set up on this device."); }
+        }
+        const target = all.filter((l) => l.scope === list[0]);
+        const { prev, change } = planSiteLoginSave(target, { sites, username, password });
+        const { reusedOn } = planSiteLoginSave(all, { sites, username, password });
+        if (change === "add") await logins.save(list[0], null, { title: title || "", sites, username, password });
+        else if (change === "update") await logins.save(list[0], prev, { password });
+        return { saved: change === "add" ? "added" : change === "update" ? "updated" : "same", reusedOn };
       } finally {
         if (!visible) lock();
       }

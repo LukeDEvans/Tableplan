@@ -67,3 +67,21 @@ export function normalizeSiteInput(v) {
     return u.href;
   } catch { return null; }
 }
+
+// Saving a login Liv just used somewhere else (a paper's sign-in, PAPER_AUTO_SIGNIN_DESIGN):
+// the same site and username is one login — its password is updated, not duplicated —
+// and the same password on any OTHER site is reported, so Liv can suggest a unique one.
+// `sites`: the addresses the login belongs to. Returns { prev, change, reusedOn }:
+// change "add" | "update" | "same"; reusedOn: up to 5 hosts.
+export function planSiteLoginSave(list, { sites = [], username = "", password = "" } = {}) {
+  const live = (list || []).filter((l) => l && !l.deletedAt && l.kind !== "note");
+  const onSite = (l) => sites.some((s) => loginMatches(l, s));
+  const user = String(username).trim().toLowerCase();
+  const prev = live.find((l) => onSite(l) && String(l.username || "").trim().toLowerCase() === user) || null;
+  const change = !prev ? "add" : prev.password === password ? "same" : "update";
+  const reusedOn = [...new Set(live
+    .filter((l) => l !== prev && password && l.password === password && !onSite(l))
+    .map((l) => displayHost(l.sites?.[0]) || l.title || "")
+    .filter(Boolean))].slice(0, 5);
+  return { prev, change, reusedOn };
+}
