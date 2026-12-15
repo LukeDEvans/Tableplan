@@ -35,10 +35,10 @@ screen, nothing important clipped at the right edge:
 
 ## 4. Deploy hygiene
 - [ ] Confirm with Luke before deploying (deploy credit).
-- [ ] Read [UNDEPLOYED.md](UNDEPLOYED.md): everything listed ships with this deploy. After
-      the deploy, move each entry's post-deploy steps into
-      [POST_DEPLOY_CHECKS.md](POST_DEPLOY_CHECKS.md) (under a heading for this deploy), do
-      the ones you can, then empty UNDEPLOYED.md.
+- [ ] Read every file in [`undeployed/`](undeployed/) (see [UNDEPLOYED.md](UNDEPLOYED.md)):
+      everything listed ships with this deploy. After the deploy, move each entry's
+      post-deploy steps into [POST_DEPLOY_CHECKS.md](POST_DEPLOY_CHECKS.md) (under a heading
+      for this deploy), do the ones you can, then delete the `undeployed/` files.
 - [ ] **Every migration is on the live database first** (Luke, 2026-11-16: "ensure everything
       … is migrated before using the deploy"). Check what each file in `migrations/` and the
       root `supabase-*.sql` creates (tables, columns, functions, policies, indexes, triggers)

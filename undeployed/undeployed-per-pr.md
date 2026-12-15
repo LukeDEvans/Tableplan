@@ -1,0 +1,1 @@
+- **Undeployed work listed one file per PR; scheduled deploys documented** · PR (claude/undeployed-per-pr) · Docs, a test and comments in the build-skip script only; nothing to build for the iPhone. Post-deploy: none. From now on every PR adds `undeployed/<branch>.md` instead of editing UNDEPLOYED.md.

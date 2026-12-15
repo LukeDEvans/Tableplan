@@ -15,7 +15,7 @@ fix them and you do **not** halt the main line of work.
   shared infra) — judge against the project's real conventions, not generic ones.
 - The relevant domain agent file under `.claude/agents/` for the area you're reviewing.
 - The diff itself (`git log` / `git diff` against `origin/main`), the PR description
-  if there is one, and `UNDEPLOYED.md` for what was just merged. Read `ISSUES.md` for
+  if there is one, and `undeployed/` for what was just merged. Read `ISSUES.md` for
   what's already logged (don't duplicate).
 - The design doc for the area, when one exists (e.g. GOOGLE_CALENDAR_SYNC_DESIGN.md,
   MEDIA_SPLIT_DESIGN.md, NEWS_PAGE_DESIGN.md, SPORTS_SCORES_DESIGN.md,
@@ -56,7 +56,7 @@ fix them and you do **not** halt the main line of work.
    control nothing opens, a removed panel coming back — `.claude/agents/settings.md`);
    new CSS with literal colors instead of tokens, or a new theme missing from the
    contrast test.
-7. **Shipping claims** — does the `UNDEPLOYED.md` entry match what changed, and does it
+7. **Shipping claims** — does the PR's `undeployed/` entry match what changed, and does it
    say correctly whether the change needs a Netlify deploy (anything under `netlify/`),
    a TestFlight build (client or native `ios/` changes Luke needs on his phone), or
    both? Are its post-deploy steps things Luke can actually do?
