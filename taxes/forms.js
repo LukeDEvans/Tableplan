@@ -4,8 +4,8 @@
 // (computeOne's result): Form 1040 and the schedules and forms it needs, then the M1 and
 // Minnesota's schedules. It is what the PDF packets will be filled from and what the
 // FreeTaxUSA check compares, so each line carries the form's line number and a plain
-// label. Line numbers follow the 2025 forms; the January rules task checks them against
-// the final 2026 forms (and the PDF field maps hang off these keys).
+// label. Form 1040 lines follow the final 2026 form (a 2025 return keeps 2025's numbers);
+// M1 lines the 2026 M1 (unchanged from 2025). The PDF field maps hang off these keys.
 //
 // Only forms that apply are included; a form's lines with nothing on them are dropped,
 // except the core 1040 / M1 lines, which always show.
@@ -34,6 +34,10 @@ export function federalForms(result) {
   const adoption = raw("adoptionCredit") || {};
   const sch1Adj = (v("adjustmentsTotal") || 0);
 
+  // 2026 renumbered the 1040 (final 2026 form, Cat. No. 11320B, checked 2026-12-15);
+  // a 2025 return keeps the 2025 numbers.
+  const y26 = (Number(raw("taxYear")) || 2026) >= 2026;
+  const n = (l25, l26) => (y26 ? l26 : l25);
   out.push(form("1040", "Form 1040", [
     L("1z", "Wages", v("wages"), true),
     L("2a", "Tax-exempt interest", v("taxExemptInterest")),
@@ -44,14 +48,15 @@ export function federalForms(result) {
     L("5b", "Pensions and annuities, taxable", v("pensionTaxable")),
     L("6a", "Social Security benefits", v("ssBenefits")),
     L("6b", "Social Security, taxable", v("ssTaxable")),
-    L("7", "Capital gain or (loss)", v("capitalGainLine"), true),
+    L(n("7", "7a"), "Capital gain or (loss)", v("capitalGainLine"), true),
     L("8", "Additional income (Schedule 1)", v("schedule1Income"), true),
     L("9", "Total income", v("totalIncome"), true),
     L("10", "Adjustments (Schedule 1)", sch1Adj, true),
-    L("11", "Adjusted gross income", v("agi"), true),
-    L("12", raw("itemizing") ? "Itemized deductions (Schedule A)" : "Standard deduction", v("deduction"), true),
-    L("13a", "Qualified business income deduction", v("qbiDeduction")),
-    L("13b", "Schedule 1-A deductions", v("schedule1A")),
+    L(n("11", "11a"), "Adjusted gross income", v("agi"), true),
+    L(n("12", "12e"), raw("itemizing") ? "Itemized deductions (Schedule A)" : "Standard deduction", v("deduction"), true),
+    y26 ? L("12f", "Charitable deduction for non-itemizers", v("nonItemizerCharity")) : null,
+    L(n("13a", "13b"), "Qualified business income deduction", v("qbiDeduction")),
+    L(n("13b", "13a"), "Schedule 1-A deductions", v("schedule1A")),
     L("15", "Taxable income", v("taxableIncome"), true),
     L("16", "Tax", v("line16Tax"), true),
     L("17", "Schedule 2, line 3", num((v("amt") || 0) + (v("excessAdvancePtc") || 0))),
@@ -59,13 +64,14 @@ export function federalForms(result) {
     L("20", "Schedule 3, line 8", num((stack.ftc || 0) + (stack.care || 0) + (stack.education || 0) + (stack.savers || 0) + (stack.adoption || 0))),
     L("22", "Tax after credits", num(Math.max(0, (v("taxBeforeCredits") || 0) - (v("nonrefundableCredits") || 0))), true),
     L("23", "Other taxes (Schedule 2)", v("otherTaxes")),
-    L("24", "Total tax", v("totalTax"), true),
+    L(n("24", "24a"), "Total tax", v("totalTax"), true),
     L("25d", "Federal income tax withheld", v("withholding"), true),
     L("26", "Estimated tax payments", v("estimatedPayments")),
-    L("27", "Earned income credit", v("earnedIncomeCredit")),
+    L(n("27", "27a"), "Earned income credit", v("earnedIncomeCredit")),
     L("28", "Additional child tax credit", v("additionalChildCredit")),
     L("29", "American opportunity credit (refundable)", v("aotcRefundable")),
-    L("31", "Schedule 3, line 15", num((v("netPremiumTaxCredit") || 0) + (v("adoptionRefundable") || 0))),
+    y26 ? L("30", "Refundable adoption credit (Form 8839)", v("adoptionRefundable")) : null,
+    y26 ? L("31", "Schedule 3, line 15", v("netPremiumTaxCredit")) : L("31", "Schedule 3, line 15", num((v("netPremiumTaxCredit") || 0) + (v("adoptionRefundable") || 0))),
     L("33", "Total payments", v("totalPayments"), true),
     L("34", "Overpaid", v("refund"), true),
     L("37", "Amount you owe", v("owed"), true),
@@ -242,14 +248,14 @@ export function minnesotaForms(result) {
     L("9", "Minnesota taxable income", v("taxableIncome"), true),
     L("10", "Tax", v("tax"), true),
     L("11", "Alternative minimum tax (Schedule M1MT)", v("mnAmt")),
-    L("14", "Nonrefundable credits (M1C)", v("nonrefundableCredits")),
-    L("17", "Total tax", v("totalTax"), true),
+    L("16", "Nonrefundable credits (M1C)", v("nonrefundableCredits")),
+    L("19", "Total tax", v("totalTax"), true),
     L("20", "Minnesota tax withheld", v("mnWithholding"), true),
     L("21", "Estimated payments", v("mnEstimatedPayments")),
     L("22", "Refundable credits (M1REF)", v("refundableCredits")),
     L("23", "Total payments", v("payments"), true),
-    L("refund", "Refund", v("refund"), true),
-    L("owed", "Amount you owe", v("owed"), true),
+    L("24", "Refund", v("refund"), true),
+    L("26", "Amount you owe", v("owed"), true),
   ]));
   out.push(form("M1M", "Schedule M1M — Subtractions", [
     L("13", "Charitable subtraction", raw("mnItemizing") ? 0 : v("charitySubtraction")),

@@ -1048,7 +1048,7 @@ export function federalRules(P, YEAR) {
     },
     // Qualified REIT dividends (1099-DIV box 5; held over 45 days — Liv assumes so).
     reitDividends: { compute: (g) => round2(sum(g("dividends"), (d) => d.section199A)) },
-    qbiDeduction: {                                                                           // 13a (Form 8995 / 8995-A)
+    qbiDeduction: {                                                                           // 13b (Form 8995 / 8995-A)
       compute: (g) => {
         const S = P.selfEmployment;
         const q = g("qbi");
@@ -1243,7 +1243,7 @@ export function federalRules(P, YEAR) {
         return { refundable: round2(refundable), nonrefundable: round2(total - refundable + carry) };
       },
     },
-    adoptionRefundable: { compute: (g) => g("adoptionCredit").refundable },                   // Schedule 3-A
+    adoptionRefundable: { compute: (g) => g("adoptionCredit").refundable },                   // 1040 line 30 (2026)
     // Form 8863: tentative credits before the income limit.
     educationTentative: {
       compute: (g) => {
@@ -1566,10 +1566,14 @@ export const { dictionary, ordinaryTax, amtOrdinaryTax, qdcgTax, qdcgTaxWith1250
 
 // The same household as both joint and separate returns (TAX_DESIGN.md §2 #6), from one
 // set of facts: `split(inputs, who)` gives each spouse's own inputs.
+// Form 1040 line numbers, 2026 form (Cat. No. 11320B, created 11/17/26; checked
+// 2026-12-15): capital gain moved to 7a, AGI to 11a, the deduction to 12e, Schedule 1-A
+// to 13a and QBI to 13b, total tax to 24a (24c with Form 1062), refundable adoption
+// credit to its own line 30. federal-2025.js keeps the 2025 numbers.
 export const LINES = Object.freeze({
   "1z": "wages", "2a": "taxExemptInterest", "2b": "taxableInterest", "3a": "qualifiedDividends", "3b": "ordinaryDividends",
-  "4b": "iraTaxable", "5b": "pensionTaxable", "6a": "ssBenefits", "6b": "ssTaxable", "7": "capitalGainLine", "8": "schedule1Income",
-  "9": "totalIncome", "10": "adjustmentsTotal", "11": "agi", "12": "deduction", "13a": "qbiDeduction", "13b": "schedule1A", "15": "taxableIncome",
-  "16": "line16Tax", "23": "otherTaxes", "24": "totalTax", "25d": "withholding", "27": "earnedIncomeCredit", "28": "additionalChildCredit", "29": "aotcRefundable",
-  "33": "totalPayments", "34": "refund", "37": "owed",
+  "4b": "iraTaxable", "5b": "pensionTaxable", "6a": "ssBenefits", "6b": "ssTaxable", "7a": "capitalGainLine", "8": "schedule1Income",
+  "9": "totalIncome", "10": "adjustmentsTotal", "11a": "agi", "12e": "deduction", "12f": "nonItemizerCharity", "13a": "schedule1A", "13b": "qbiDeduction", "15": "taxableIncome",
+  "16": "line16Tax", "23": "otherTaxes", "24a": "totalTax", "25d": "withholding", "27a": "earnedIncomeCredit", "28": "additionalChildCredit", "29": "aotcRefundable",
+  "30": "adoptionRefundable", "33": "totalPayments", "34": "refund", "37": "owed",
 });

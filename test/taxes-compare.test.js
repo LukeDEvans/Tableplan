@@ -35,12 +35,12 @@ describe("a real return", () => {
   it("every line of every form can be compared, and a typed match shows", () => {
     const empty = compareReturn(one, {});
     expect(empty.summary.lines).toBeGreaterThan(10);
-    const agi = empty.parts[0].rows.find((r) => r.form === "1040" && r.line === "11");
+    const agi = empty.parts[0].rows.find((r) => r.form === "1040" && r.line === "11a");
     const r = compareReturn(one, { [agi.key]: agi.liv });
     expect(r.summary.matched).toBe(1);
   });
   it("a difference is something to fix before filing", () => {
-    const agi = compareReturn(one, {}).parts[0].rows.find((r) => r.form === "1040" && r.line === "11");
+    const agi = compareReturn(one, {}).parts[0].rows.find((r) => r.form === "1040" && r.line === "11a");
     const facts = { w2s: [{ wages: 60000 }], freeTaxUsa: { [agi.key]: agi.liv + 50 } };
     expect(diagnose({ facts, inputs, one, status: "single" }).some((c) => c.id === "freetaxusa" && c.level === "fix")).toBe(true);
   });

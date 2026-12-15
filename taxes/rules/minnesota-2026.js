@@ -87,7 +87,7 @@ export const P = Object.freeze({
   },
   // 290.0682 student loan credit, per person (each spouse separately): the least of
   // payments less 10% of AGI over $10,000; earned income; interest paid + 10% of the
-  // original loan amount; $500. Nonrefundable (to confirm).
+  // original loan amount; $500. Nonrefundable (confirmed against M1SLC, 2026-12-06).
   studentLoan: { max: 500, agiFloor: 10000, rate: 0.10, originalRate: 0.10 },
   workingFamily: { rate: 0.04, earnedAmount: 9690, older: [0, 1020, 2330, 2770], olderOnlyRate: 0.09 },
   // 290.0684: subtraction up to $1,500 ($3,000 joint) OR a nonrefundable credit of
