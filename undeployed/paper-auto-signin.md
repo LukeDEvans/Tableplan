@@ -1,0 +1,1 @@
+- **Paper sign-in by email and password, kept signed in** · PR (claude/paper-auto-signin) · iPhone only: the TestFlight build the merge starts (the native sign-in, Keychain copy and Sync Settings form all ship in it). No migration, no server change; the web code rides the next deploy but the form shows only in the iPhone app. Post-deploy: none for Claude.

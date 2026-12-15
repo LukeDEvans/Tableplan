@@ -339,7 +339,7 @@ Fixed windows and popovers size against the bottom dock via `dock-space.js`
 ## Git & shipping
 Follow root **CLAUDE.md → Git / GitHub**. Commit on a branch as work completes;
 pushing a verified branch is fine. The main session opens the PR, waits for CI,
-merges, and adds the `UNDEPLOYED.md` entry. **Never** make a `[deploy]` commit, apply
+merges, and adds its entry as a new file in `undeployed/` (see UNDEPLOYED.md). **Never** make a `[deploy]` commit, apply
 a DB migration, or cross a decision boundary without Luke's OK. In your final report,
 say how the change reaches Luke: a **Netlify deploy** (anything under `netlify/` or
 other server behavior), a **TestFlight build** (the iPhone app bundles its own copy of

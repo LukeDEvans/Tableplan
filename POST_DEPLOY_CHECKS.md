@@ -1,7 +1,7 @@
 # Post-deploy checks
 
 Checks for work that is already **live**. (Work that has NOT shipped yet is in
-[UNDEPLOYED.md](UNDEPLOYED.md).) When deploying, move each UNDEPLOYED.md entry's
+[`undeployed/`](undeployed/), one file per PR — see UNDEPLOYED.md.) When deploying, move each `undeployed/` entry's
 post-deploy steps here, **sorted by who can do them** (below). Tick items off as
 they're done; delete them once ticked. The full history of every deploy's notes is in
 git (this file before 2026-11-17).

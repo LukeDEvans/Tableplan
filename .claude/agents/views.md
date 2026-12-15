@@ -100,4 +100,4 @@ scoping**, so it is still shared infrastructure: every change here is flagged to
 test/architecture-page-groups.test.js`, `npm run qa:views` and `npm run qa:view-deletes` (delete
 data/tableplan-state.json first), `npm run qa:page-groups`, `npm run check:boot`. Changes
 that matter on the phone (touch, the band beside the header buttons) also need a
-TestFlight build — say so in `UNDEPLOYED.md`.
+TestFlight build — say so in its `undeployed/` entry.

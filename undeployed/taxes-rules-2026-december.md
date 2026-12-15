@@ -1,0 +1,1 @@
+- **Taxes: December 2026 rules check** · PR #568 (claude/taxes-rules-2026-december) · 2026 amounts re-checked (all match); IRS penalty rate 7% for Q3/Q4 2026 (was 6%); 2026 Form 1040 and M1 line numbers in "Line by line" and the FreeTaxUSA check. iPhone: rides the TestFlight build the merge starts. Post-deploy: none for Claude (pure tax rules; no server, no migration).

@@ -1,0 +1,1 @@
+- **Removed the unused `web-push` package; PQ plan step 5 (hybrid signatures) designed** · PR (this one, claude/pq-step5-signatures-design) · Post-deploy: none. Nothing imported `web-push` and Web Push is no longer sent, so the app and functions behave the same. The rest is docs.
