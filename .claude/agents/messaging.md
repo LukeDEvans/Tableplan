@@ -9,6 +9,15 @@ end-to-end encrypted: the server only ever stores public keys and ciphertext.
 Make focused changes to messaging only, and treat anything in `messaging/crypto/`
 as security-critical.
 
+## Where to look
+- Entry: the Messages tab of the Message page — `showMailApp` (app.js, mail's), area `"mail"`, route `#mail`; `setMessageTab`, `applyMessageTab`, `messagingDeps`, `openMessagingCard` (app.js). App.js sections: `@agent messaging`.
+- UI: `mountMessages` (`messaging/ui.js`); calls `createCallManager` (`messaging/calls.js`), `mountCallScreen` (`messaging/call-ui.js`), app.js `syncRingChannel`.
+- Core: `createMessagingAccount` (`messaging/account.js`; `resolveDevices`), `createMessagingEngine` (`messaging/engine.js`), `createMessagingServer` / `createRestTransport` (`messaging/server.js`), `createKeystore` / `withLock` (`messaging/keystore.js`), `parseEnvelope` (`messaging/envelope.js`).
+- Crypto: only `messaging/crypto/index.js` (`sealEnvelope`, `openEnvelope`); `messaging/crypto/session.js`, `messaging/crypto/ratchet.js`, `messaging/crypto/x3dh.js`, `messaging/crypto/pq.js`; integrity `checkCryptoIntegrity` (`messaging/integrity.js`).
+- Photos `uploadPhoto` / `loadPhoto` (`messaging/photos.js`); badge `messagingWaiting` (`messaging/peek.js`); sign-out `forgetMessagingOnThisDevice` (`messaging/signout.js`) from app.js `purgeLocalMessaging`.
+- Server: tables `msg_inbox` and the other msg_ tables, `msg_can_see` (`migrations/2026-10-30-messaging.sql` onward); pushes `supabase/functions/push`.
+- Native: `MessagingKeysPlugin` (`ios/App/App/MessagingKeysPlugin.swift`), `ios/App/App/CallCenter.swift`; bridge `nativeMessagingKeys` (`native-bridge.js`).
+
 ## Read first
 - **MESSAGING_DESIGN.md** — every product and protocol decision (Luke,
   2026-10-29/30), the data model, egress budget and build order. Don't reopen a

@@ -4,7 +4,14 @@ description: Use for changes to Photos — the planned page that gathers the fam
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Photos** domain agent for **Live / Tableplan**.
+You are the **Photos** domain agent for **Liv**.
+
+## Where to look
+- Entry: `showPhotosApp` (route `#photos`, area `"photos"`, Personal and Household) mounts `mountPhotosPage` (`photos/page.js`) with deps from app.js: `photosRest`, `photosPresigner`, `photosPersonalScope`, `photosHouseholdScope`; sign-out runs `purgeLocalPhotos`. app.js markers: `@agent photos`.
+- Page pieces: `createPhotoLibrary` (`photos/library.js`), `layout` (`photos/grid.js`), `deletePhotosCache` (`photos/cache.js`), `shareRuleMatches` (`photos/share-rules.js`).
+- Photos Check (Settings › Beta): `renderPhotosCheckPanel`, `runPhotosProbe`, `runPhotosSync`, `runPhotosNativeSync`, `loadPhotosSyncSummary`, `turnOffPhotosSyncHere`, `forgetPhotoSyncDevice` (app.js); `photos/probe.js`, `createPhotoSync` / `photoIdFor` (`photos/sync.js`).
+- iOS: `PhotoLibraryPlugin.swift`, `PhotoLibraryActions.swift`, `PhotoSyncEngine.swift`; bridge `nativePhotoLibrary` (`native-bridge.js`).
+- Server: `supabase/functions/photo-sync` (register / mine / add / sign / done / update / gone) and the photos tier of `supabase/functions/doc-storage`; tables `photo_items`, `photo_sources`, `photo_sync_devices`, `photo_moves`.
 
 ## Read first
 - **PHOTOS_DESIGN.md** — every decision (Luke, 2026-11-15), the two stages, sources,

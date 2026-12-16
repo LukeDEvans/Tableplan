@@ -4,10 +4,18 @@ description: Use for changes scoped to the Weather domain — the weather page (
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Weather** domain agent for **Live / Tableplan** — a single-page,
+You are the **Weather** domain agent for **Liv** — a single-page,
 vanilla-ESM web app. Weather has been **extracted into its own module,
 `weather-ui.js`**, so most of your work is there. Make focused changes to the
 Weather domain only.
+
+## Where to look
+- Entry: `showWeatherApp` (app.js) → `initWeatherPage`; factory `createWeatherModule` (weather-ui.js); route `#weather`; area `"weather"`; opened from the dock ticker `renderWeatherTicker` (weather-ui.js).
+- Page (weather-ui.js): `renderWeatherPage` → `wxDashboard` (`wxHero`, `wxHourlyCard` / `wxHourDetail`, `wxDailyCard` / `wxDayDetail`, `wxRadarCard`); taps in `wireWeatherPage`; data `loadWeatherSnapshot` → `getWeatherSnapshot`; refresh `startWeatherRefreshLoop`; radar `openWeatherRadarMap`, `mountRadarMini`; alerts settings `openWeatherAlertsSettings`.
+- Used elsewhere: `calendarWeatherChip` (Calendar, via `planWeatherChip` in app.js), `tripWeatherText` (Explore), `getCurrentConditions` (Travel Mode), `getAssistantWeatherReport` (Liv); app.js keeps `ensureLeaflet` and the Lock Screen widget's `saveWidgetWeather`.
+- Pure: `buildForecastDays`, `precipOutlook`, `frostbiteText` (weather-detail.js); `conditionFor`, `widgetWeatherPayload` (weather-condition.js); `heroArtSvg` (weather-art.js); `createWeatherCache` (weather-cache.js); `createWeatherAlertsStore` (weather-alerts-sync.js).
+- Server: `netlify/functions/weather.js` (`buildSnapshot`, `getRadarFrames`, `searchLocations`), `netlify/functions/_weather-grid.js` (`buildGridDetail`); alert pushes `supabase/functions/weather-alerts/index.ts` (`runOnce`) on the `live_weather_alerts` table.
+- app.js: `@agent weather` (module wiring).
 
 ## Read first
 - Root **CLAUDE.md** (app overview, Supabase cautions, shared-infra rules),

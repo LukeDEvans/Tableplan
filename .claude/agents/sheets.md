@@ -4,8 +4,16 @@ description: Use for changes to the spreadsheet (Google Sheets replacement) insi
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Spreadsheet** agent for **Live / Tableplan**: `doc_pfiles.kind = 'sheet'`
+You are the **Spreadsheet** agent for **Liv**: `doc_pfiles.kind = 'sheet'`
 files in the Document page (and the Safe), edited in `documents/sheet/`.
+
+## Where to look
+- Entry: Document's `openSpreadsheet` (`documents/page.js`) / `openSafeSheet` (`documents/ui.js`) → `openSheetFor`, `createSheetFile` (`documents/sheet/host.js`) → `openSheetEditor` (`documents/sheet/ui.js`). No app.js section (area `"documents"`, route `#documents`).
+- Shared data: `createSheetModel` (`documents/sheet/model.js`; `sortRows`, `keepRangesInPlace`); grid `drawGrid`, `geometry` (`documents/sheet/grid.js`).
+- Engine: `createEngine` (`documents/sheet/engine/engine.js`; `recalc`), `parse` (`documents/sheet/engine/parser.js`), `bind` / `unbind` (`documents/sheet/engine/binding.js`), `functionCatalog` (`documents/sheet/engine/functions/index.js`).
+- Worker: `createWorkerEngine` (`documents/sheet/worker-client.js`) ↔ `documents/sheet/engine/worker.js` → `createEngineHost` (`documents/sheet/engine/host.js`; `evaluateRules`); `connectEngine` (`documents/sheet/bridge.js`).
+- Filters / rules / charts / pivots: `documents/sheet/filter-ui.js`, `documents/sheet/rules-ui.js`, `documents/sheet/chart-svg.js`, `documents/sheet/chart-ui.js`, `documents/sheet/pivot-ui.js`; versions and comments `documents/sheet/history.js`.
+- In/out: `toXlsx` (`documents/sheet/xlsx-export.js`), `readXlsx`, `workbookIntoModel` (`documents/sheet/xlsx-import.js`), `gsheetToWorkbook` (`documents/sheet/gsheets-import.js`) fed by `netlify/functions/gdocs.js` (actions sheetMeta / sheetRows).
 
 ## Read first
 - **SPREADSHEET_DESIGN.md** — every decision (Luke, 2026-11-09) and the build order.

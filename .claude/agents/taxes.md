@@ -4,9 +4,17 @@ description: Use for changes to Liv's tax preparation (federal 1040 + Minnesota 
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Taxes** domain agent for **Live / Tableplan**. Taxes prepares the
+You are the **Taxes** domain agent for **Liv**. Taxes prepares the
 household's federal and Minnesota returns from what Liv already knows; Luke and
 Marijane review and submit. Liv never e-files itself.
+
+## Where to look
+- Entry: the Taxes button on Finance › Transactions → `openTaxesScreen`, `taxesModule`, `preloadTaxes` (app.js; no page or route of its own). App.js section: `@agent taxes`.
+- Screen: `createTaxesModule` (`taxes/taxes-ui.js`; `render`, `renderEstimate`, `openTaxes`).
+- Numbers: `householdInputs` (`taxes/facts.js`) → `computeReturns`, `rulesFor` (`taxes/return.js`) → `evaluate` (`taxes/engine.js`) over `taxes/rules/federal-2026.js`, `taxes/rules/minnesota-2026.js` (and 2025); line by line `taxes/forms.js`; checks `diagnose` (`taxes/diagnostics.js`).
+- Filing tax forms: `fileTaxScan`, `fileTaxInbox` (app.js) with `recognizeTaxForm`, `taxFolderName` (`taxes/tax-forms.js`); email notes `taxItemsForMessage` (`netlify/functions/_tax-inbox.js`; gmail actions taxInbox / taxInboxDone).
+- Reading forms with AI: `maskText`, `hasUnmasked` (`taxes/mask.js`) → `parseReading`, `readingToFacts` (`taxes/read.js`) → `supabase/functions/tax-read/index.ts`.
+- Data: table tax_years (its migration isn't in `migrations/`).
 
 ## Read first
 - Root **CLAUDE.md**, **ARCHITECTURE.md**, and the tax design (TAX_DESIGN.md).

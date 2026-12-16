@@ -4,13 +4,23 @@ description: Use for changes to the Settings shell and Display — the settings 
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Settings** agent for **Live / Tableplan** — a single-page, vanilla-ESM web
+You are the **Settings** agent for **Liv** — a single-page, vanilla-ESM web
 app whose UI mostly lives in one large `app.js`. You own the **structure** of settings:
-the gear menu, the Settings dialog and its panels, where each setting is placed, and
+the settings list in the tools panel, the Settings dialog and its panels, where each setting is placed, and
 Display. What a page's own settings *do* stays with that page's agent (e.g. Mail AI
 toggles are the mail agent's, Watch services the watch agent's); you check placement and
 conventions. The settings-dialog framework and design tokens are shared infrastructure,
 so flag changes to them (CLAUDE.md "Shared infrastructure — flag, don't silently change").
+
+## Where to look
+- No page, route or area: the tools panel's Settings tile → `openContextSettingsDialog` (kinds such as "display", "beta", "admin-pages"), then `renderContextSettingsDialog`, `handleContextSettingsChange`, `handleContextSettingsAction` (app.js).
+- The page's own settings list in the tools panel: `updateSettingsMenuOptions`, `refreshToolsSettingsList`, `closeAppMenu` (app.js).
+- (i) and window helpers: `infoHeading`, `infoRowText`, `settingsInfoButton` / `settingsInfoPanel`, `bindInfoButtons`, `setContextSettingsTitleInfo`, `openFromSettingsWithBack` (app.js).
+- Display panel: `displaySettingsTemplate`, `wireDisplaySettings`, `displayTeamsTemplate`, `setDisplayPref` (app.js); applying it: `applyThemeMode`, `currentDisplayPrefs`, `currentViewDisplayPrefs` (app.js).
+- Themes: `THEMES`, `THEME_GROUPS`, `normalizeDisplayPrefs`, `resolveTheme`, `applyResolvedTheme` (theme.js); `TEAM_THEMES` (theme-dynamic.js); view logos `uploadLogo` / `loadLogo` (view-logo.js); palettes in `styles.css` (shared tokens).
+- Admin: `isAppOwner` (app.js), server `netlify/functions/_app-owner.js`, `netlify/functions/admin-data.js`; Connected Assistants `createAssistantConnectorsPanel` (assistant-connectors-ui.js).
+- Synced settings: `TRACKED_SETTINGS` (settings-sync.js — state-sync infra).
+- app.js sections: `@agent settings` (display and theme, the settings list and dialog opener, the Display panel, (i) helpers and the dialog renderer).
 
 ## Read first
 - Root **CLAUDE.md** ("Settings must sync by their own stamp", "Colors and themes",

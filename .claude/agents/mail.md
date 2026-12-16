@@ -4,9 +4,20 @@ description: Use for changes scoped to the Mail page and Gmail plumbing — inbo
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Mail** domain agent for **Live / Tableplan** — a single-page,
+You are the **Mail** domain agent for **Liv** — a single-page,
 vanilla-ESM web app whose UI mostly lives in one large `app.js`. Make focused
 changes to Mail only.
+
+## Where to look
+- Entry: `showMailApp` (app.js), route `#mail`, area `"mail"`; Automation toggles `MAIL_AI_FEATURES` (app.js, Settings panel kind "mail-ai"). app.js markers: `@agent mail`.
+- List, folders, cache, bell: `loadMailList`, `renderMailListToolbar`, `loadMailLabels`, `renderMailLabelTabs`, `renderMailConnectState`, `loadMailSuggestionsPanel`, `renderMailSuggestions` (app.js).
+- Thread: `openMailThread`, `renderMailThread`, `renderMailMessage`, menus `wireMailMenuDismiss` / `mailMenuToggleClosed`, bulk `wireMailBulkBar`, reply `sendMailReply`, Move to Listen `moveMailToMedia` (app.js).
+- Attachments: `openMailAttachment`, `showMailAttachment` (app.js) → `showMailAttachmentViewer` (`mail-attachment-viewers.js`), `mail-attachment-view.js`; iPhone `AttachmentPreviewPlugin.swift`.
+- Reading frame: `buildMailBodyFrame`, `prepareMailImages`, `handleNativeMailPinch` (`mail-frame.js`); `wireMailNativePinch`, `loadMailEmbeddedImage` (app.js); `html-sanitize.js`; iPhone pinch in `LinkOutPlugin.swift`.
+- Article links: `classifyMailLink`, `articleLinksFromAnchors` (`mail-articles.js`); `wireMailArticleLinks`, `openMailArticlesSheet` (app.js).
+- Send to Finance: `createMailReceiptModule` (`mail-receipt-ui.js`). Send to Explore sits in the Mail block but is travel's.
+- Server: `netlify/functions/gmail.js` (actions; client `callGmailApi`), `gmail-auth.js` / `gmail-callback.js` (OAuth), `gmail-webhook.js`, `gmail-watch-rearm.js`, `gmail-attachment.mjs`, `_gmail-shared.js` (`runInboxSweep`, `getValidAccessToken`, `gFetch`, `gBatchGet`), `sweep-background.js`, `_mail-jobs.js`, `scheduled-email.js`.
+- Data: tables `mail_accounts`, `mail_sweep_state`; config section `state.mailAiSettings`, `state.mailMoveMemory`.
 
 ## Read first
 - Root **CLAUDE.md** — especially **"Mail AI features"** and **"Mail reading

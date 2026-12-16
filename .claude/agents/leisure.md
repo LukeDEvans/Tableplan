@@ -4,9 +4,19 @@ description: Use for changes scoped to the Leisure page (activeAppArea "recreate
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Leisure** domain agent for **Live / Tableplan** — a single-page,
+You are the **Leisure** domain agent for **Liv** — a single-page,
 vanilla-ESM web app whose UI mostly lives in one large `app.js`. Make focused changes to
 the Leisure page and its hobbies only.
+
+## Where to look
+- Entry: `showRecreateApp` (app.js); routes `#leisure`, `#recreate`; area `"recreate"`. No factory: the page lives in app.js.
+- Page (app.js): `RECREATE_HOBBIES`, `renderRecreatePage`, `renderLeisureRows`.
+- Sailing (app.js): `renderSailingLogPanel`, `openSailLogDialog`, `saveSailLogEntry`, `autoFillSailLog`.
+- Piano (app.js): `renderPianoPanel`, metronome `startMetronome` / `stopMetronome`.
+- Cadence glue (app.js): `getCadence`, `ensureCadenceLibrary`, `openCadenceWork`, `renderCadenceViewer`, `toggleCadencePractice`, `toggleCadenceFollow`, `exportCadenceMusicXml`.
+- Cadence engine (`music/`): `domain.js`, `score-model.js`, `musicxml-parser.js`, `following-engine.js`, `practice.js`, `storage.js` / `cloud-blob.js`, `music/renderers/osmd-adapter.js`.
+- Data: `state.sailingLog`, `state.pianoSongs`, `state.cadenceWorks` and the rest of the cadence section. No server functions.
+- app.js sections: `@agent leisure` (Recreate page and Sailing log · Cadence viewer and practice · metronome and Sailing log dialogs).
 
 ## Read first
 - Root **CLAUDE.md** (note the naming trap: the root `music-*.js` files are the

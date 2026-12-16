@@ -4,9 +4,20 @@ description: Use for changes scoped to the Calendar/Plan domain — events, recu
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Calendar** domain agent for **Live / Tableplan** — a single-page,
+You are the **Calendar** domain agent for **Liv** — a single-page,
 vanilla-ESM web app whose UI mostly lives in one large `app.js`. Make focused
 changes to the Calendar (and its sibling Tasks) domain only.
+
+## Where to look
+- Entry: `showPlanApp` (route `#schedule`, area `"plan"`); Tasks `showDoApp` → `openTasksPage` (route `#do`, area `"do"`) (app.js). app.js markers: `@agent calendar`.
+- Page: `renderPlanPage`, `renderPlanMonthView`, `renderPlanMonthDayList`, `renderPlanWeekView`, `renderPlanDayView`, `renderPlanAgendaView`, `planViewLabel` (app.js).
+- Events: `openPlanEventDialog`, `savePlanEvent`, `getPlanEventsForRange`, `getAppDataEvents` (app.js); `calendar/recurrence.js`, `calendar/projection.js`, `calendar/model.js`.
+- Feeds: `loadCalendarEvents`, `fetchOnePlanCalendar`, `icsProxyUrl`, `normalizePlanCalendars` (app.js); `combineFeedEvents` (`calendar/combine.js`); sidebar rules `calendar/sidebar.js`; `calendar/ics.mjs`.
+- Google: `initGoogleCalendarSync`, `syncGoogleCalendarLinks`, `loadGoogleApiEvents`, `renderGcalPanels` (app.js); `googleEventLinks`, `buildSeveranceReport` (`calendar/google.js`); `calendar/google-client.js`.
+- Reminders: `reminderPrefs`, `currentReminderInstances` (app.js); `calendar/reminders.js`, `calendar/reminder-prefs.js`, `calendar/reminders-native.js`.
+- Tasks: `renderDoPlanner`, `setHouseholdTaskDone` (app.js); `calendar/tasks-project.js`, `tasks-overlay.js`.
+- Also: `calendar/meal-plan-share.js`, `buildWidgetSnapshot` (`calendar/widget-snapshot.js`), `shortTimeRange` (`calendar/time-label.js`).
+- Server: `netlify/functions/_gcal.js`, `gcal-auth.js`, `gcal-callback.js`, `gcal-calendars.js`, `gcal-events.js`, `ics-proxy.mjs`, `google-birthdays.js`, `us-holidays.js`, `event-attachment.js`; tables `gcal_accounts`, `gcal_links`, `live_notification_prefs` (`merge_my_reminders`).
 
 ## Read first
 - **The week runs Saturday–Friday (Luke, 2026-12-11)** — Meal Plan, Tasks and Exercise alike:

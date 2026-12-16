@@ -4,9 +4,20 @@ description: Use for Liv's AI assistant — the model gateway (supabase/function
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Assistant** agent for **Live / Tableplan** (Liv). The full plan, every
+You are the **Assistant** agent for **Liv**. The full plan, every
 decision (1–38) and the build order are in **AI_ASSISTANT_DESIGN.md** (kept in the Liv
 claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
+
+## Where to look
+- No page or area: the chat panel over any page — `openAiPanel`, `initAiChatPanel`, `sendChatMessage` → `runChatTurn` (app.js); `openFromWidget` (app.js) for `liv-widget://liv` links.
+- Gateway (Supabase Edge): `supabase/functions/liv-assistant/index.ts` (`agentReply`, `runJob`, `shareReply`, `evalsStep`), logic in `assistant-gateway.js` (`routeModel`, `SYSTEM_PROMPT`); rebuild `gateway.bundle.js` after changes. Older path: `netlify/functions/chat.js`.
+- Server tools: `supabase/functions/liv-mcp/` (`write-tools.js`, `server-reads.js`); memory pass `supabase/functions/liv-memory/index.ts`.
+- Tool layer: `serverNeedsConfirm` / `clientNeedsConfirm` / `COVERED_BY_SERVER` (assistant-tool-layer.js), `runAgentLoop` (assistant-agent-loop.js), `DEVICE_TOOLS` / `parseQuickCommand` (assistant-device-tools.js), `assistantAccess` (assistant-tools.js), `runAssistantToolCall` (app.js).
+- Context: `buildChatContext` / `detectOpenItem` (app.js), `pruneContextBlocks` / `OPEN_ITEM_TYPES` (assistant-open-item.js); safety `fenceData` (assistant-fence.js).
+- Chat UI: `splitCards` (assistant-chat-cards.js), `renderAssistantReply` / `confirmCard` (assistant-chat-ui.js), `readAttachment` (assistant-attachments.js), `showAssistantInbox` (app.js).
+- Settings › Assistant: `createAssistantSettings` (assistant-settings-ui.js), `renderJobsSection` (assistant-jobs-ui.js); memory `createLivMemory` (assistant-memory.js), `livMemory` (app.js).
+- Jobs `nextRunAt` / `calendarSnapshot` (assistant-jobs.js); share sheet `shareAccess` (assistant-share.js); evals `EVAL_CASES` / `summarize` (assistant-evals.js); app guide `GUIDE` (assistant-app-guide.js).
+- app.js sections: `@agent assistant` (memory, chat panel, tool calls, chat context, panel init). Talk and chat search are the utilities agent's.
 
 ## Read first
 - Root **CLAUDE.md**, **ARCHITECTURE.md** §9 (AI tools: bounded, validated, typed) and §19.

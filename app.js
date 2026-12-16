@@ -1949,6 +1949,7 @@ function setPageNotifCount(page, count) {
 
 applyThemeMode();
 
+// @agent contacts: module wiring
 // ── Contacts domain (extracted to contacts.js) ─────────────────────────
 // Instantiated here — ABOVE render()/bindEvents() — so its functions exist before
 // the boot render/bind pass can touch the Contacts page (the consts are not
@@ -1998,6 +1999,7 @@ const _musicShows = createMusicShowsModule({
 });
 const musicShows = _musicShows;
 
+// @agent weather: module wiring (createWeatherModule deps)
 // ── Weather domain (extracted to weather-ui.js) ────────────────────────
 // Instantiated above render() (consts not hoisted). Nav entry showWeatherApp stays
 // in app.js. getActiveAppArea lets the module gate loads/refresh on the active page;
@@ -2021,6 +2023,7 @@ const _weather = createWeatherModule({
 });
 const { calendarWeatherChip, tripWeatherText, openWeatherAlertsSettings, initWeatherPage, stopWeatherRefreshLoop, getCurrentConditions, getAssistantWeatherReport, renderWeatherTicker, ensureLocationConsent, searchWeatherLocations } = _weather;
 
+// @agent news: module wiring (Scores, News, dock ticker)
 // ── Scores (scores-ui.js, SPORTS_SCORES_DESIGN.md) ─────────────────────
 // The Scores view: a section of News of its own since 2026-11-20 (News → Sports
 // → Scores from 10-20; a page under Recreate 10-17…10-20). Reads only the app's own
@@ -2120,6 +2123,7 @@ const _newsTicker = createNewsTickerModule({
 });
 const { init: initNewsTicker, refresh: refreshNewsTicker } = _newsTicker;
 
+// @agent inventory: module wiring
 // ── Inventory domain (extracted to inventory-ui.js) ────────────────────
 // Instantiated above render() (consts not hoisted). Nav entry showInventoryApp
 // stays in app.js. Inventory is NOT isolated — cross-domain hooks are injected:
@@ -2135,6 +2139,7 @@ const _inventory = createInventoryModule({
 });
 const { inventoryItemList, renderInventoryPage, saveInventoryBox, saveInventoryItem, openInventoryRoomsDialog } = _inventory;
 
+// @agent finance: module wiring (createFinanceModule deps)
 // ── Finance domain (extracted to finance-ui.js) ────────────────────────
 // Instantiated above render() (consts not hoisted). showFinanceApp (nav entry) stays
 // in app.js and calls resetFinanceViewMonth/onEnterFinancePage; setWeekToolsMode/
@@ -2200,6 +2205,7 @@ function householdMemberList() {
   return list;
 }
 
+// @agent groceries: module wiring (createGroceriesModule deps)
 // ── Groceries domain (extracted to groceries-ui.js) ─────────────────────────
 // Pure normalizers are imported top-level (used by defaultState/normalizeState/
 // mergeStates at boot). The whole grocery UI is the factory below. Nav glue
@@ -2371,6 +2377,7 @@ const {
   updateReceiptScanSelectionStatus,
 } = _groceries;
 
+// @agent recipes: module wiring
 // ── Recipes (+ Cook) domain (extracted to recipes-ui.js) ────────────────────
 // Pure normalizers imported top-level (boot). The whole recipe/cook UI is the factory.
 // Meal-plan (pickers, auto-generate, slot resolution, serving writeback), the restore/backup
@@ -2482,6 +2489,7 @@ const {
   updateRecipeSearchClearButton,
 } = _recipes;
 
+// @agent meal-plan: module wiring (createMealplanModule deps, the hub)
 // ── Meal-plan domain (extracted to mealplan-ui.js) — instantiated LAST ──────
 // Completes Decision #2. Pure normalizers imported top-level (boot). Meal-plan is the hub:
 // groceries/recipes get its bridge injected via thunks (see the _recipes deps above); it
@@ -4982,6 +4990,7 @@ function renderDiagnosticsPanel(snap) {
   panel.querySelector("#liveDiagClose").addEventListener("click", () => panel.remove());
 }
 
+// @agent news: article scanning
 // ── Article scanning → Media → Publications ──────────────────────────────────
 // Photograph a printed article → the shared document-scan seam (cloud, via
 // /scan-article) or on-device TextDetector (offline, clean pages) → review → a
@@ -5924,6 +5933,7 @@ function syncOwnMealPlanShare() {
   };
 }
 
+// @agent finance: receipts table sync (receiptsSyncer)
 // Receipts live in their own table (receipts-sync.js, FINANCE_AUDIT §10). Read at
 // start-up and on returning to the app; this device's changes are sent a few
 // seconds after a save. Household receipts also stay in the grocery row until
@@ -6348,6 +6358,7 @@ function defaultState() {
   };
 }
 
+// @agent meal-plan: week migration (migrateLegacyWeeks)
 // Weeks saved before the Saturday–Friday week (2026-12-11) → their dates in the new
 // weeks (week-shape.js). Runs on load and after every merge, so a copy synced from a
 // device that hasn't caught up only fills gaps; it never overwrites, and the old
@@ -7484,6 +7495,7 @@ function syncIngredientOptionGlobals(targetState = state) {
   prepOptions = [...options.prep];
 }
 
+// @agent settings: display mode and theme
 // Display mode + theme (theme.js, THEMES_DESIGN.md). Per person in
 // state.displayPrefs; the legacy household `themeMode` is only the fallback mode
 // until this person picks one. Called at module load (above), so no module-level
@@ -7967,6 +7979,7 @@ function dailyDozenEntries() {
 
 
 
+// @agent groceries: manual-list boot normalizers
 // The manual list + its add/remove stamps, as loaded: removed items filtered out
 // (including ones the legacy week.manualGroceries fold would re-add) and stale
 // stamps pruned.
@@ -8535,6 +8548,7 @@ function stripAnonymousChanges(localState, cloudState) {
 
 let hydrateRetryCount = 0;
 
+// @agent finance: hydration gate (financeSectionHydrated)
 // Finance lives ONLY in the cloud — the localStorage mirror strips it (the
 // household ledger must not sit readable on a device). So every boot starts
 // with EMPTY finance defaults (budget groups blank, account-selection arrays
@@ -10009,6 +10023,7 @@ function showWatchApp(event) {
   runBrowserReaders("watch");
 }
 
+// @agent documents: Document page (deps, live doc channel, showDocumentsApp)
 // Document (DOCUMENTS_DESIGN.md §25; Luke 2026-11-04, was "Documents"): everyday
 // documents, kept like the rest of Live (documents/page.js), with the Safe inside it —
 // the end-to-end encrypted papers with Face ID on every open (documents/ui.js, loaded
@@ -10155,6 +10170,7 @@ async function showDocumentsApp(event) {
   }
 }
 
+// @agent photos: page entry and mount
 // Photos (PHOTOS_DESIGN.md §7, step 3): the person's Personal library — Personal only
 // until step 4 lets photos be shared into Household (Luke, 2026-11-16). The page
 // itself is photos/page.js; records and thumbnails are cached on the device.
@@ -10496,6 +10512,7 @@ function showMailApp(event, hashParams) {
   applyMessageTab();
 }
 
+// @agent messaging: Messages tab glue (tabs, deps, cards)
 // ─── Message page: Messages | Mail tabs (MESSAGING_DESIGN.md §11) ─────────────
 // The Messages tab is messaging/ui.js, imported the first time it opens, so the
 // crypto library (~350 KB) never loads at boot. The tab chosen last is remembered
@@ -10558,6 +10575,7 @@ function messagingDeps() {
   };
 }
 
+// @agent messaging: call rings, unread badge, sign-out purge
 // ---- Call rings (CALLS_DESIGN.md §2 "Ringing") -------------------------------------
 // A browser or the app with Liv open listens on 'ring:<my id>' while visible (no
 // connection while hidden). A ping only says "check your inbox"; the invite itself is
@@ -10770,6 +10788,7 @@ if (typeof window !== "undefined") {
   setInterval(() => { peekMessages(); }, 2 * 60 * 1000);
 }
 
+// @agent mail: inbox list, folders, cache and the suggestions bell
 // ─── Mail / Gmail ─────────────────────────────────────────────────────────────
 
 let currentMailbox = "INBOX";
@@ -12190,6 +12209,7 @@ function wireMailMenuDismiss(anchor) {
   });
 }
 
+// @agent mail: snooze, thread menus, thread view, Move to Listen, Send to Finance
 // ─── Snooze (matches Gmail's own option set) ─────────────────────────────────
 // Options shown depend on the current day/time, exactly like Gmail:
 // Later today 6 PM (until late afternoon), Tomorrow 8 AM, Later this week
@@ -13007,6 +13027,7 @@ const mailReceipts = createMailReceiptModule({
   keepReceiptsApart: (...a) => keepReceiptsApart(...a),
 });
 
+// @agent travel: Send to Explore and the Explore review inbox
 // ── Send to Explore: interpret a travel email/thread into structured info ─────
 // Provider-agnostic: the whole thread is interpreted server-side into normalized
 // entities (travel-ingest.js), the user reviews, then commits canonical Explore
@@ -13484,6 +13505,7 @@ function prettyFieldName(f) {
   return map[f] || f.replace(/([A-Z])/g, " $1").replace(/^./, s => s.toUpperCase());
 }
 
+// @agent mail: undo, bulk actions, message bodies, attachments, links, article links, reply
 // Optimistically remove an inbox row, run the forward label change, and offer
 // a Gmail-style Undo that reverses the labels and re-inserts the row at the
 // same spot. forward/undo are { addLabelIds, removeLabelIds } for the "move".
@@ -14596,6 +14618,7 @@ function currentMainPageTitle() {
   return "Meal Plan";
 }
 
+// @agent calendar: Tasks overlay and planner
 // The Tasks overlay — opened from the Calendar page's notifications button. It hosts
 // the full task planner (relocated #doPlannerGrid) as a window over the calendar.
 // T2: honour the page-enable setting — a disabled Tasks page cannot be opened here.
@@ -15546,6 +15569,7 @@ function deleteRecurringTask(taskId) {
   renderDoTasks();
 }
 
+// @agent health: workouts (library, logs, recording, Play planner)
 function openWorkoutLibraryDialog(event) {
   event?.stopPropagation();
   closeFloatingMenus();
@@ -16762,6 +16786,7 @@ function removePlayAutoRuleInstances(ruleId) {
   });
 }
 
+// @agent calendar: chores (recurring tasks, archive, detail, task drag)
 function syncRecurringTaskInstances(taskId = "") {
   const rulesById = new Map(normalizeRecurringTasks(state.recurringTasks).map((task) => [task.id, task]));
   Object.values(state.doPlans || {}).forEach((days) => {
@@ -17393,6 +17418,7 @@ function renderPlayPlanner() {
   refreshHealthIfStale();
 }
 
+// @agent health: Apple Health filing and the From Apple Watch inbox
 // ── Apple Health (HEALTH_DESIGN.md; Luke, 2026-11-24) ────────────────────────
 // The phone copies workout summaries and daily rings into live_health_workouts /
 // live_health_days (the LivHealth plugin + the health-sync service). Here: read the
@@ -18639,6 +18665,7 @@ function openGroceriesPage() {
   showShopApp();
 }
 
+// @agent health: Nutrition tab (Daily Dozen, food log, food-health settings)
 // Opens Health › Nutrition (a recipe's "Review" passes its id to suggest servings).
 function openDailyDozenPage(recipeId = "") {
   if (!canOpenNutrition()) return;
@@ -19431,6 +19458,7 @@ function openPlayTaskMenu(event) {
 
 
 
+// @agent views: view shell (band, swipes, available views)
 // ── Views: Personal, Household, Business (views.js, VIEWS_DESIGN.md) ─────────
 // The view band — the view's name in the script face under the landing logo,
 // and in the header while the page menu is open — switches views by a swipe on
@@ -19487,6 +19515,7 @@ function refreshAvailableViews() {
   applyView(start, { quiet: true });
 }
 
+// @agent views: each view's data rows (alignScopesToView)
 // ── Each view reads its own rows (build step 4) ──────────────────────────────
 // Household reads the household rows, Personal the person's own (Shop and Meal
 // Plan stay the household's), Business the business row for its Calendar. This
@@ -19871,6 +19900,7 @@ function setPageTitle(title) {
   updateScopeToggleUi();
 }
 
+// @agent views: page menus (pageNavButtons)
 // The landing page's links and the page-title menu (page-groups.js, Luke 2026-10-17):
 // six headings — Plan, Inform, Resource, Media, Message, Recreate — that open one
 // at a time. One row per page: its two buttons, the switch that shows it, the
@@ -19937,6 +19967,7 @@ function updateTopLeftNavigation() {
   updateSettingsMenuOptions();
 }
 
+// @agent utilities: tools panel (nine-dot menu)
 // ── Utilities menu (UTILITIES_MENU_DESIGN.md) ───────────────────────────────
 // The nine-dot button in the top-right corner: tap → the tools list; press and
 // hold → talk to Liv. Items the device can't do are left off (decision 11).
@@ -19989,6 +20020,7 @@ function closeUtilitiesMenu() {
   utilitiesMenu?.close();
 }
 
+// @agent browser: Liv's browser (routing, sync, readers, Liv acting)
 // ── Liv's browser (BROWSER_DESIGN.md; browser.js, LivBrowserPlugin.swift) ─────
 // iPhone app only. Every web link tapped inside Liv opens here instead of Safari
 // (Luke, 2026-12-09): the plugin catches the tap natively — main page, Mail's
@@ -20333,6 +20365,7 @@ function bindLivBrowser() {
   } catch { /* an older build: links keep opening Safari */ }
 }
 
+// @agent utilities: Liv button and tool sheets (Home, Clock, Wallet, Shazam)
 // The Liv button (top-left; bottom-left in Bottom-up): tap → Chat with Liv,
 // press and hold → talk to Liv (her speech marks pulse while she listens).
 function bindLivButton() {
@@ -20524,6 +20557,7 @@ function shazamDeps() {
   };
 }
 
+// @agent utilities: Scan routing
 // ── Scan: one scanner, then where it goes (design §5) ─────────────────────────
 async function openScanCamera() {
   const scanner = nativeDocumentScanner();
@@ -20728,6 +20762,7 @@ async function everydayDocumentsLibrary() {
   });
 }
 
+// @agent taxes: tax scan filing, Taxes screen, tax inbox
 // Scan → Tax form: filed at once into Household › Document › Taxes <year> with the
 // form, year and issuer in its name and tags; one toast with Undo (Luke, 2026-12-04).
 async function fileTaxScan(images, { plain = "", camera = false, taxForm = null } = {}) {
@@ -20906,6 +20941,7 @@ async function fileTaxInbox({ force = false } = {}) {
   }
 }
 
+// @agent utilities: Scan filing into Documents and receipts
 // Pages from the document camera become one PDF; photos are kept one per document.
 async function fileScanToDocuments(library, scope, { images, camera, name, folderId, text, tags = ["scan"], onAdded = null }) {
   const [{ receiptDocuments }, { MIME_TYPES, makeThumb, SCAN_TEXT_MAX }] = await Promise.all([import("./documents/outbox.js"), import("./documents/common.js")]);
@@ -20924,6 +20960,7 @@ async function fileScanToDocuments(library, scope, { images, camera, name, folde
   return docs.length;
 }
 
+// @agent groceries: Scan → Receipt from the header and Document › Receipts filing
 // Scan → Receipt: Shop's scan dialog opens already reading the receipt; one read
 // fills in grocery items AND budget categories. Saved, it joins the one receipts
 // list (state.receipts — RECEIPTS.md) and is also filed in Document › Receipts.
@@ -20965,6 +21002,7 @@ async function fileBusinessReceipt(images, { camera = false, scope } = {}) {
   }
 }
 
+// @agent documents: receipts filed into Document › Receipts
 // Every scanned receipt is also kept in Household's Document › Receipts, an everyday
 // folder since 2026-11-04 (DOCUMENTS_DESIGN.md §25: no Face ID, so it's filed right
 // after the scan). The pages go into this device's receipts outbox first
@@ -21153,6 +21191,7 @@ async function recognizeReceiptText(blobs) {
   } catch { return null; }
 }
 
+// @agent settings: settings list in the tools panel and the Settings dialog opener
 // The settings list sits in the tools panel since 2026-12-03, so closing "the
 // app menu" (every settings item does on its way to its window) closes the panel.
 function closeAppMenu() {
@@ -21240,6 +21279,7 @@ function openContextSettingsDialog(kind) {
   elements.contextSettingsDialog.showModal();
 }
 
+// @agent mail: Mail AI feature toggles (MAIL_AI_FEATURES)
 // Registry of AI email-processing features. Every new AI mail feature gets an
 // entry here (one line) and an on/off toggle appears in Mail → gear → Automation.
 // The server-side function for each feature must check its flag in
@@ -21474,6 +21514,7 @@ async function previewVoice(voiceId, btn, { domain = "article", sample: sampleTe
   audio.play().catch(done);
 }
 
+// @agent settings: Settings › Display panel
 function displaySettingsTemplate() {
   // The view on screen (views.js): each of the admin's views keeps its own look.
   const view = currentViewKey();
@@ -21797,6 +21838,7 @@ async function forgetPushDevice() {
   await Promise.race([dev.forget().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
 }
 
+// @agent photos: Photos Check panel, probe and sync
 // Photos Check (Settings › Beta, admin; PHOTOS_DESIGN.md §12 step 1). The iPhone's
 // PhotoLibrary plugin counts the library (photos, videos, screenshots, sizes, how many
 // originals are on the phone vs only in iCloud); photos/probe.js turns that into the
@@ -22195,6 +22237,7 @@ const assistantConnectorsPanel = createAssistantConnectorsPanel({
 // Later steps add sections here (Memory, Jobs, Activity): (hostEl) => void.
 const livSettingsExtras = [];
 
+// @agent assistant: Liv's memory and Settings › Assistant wiring
 // ── Liv's memory (assistant-memory.js; AI_ASSISTANT_DESIGN.md step 4) ─────────
 // One instance per signed-in person. Keys come from the Personal Safe
 // (documents/liv-keys.js, loaded only when needed); Face ID once per app session.
@@ -22353,6 +22396,7 @@ const livSettings = createAssistantSettings({
   infoHeading: (o) => infoHeading(o),
 });
 
+// @agent settings: (i) info buttons and the Settings dialog renderer and handlers
 // The (i) info button — the app-wide way to show a description (Luke,
 // 2026-11-29: "make these i buttons the standard app wide"). A section title,
 // row label or window title gets a small (i); tapping it opens the write-up in
@@ -23177,6 +23221,7 @@ function renderContextSettingsDialog(kind) {
   `;
 }
 
+// @agent watch: Watch settings (Theaters, Streaming Services)
 // Watch › Theaters (Luke, 2026-10-15): a Sync-Settings-style list of saved
 // theaters, and a name box that searches Google for movie theaters as you type.
 // Picking one saves its website; "+" saves a typed name without one. Watch tabs
@@ -25528,6 +25573,7 @@ async function loadCalendarEvents(options = {}) {
   }
 }
 
+// @agent calendar: Google Calendar API sync
 // ── Google Calendar API sync (GOOGLE_CALENDAR_SYNC_DESIGN.md, Phase 1) ─────────
 // Google stays the authority for Google-backed calendars: events are fetched per
 // device (calendar/google-client.js cache) and never written into synced state.
@@ -25948,6 +25994,7 @@ function localDateKey(date) {
 
 
 
+// @agent meal-plan: slot readers (recipeForSlot, slotEntries)
 function mealKeysForDay(day, combinedState) {
   return mealColumnConfigs.flatMap((column) => columnMealsForDay(day, column, combinedState))
     .filter(Boolean)
@@ -26561,6 +26608,7 @@ function imageElementFromFile(file) {
 
 
 
+// @agent meal-plan: week records (weekState, createBlankWeek, mealSlotsForWeek)
 function weekState() {
   const key = weekKey();
   if (!state.plans[key]) {
@@ -26869,6 +26917,7 @@ function normalize(value) {
   return value.toLowerCase().replace(/^[\d\s./-]+/, "").replace(/\s+/g, " ").trim();
 }
 
+// @agent watch: Watch page (list, panel, seasons, archive, providers)
 // ─── Watch page ───────────────────────────────────────────────────────────────
 
 const STREAMING_SEARCH_TEMPLATES = {
@@ -28887,6 +28936,7 @@ async function loadWatchSeasonEpisodes(itemId, seasonNum) {
 
 // ─── End Watch page ────────────────────────────────────────────────────────────
 
+// @agent leisure: Recreate page and Sailing log
 // ── Recreate page ──────────────────────────────────────────
 
 const RECREATE_HOBBIES = [
@@ -28898,6 +28948,7 @@ const RECREATE_HOBBIES = [
 let sailLogPendingId = null;
 let activeRecreateHobby = null; // null = activity-card landing
 
+// @agent language: Dutch practice wiring (device id, speech, module)
 // Dutch practice (LANGUAGE_PRACTICE.md): a timed matching game over a lesson
 // curriculum. All of it lives in language-ui.js; Leisure shows its row and hosts
 // its full view. Progress goes in this person's `recreate` section.
@@ -29287,6 +29338,7 @@ function bindRecreateControls() {
 
 // ── Piano panel ────────────────────────────────────────────
 
+// @agent leisure: Cadence viewer and practice
 // ── Cadence: music / piano-score subsystem ────────────────────────────────────
 // The domain, storage, parser, and OSMD renderer live in music/*.js and are
 // code-split (dynamic import) so they only load the first time a score is used —
@@ -30327,6 +30379,7 @@ function bindPianoControls() {
   });
 }
 
+// @agent leisure: metronome and Sailing log dialogs
 // ── Metronome engine ────────────────────────────────────────
 // The click track is a one-beat looping WAV played through a plain <audio>
 // element. iOS keeps <audio> media playing when the screen locks or the PWA is
@@ -30914,6 +30967,7 @@ function escapeHtml(value) {
     .replace(/'/g, "&#039;");
 }
 
+// @agent calendar: Calendar page, events, feeds
 // ─── Plan Page ────────────────────────────────────────────────────────────────
 
 // Curated palette (harmonious, readable as dots/bars), ordered by hue. Includes
@@ -31429,6 +31483,7 @@ function bindPlanZoomNavigation(root) {
   root.addEventListener("touchcancel", endPinch, { passive: true });
 }
 
+// @agent calendar: event reminders
 // ── Event reminders (IOS_NOTIFICATIONS_DESIGN.md §4–5) ───────────────────────
 // Reminders are per person: each user's choices live in their own
 // live_notification_prefs row (calendar/reminder-prefs.js), never on the shared
@@ -34635,6 +34690,7 @@ async function refreshAllCalendarSources(options = {}) {
 
 
 
+// @agent listen: Listen page shell (reading list, tabs, feed refresh)
 // ── Reading List ────────────────────────────────────────────────────
 
 function readingItemsList() {
@@ -34646,6 +34702,7 @@ function readingItemById(id) {
   return readingItemsList().find((item) => item.id === id) || null;
 }
 
+// @agent news: publications and Saved list
 // ─── Article Read page ────────────────────────────────────────────────────────
 
 function getReadPublications() {
@@ -34990,6 +35047,7 @@ function switchMediaTab(tab) {
   }
 }
 
+// @agent watch: Watch search, sidebar, Discover results and hand-off
 // The Watch tab = universal search on top + the watchlist/planner below, on one
 // scroll surface (it absorbed the former Discover tab). Empty search shows the
 // watchlist; typing shows universal results in the shared #discoverResults.
@@ -35858,6 +35916,7 @@ function isArticlePubTab(tab) {
   return tab === "all" || tab === "email" || tab === "other" || tab === "nutritionfacts" || getReadPublications().some(p => p.key === tab);
 }
 
+// @agent listen: podcasts, Listen search, the queue and the player
 // ─── Podcasts ─────────────────────────────────────────────────────────────────
 
 let activePodcastShowId = null;
@@ -40028,6 +40087,7 @@ function stopPodcastAudio() {
   hideMiniPlayer();
 }
 
+// @agent music: music playback (web and the iPhone's native song player)
 // ── Music playback (Listen → Music) ──────────────────────────────────────────
 // A music track is a single-segment PlayableSource routed through the one shared
 // engine, exactly like a podcast episode. musicAudio is the mode flag; the
@@ -40634,6 +40694,7 @@ function pushMusicHistory(desc) {
   recordMediaHistory({ kind: "music", id: desc.id, title: desc.title, subtitle: desc.artist, artworkUrl: desc.artworkUrl, ref: { mkind: desc.kind || "", canonical: desc.canonical || null, recording: desc.recording || null } });
 }
 
+// @agent music: Music panel (Discover, Saved, Library, search, artist pages)
 // ── Music panel (Listen → Music) ──────────────────────────────────────────────
 const MUSIC_PLAY_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor"/></svg>`;
 const MUSIC_PAUSE_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6" y="4" width="4" height="16" fill="currentColor"/><rect x="14" y="4" width="4" height="16" fill="currentColor"/></svg>`;
@@ -42061,6 +42122,7 @@ function openAddToPlaylistMenu(recording) {
 
 const MUSIC_X_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
 
+// @agent listen: radio, mini-player, Now Playing and History
 // ── Radio (live audio) ────────────────────────────────────────────────────────
 // A station plays through the ONE shared engine as a live single-segment source
 // (providerId "radio"). The MPR catalog is bundled data, so the tab, stations
@@ -43390,6 +43452,7 @@ function formatPodcastDuration(seconds) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+// @agent news: article list and reader
 const ARTICLE_CHECK_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
 
 function articleRowHtml(a, { pub }) {
@@ -44204,6 +44267,7 @@ function notePaperTeaser(paper) {
   });
 }
 
+// @agent news: paper sign-in, fast open, import and sync
 // ── Paper sign-in by email and password (news-auto-signin.js; Luke, 2026-12-15) ──
 // Sync Settings asks for the paper's email and password; Liv signs in on the phone in a
 // hidden page, keeps a copy in the phone's Keychain for signing back in by itself, and
@@ -44857,6 +44921,7 @@ async function syncSavedArticles(source, silent = false) {
 // ─── Read & Listen settings ───────────────────────────────────────────────────
 
 
+// @agent listen: read-aloud (TTS audio, Emily, native and on-device voices)
 // ─── TTS audio ────────────────────────────────────────────────────────────────
 
 let listenAudio = null;
@@ -46621,6 +46686,7 @@ async function callNetlifyFunction(name, body, { timeoutMs } = {}) {
   finally { if (timer) clearTimeout(timer); }
 }
 
+// @agent listen: Books and audiobooks
 // Books folder: a horizontal tab bar (Audible / Libby / Kindle / Wishlist)
 // over a single content grid, matching the podcasts / saved-articles layout.
 let activeBookTab = "audible";
@@ -47987,6 +48053,7 @@ function showVoiceToast(message, duration = 4500) {
   }, duration);
 }
 
+// @agent assistant: chat panel, inbox, attachments, cards, open item, agent mode, away replies
 // ── AI Chat Panel ──────────────────────────────────────────────────────────────
 
 let chatMessages = [];       // full conversation history (role + content)
@@ -49148,6 +49215,7 @@ async function refreshStaleIcsForAssistant() {
   ]);
 }
 
+// @agent assistant: tool calls — gating, confirmation, undo
 // ── Assistant tool calls: gating, confirmation, undo ─────────────────────────
 // Every tool call from the model goes through here (both the streaming and the
 // JSON path): gated tools are refused unless Luke opted in; removals wait for his
@@ -50157,6 +50225,7 @@ function buildBriefingContext() {
   return parts.filter(Boolean).join("\n\n");
 }
 
+// @agent travel: trips, Explore rows, itinerary, Travel Mode, trip dialogs
 // ── Travel ────────────────────────────────────────────────────────────────────
 
 function travelTrips() { return state.trips || []; }
@@ -55003,6 +55072,7 @@ function syncTripToCalendar(trip) {
   if (activeAppArea === "plan") renderPlanPage();
 }
 
+// @agent assistant: chat context (buildChatContext)
 // ── AI chat context ────────────────────────────────────────────────────────────
 
 function buildChatTravelContext() {
@@ -55515,6 +55585,7 @@ function toggleChatVoice() {
   else startLivTalk({ hold: false });
 }
 
+// @agent utilities: talk to Liv and chat search
 // ── Talk to Liv (UTILITIES_MENU_DESIGN.md §4) ───────────────────────────────
 // Hold the corner button (or tap Talk to Liv / the panel's mic): speech becomes
 // text on the phone (LivLanguage plugin; the Web Speech API in a browser), goes
@@ -55710,6 +55781,7 @@ function revealSearchHit(selector) {
   }, 250);
 }
 
+// @agent assistant: chat panel init
 // ── Chat panel init ────────────────────────────────────────────────────────────
 
 function initAiChatPanel() {

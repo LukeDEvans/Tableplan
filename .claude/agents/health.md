@@ -4,9 +4,16 @@ description: Use for changes scoped to Health / Exercise — food-health checkli
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Health** domain agent for **Live / Tableplan** — a single-page,
+You are the **Health** domain agent for **Liv** — a single-page,
 vanilla-ESM web app whose UI mostly lives in one large `app.js`. Make focused
 changes to the Health / Nutrition / Exercise domain only.
+
+## Where to look
+- Entry: `showPlayApp` (routes `#health`, `#sweat`, `#exercise`; `#nutrition` opens its tab), `setHealthTab`, `isNutritionShown`, `canOpenNutrition` (app.js); the area string is `"play"`. app.js markers: `@agent health`.
+- Workouts: `renderWorkoutLibrary`, `renderWorkoutLogs`, `openNewWorkoutDialog`, `saveWorkoutDetail`, `showRecordingHistory`, `wireWorkoutPoolCards`, `workoutPoolCardTemplate`, `LIFT_PICTOGRAMS`; week planner `renderPlayPlanner`, `renderPlayAutoRules` (app.js); history sorting `sortHistoryLogs` (`exercise-history.js`).
+- Apple Health: `healthEnabledForUser`, `loadHealthData`, `applyHealthFiling`, `renderHealthInbox`, `renderAppleHealthPanel` (app.js); `fileHealthWorkout`, `healthInbox` (`health-workouts.js`); iOS `LivHealthPlugin.swift`, `HealthSyncEngine.swift`; server `supabase/functions/health-sync`; tables `live_health_workouts`, `live_health_days`.
+- Nutrition tab: `openDailyDozenPage`, `renderDailyDozen`, `renderFoodHealthMeals`, `renderFoodHealthSettings` (app.js); `food-health.js`, `food-health-checklists.js`. `daily-dozen.js` / `nutrition-domain.js` are the recipes agent's.
+- Assistant context: `buildChatSweatContext`, `buildChatHealthContext` (app.js).
 
 ## The Health page (Luke, 2026-12-11; was Exercise)
 - The **Exercise** page is now **Health** (still `activeAppArea` "play", Personal view

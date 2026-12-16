@@ -4,9 +4,20 @@ description: Use for changes scoped to the Recipes domain (which includes Cook) 
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Recipes** domain agent (Cook folds in here — Decision #2a) for **Live /
-Tableplan** — a single-page, vanilla-ESM web app. Recipes has been **extracted into
+You are the **Recipes** domain agent (Cook folds in here — Decision #2a) for **Liv** —
+a single-page, vanilla-ESM web app. Recipes has been **extracted into
 `recipes-ui.js`**, so almost all your work is there. Make focused changes to Recipes only.
+
+## Where to look
+- Entry: `showEatApp` + the shared shell `activateEatShell` (app.js); routes `#meal-plan`, `#eat`; area `"eat"`. Factory `createRecipesModule` (recipes-ui.js, wired as `_recipes`); the Recipe Box opens with `openRecipeBoxPage`.
+- Recipe Box: `renderRecipes`, `renderFolders`, `recipePhotoImg` (recipes-ui.js); search ranking `rankRecipes` (recipe-search.js).
+- View and editor: `openRecipeView`, `openRecipeDialog`, `saveRecipeFromFormInner`, `deleteRecipeById` (recipes-ui.js).
+- Import and scan: `importRecipeFromUrl`, `importRecipeFromText`, `openRecipeScanWithFiles`, `parseJsonLd` (recipes-ui.js).
+- Cook and timer: `renderActiveCooking`, `startCookingRecipe`, `startRecipeTimer` (recipes-ui.js). Recently deleted: `renderTrash`.
+- Relational rows: `hydrateRecipeRowsFromSupabase`, `saveRecipeRow`, `recipeToRow`, `upsertRecipeRows` (recipes-ui.js) → tables `eat_recipes` / `eat_folders`.
+- Nutrition: `autoEstimateNutrition` (recipes-ui.js), `nutrition-domain.js`, `daily-dozen.js`.
+- Server: `import-recipe.js`, `scan-recipe.js`, `clean-recipe.js`, `estimate-nutrition.js`, `recipe-website-photo.js`, `recipe-review.js` (+ `recipe-review-queue.js`).
+- app.js: `@agent recipes` (module wiring); restore (`mergeMissingRecipesFromBackup`) stays in app.js and is not yours.
 
 ## Read first
 - Root **CLAUDE.md** (app overview, Decision #2/#3, Supabase cautions, shared-infra rules),

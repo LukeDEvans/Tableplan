@@ -8,6 +8,15 @@ You are the **Browser** agent for **Liv**. The browser is native (WebKit), lives
 inside Liv and opens from the tools panel's **Browse** tile and from every web link
 tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
 
+## Where to look
+- Entry: `bindLivBrowser`, `openLivBrowserPage`, `handleLivBrowserAction`, `livBrowserAccount` (app.js) — no page or area; the Browse tile is in `utilities-ui.js` (utilities agent). App.js section: `@agent browser`.
+- Pure rules: `openInLivBrowser`, `addressToUrl`, `shouldOpenInBrowser`, `TRACKING_PARAMS`, `pageReadAllowed` (`browser.js`); bridge `nativeBrowser` (`native-bridge.js`).
+- Sync: `createBrowserSync` / `createSharedSync` (`browser-sync.js`) via app.js `browserSync` / `browserSharedSync`; keys from the Safe's `browserSyncKey` / `browserSharedKey` (`documents/ui.js`); tables `live_browser_sync`, `live_browser_shared`.
+- Readers (streaming lists, Amazon orders): `createBrowserReaders` (`browser-readers.js`) via app.js `runBrowserReaders`.
+- Liv acts on pages: `createBrowseRunner`, `BROWSE_TOOLS` (`browser-agent.js`) via app.js `livBrowseRunner`; `ios/App/App/LivBrowserAgent.swift`.
+- Native: `LivBrowserPlugin`, `LivBrowserStore` (`ios/App/App/LivBrowserPlugin.swift`), `LivBrowserViewController` (`ios/App/App/LivBrowserViewController.swift`), `LivBrowserLibrary` (`ios/App/App/LivBrowserLibrary.swift`), `ios/App/App/LivBrowserScripts.swift`, `ios/App/App/LivBrowserAsk.swift`.
+- News reader on the browser's sign-ins: `newsArticleReader` (app.js).
+
 ## Read first
 - Root **CLAUDE.md**, **ARCHITECTURE.md** (§19 shared infra) and **BROWSER_DESIGN.md**
   (§4 architecture, §6 privacy, §7 security, §15 build order).

@@ -4,10 +4,19 @@ description: Use for changes scoped to the Meal-plan domain — the weekly plann
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Meal-plan** domain agent for **Live / Tableplan** — a single-page,
+You are the **Meal-plan** domain agent for **Liv** — a single-page,
 vanilla-ESM web app. Meal-plan has been **extracted into `mealplan-ui.js`**, so almost
 all your work is there. It is the **hub** of the eat/shop cluster (Decision #2 is now
 complete). Make focused changes to Meal-plan only.
+
+## Where to look
+- Entry: `showEatApp` → `activateEatShell` (app.js); factory `createMealplanModule` (mealplan-ui.js, instantiated last); route `#meal-plan`; area `"eat"`.
+- Planner (mealplan-ui.js): `renderPlanner`; top row `recipeBookTopButtonHtml`, bell `mealPlanNotifBellHtml`; entry menus `openMealEntryMenu` / `openMealSlotMenu` / `openMealAddChooser`; editor `openMealEntryEditor`; drag/drop `handleMealSlotDrop`, `handleMealSectionDrop`; pickers `openMealRecipePicker`, `openMealIngredientPicker`.
+- Auto-fill (mealplan-ui.js): `renderAutoRules`, `autoGenerateRuleFromInput`, `autoGenerateMealPlan`, `autoGeneratePlannerDay`; servings writeback `updateMealPlannedServingsFromContext`; Tasks seam `addMakeAheadTaskForMealEntry` / `addPrepAheadTaskForMealEntry`; restaurants `openRestaurantSearchDialog`, `selectRestaurantForMeal`; settings `openMealPlanSettingsDialog`.
+- Shared week infra (app.js, injected): `weekState`, `createBlankWeek`, `mealSlotsForWeek`, `weekKey`, `startOfPrepWindow`, `moveWeek`, `recipeForSlot`, `slotEntries`, `mealKeysForDay`, `recomputeMealPlanLayout`; Saturday–Friday move `migrateLegacyWeeks` (app.js) with `migrateMealPlans` / `weekStartFor` (week-shape.js).
+- Pure helpers: `meal-plan-time.js` (`mealsForEventSpans`), `meal-plan-state.js` (`snapshotWeekPlan`), `meal-plan-servings.js`.
+- Server: no function of its own; Duet writes meals via `supabase/functions/liv-mcp/write-tools.js`.
+- app.js: `@agent meal-plan` (module wiring, week migration, slot readers, week records).
 
 ## Read first
 - **The week runs Saturday–Friday (Luke, 2026-12-11)** — Meal Plan, Tasks and Exercise alike:
