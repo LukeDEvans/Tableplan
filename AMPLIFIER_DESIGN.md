@@ -65,3 +65,24 @@ The first-run import reads the `media` row once per device. No polling, no new t
 - `npm run qa:music-shows` (22 checks, 390 and 360 px): badge, window, ×, closing when emptied, the
   empty bell's toast, Play → read in a browser, the queue leaving shows out, no sideways scroll.
 - Full suite (3069 + 43), architecture guards, `vite build`, boot check.
+
+## Playlist-only issues (Luke, 2026-12-16)
+
+The Dec 15, 2026 issue ("Best music of 2026", 61 songs) had no numbered songs, only the letter and
+a "Listen along while you read." link to the whole playlist, so the parser returned null and the
+sweep saved it as a plain article in the queue. Luke chose: **play the letter, then the playlist's
+songs back to back** (no write-ups exist, so nothing is said between songs).
+
+- **Server** (`_music-show.js`): `parseMusicShow` keeps the "Listen along" link (`playlistUrl`) and,
+  with no songs but a letter, returns `playlistOnly`. `resolveShow` follows the link to an Apple
+  Music playlist (`applePlaylistIdFromUrl`: `/playlist/<slug>/pl.<id>`, catalog or shared `pl.u-`),
+  also through a `?url=` hop and a landing page that links to it. Saved as `musicShow.playlist:
+  { url, appleMusicId, appleMusicUrl }` with `songs: []`. The log line says where an unresolved link
+  landed (host and path), since the Dec 1 weekly issue resolved 0 of 9 song links on the server.
+- **Phone** (`media-music-show-ui.js` `loadPlaylist`): at Play, uses the server's playlist id or
+  follows the link itself (CapacitorHttp follows redirects natively and reports the final URL, from
+  the home connection), then reads `/v1/catalog/<sf>/playlists/<id>/tracks` (100 a page, up to 5
+  pages) through `am.api`, stores the tracks as the show's songs and saves them. No playlist found:
+  a toast, and the letter plays. No Swift change: songs are ordinary `appleMusic` items.
+- Yesterday's issue was added to the bell by hand as `show-1a27b14a29e37c50` (playlist link only);
+  the phone resolves it at Play once this is in a TestFlight build.

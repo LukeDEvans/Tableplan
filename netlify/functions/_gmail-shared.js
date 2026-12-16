@@ -703,18 +703,17 @@ async function runInboxSweep(tokens, serviceKey, userId, { anthropicKey, preClai
         const show = MusicShow.parseMusicShow(rawBody);
         if (show) {
           try {
-            await MusicShow.resolveShowSongs(show);
+            await MusicShow.resolveShow(show);
             const article = { ...MusicShow.musicShowArticle(show, showSource, { messageId, subject: hdrs.subject || "", date: hdrs.date || "" }), senderDomain: emailSenderDomain(hdrs.from) };
             await saveArticleToMediaSection(serviceKey, userId, article);
             converted = true;
-            const found = show.songs.filter((s) => s.appleMusicId).length;
-            console.log(`[music-show] ${showSource.name}: saved "${article.title}" (${show.songs.length} songs, ${found} Apple Music ids)`);
+            console.log(`[music-show] ${showSource.name}: saved "${article.title}" (${MusicShow.showLogSummary(show)})`);
           } catch (e) {
             console.error(`[music-show] ${showSource.name} failed — left for retry:`, e.message);
             return { suggestions: [], retry: true };
           }
         } else {
-          console.log(`[music-show] ${showSource.name}: not a playlist issue — using the article conversion`);
+          console.log(`[music-show] ${showSource.name}: no songs or playlist link found — using the article conversion`);
         }
       }
 

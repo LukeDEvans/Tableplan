@@ -232,3 +232,119 @@ describe("matching a song in Apple Music", () => {
     expect(catalogSearchPath("bad!", { artist: "a", title: "b" })).toMatch(/^\/v1\/catalog\/us\//);
   });
 });
+
+// ── Playlist-only issues (the year-end "Best music of 2026": the letter and one
+// "Listen along" playlist link, no numbered songs) ──────────────────────────
+import {
+  isPlaylistShow, playlistNeedsTracks, applePlaylistIdFromUrl as clientPlaylistId,
+  findPlaylistIdInText, playlistTracksPath, songsFromPlaylistTracks,
+} from "../media-music-show.js";
+
+// The weekly fixture with its numbered songs cut out, as the year-end issue is.
+const PLAYLIST_HTML = HTML.slice(0, HTML.indexOf("<h3", HTML.indexOf("Listen along") + 20)) +
+  HTML.slice(HTML.indexOf("<h2", HTML.indexOf("Listen along")));
+
+describe("playlist-only issues on the server", () => {
+  it("parses the letter and the playlist link when there are no numbered songs", () => {
+    const show = M.parseMusicShow(PLAYLIST_HTML);
+    expect(show).toBeTruthy();
+    expect(show.playlistOnly).toBe(true);
+    expect(show.songs).toEqual([]);
+    expect(show.playlistUrl).toBe("https://nl.nytimes.com/f/a/playlist~~/AAAA~/p");
+    expect(show.intro[0]).toBe("Dear listeners,");
+  });
+
+  it("a weekly issue is not playlist-only (and still keeps its songs)", () => {
+    const show = M.parseMusicShow(HTML);
+    expect(show.playlistOnly).toBeFalsy();
+    expect(show.songs).toHaveLength(3);
+    const a = M.musicShowArticle(show, M.MUSIC_SHOW_SOURCES[0], { messageId: "w", subject: "s", date: "" });
+    expect(a.musicShow.playlist).toBeUndefined();
+  });
+
+  it("still returns null with no songs and no playlist link", () => {
+    expect(M.parseMusicShow("<h1>T</h1><h2>Dear listeners,</h2><p>a</p><p>b</p>")).toBeNull();
+  });
+
+  it("reads playlist ids, catalog and shared", () => {
+    expect(M.applePlaylistIdFromUrl("https://music.apple.com/us/playlist/the-amplifier-best-of-2026/pl.2f1e3d4c5b6a7980")).toBe("pl.2f1e3d4c5b6a7980");
+    expect(M.applePlaylistIdFromUrl("https://music.apple.com/us/playlist/best/pl.u-AbCdEf123?ls=1")).toBe("pl.u-AbCdEf123");
+    expect(M.applePlaylistIdFromUrl("https://music.apple.com/us/album/x/123?i=456")).toBeNull();
+    expect(M.applePlaylistIdFromUrl("https://example.com/us/playlist/x/pl.abcdef12")).toBeNull();
+  });
+
+  it("follows the tracker to the playlist (redirects, a ?url= hop, or a link in the page)", async () => {
+    const target = "https://music.apple.com/us/playlist/best/pl.abcdef123456";
+    const redirect = async (u) => (u.includes("nl.nytimes.com")
+      ? { status: 302, headers: { get: () => target } } : { status: 200, headers: { get: () => null }, text: async () => "" });
+    const show = { playlistOnly: true, playlistUrl: "https://nl.nytimes.com/f/a/p", songs: [] };
+    await M.resolveShow(show, { fetchImpl: redirect });
+    expect(show.appleMusicPlaylistId).toBe("pl.abcdef123456");
+    expect(show.appleMusicPlaylistUrl).toBe(target);
+
+    const viaParam = { playlistOnly: true, playlistUrl: "https://click.nytimes.com/x?url=" + encodeURIComponent(target), songs: [] };
+    await M.resolveShow(viaParam, { fetchImpl: async () => { throw new Error("no fetch needed"); } });
+    expect(viaParam.appleMusicPlaylistId).toBe("pl.abcdef123456");
+
+    // A landing page listing songs first, then the playlist: the playlist wins.
+    const page = { playlistOnly: true, playlistUrl: "https://www.nytimes.com/amp", songs: [] };
+    await M.resolveShow(page, { fetchImpl: async () => ({ status: 200, headers: { get: () => null },
+      text: async () => `<a href="https://music.apple.com/us/album/a/1?i=2">x</a> <a href="${target}">all</a>` }) });
+    expect(page.appleMusicPlaylistId).toBe("pl.abcdef123456");
+  });
+
+  it("logs where an unresolved link landed (host and path, no query)", async () => {
+    const show = { playlistOnly: true, playlistUrl: "https://nl.nytimes.com/f/a/p", songs: [] };
+    await M.resolveShow(show, { fetchImpl: async () => ({ status: 403, headers: { get: () => null } }) });
+    expect(show.appleMusicPlaylistId).toBeNull();
+    expect(show.landedOn).toBe("nl.nytimes.com/f/a/p");
+    expect(M.showLogSummary(show)).toMatch(/not resolved .*nl\.nytimes\.com\/f\/a\/p/);
+  });
+
+  it("saves a show with a playlist and no songs, readable as an article", async () => {
+    const show = M.parseMusicShow(PLAYLIST_HTML);
+    await M.resolveShow(show, { fetchImpl: async () => ({ status: 403, headers: { get: () => null } }) });
+    const a = M.musicShowArticle(show, M.MUSIC_SHOW_SOURCES[0], { messageId: "1a27b14a29e37c50", subject: "The Amplifier: Best music of 2026", date: "Tue, 15 Dec 2026 19:01:16 +0000" });
+    expect(a.id).toBe("show-1a27b14a29e37c50");
+    expect(a.musicShow.songs).toEqual([]);
+    expect(a.musicShow.playlist).toEqual({ url: "https://nl.nytimes.com/f/a/playlist~~/AAAA~/p", appleMusicId: null, appleMusicUrl: "" });
+    expect(a.text).toContain("Dear listeners,");
+    expect(a.text).toContain("Listen to the playlist");
+    expect(isMusicShow(a)).toBe(true);
+  });
+});
+
+describe("playlist-only issues in the app", () => {
+  const article = (songs = []) => ({ id: "show-p", title: "Best music", musicShow: { title: "Best music of 2026", author: "Lindsay Zoladz", intro: "Dear listeners,", durationText: "61 songs · 3 hrs 15 min", songs, playlist: { url: "https://nl.nytimes.com/f/a/p", appleMusicId: null } } });
+
+  it("counts as a show (on the bell) before its songs are loaded", () => {
+    expect(isMusicShow(article())).toBe(true);
+    expect(isPlaylistShow(article().musicShow)).toBe(true);
+    expect(playlistNeedsTracks(article())).toBe(true);
+    expect(pendingMusicShows([article()], [])).toHaveLength(1);
+    expect(isMusicShow({ musicShow: { songs: [] } })).toBe(false);
+  });
+
+  it("plays the letter, then the songs back to back with nothing said between", () => {
+    const songs = songsFromPlaylistTracks([
+      { id: "1001", type: "songs", attributes: { name: "Always on Time", artistName: "Bedouine", url: "https://music.apple.com/us/song/x/1001" } },
+      { id: "v9", type: "music-videos", attributes: { name: "A video" } },
+      { id: "1002", type: "songs", attributes: { name: "Lost Weekend", artistName: "Phoebe Bridgers" } },
+    ]);
+    expect(songs.map((s) => [s.n, s.title, s.appleMusicId])).toEqual([[1, "Always on Time", "1001"], [2, "Lost Weekend", "1002"]]);
+    const a = article(songs);
+    expect(playlistNeedsTracks(a)).toBe(false);
+    const segs = buildShowSegments(a);
+    expect(segs.map((s) => s.kind)).toEqual(["speech", "appleMusic", "appleMusic"]);
+    expect(segs[0].text).toContain("Dear listeners,");
+    expect(segs[1]).toMatchObject({ songId: "1001", title: "Always on Time", subtitle: "Bedouine" });
+  });
+
+  it("finds a playlist id in a URL or a landing page, and builds the tracks path", () => {
+    expect(clientPlaylistId("https://music.apple.com/us/playlist/best/pl.u-AbCdEf123")).toBe("pl.u-AbCdEf123");
+    expect(findPlaylistIdInText(`x <a href="https://music.apple.com/us/album/a/1?i=2&amp;ls=1">s</a> "https://music.apple.com/us/playlist/b/pl.abcdef123456"`)).toBe("pl.abcdef123456");
+    expect(findPlaylistIdInText("nothing")).toBeNull();
+    expect(playlistTracksPath("GB", "pl.abc123456")).toBe("/v1/catalog/gb/playlists/pl.abc123456/tracks?limit=100");
+    expect(playlistTracksPath("", "pl.abc123456")).toMatch(/^\/v1\/catalog\/us\//);
+  });
+});

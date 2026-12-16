@@ -464,7 +464,7 @@ exports.handler = async (event) => {
       if (!source) continue;
       const show = MusicShow.parseMusicShow(extractBody(msg.payload) || "");
       if (!show) continue;
-      await MusicShow.resolveShowSongs(show);
+      await MusicShow.resolveShow(show);
       const article = MusicShow.musicShowArticle(show, source, { messageId: id, subject: hdrs.subject || "", date: hdrs.date || "" });
       // Saved unless it's there already or was finished/dismissed (read) before.
       let saved = false;

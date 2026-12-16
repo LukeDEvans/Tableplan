@@ -14,7 +14,7 @@
 // Notifications-window rules (CLAUDE.md): an empty bell shows a toast instead of
 // opening; the window closes itself when its last show is addressed.
 
-import { pendingMusicShows, buildShowSegments, songsMissingIds, pickCatalogSong, catalogSearchPath, showSubtitle, segmentIndex } from "./media-music-show.js";
+import { pendingMusicShows, buildShowSegments, songsMissingIds, pickCatalogSong, catalogSearchPath, showSubtitle, segmentIndex, playlistNeedsTracks, applePlaylistIdFromUrl, findPlaylistIdInText, playlistTracksPath, songsFromPlaylistTracks } from "./media-music-show.js";
 
 const POS_KEY = "live-music-show-pos-v1"; // device-only: { [articleId]: segmentId }
 const IMPORT_KEY = "live-music-show-import-v1"; // set once the recent issues were fetched on this device
@@ -25,6 +25,10 @@ export function createMusicShowsModule(deps) {
     nativeTts, nativeAppleMusic, nativeVoiceId, voiceSpeed, playbackRate,
     stopOtherPlayback, setMiniPlayer, onPlaybackChange, setPageNotifCount, showListen,
     callGmailApi,
+    // In the iPhone app fetch is CapacitorHttp: it follows redirects natively and
+    // reports the final URL, which is how a playlist link the server couldn't
+    // resolve is followed here.
+    fetchImpl = (...a) => globalThis.fetch(...a),
   } = deps;
 
   let session = null; // { id, article, segments, idx, playing, subs, ended }
@@ -171,6 +175,11 @@ export function createMusicShowsModule(deps) {
       try { status = await am.authorize(); } catch { status = null; }
     }
     if (!status || !status.authorized) return { ok: false, ids: {} };
+    if (playlistNeedsTracks(article)) {
+      const loaded = await loadPlaylist(article, am, status.storefront);
+      if (!loaded) showToast("Couldn't find this issue's playlist in Apple Music — playing the letter.");
+      return { ok: true, ids: {} };
+    }
     const ids = {};
     const missing = songsMissingIds(article);
     let changed = false;
@@ -184,6 +193,47 @@ export function createMusicShowsModule(deps) {
     }));
     if (changed) persist(); // other devices skip the search next time
     return { ok: true, ids };
+  }
+
+  // A playlist-only issue: find the playlist (the server's id, else follow the
+  // newsletter's link here) and load its tracks as the show's songs, saved back
+  // so other devices and the next Play skip this. true when it has songs.
+  async function loadPlaylist(article, am, storefront) {
+    const show = article.musicShow;
+    const pl = show.playlist;
+    let playlistId = pl.appleMusicId || null;
+    if (!playlistId && pl.url) playlistId = await followPlaylistLink(pl.url);
+    if (!playlistId) return false;
+    const tracks = [];
+    let path = playlistTracksPath(storefront, playlistId);
+    for (let page = 0; path && page < 5; page++) { // 100 a page; the longest issue is ~60
+      let data = null;
+      try { const { body } = await am.api({ path }); data = body ? JSON.parse(body) : null; } catch { data = null; }
+      if (!data || !Array.isArray(data.data)) break;
+      tracks.push(...data.data);
+      path = typeof data.next === "string" && data.next.startsWith("/v1/") ? data.next : null;
+    }
+    const songs = songsFromPlaylistTracks(tracks);
+    if (!songs.length) return false;
+    show.songs = songs;
+    pl.appleMusicId = playlistId;
+    persist();
+    return true;
+  }
+
+  async function followPlaylistLink(url) {
+    const direct = applePlaylistIdFromUrl(url);
+    if (direct) return direct;
+    try {
+      const res = await Promise.race([
+        fetchImpl(url, { headers: { accept: "text/html" } }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 12000)),
+      ]);
+      const landed = res && typeof res.url === "string" ? applePlaylistIdFromUrl(res.url) : null;
+      if (landed) return landed;
+      const text = res && typeof res.text === "function" ? await res.text() : "";
+      return findPlaylistIdInText(String(text).slice(0, 400000));
+    } catch { return null; }
   }
 
   async function play(id) {

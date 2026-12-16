@@ -12,6 +12,13 @@
 // (hosts allowlisted, a few hops, short timeouts) to the music.apple.com page,
 // whose URL carries the song's id. A link that can't be resolved leaves the id
 // empty and the app looks the song up by artist and title when it plays.
+//
+// Some issues (the year-end "Best music of 2026", 61 songs) are playlist-only:
+// the letter and one "Listen along while you read." link to the Apple Music
+// playlist, with no numbered songs. Those become a show with `playlist` set and
+// no songs; the playlist id is resolved here when possible, and the phone loads
+// the tracks from Apple Music at Play (resolving the link itself if this
+// couldn't). It plays the letter, then the playlist's songs back to back.
 // Files prefixed with _ are not deployed as individual functions.
 
 // One entry per supported newsletter. `key` is the Mail → Automation toggle in
@@ -121,6 +128,7 @@ function parseMusicShow(html) {
   const songs = [];
   let phase = "head"; // head → intro → songs → done
   let song = null;
+  let playlistUrl = "";
 
   for (let i = start; i < blocks.length && phase !== "done"; i++) {
     const b = blocks[i];
@@ -145,7 +153,12 @@ function parseMusicShow(html) {
     }
 
     if (phase === "intro") {
-      if (b.tag === "h3") { phase = "between"; continue; } // "Listen along while you read."
+      if (b.tag === "h3") { // "Listen along while you read." — links to the whole playlist
+        const l = linksOf(b.html).find((x) => /^https?:\/\//i.test(x.href));
+        if (l && !playlistUrl) playlistUrl = l.href;
+        phase = "between";
+        continue;
+      }
       if (b.tag === "p") intro.push(b.text);
       continue;
     }
@@ -171,8 +184,11 @@ function parseMusicShow(html) {
   const ordered = songs
     .filter((s) => !seen.has(s.n) && seen.add(s.n))
     .sort((a, b) => a.n - b.n);
-  if (ordered.length < 2) return null;
-  return { title, author, durationText, image: heroImageOf(body), intro, songs: ordered };
+  const base = { title, author, durationText, image: heroImageOf(body), intro, playlistUrl };
+  if (ordered.length >= 2) return { ...base, songs: ordered };
+  // Playlist-only issue: the letter and the playlist link, no numbered songs.
+  if (playlistUrl && intro.length >= 2) return { ...base, songs: [], playlistOnly: true };
+  return null;
 }
 
 // ── Apple Music links ────────────────────────────────────────────────────────
@@ -194,15 +210,39 @@ function appleSongIdFromUrl(url) {
   return song ? song[1] : null;
 }
 
+// A playlist's id from an Apple Music URL: /<sf>/playlist/<slug>/pl.<id>
+// (catalog "pl.<hex>" or a shared "pl.u-<id>"). null for anything else.
+function applePlaylistIdFromUrl(url) {
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  if (!APPLE_HOSTS.test(u.hostname)) return null;
+  const m = /\/playlist\/(?:[^/]+\/)?(pl\.[A-Za-z0-9-]{6,})(?:\/|$)/.exec(u.pathname);
+  return m ? m[1] : null;
+}
+
+// A tracker that carries its destination in a query parameter (?url=…).
+function embeddedUrlOf(url) {
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  for (const v of u.searchParams.values()) {
+    if (/^https?:\/\//i.test(v) && HOP_HOSTS.test(safeHost(v))) return v;
+  }
+  return null;
+}
+
 // Follow an NYT tracking link to the Apple Music page. Manual redirects (so each
 // hop's host is checked), at most `maxHops`, each with a short timeout; a 200
 // page is searched for a music.apple.com URL (some trackers use a meta refresh).
 // Resolves { id, url } or { id: null, url: <last url> } — never throws.
-async function resolveAppleMusicLink(startUrl, { fetchImpl = fetch, maxHops = 5, timeoutMs = 5000 } = {}) {
+// `idOf` picks what's wanted from an Apple Music URL (a song id by default;
+// applePlaylistIdFromUrl for a playlist).
+async function resolveAppleMusicLink(startUrl, { fetchImpl = fetch, maxHops = 5, timeoutMs = 5000, idOf = appleSongIdFromUrl } = {}) {
   let url = String(startUrl || "");
   for (let hop = 0; hop <= maxHops; hop++) {
-    const id = appleSongIdFromUrl(url);
+    const id = idOf(url);
     if (id) return { id, url };
+    const embedded = embeddedUrlOf(url);
+    if (embedded && embedded !== url) { url = embedded; continue; }
     let host;
     try { host = new URL(url).hostname; } catch { return { id: null, url }; }
     if (!HOP_HOSTS.test(host)) return { id: null, url };
@@ -226,9 +266,10 @@ async function resolveAppleMusicLink(startUrl, { fetchImpl = fetch, maxHops = 5,
     if (status >= 200 && status < 300 && !APPLE_HOSTS.test(host)) {
       let text = "";
       try { text = String(await res.text()).slice(0, 200000); } catch { return { id: null, url }; }
-      const found = /https?:\/\/(?:geo\.)?music\.apple\.com\/[^"'\s<>)]+/i.exec(decodeEntities(text));
+      const all = decodeEntities(text).match(/https?:\/\/(?:geo\.)?music\.apple\.com\/[^"'\s<>)]+/gi) || [];
+      const found = all.find((x) => idOf(x)) || all[0];
       if (!found) return { id: null, url };
-      url = found[0];
+      url = found;
       continue;
     }
     return { id: null, url };
@@ -252,6 +293,44 @@ async function resolveShowSongs(show, opts = {}) {
 }
 function safeHost(u) { try { return new URL(u).hostname; } catch { return ""; } }
 
+// A playlist-only issue: resolve its "Listen along" link to the Apple Music
+// playlist. Sets appleMusicPlaylistId / appleMusicPlaylistUrl, and `landedOn`
+// (host + path, no query) when it didn't resolve — logged, to learn where NYT's
+// link goes. Never throws.
+async function resolveShowPlaylist(show, opts = {}) {
+  if (!show) return show;
+  show.appleMusicPlaylistId = null;
+  show.appleMusicPlaylistUrl = "";
+  show.landedOn = "";
+  if (!show.playlistUrl) return show;
+  const r = await resolveAppleMusicLink(show.playlistUrl, { ...opts, idOf: applePlaylistIdFromUrl });
+  if (r.id) {
+    show.appleMusicPlaylistId = r.id;
+    if (APPLE_HOSTS.test(safeHost(r.url))) show.appleMusicPlaylistUrl = r.url;
+  } else {
+    try { const u = new URL(r.url); show.landedOn = u.hostname + u.pathname; } catch { show.landedOn = ""; }
+  }
+  return show;
+}
+
+// Everything a show needs from the network: each song's id, or for a
+// playlist-only issue the playlist's.
+async function resolveShow(show, opts = {}) {
+  if (show && show.playlistOnly) return resolveShowPlaylist(show, opts);
+  return resolveShowSongs(show, opts);
+}
+
+// One log line per show (the sweep and the first-run import).
+function showLogSummary(show) {
+  if (show && show.playlistOnly) {
+    return show.appleMusicPlaylistId
+      ? `playlist-only issue, Apple Music playlist ${show.appleMusicPlaylistId}`
+      : `playlist-only issue, playlist not resolved (link landed on ${show.landedOn || "nothing"}) — the phone resolves it at Play`;
+  }
+  const songs = (show && show.songs) || [];
+  return `${songs.length} songs, ${songs.filter((s) => s.appleMusicId).length} Apple Music ids`;
+}
+
 // ── The saved article ────────────────────────────────────────────────────────
 
 function escapeHtml(s) {
@@ -273,6 +352,8 @@ function musicShowArticle(show, source, { messageId, subject, date }) {
   }));
   const parts = [];
   for (const p of show.intro) parts.push(`<p>${escapeHtml(p)}</p>`);
+  const playlistHref = show.appleMusicPlaylistUrl || show.playlistUrl || "";
+  if (show.playlistOnly && playlistHref) parts.push(`<p><a href="${escapeHtml(playlistHref)}" target="_blank" rel="noopener noreferrer">Listen to the playlist</a></p>`);
   for (const s of songs) {
     parts.push(`<h2>${escapeHtml(`${s.n}. ${s.artist}: “${s.title}”`)}</h2>`);
     for (const p of s.text.split("\n\n").filter(Boolean)) parts.push(`<p>${escapeHtml(p)}</p>`);
@@ -298,6 +379,15 @@ function musicShowArticle(show, source, { messageId, subject, date }) {
       image: show.image || "",
       intro: show.intro.join("\n\n"),
       songs,
+      ...(show.playlistOnly ? {
+        // No numbered songs in the issue: the phone loads the playlist's tracks
+        // into `songs` at Play (and saves them back).
+        playlist: {
+          url: show.playlistUrl || "",
+          appleMusicId: show.appleMusicPlaylistId || null,
+          appleMusicUrl: show.appleMusicPlaylistUrl || "",
+        },
+      } : {}),
     },
   };
 }
@@ -308,8 +398,12 @@ module.exports = {
   parseMusicShow,
   parseSongHeading,
   appleSongIdFromUrl,
+  applePlaylistIdFromUrl,
   resolveAppleMusicLink,
   resolveShowSongs,
+  resolveShowPlaylist,
+  resolveShow,
+  showLogSummary,
   musicShowArticle,
   decodeEntities,
   textOf,
