@@ -288,3 +288,70 @@ Fixed in the audit PR:
 
 Left as is (judgement calls): the "tap an hour / a day for details" hints stay as visible hints
 rather than (i) text; the laptop layout's wide whitespace beside the hero.
+
+## Decision history (moved from .claude/agents/weather.md 2026-12-15)
+
+The weather agent's scope and contract notes as they stood before it became a short code map. Lines are verbatim; current rules live in the agent.
+
+### Your scope (edit these)
+- **More depth (Luke, 2026-12-10):** the radar map plays the last hour (IEM NEXRAD frames,
+  `action=radar-frames`, device fallback `fallbackRadarFrames`); 7-day rows open in place, one
+  at a time, with rain/snow/ice amounts, a 24-hour chart and NWS's worded day/night forecast
+  (`snapshot.days` / `gridHourly` from `_weather-grid.js`); the hero shows a "what's coming"
+  precip line only when precip is likely in 24 h. Keep additions uncluttered — detail lives
+  behind a tap. See WEATHER.md "More depth".
+- **Alerts, hour details, radar preview, wind chill, weather elsewhere (Luke, 2026-12-11):**
+  NWS warnings push to the iPhone (`supabase/functions/weather-alerts`, every 10 min by
+  pg_cron, through the `push` function; `live_weather_alerts` per person: level
+  warnings/all/off + up to 5 places, current place rounded to ~1 km; `weather-alerts-sync.js`
+  writes it only on change or daily). Settings: tools panel › Weather alerts on the Weather
+  page. Hourly cells open in place (one at a time); the Radar card plays the last hour on a
+  still mini map; frostbite guidance uses NWS's wind chill chart bands (30/10/5 min).
+  Calendar day headings (month list, agenda, day view) and Explore trip cards show the
+  forecast via `calendarWeatherChip` / `tripWeatherText` — cached snapshots, one fetch
+  per place, never a loop. See WEATHER.md "Alerts and weather elsewhere".
+- **Home place (Luke, 2026-10-13):** Profile → Home stores its picked city as the saved place
+  with `id: "home"`, always first in `state.weatherLocations`, so it's the fallback wherever the
+  page/ticker/assistant use `saved[0]`. Shown as "Home" (`wxPlaceName`). The module also returns
+  `searchWeatherLocations` for the Profile's city search. Removing it in Weather clears Home's
+  coordinates; that's expected.
+- **`weather-ui.js`** — the whole domain: the normalized service (`weatherRequest`,
+  `getWeatherSnapshot`, `getCurrentConditions`, `searchWeatherLocations`), page
+  rendering (`renderWeatherPage` + the `wx*` builders), handlers (`wireWeatherPage`,
+  `runWeatherSearch`, `toggleWeatherProduct`), location logic
+  (`setWeatherLocation`, `useCurrentWeatherLocation`, the refresh loop), and the
+  lazy Leaflet **radar map** (`openWeatherRadarMap`). It's a dependency-injected
+  factory: `createWeatherModule(deps)` returns
+  `{ initWeatherPage, stopWeatherRefreshLoop, getCurrentConditions }`.
+- **Pure logic modules (tested — extend with tests, don't rewrite):**
+  `weather-cache.js` (TTL cache + in-flight de-dup), `weather-condition.js`
+  (`conditionFor`/`conditionLabel`/`weatherEmphasis`), `weather-art.js`
+  (`heroArtSvg`/`iconSvg`). Server side: `netlify/functions/weather.js`.
+- **`app.js` (minimal, shared-glue only):** `showWeatherApp` (nav/router entry —
+  mutates `activeAppArea`, mirrors every other `show*App`), the
+  `createWeatherModule({...})` instantiation + destructure (above `render()`), and
+  the shared `ensureLeaflet` loader. Touch these only when the module's public
+  interface changes, and keep them thin.
+- **Data:** `state.weatherLocations`, `state.weatherActiveLocationId` (JSONB config).
+- **Where it lives:** **only from the bottom
+  dock's weather ticker** — no menu entry in any view (Luke, 2026-10-20) (`renderWeatherTicker`, one of `DOCK_SLIDES` in app.js; route
+  `#weather` still works). The dock itself (colors `--dock-bg1/2`, `--dock-ink`, slides) is
+  shared infra — flag changes to it. Travel Mode reads `getCurrentConditions()`.
+### Module contract & shared touchpoints (preserve)
+- `weather-ui.js` receives injected deps: `state`, `elements`, `persist`,
+  `escapeHtml`, `canUseLocalBackend`, `getActiveAppArea`, `ensureLeaflet`. Don't
+  reach for app.js globals from the module — add a dep to the injected object (and
+  its call site in app.js) instead.
+- **Cross-domain (do not break):** `getCurrentConditions()` is consumed by **Travel
+  Mode** (`travelModeWeather` in app.js) to show a trip's current temperature — keep
+  it in the returned interface with a stable shape. `ensureLeaflet` (the Leaflet CDN
+  loader) is **shared infra in app.js**, also used by Travel Mode's map
+  (`renderTravelMap`) — don't move or fork it; the module uses the injected copy.
+- **No test coverage for the UI glue:** the 4 weather test files cover the pure
+  logic modules (cache/condition/art/normalize), **not** `weather-ui.js`. Verify UI
+  changes by hand (build + click-through) and say so.
+- The refresh loop uses `setInterval` against the **weather API** (a Netlify
+  function), not a Supabase table — that's fine; do NOT add short-cadence polling of
+  Supabase tables (see CLAUDE.md).
+
+- **Lock Screen weather widget (Luke, 2026-12-05):** the dock ticker hands its place and reading to the iPhone widget through the injected `onCurrentWeather` (`widgetWeatherPayload` in weather-condition.js → app.js `saveWidgetWeather` → LivWidget plugin). The widget (`ios/App/LivWidget/LivWidget.swift`, `LivWeather`) refreshes from NWS itself between app visits. Keep the payload's shape in step with `StoredWeather` there.
