@@ -50,7 +50,7 @@ History and reasons: LISTEN_QUEUE_DESIGN.md "Decision history".
 - **Leaving the queue replaces Now Playing:** every manual played/remove calls `replaceNowPlayingIfLeftQueue(id)`; "Next" from anywhere goes through `nowPlayingNext()`; a podcast that never loads moves the queue on (`onPodcastLoadFailed`).
 - **A paper's own narration beats any voice** (`pickNarrationUrl`, `article-native-reader.js`); a fetch never holds up the hand-off (`prefetchQueuedArticle`).
 - **Liv's voice is separate:** Emily (`DEFAULT_ASSISTANT_VOICE_ID`) via `speakAsLiv`, falling back to the device voice; changing the article voice never changes it. Emily audio lives in the `voice-audio` bucket (not `article-audio`); `prepare` stops at `PREPARE_CEILING`.
-- **Music shows** (The Amplifier) live under the Listen bell, never in the queue (`media-music-show-ui.js`).
+- **Music shows** (The Amplifier) live under the Listen bell, never in the queue (`media-music-show-ui.js`). A playlist-only issue (no numbered songs, e.g. the year-end list) is a show with `musicShow.playlist` and no songs: the phone loads the Apple Music playlist's tracks at Play (`loadPlaylist`) and plays the letter, then the songs with nothing said between.
 - **Native speech:** after any interruption re-speak on a fresh synthesizer (`resetSynth`); every `tts.<method>()` must be in the plugin's `pluginMethods` (`test/tts-plugin-contract.test.js`).
 - **Radio favourites/followed** merge by union with stamps (`stamped-lists.js`, `mediaListStamps`); a change only needs `persist()`.
 - **Logos** come only from `publication-logo.js` (256px site icon, sender's logo for email, no 📰 emoji).

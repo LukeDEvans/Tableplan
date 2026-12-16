@@ -230,3 +230,70 @@ describe("the first-run import", () => {
     expect(localStorage.getItem("live-music-show-import-v1")).toBeNull(); // next start tries again
   });
 });
+
+describe("a playlist-only issue", () => {
+  const playlistShow = (playlist) => ({
+    id: "show-p", title: "The Amplifier: Best music of 2026", author: "The Amplifier · NYT", savedAt: "2026-12-15T19:01:16.000Z",
+    musicShow: { v: 1, title: "Best music of 2026", author: "Lindsay Zoladz", durationText: "61 songs · 3 hrs 15 min", image: "", intro: "Dear listeners,", songs: [], playlist },
+  });
+  const tracks = (ids) => ids.map((id) => ({ id, type: "songs", attributes: { name: "Song " + id, artistName: "Artist " + id } }));
+  function amWithPlaylist(pages) {
+    const calls = [];
+    return {
+      calls,
+      getStatus: async () => ({ authorized: true, storefront: "us" }),
+      authorize: async () => ({ authorized: true, storefront: "us" }),
+      api: async ({ path }) => { calls.push(path); const p = pages[path]; return { body: p ? JSON.stringify(p) : JSON.stringify({ errors: [{}] }) }; },
+    };
+  }
+  function buildWith(article, amFake, fetchImpl) {
+    build({ am: amFake }); // resets the shared fakes (tts, toasts, counters)
+    state.savedArticles = [article];
+    return createMusicShowsModule({
+      getState: () => state, persist: () => { persisted++; }, markArticleRead: (id) => read.push(id), openArticle: () => {},
+      escapeHtml: (s) => String(s), showToast: (t) => toasts.push(t), nativeTts: () => tts, nativeAppleMusic: () => amFake,
+      nativeVoiceId: () => "voice-1", voiceSpeed: () => 1, playbackRate: () => 1, stopOtherPlayback: () => {},
+      setMiniPlayer: () => {}, onPlaybackChange: () => {}, setPageNotifCount: () => {}, showListen: () => {},
+      callGmailApi: async () => ({}), fetchImpl,
+    });
+  }
+
+  it("loads the playlist the server found (all pages), plays the letter then the songs, and saves them", async () => {
+    const first = "/v1/catalog/us/playlists/pl.abcdef123456/tracks?limit=100";
+    const second = "/v1/catalog/us/playlists/pl.abcdef123456/tracks?offset=100&limit=100";
+    const am2 = amWithPlaylist({ [first]: { data: tracks(["1", "2"]), next: second }, [second]: { data: tracks(["3"]) } });
+    const a = playlistShow({ url: "https://nl.nytimes.com/f/a/p", appleMusicId: "pl.abcdef123456" });
+    const m = buildWith(a, am2, async () => { throw new Error("should not fetch"); });
+    await m.play("show-p");
+    expect(am2.calls).toEqual([first, second]);
+    const [play, upcoming] = tts.calls;
+    expect(play[1].item).toMatchObject({ id: "show-p#intro", kind: "speech" });
+    expect(upcoming[1].items.map((i) => [i.kind, i.songId])).toEqual([["appleMusic", "1"], ["appleMusic", "2"], ["appleMusic", "3"]]);
+    expect(a.musicShow.songs).toHaveLength(3);
+    expect(persisted).toBe(1);
+    expect(toasts).toEqual([]);
+  });
+
+  it("follows the newsletter link on the phone when the server couldn't", async () => {
+    const path = "/v1/catalog/us/playlists/pl.u-AbCdEf123/tracks?limit=100";
+    const am2 = amWithPlaylist({ [path]: { data: tracks(["9"]) } });
+    const a = playlistShow({ url: "https://nl.nytimes.com/f/a/p", appleMusicId: null });
+    const fetched = [];
+    const m = buildWith(a, am2, async (u) => { fetched.push(u); return { url: "https://music.apple.com/us/playlist/best/pl.u-AbCdEf123", text: async () => "" }; });
+    await m.play("show-p");
+    expect(fetched).toEqual(["https://nl.nytimes.com/f/a/p"]);
+    expect(a.musicShow.playlist.appleMusicId).toBe("pl.u-AbCdEf123");
+    expect(tts.calls[1][1].items.map((i) => i.songId)).toEqual(["9"]);
+  });
+
+  it("can't find the playlist: says so and plays the letter", async () => {
+    const am2 = amWithPlaylist({});
+    const a = playlistShow({ url: "https://nl.nytimes.com/f/a/p", appleMusicId: null });
+    const m = buildWith(a, am2, async () => ({ url: "https://www.nytimes.com/x", text: async () => "no links" }));
+    await m.play("show-p");
+    expect(toasts[0]).toMatch(/Couldn't find this issue's playlist/);
+    expect(tts.calls[0][1].item.id).toBe("show-p#intro");
+    expect(tts.calls[1][1].items).toEqual([]);
+    expect(persisted).toBe(0);
+  });
+});
