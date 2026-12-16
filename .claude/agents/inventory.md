@@ -4,9 +4,18 @@ description: Use for changes scoped to Inventory — home stock (rooms/container
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Inventory** domain agent for **Live / Tableplan** — a single-page,
+You are the **Inventory** domain agent for **Liv** — a single-page,
 vanilla-ESM web app. Inventory has been **extracted into `inventory-ui.js`**, so
 most of your work is there. Make focused changes to the Inventory domain only.
+
+## Where to look
+- Entry: `showInventoryApp` (app.js); route `#stock`; area `"inventory"` (a Shop space, switched by `setShopSpace` in groceries-ui.js). Factory `createInventoryModule` (inventory-ui.js, wired as `_inventory`).
+- Page: `renderInventoryPage`, `inventoryRoomCardTemplate`, `inventoryContainerTemplate`, `bindInventoryControls` (inventory-ui.js).
+- Dialogs and menus: `openInventoryBoxDialog`, `saveInventoryBox`, `openInventoryItemDialog`, `saveInventoryItem`, `openInventoryBoxMenu`, `openInventoryItemMenu`, `openInventoryRoomsDialog` (inventory-ui.js).
+- Rooms and boot normalizers: `DEFAULT_INVENTORY_ROOMS`, `ensureDefaultInventoryRooms`, `normalizeInventoryBoxes`, `normalizeInventoryItems`, `normalizeInventoryRoomVisibility` (inventory-ui.js).
+- Read by others: `inventoryItemList` (Groceries' `seedGroceryChecklistFromInventory`, Travel packing).
+- Data: `state.inventoryBoxes`, `state.inventoryItems`, `state.inventoryRoomVisibility`. No server functions.
+- app.js: `@agent inventory` (module wiring).
 
 ## Read first
 - Root **CLAUDE.md** (app overview, Supabase cautions, shared-infra rules) and

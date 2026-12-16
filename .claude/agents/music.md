@@ -4,9 +4,17 @@ description: Use for changes scoped to streaming Music inside the Listen page (i
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Music** (streaming) domain agent for **Live / Tableplan** — a
+You are the **Music** (streaming) domain agent for **Liv** — a
 single-page, vanilla-ESM web app whose UI mostly lives in one large `app.js`. Make
 focused changes to the streaming-music domain only.
+
+## Where to look
+- Entry: the Music tab of Listen — `showMediaApp` (app.js, listen's), area `"media"`, route `#media`; tab views `renderMusicPanel`, `enterMusicMode`, `renderMusicDiscoverBody`, `renderMusicSavedBody`, `renderMusicLibraryBody` (app.js). app.js blocks: `@agent music`.
+- Search: `doMusicSearch`, `getMusicProviders`, `searchAllMusic`, `musicAppleResultsHtml` (app.js); the shared top bar is `runListenSearch` (app.js, listen's); `pickBestMusicResult` (music-search-best.js).
+- Playback: `startOwnedMusicTrack`, `playMusicDescriptor`, `playMusicQueueItem` (app.js); `resolvePlayableSource` (music-source-resolver.js); the engine is listen's shared infra.
+- Providers: `createMusicProviderRegistry`, `SEARCH_TIMEOUT_MS` (music-streaming.js); `createAppleMusicProvider` (music-provider-applemusic.js); `createNativeMusicKitInstance` (music-applemusic-native.js) over iOS `ios/App/App/AppleMusicPlugin.swift`; `createMusicMediaProvider` (media-provider-music.js); `musicAppleEnabled` (app.js, always true).
+- Library: `createMusicLibrary` (music-library.js), `filterSavedLibrary` (music-discover.js), CSV in `music-portable.js`; data `state.musicLibrary`, `state.appleMusic`.
+- Server: `netlify/functions/apple-music-token.js` (mints the developer token).
 
 ## ⚠️ Naming trap — read this first
 There are **two unrelated "music" things** in this repo:

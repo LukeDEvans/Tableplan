@@ -4,9 +4,20 @@ description: Use for changes scoped to the Listen page (internally the "media" a
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Listen** domain agent for **Live / Tableplan** — a single-page,
+You are the **Listen** domain agent for **Liv** — a single-page,
 vanilla-ESM web app whose UI mostly lives in one large `app.js`. Make focused
 changes to the Listen page's audio (everything except streaming music) only.
+
+## Where to look
+- Entry: `showMediaApp` (app.js), area `"media"`, routes `#media` / `#listen` / `#read`; page shell `initMediaPage`, `switchMediaTab`; also opens from the dock's mini-player. app.js blocks: `@agent listen`.
+- Queue: `renderMediaAllList`, `listenLibrary`, `replaceNowPlayingIfLeftQueue`, `nowPlayingNext` (app.js); `upNextOrder`, `afterItemLeftQueue`, `episodeTapAction` (media-queue-order.js); `LISTEN_PERSON_KEYS` (listen-queue.js).
+- Podcasts: `renderPodcastShowsGrid`, `renderPodcastPlaylistBar`, `findPodcastEpisode`, `schedulePodcastPositionSave`, `keepNativeEpisodePlaying` (app.js); `createPodcastMediaProvider` (media-provider-podcast.js); upcoming rules in `podcast-upcoming.js`.
+- Search (the one top bar, shared with music): `runListenSearch`, `renderListenBest` (app.js); `rankListenSearch` (listen-search-rank.js).
+- Radio: `getRadio`, `renderRadioPanel`, `renderRadioSettings` (app.js); `createRadioRegistry` (radio.js).
+- Books: `renderBooksView`, `renderReadingPlanner`, `playAudiobook`, `takeSharedBooks` (app.js); `bookHandoff` (book-links.js), `parseLibbyTimeline` (book-sources.js), `audiobookResume` (audiobooks.js).
+- Player: `showMiniPlayer`, `openNowPlayingModal`, `idlePlaybackPlan` (app.js); `createPlaybackEngine` (playback-engine.js), `chooseTarget` (playback-coordinator.js) — shared infra.
+- Read-aloud: `startListenTTS`, `startListenNativeArticleAudio`, `toggleListenPlayPause`, `prepareEmilyArticles`, `speakAsLiv` (app.js); `createVoiceService` (voice-service.js); iOS `LivTtsPlugin` (`ios/App/App/LivTtsPlugin.swift`). Music shows: `createMusicShowsModule` (media-music-show-ui.js).
+- Server: `netlify/functions/fetch-podcast.js`, `netlify/functions/generate-tts.js`, `netlify/functions/kokoro-tts.mjs`, `netlify/functions/presynth-cron.mjs`, `netlify/functions/tts-cache-cleanup.js`, `netlify/functions/check-hcl.js`, `netlify/functions/_music-show.js`; Supabase `supabase/functions/azure-tts`, `supabase/functions/podcast-upcoming`.
 
 ## Read first
 - Root **CLAUDE.md** and **ARCHITECTURE.md** (§4 boundaries, §5 data, §7 provider

@@ -4,13 +4,23 @@ description: Use for changes scoped to the News page — paper stories and secti
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **News** domain agent for **Live / Tableplan** — a single-page,
+You are the **News** domain agent for **Liv** — a single-page,
 vanilla-ESM web app whose UI mostly lives in one large `app.js`. Make focused
 changes to the News page (including Scores) only. **Scores is its own News
 section (Luke, 2026-11-20):** one swipe right of the Front page (`{ kind: "scores" }`);
 Sports holds only stories, after Culture. (Sports had Scores / Stories tabs from
 10-20; a page under Recreate 10-17…10-20.) `showScoresApp` and the `#scores` route
 open News → Scores. Scores has no menu entry of its own.
+
+## Where to look
+- Entry: `showNewsApp`, `showScoresApp` (app.js); routes `#news`, `#scores`; area `"news"`. Factories `createNewsModule` (news-ui.js, wired as `_news`), `createScoresModule` (scores-ui.js), `createNewsTickerModule` (news-ticker.js).
+- News page (news-ui.js, inside the factory): `render`, `renderContent`, `setView`, `load`, `wire`, story ⋯ menu `menuHtml`, Save `sendToMedia` / `unsend`, the ticker's `tickerLeads`; pure exports `articlesForView`, `stepView`, `headerViews`.
+- Scores: `loadBoard`, `getBoard`, `render` (scores-ui.js); leagues, teams, favorites in `sports-model.js`.
+- Reader + Saved (app.js): `openArticleFrom`, `showArticleInReader`, `closeArticleReader`, `renderArticleBody`, `refreshOpenArticleText`, `renderSavedArticles`, `renderArticleList`; return-to-origin `snapshotReaderOrigin` + `reader-return.js`.
+- Intake (app.js): `openArticleScanDialog`, `saveArticleUrl`, `startPdfImport`, `syncSavedArticles`, `fetchArticleText`.
+- Paper sign-in: `submitPaperLoginForm`, `signInToArticlePaper` (app.js), `news-auto-signin.js`, `news-device-signin.js`, `ArticleReaderPlugin.swift`.
+- Server: `gmail.js` actions newsFeed / updateNews / verifyNewsSignIns; `_news-store.js` (`loadFeedPage`, `applyDecisions`), `_news-front.js` (`rankFrontFor`), `_news-feeds.js` (`runOpenCheck`) + hourly `news-feeds.js`, `_news-rank.js`, `_article-extract.js` (`extractArticleFromHtml`), `fetch-article.js`; Scores `scores.mjs` → `_scores-providers.mjs`.
+- app.js sections: `@agent news` (module wiring · article scanning · publications and Saved list · article list and reader · paper sign-in, fast open, import and sync).
 
 ## Read first
 - Root **CLAUDE.md** and **ARCHITECTURE.md** (§4 boundaries, §5 data, §7

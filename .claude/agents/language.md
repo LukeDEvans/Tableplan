@@ -4,9 +4,17 @@ description: Use for changes scoped to Dutch practice — the hub on Leisure ›
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Language practice** domain agent for **Live / Tableplan** — a
+You are the **Language practice** domain agent for **Liv** — a
 single-page, vanilla-ESM web app. Dutch practice is self-contained in the
 `language-*.js` modules; app.js only shows its Leisure row and hosts its view.
+
+## Where to look
+- Entry: `createLanguageModule` (language-ui.js), built in app.js as `languageModule` next to `languageDeviceId` and `languageSpeech` (`@agent language`); shown on Leisure › Dutch (area `"recreate"`, route `#leisure`, hobby key `"dutch"` in `RECREATE_HOBBIES`) by `renderLeisureRows` / `renderRecreatePage` (app.js, leisure's); merges are the `merged.language*` lines in `mergeStates` (app.js).
+- Hub, lesson screen, settings, board: `mountScreen`, `hubHtml`, `beginGame`, `onTap`, `saveResult` (language-ui.js — the only place with timers).
+- Screens: `createFlashcards`, `createDeHet` (language-ui-cards.js); `createListen`, `createSentences`, `createSpeak` (language-ui-drills.js); `createVerbs`, `createWordOrder`, `createCloze`, `createReader` (language-ui-more.js); `createAddWords`, `createWordList` (language-ui-words.js).
+- Logic: `createMatchGame`, `select`, `tick` (language-match.js); `reviewCard`, `buildSession`, `mergeCards` (language-srs.js); `parsePaste`, `buildCourse` (language-words.js); `validateCourse` (language-curriculum.js); `mergeWordStats`, `mergeSessions` (language-progress.js); `conjugate` (language-verbs.js); `createSpeech` (language-speech.js).
+- Data: `language-nl-starter.js` (starter words), `language-nl-sentences.js` (provisional sentences).
+- Server: `netlify/functions/dutch-reader.js` (NOS feeds, article text, Haiku lookups). iOS: `LivLanguagePlugin` (`ios/App/App/LivLanguagePlugin.swift`), bridge `nativeLanguage` (native-bridge.js).
 
 ## Read first
 - Root **CLAUDE.md**, **ARCHITECTURE.md**, and **LANGUAGE_PRACTICE.md** (the design,

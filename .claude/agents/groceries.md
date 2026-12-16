@@ -4,9 +4,17 @@ description: Use for changes scoped to the Shop page's groceries — the shoppin
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Groceries** domain agent for **Live / Tableplan** — a single-page,
+You are the **Groceries** domain agent for **Liv** — a single-page,
 vanilla-ESM web app. Groceries has been **extracted into `groceries-ui.js`**, so
 almost all your work is there. Make focused changes to the Groceries domain only.
+
+## Where to look
+- Entry: `showShopApp` / `showInventoryApp` (app.js); factory `createGroceriesModule` (groceries-ui.js); routes `#shop`, `#stock`; area `"shop"` (spaces Checklist · Shop · Inventory via `setShopSpace` / `renderShopSpaceNav`).
+- List (groceries-ui.js): `renderShopPage` → `renderGroceries`; rows built by `buildGroceryItems` with `reconcileSources` (grocery-sources.js); open-time tidy `tidyGroceriesOnShopOpen`; Next Stop `addNextStopItem` / `purchaseNextStopItem`; Checklist `renderShopChecklistSpace`; pantry `renderPantry`; stores `openGroceryStoresDialog`; Instacart `bindInstacartBars`.
+- Receipts (groceries-ui.js): scan `openReceiptScanDialog`, `scanReceiptImages`, Scan and go `scanAndGoAvailable`; editor `saveReceiptEdit`, `openReceiptItemOnly`; Finance's door `receiptsForFinance`, `importFinanceInboxReceipts`, `openReceiptDetail`. Math in `reconcileReceipt` (receipt-reconcile.js); queue `applyScanResults` (receipt-scan-queue.js).
+- app.js glue: manual list load `loadManualGroceriesWithStamps`; header Scan → Receipt `scanReceiptFromHeader` (also files into Document › Receipts).
+- Server: `netlify/functions/scan-receipt-background.js`, `netlify/functions/receipt-scans.js`, `netlify/functions/scan-receipt.js`, `netlify/functions/instacart-list.mjs`, `netlify/functions/google-places.js`, `netlify/functions/auto-tag-grocery.js`; Duet writes via `supabase/functions/liv-mcp/write-tools.js`.
+- app.js: `@agent groceries` (module wiring, manual-list boot normalizers, Scan → Receipt).
 
 ## Read first
 - Root **CLAUDE.md** (app overview, Supabase cautions, shared-infra rules, Decision #2),

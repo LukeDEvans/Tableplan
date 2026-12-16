@@ -4,11 +4,20 @@ description: Use for changes to the Personal / Household / Business views and th
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Views** agent for **Live / Tableplan** — a single-page, vanilla-ESM web
+You are the **Views** agent for **Liv** — a single-page, vanilla-ESM web
 app whose UI mostly lives in one large `app.js`. You own how the app is split into
 views and how people move between pages. This is **global navigation and state
 scoping**, so it is still shared infrastructure: every change here is flagged to Luke
 (CLAUDE.md "Shared infrastructure — flag, don't silently change").
+
+## Where to look
+- No page or area of its own: the view band and menus on every page; routes carry a view prefix (`splitViewHash` / `viewHash`, views.js).
+- views.js (pure): `VIEW_ORDER`, `VIEW_PAGES`, `availableViews`, `viewHasPage`, `stepView`, `swipeStep`, `scopeForView`, `VIEW_TOGGLE_SECTIONS`, `rowIdForScope`, `mirrorScopeStamp`, `resolveBootScopes`, `layerViewsFor`, `applyRowReset`.
+- page-groups.js: `PAGE_GROUPS`, `syncPageGroups`, `setFlatPageGroups`.
+- View shell (app.js): `currentViewKey`, `refreshAvailableViews`, `applyView`, `stepCurrentView`, `wireLandingSwipe`, `menuViewKey` / `commitMenuView`.
+- Data rows (app.js): `alignScopesToView`, `loadBusinessSpace`, `planShowsAppData`; state-sync infra it calls: `setSectionScope`, `deletedIdsFor`, `tombstoneOwner`, `writeInactiveSection`.
+- Menus (app.js): `pageNavButtons`, `updatePageTitleMenu`; the buttons are static markup in `index.html`.
+- app.js sections: `@agent views` (view shell, data rows per view, page menus).
 
 ## Read first
 - Root **CLAUDE.md** ("Views" and "Page menus" paragraphs), **ARCHITECTURE.md** (§5

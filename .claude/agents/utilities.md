@@ -9,6 +9,16 @@ is the nine-dot button in the top-right corner of every page; the Liv button sit
 the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.md**
 (decisions 2026-11-19; the Liv button and tools grid §13, 2026-12-03).
 
+## Where to look
+- No page or area: sheets over the current page. Panel: `bindUtilitiesMenuButton`, `utilityCapabilities`, `openUtilitySheetFor`, `bindLivButton` (app.js); `UTILITY_ITEMS`, `bindUtilitiesMenu`, `bindHoldToTalk`, `openUtilitySheet`, `openScanDestinationSheet` (utilities-ui.js).
+- Home: `openHome` / `runHomeTool` (home-ui.js), `createHaConnection` / `needsConfirm` / `demoHomeData` (home-assistant.js).
+- Scan: `routeScan`, `runScanDestination`, `scanPageChoices`, `showScanPageStep`, `showScanDocumentStep`, `fileScanToDocuments`, `fileBusinessReceipt` (app.js); `suggestDestination` (scan-route.js).
+- Clock: `openClock` (clock-ui.js), `reconcileAlarms` / `reconcileTimers` (clock-model.js), `systemClockTimer` (app.js); Calculator `openCalculator` (calculator-ui.js).
+- Wallet `openWallet` (wallet-ui.js) + `walletDeps`; Shazam `openShazam` (shazam-ui.js), `createSongRecognizer` (song-recognizer.js) + `shazamDeps` (app.js).
+- Talk and chat search: `startLivTalk` / `finishLivTalk` / `speakLivReplyIfTalked`, `livSearch` / `renderChatSearch` / `openSearchRef` (app.js); `searchParts` (liv-search.js).
+- Native: `ios/App/App/LivClockPlugin.swift`, `ios/App/LivWidget/LivTimerActivity.swift`, `ios/App/App/LivCameraPlugin.swift`, `ios/App/App/SongRecognizerPlugin.swift`; seams `nativeClock` / `nativeCamera` / `nativeSongRecognizer` (native-bridge.js).
+- app.js sections: `@agent utilities` (tools panel, Liv button and tool sheets, Scan, Scan filing, talk and chat search).
+
 ## Read first
 - Root **CLAUDE.md**, **ARCHITECTURE.md** (§9 AI tools, §19 shared infra) and
   **UTILITIES_MENU_DESIGN.md**; for search, **UNIVERSAL_SEARCH_DESIGN.md**.

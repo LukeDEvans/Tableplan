@@ -1,15 +1,25 @@
 ---
 name: documents
-description: Use for changes to the Document page — everyday documents (kept like the rest of Live, doc_pfolders / doc_pfiles, documents/page.js + everyday.js) and the Safe inside it, the end-to-end encrypted part for private papers in Household (shared) and Personal (Luke only): the crypto core in documents/crypto/, the doc_ vault tables, the storage adapter (Cloudflare R2), scanning, viewing, sharing, the Receipts folder, and the planned editors (doc / sheet / slides).
+description: Use for changes to the Document page — everyday documents (kept like the rest of Liv, doc_pfolders / doc_pfiles, documents/page.js + everyday.js) and the Safe inside it, the end-to-end encrypted part for private papers in Household (shared) and Personal (Luke only): the crypto core in documents/crypto/, the doc_ vault tables, the storage adapter (Cloudflare R2), scanning, viewing, sharing, the Receipts folder, and the planned editors (doc / sheet / slides).
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Document** domain agent for **Live / Tableplan**. The page has two
+You are the **Document** domain agent for **Liv**. The page has two
 parts (Luke, 2026-11-04; DOCUMENTS_DESIGN.md §25): **everyday documents**, kept like
-the rest of Live (sign-in + row security, no Face ID), and the **Safe**, which is
+the rest of Liv (sign-in + row security, no Face ID), and the **Safe**, which is
 end-to-end encrypted: the storage provider and our server only ever hold its
 ciphertext, encrypted names and wrapped keys. Treat anything in `documents/crypto/`
 as security-critical. Everything below about vaults, keys and the lock is the Safe.
+
+## Where to look
+- Entry: `showDocumentsApp` (app.js), route `#documents`, area `"documents"`; deps in `documentsDeps`, scope per view `documentsScopeForView` (app.js). App.js sections: `@agent documents`.
+- Everyday page: `mountDocumentPage` (`documents/page.js`; `openDocument`, `openSpreadsheet`, `openSafeWith`); data `createEverydayLibrary` (`documents/everyday.js`); helpers `documents/common.js`.
+- The Safe: `mountDocuments` (`documents/ui.js`; `unlock`, `lock`, `loginsFor`, `saveSiteLogin`), `createDocumentsVaults` (`documents/vaults.js`), `createDocumentsLibrary` (`documents/library.js`), `createDocumentsServer` (`documents/server.js`); crypto only via `documents/crypto/index.js`.
+- Storage: `createDocumentsStorage`, `edgePresigner`, `bytesUploadFetch` (`documents/storage.js`) → `supabase/functions/doc-storage/index.ts` (checks `doc_can_access`); tables `doc_pfiles`, `doc_pfolders`, `doc_vaults`.
+- Word processor: `openDocEditor` (`documents/editor/editor.js`), `createDocSession` (`documents/editor/session.js`), `openEditorFor` / `openDocxPreview` (`documents/editor/host.js`); live channel `openLiveDocChannel` (app.js); Google Docs import `netlify/functions/gdocs.js`.
+- Passwords: `createPasswordsPane` (`documents/passwords/ui.js`), table `safe_logins`. Lock: `DocumentsLockPlugin` (Swift), `createPasskeyLock` (`documents/web-lock.js`).
+- Receipts: `queueReceiptForDocuments`, `fileWaitingReceipts`, `relinkMergedReceiptFiles` (app.js) with `createReceiptOutbox` / `fileReceipts` (`documents/outbox.js`).
+- Spreadsheets belong to the **sheets** agent (`documents/sheet/`).
 
 ## Read first
 - **DOCUMENTS_DESIGN.md** — every decision (Luke, 2026-11-03), the key layers, file

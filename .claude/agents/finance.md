@@ -4,9 +4,19 @@ description: Use for changes scoped to the Finance domain — budgets, categorie
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Finance** domain agent for **Live / Tableplan** — a single-page,
+You are the **Finance** domain agent for **Liv** — a single-page,
 vanilla-ESM web app. Finance has been **extracted into `finance-ui.js`**, so almost
 all your work is there. Make focused changes to the Finance domain only.
+
+## Where to look
+- Entry: `showFinanceApp` (app.js) → `onEnterFinancePage`; factory `createFinanceModule` (finance-ui.js); route `#finance`; area `"finance"`.
+- Page (finance-ui.js): `renderFinancePage` (tab in `financeTab`), every click/change in `onFinanceGridClick` / `onFinanceGridChange`, `renderFinanceAccountsPanel`, `renderFinanceReviewDeck`, gear windows `openFinanceSettingsPanel`, month menu `renderFinanceMonthMenu`.
+- Labeled rows: `financeLabeledTxns` (finance-ui.js) over `labelFinanceTxns` / `itemizedLabel` (finance-labeled.js); receipt-only rows `receiptOnlyPurchases`, `carryReceiptRowAnnotations` (finance-evidence.js); merchant memory `financeMemoryKey` (finance-transactions.js), filter key `financeMerchantFilterKey` (finance-guess.js).
+- Bank feed + ledger: `refreshFinanceLive`, `syncFinanceTxnStore` (finance-ui.js), `createFinanceTxnStore` (finance-txn-store.js).
+- Merge/boot guard: `mergeFinanceBudgetGroups`, `guardBootEmptyFinance` (finance-sync.js); the `financeSectionHydrated` gate stays in app.js.
+- Receipts are Shop's list: `receiptsForFinance`, `importFinanceInboxReceipts`, `openReceiptDetail` (groceries-ui.js); table sync `receiptsSyncer` (app.js, `receipts-sync.js`); returns `traceReturns` (receipt-returns.js).
+- Server: `netlify/functions/simplefin.js` (bank link), `ingestFeed` (`netlify/functions/_finance-ingest.js`), `snapshotFinanceBalances` (`netlify/functions/_finance-nightly.js`, run by `supabase/functions/finance-nightly/index.ts`), `linkReceiptsForScope` (`netlify/functions/_receipt-link.js`, nightly via `receipt-link-nightly.mjs`).
+- app.js: `@agent finance` (module wiring, receipts table sync, hydration gate).
 
 ## Read first
 - Root **CLAUDE.md**, **ARCHITECTURE.md** (§4 boundaries, §5 data, §11 state, §19

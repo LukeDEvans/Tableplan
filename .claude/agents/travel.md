@@ -4,10 +4,20 @@ description: Use for changes scoped to the Travel domain — trips, itineraries,
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Travel** domain agent for **Live / Tableplan** — a single-page,
+You are the **Travel** domain agent for **Liv** — a single-page,
 vanilla-ESM web app whose UI mostly lives in one large `app.js`. Make focused
 changes to the Travel domain only. (In the UI this domain is surfaced as
 **"Explore".**)
+
+## Where to look
+- Entry: `showExploreApp` (route `#explore`, area `"explore"`), `showExploreTrips`, `refreshExploreTrips` (app.js). app.js markers: `@agent travel`.
+- Explore rows: `renderExploreLanding`, `openExploreScopeMenu`, `deleteExploreTrip` (app.js); sorting and pictures `explore-scope.js` (`tripCardImageUrl`).
+- A trip: `renderExploreTripPanel`, `renderTripItinerary`, `renderTripIdeas`, `renderTripPrepare`, `renderTravelPacking`, `renderTravelBudget`, `renderTravelMap`; Travel Mode `renderTravelModeOverlay`; trip → Calendar `syncTripToCalendar` (app.js).
+- Dialogs: `showTravelNewTripDialog`, `showTravelLegDialog`, `showLodgingDialog`, `showTravelScanBookingDialog`, `showTravelBookingReviewDialog` (app.js); scanner `booking-scan.js`.
+- Booking emails (inside the Mail block): `sendMailToExplore`, `showTravelIngestDialog`, Explore bell `openExploreProposalsPanel` (app.js); `travel-ingest.js` (`matchTrip`, `entityToPlacements`), `travel-interpret.js`.
+- Model and logic: `travel-model.js` (canonical shapes, `deriveStatus`), `travel-itinerary.js`, `travel-mode.js`, `travel-optimize.js`, `travel-geo.js`, `travel-transitions.js`, `travel-refs.js`; app links `travelPlaceFor` (`out-catalog.js`).
+- Server: `netlify/functions/travel-time.js`, `scan-booking.js`, `maps-static.js`. Assistant context: `buildChatTravelContext` (app.js).
+- Data: `state.trips`, `state.travelIdeas`, `state.travelHome` — the household's row in every view.
 
 ## Read first
 - Root **CLAUDE.md**, **ARCHITECTURE.md** (§4 boundaries, §5 data, §19 shared infra),

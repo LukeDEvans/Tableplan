@@ -209,8 +209,21 @@ Every PR that changes a domain also updates its agent in `.claude/agents/` in th
   entry matches nothing (renamed or removed), or when agent text names a file that
   doesn't exist. Fix it in the owning agent; genuinely cross-domain files and keys go in
   the test's `SHARED_FILES` / `SHARED_STATE` with a reason. Never loosen the checks.
+- **Each agent opens with a code map (Luke, 2026-12-15).** Its `## Where to look` section
+  (right after the opening paragraph, ≤ ~15 lines) names the entry points (`show*App`,
+  `create*Module`, routes), the main functions a change touches with the file each lives
+  in, the server functions, and the domain's app.js markers — one comment line
+  `// @agent <domain>: <what>` at the start of each of its app.js sections (`grep -n
+  "@agent news" app.js`). **Every PR that renames, moves or adds a domain's entry points
+  or main functions updates that agent's Where to look in the same PR**;
+  `test/architecture-agent-map.test.js` fails when a named identifier no longer exists, a
+  marker names no agent, or a cited marker is missing. **A page task starts by reading
+  only that page agent's Where to look and Ownership sections**, then goes straight to the
+  code. Agents keep current rules, one or two lines each; dated decision history lives in
+  the domain's design doc under "Decision history".
 - **Decisions are on you.** When Luke makes a decision about a domain (behavior, a rule,
-  something removed or moved), add it to that agent's text in the same PR, and fix its
+  something removed or moved), add it to that agent's text in the same PR (a short rule; the
+  dated detail goes in the design doc's Decision history), and fix its
   `description:` line if it no longer describes the domain. A new page or domain gets a
   new agent and a row in the table below.
 - The **reviewer** checks both.
@@ -253,6 +266,14 @@ keep each domain's edits inside that domain's own `render*`/handler sections and
 dedicated modules; prefer moving logic *into* a domain module over growing `app.js`;
 land small, frequent commits; and treat any `app.js` edit outside your domain's
 sections as a shared-infra change (below).
+
+**Shrink app.js a page at a time (Luke, 2026-12-15 — chosen over a big rewrite).** When a
+session works on a page whose UI still lives in `app.js`, moving that page's section into
+its own module is part of the job: a `create*Module(deps)` factory with injected deps, the
+same pattern finance / recipes / meal-plan / groceries followed (their `*_EXTRACTION.md`
+maps). Keep `test/architecture-boot-safety.test.js` and
+`test/architecture-injected-names.test.js` green, run the browser boot check, and update the
+agent's Ownership, Where to look and `// @agent` markers in the same PR.
 
 ### Architecture Decisions (recorded — do not re-litigate)
 

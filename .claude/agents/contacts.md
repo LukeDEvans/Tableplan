@@ -4,10 +4,19 @@ description: Use for changes scoped to Contacts — people/contact records, list
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Contacts** domain agent for **Live / Tableplan** — a single-page,
+You are the **Contacts** domain agent for **Liv** — a single-page,
 vanilla-ESM web app. Contacts has been **extracted into its own module,
 `contacts.js`**, so most of your work is there. Make focused changes to the
 Contacts domain only.
+
+## Where to look
+- Entry: `showContactsApp` (app.js; puts the Mail page in contacts mode, left by `leaveMailContactsMode`); routes `#contacts`; area `"contacts"`. Factory `createContactsModule` (contacts.js, wired as `_contacts`).
+- List and sidebar: `renderContactsPage`, `bindContactsGrid`, `renderContactsRail`, `renderContactsGroupSidebar` (contacts.js).
+- Detail and editor: `openContactView`, `openContactDialog`, `saveContact`, `deleteContact`, photo `handleContactPhotoFile` (contacts.js).
+- Groups: `createContactGroup`, `renameContactGroup`, `deleteContactGroup` (contacts.js).
+- vCard: `importContactsVcf`, `exportContactsVcf`, pure `parseVcf` / `buildContactsVcf`; boot normalizers `normalizeContacts`, `normalizeContactGroups` (contacts.js).
+- Data: `state.contacts`, `state.contactGroups`. No server functions.
+- app.js: `@agent contacts` (module wiring); the handlers are bound in `bindEvents`.
 
 ## Read first
 - Root **CLAUDE.md** and **ARCHITECTURE.md** (§4 boundaries, §5 data, §21 known

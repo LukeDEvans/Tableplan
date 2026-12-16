@@ -4,9 +4,20 @@ description: Use for changes scoped to the Watch page — movies & TV, videos, w
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You are the **Watch** domain agent for **Live / Tableplan** — a single-page,
+You are the **Watch** domain agent for **Liv** — a single-page,
 vanilla-ESM web app whose UI mostly lives in one large `app.js`. Make focused
 changes to the Watch page only.
+
+## Where to look
+- Entry: `showWatchApp` (app.js), area `"watch"`, route `#watch`, page `#watchMainPage`. app.js blocks: `@agent watch`.
+- List and panel: `renderWatchPlanner`, `watchItemTemplate`, `bindWatchControls`, `watchEpisodesTemplate`, `placeWatchPanelPointer`, `openWatchMoreMenu`, `requestWatchRemove`, `openWatchArchive` (app.js).
+- Data loads: `addWatchItemFromTmdb`, `loadWatchProviders`, `loadWatchSeasonEpisodes`, `refreshStaleWatchShows`, `openWatchSearchDialog` (app.js).
+- Search and sidebar: `renderWatchTab`, `runDiscoverSearch`, `renderDiscoverResults`, `wireWatchSearchPicks`, `renderWatchSideTabs`, `setWatchSideView`, `openVideoSurface` (app.js); `normalizeWatchScope` (media-search-scope.js).
+- Hand-off: `handOff` (app.js) → `openOutLink` (link-out.js); `createStreamLinksCache` (media-stream-links.js); `buildStreamerDeepLink` (media-deeplink.js).
+- Settings: `renderWatchContextSettings` (Theaters), `renderWatchServicesSettings` (app.js).
+- Pure: `mergeWatchItems`, `stampTick` (watch-merge.js); `watchPlace` (watch-place.js); `watchEpisodes` (watch-episodes.js); `createTmdbProvider` (media-provider-tmdb.js); `tmdbWatchProvidersToRefs` (media-availability.js).
+- Server: `netlify/functions/tmdb-search.js`, `netlify/functions/tmdb-season.js`, `netlify/functions/tmdb-watch-providers.js`, `netlify/functions/youtube-search.js`, `netlify/functions/showtimes.js`, `netlify/functions/stream-links.mjs`; Duet writes in `supabase/functions/liv-mcp/write-tools.js`.
+- Data: `state.watchItems`, `state.watchPlans`, `state.watchSettings`.
 
 ## Read first
 - Root **CLAUDE.md** and **ARCHITECTURE.md** (§4 boundaries, §5 data, §7 provider
