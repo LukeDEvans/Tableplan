@@ -249,3 +249,80 @@ Provider/streaming: `test/music-streaming.test.js`, `test/music-provider-ia.test
 
 ## 11. Connection to the piano/score system
 Canonical `Work`/`Movement`/`Recording` align by shape with the Cadence score domain (`music/domain.js`). A future score-following/practice/annotation system references the same canonical Work; reconcile a score's Work with a listening Work via `matchWork` + `providerRefs` (no entity store is forced today — the seam is `consolidateSearchResults`/`enrichWork`).
+
+## Decision history (moved from .claude/agents/music.md 2026-12-15)
+
+Moved verbatim from the agent file when it became a code map; the agent keeps only the rules that still constrain a change. Headings below are the agent's original section headings.
+
+## Your scope (edit these)
+- **The page is called Listen now** (MEDIA_SPLIT_DESIGN.md): visible labels say
+  Listen, but `activeAppArea` stays `"media"`, the page-access key stays `read`, and
+  `#media` still opens it. Don't rename internal keys. Podcasts, radio, audiobooks, the
+  queue and read-aloud belong to the **listen** agent; Watch has its own agent.
+- **Modules:** `music-streaming.js` (provider registry + capabilities),
+  `music-provider-applemusic.js`, `music-provider-internetarchive.js`,
+  `music-applemusic-native.js` (the iPhone app's native Apple Music —
+  `ios/App/App/AppleMusicPlugin.swift` — behind a MusicKit-shaped facade; native
+  changes ship only through TestFlight), `music-discover.js` (Discover tab browse +
+  local search filters), `music-portable.js` (CSV export/import of the library),
+  `music-canonical.js`, `music-library.js`, `music-library-model.js`,
+  `music-source-resolver.js`, `music-tags.js`, `music-jellyfin.js`,
+  `media-provider-music.js`.
+- **`app.js`:** the Media-hub music sections — `activeAppArea === "media"`, music
+  tab. Search: `renderMusicPanel`, `doMusicSearch`, `runListenSearch`, `getMusicProviders`,
+  `startOwnedMusicTrack`, `musicLibrary`.
+- **Apple Music is always on** (Luke, 2026-10-14). It is the app's only streaming
+  service: no on/off switch and no Settings panel. `musicAppleEnabled()` is
+  always true; `state.appleMusic` only carries an optional `storefront`. Sign-in
+  is the banner in Listen › Music › Discover. Don't add an Apple Music settings
+  row back; music settings belong on the Music tab.
+- **Data:** `state.musicLibrary` (favorites/playlists), `state.appleMusic` (Apple
+  Music config), media state.
+
+- **Every music search provider gets a time limit** (2026-10-21): the registry's
+  `search` gives each provider `SEARCH_TIMEOUT_MS` (12 s), then reports it as failed
+  ("… unavailable — showing the rest") and aborts its request. Before this, one
+  provider that never answered left Discover on "Searching…" forever (seen on the
+  iPhone). Don't remove it; a new provider should honour the `signal` it's given.
+- **Search is Apple Music only** (Luke, 2026-10-21): Internet Archive and Musopen
+  are no longer searched (`getMusicProviders` removes their SEARCH capability) —
+  with Apple Music connected they only slowed results. They stay registered so music
+  already saved from them still opens and plays. He may revisit leaving Apple Music
+  in about a year; until then don't add free sources back to search.
+- **One search bar in Listen; Best result; full artist pages** (Luke, 2026-11-20;
+  LISTEN_SEARCH_DESIGN.md): Listen's top bar (`#mediaSearchInput`) is the only
+  catalog search. While it holds text (`listenSearchActive`), the Music panel shows
+  the results whatever tab is open (`runListenSearch` / `endListenSearch`;
+  `#listenSearchExtra` holds podcasts, episodes, radio, books and your matches —
+  see the listen agent; since 2026-11-30 the Best result card is picked across
+  every kind by `listen-search-rank.js` and drawn in `#listenSearchBest`, and
+  `musicAppleResultsHtml` leaves it out of the music list).
+  Music › Discover has **no** search bar of its own; Saved / Library / playlists
+  keep theirs as a filter, and "Search all music" (`searchAllMusic`) fills the top
+  bar. Outside Listen's search (or with only music) a **Best result** card
+  leads the music results: Apple's first `topResults` hit (`bestMatch`, set in
+  `music-provider-applemusic.js` `search`), else `pickBestMusicResult`
+  (`music-search-best.js`: an artist named like the query, an album, the first
+  song) — never a fixed type order. Artist pages show Top songs (5, See all),
+  Albums and Singles & EPs (paged by Apple's `next`), and All songs built from the
+  artist's albums a page at a time (`getArtistMore`), loading as you scroll and
+  stopping after a failed page until "Try again". Back walks `musicOpenStack`
+  (an album opened from an artist page returns to it). QA: `npm run qa:listen-search`.
+
+## Domain landmines (do NOT change without flagging)
+- **Playback engine & media hub are SHARED infra**, not yours: `playback-engine.js`,
+  `playback-coordinator.js`, and the `media-*.js` hub are used by watch/podcast/radio
+  too. Use them; don't modify them silently — **flag** any needed change.
+- **Providers follow the injected-`fetchJson`, pure/testable pattern** (§7) and
+  register through `music-streaming.js` capabilities. Apple Music is a
+  playback-OWNING provider (`CAP.OWNS_PLAYBACK`); its config lives in
+  `state.appleMusic` (a first-class state key — do not stuff config onto the
+  `state.mediaServices` array, which is JSON-serialized and drops named props).
+
+## Out of scope — flag, don't touch silently
+`app.js` is ONE shared file; other agents may be editing it now. Keep edits in the
+music-tab sections. Changes to **shared infrastructure** — auth, state+sync
+(`STATE_SECTIONS`, `mergeStates`, tombstones), global nav / `activeAppArea` routing,
+the playback engine / media hub, the shared boot/render scaffolding, the settings
+framework, or `styles.css` tokens — must be **flagged with rationale, not made
+silently.**

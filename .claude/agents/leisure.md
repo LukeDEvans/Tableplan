@@ -19,13 +19,8 @@ the Leisure page and its hobbies only.
 - app.js sections: `@agent leisure` (Recreate page and Sailing log · Cadence viewer and practice · metronome and Sailing log dialogs).
 
 ## Read first
-- Root **CLAUDE.md** (note the naming trap: the root `music-*.js` files are the
-  streaming-music domain; the `music/` **directory** is Cadence, piano practice) and
-  **ARCHITECTURE.md** (§4 boundaries, §5 state/sync, §19 shared infra).
-- **PAGE_GROUPS_DESIGN.md** §3 (Leisure's card-row layout) and **MUSIC.md** §11 (how a
-  Cadence score's Work lines up with a listening Work — reconcile, don't build a second
-  store).
-- Follow the DEVELOPMENT.md flow: investigate → plan → implement → verify.
+- CLAUDE.md's naming trap: the root `music-*.js` files are streaming music; the `music/` **directory** is Cadence (piano practice).
+- **PAGE_GROUPS_DESIGN.md** §3 (Leisure's card rows; its last section holds this agent's decision history) and **MUSIC.md** §11 (a Cadence score's Work lines up with a listening Work — reconcile, don't build a second store).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
@@ -34,40 +29,16 @@ the Leisure page and its hobbies only.
 - files: `music/*.js`
 - state: `sailing*`, `piano*`, `recreateHobbies`, `cadence*`
 
-## Your scope (edit these)
-- **`app.js`**, the "Recreate page" sections: `showRecreateApp`, `RECREATE_HOBBIES`,
-  `renderRecreatePage`, the Sailing log (`renderSailingLogPanel` and its dialogs), the
-  piano score list, and the Cadence viewer and practice glue (`getCadence`,
-  `ensureCadenceLibrary`, `renderCadenceViewer`, `toggleCadencePractice`,
-  `toggleCadenceFollow`, `exportCadenceMusicXml`, the section/zoom handlers).
-- **`music/`** (Cadence): the score domain (`domain.js`, `score-model.js`), MusicXML/MXL
-  import and export, pitch/input (mic, MIDI), score following, practice sessions, the
-  renderers, and storage (`storage.js`, `blob.js`, `cloud-blob.js`). Tested in
-  `test/music-*.test.js` for these files (not the streaming `music-*.js` modules).
-- **Data:** `sailingLog`, `sailingBoats`, `pianoSongs`, `pianoLog`, `recreateHobbies` in the
-  personal `recreate` section; the `cadence` section (`cadenceWorks`, `cadenceBlobs`,
-  `cadenceSessions`, `cadenceAnnotations`, `cadenceEvents`, `cadenceSections`). Score files
-  live on the device (IndexedDB) and in the `cadence-blobs` storage bucket, never inside
-  `tableplan_states`.
-- The rest of the `recreate` section belongs to others: `language*` (language agent),
-  `sportsPrefs` (news agent), `displayPrefs` / `viewDisplayPrefs` (settings agent),
-  `viewLayers` (views agent); `recreateSettingStamps` is shared sync infra.
-
-## Decisions (Luke) — keep these true
-- Leisure is a **Personal** page (views). It opens on one row per hobby — Sailing, Piano,
-  Dutch — headings over sideways-scrolling cards. The first card opens the hobby's full
-  view, then the entries (sailing entries open to edit, piano scores open in Cadence), then
-  a **+** at the end of the row.
-- **Everyone sees every hobby** (2026-10-14): the Hobbies setting was removed;
-  `recreateHobbies` stays only for older states. Don't add a per-person hobby switch back
-  without Luke.
-- The score list comes from synced state, so the Cadence engine loads only when a score is
-  opened — keep it lazy.
-- Leisure's subpages and Cadence still use some literal colors (ISSUES.md, themes sweep):
-  new CSS uses the color tokens.
+## Rules (keep these)
+- **Leisure is a Personal page.** It opens on one row per hobby — Sailing, Piano, Dutch — headings over sideways-scrolling cards: first card opens the hobby's full view, then its entries (sailing entries open to edit, piano scores open in Cadence), then a **+**.
+- **Everyone sees every hobby:** no per-person hobby switch (`state.recreateHobbies` is kept only for older states). Don't add one back without Luke.
+- **Keep Cadence lazy:** the score list comes from synced state; the `music/` engine loads only when a score is opened.
+- **Score files never go in `tableplan_states`:** bytes live in IndexedDB and the `cadence-blobs` bucket; metadata in the `cadence` section (`cadenceWorks`, `cadenceBlobs`, `cadenceSessions`, `cadenceAnnotations`, `cadenceEvents`, `cadenceSections`).
+- **The rest of the `recreate` section isn't yours:** `language*` (language), `sportsPrefs` (news), `displayPrefs` / `viewDisplayPrefs` (settings), `viewLayers` (views); `recreateSettingStamps` is shared sync infra. Dutch has a row here but belongs to the language agent.
+- **New CSS uses the color tokens** — Leisure's subpages and Cadence still have some literal colors (ISSUES.md).
 
 ## Verify
-`npx vitest run test/music-domain.test.js test/music-practice.test.js
-test/music-following.test.js` (and the other Cadence tests you touched),
-`npm run qa:page-groups` for the Leisure rows, `npm run check:boot`, and a look at
-Leisure at 360px. Mic/MIDI input and the share-sheet export need the phone.
+`npx vitest run test/music-domain.test.js test/music-practice.test.js test/music-following.test.js` (and other Cadence tests touched — `test/music-*.test.js` for `music/`, not the streaming modules), `npm run qa:page-groups`, `npm run check:boot`, a look at Leisure at 360px. Mic / MIDI input and the share-sheet export need the phone.
+
+## Out of scope
+Exercise (health), streaming music (music), Dutch practice (language); shared infra: flag, don't change silently. CLAUDE.md applies (Supabase cautions, new synced state, UI conventions, git & shipping).

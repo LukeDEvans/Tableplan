@@ -262,3 +262,119 @@ client import's `prepTime`/`cookTime`, mirroring `netlify/functions/_recipe-extr
 
 **⚠️ No UI test coverage** for recipe/cook render/handlers — the green suite proves the pure
 logic modules + that nothing else regressed, not the recipe UI. Needs manual click-through.
+
+## Decision history (moved from .claude/agents/recipes.md 2026-12-15)
+
+The Recipes agent's dated decisions and scope notes, moved here verbatim when the agent became a code map. The agent keeps only the rules that still constrain a change.
+
+- **Recipe timer on system timers (2026-11-19, UTILITIES_MENU_DESIGN.md §6):** `startRecipeTimer` also schedules an AlarmKit timer through the injected `systemTimer` (`schedule/cancel/pause/resume`; a no-op off the iPhone), so a cooking timer rings with the app closed. `openRecipeScanWithFiles(files)` is exported for the utilities menu's Scan → Recipe.
+
+## Recipe Box layout and search (Luke, 2026-12-11)
+- **Cards:** each card leads with the recipe's photo (`recipePhotoImg`, thumb), or its first
+  letter on a soft tile when it has none, so the grid stays even. On a phone (≤560px)
+  the box is **4 across**, picture + name only (time pills and tags hidden); ≤900px is
+  4 across too. No sideways scroll: the sticky header spans the panel's 12px phone padding.
+- **Search** ranks instead of listing alphabetically (`recipe-search.js`, pure + tested):
+  each word scores by where it's found (name > tag > the ingredient itself > a word
+  describing another ingredient ("bread crumbs") > part of a longer word ("breadcrumbs")
+  > other text), plurals match singulars, and every word must be found. Recipes found by
+  name/tags come first; the rest go under **Uses "…"**. QA: `node scripts/qa-recipe-box.mjs`.
+
+### Your scope (edit these)
+- **`recipes-ui.js`** — the whole domain as `createRecipesModule(deps)` (~227 fns): recipe
+  library/folders/tags, recipe box page, the recipe **view** + **editor** (form, photo,
+  steps, ingredient rows, tag choices), **import/scan/parse** (URL/gateway/JSON-LD/scan),
+  **Cook** (active-cooking widget + session + cook log — no standalone surface, it lives in
+  the recipe view; the **Cooking Now** strip above the page stays compact — one short row per
+  recipe with a small photo, never a full-width image, so the page below keeps its room — Luke,
+  2026-12-08), the **recipe timer**, **AI cleanup**, **trash** UI, the **recipe
+  nutrition editor** + per-recipe AI estimate dialog, and the **relational
+  `eat_recipes`/`eat_folders` data layer**. 17 pure normalizers (`normalizeRecipe`,
+  `normalizeCookLog`, `normalizeActiveCooking`, `normalizeRecipeTags`, `seedFolders`,
+  `normalizeNutrition*`, …) are exported **top-level** (app.js calls them at boot from
+  `defaultState`/`normalizeState`/`mergeStates`) — keep boot-called normalizers as top-level
+  exports, not inside the factory.
+- **Pure logic modules (tested):** `meal-plan-servings.js` (`scalingFactor`, serving math)
+  and `recipe-photos.js` (photo kinds, public/thumbnail URLs, JSON-LD image picking,
+  backfill planning) — imported by the module.
+- **Nutrition & Daily Dozen (Decision #3):** `daily-dozen.js`, `nutrition-domain.js`,
+  `nutrition-provider.js` (+ `netlify/functions/estimate-nutrition.js`) are owned here,
+  behind a small, narrow interface so a future health domain can consume them without
+  re-extracting. Don't build health-side abstractions; the health agent reads them.
+- **Server:** `import-recipe.js`, `clean-recipe.js`, `scan-recipe.js` (the old signing photo proxy was retired 2026-12-12),
+  `recipe-website-photo.js` + `_recipe-photo.js` (a recipe page's own photo URL),
+  `recipe-review.js` + `recipe-review-queue.js` (the Recipe Box review bell; one copy since 2026-12-13 — follows the
+  notifications-window rules; `recipe-review-queue.js` is its ES-module copy, used by
+  liv-mcp's `save_recipe` (same row, source `liv`) — change both together, a parity
+  test checks them), `_recipe-extract.js`. Recipe *emails* (the digest) are
+  swept by Mail.
+- **`app.js` (glue only):** `showEatApp` nav, the `createRecipesModule({...})` instantiation +
+  destructure, and the `bindEvents` wiring (which calls the exposed `onRecipeViewDialogClose`).
+
+### Decisions (Luke)
+- **Recently deleted, not Trash (2026-10-14):** a deleted recipe goes to `trashedRecipes` and
+  shows in the Recipe Box's "Recently deleted (N)" view (link under the list, hidden when
+  empty) for `TRASH_RETENTION_DAYS` (30). Older entries are purged when a recipe is deleted
+  or the view opens — never at boot, before the cloud copy has loaded. There is no Trash
+  entry in Settings. Guarded by test/recipe-recently-deleted.test.js and `npm run qa:settings`.
+- **Recipe photos (2026-10-16, RECIPE_PHOTOS_DESIGN.md):** one field, `photoUrl`. A storage
+  path is your own photo; an https URL is the recipe website's photo, hotlinked and never
+  copied; your own photo replaces it. Own photos stay **public-by-unguessable-path** in the
+  `recipe-photos` bucket and are shown from their stable public URL (`recipePhotoImg` /
+  `recipePhotoProxyUrl`) — never through a function or with a token in the URL, so each
+  device downloads each photo once (the service worker caches them in
+  `live-recipe-photos-v1`). Uploads add a 480 px `-thumb` file for small spots. **No second
+  photo column:** removing your own photo re-reads the website's photo from `sourceUrl`.
+  URL import carries the page's photo; a one-time per-device backfill fills recipes with a
+  `sourceUrl` and no photo. Never put image bytes in state or rows. Guarded by
+  test/recipe-photos.test.js.
+
+### Data model
+- **Recipes are the app's one RELATIONAL domain:** `state.recipes`/`state.folders` (JSONB
+  `eat` section) are mirrored to Postgres tables **`eat_recipes`/`eat_folders`** via direct
+  PostgREST fetch (`on_conflict=id` upserts, column-fallback selects) — the R2 functions
+  (`hydrateRecipeRowsFromSupabase`, `saveRecipeRow`, `recipeToRow`, `upsertRecipeRows`, …).
+  This is a different mechanism than the JSONB-section sync; it rides on the **shared**
+  `supabaseBaseUrl`/`supabaseHeaders`/`deleteSupabaseRow` primitives (injected, stay in app.js).
+- Also JSONB `eat` section: `recipes, trashedRecipes, folders, recipeTags, activeCooking`.
+  Cook: `state.activeCooking` + per-recipe `cookLog`. New keys follow "New synced state" below.
+
+### Module contract & seams (preserve)
+- **Injected deps** (from app.js — add to the deps object, never reach for an app.js global):
+  `state`, `elements`, `persist`, `render`; getters `getActiveAppArea`/`getAuthSession`/
+  `getSupabaseClient`/`setRowStorageReady`; the shared ingredient-options getters
+  `getAmountOptions`/`getQuantityOptions`/`getPrepOptions` + `normalizeIngredientOptions`;
+  meal-plan pending-selection get/clear closures; the **shared scan seam**
+  (`prepareScanImage`, `retainScanImageEdits`, `renderScanImagePreviews`, `applyScanImageAction`,
+  `imageElementFromFile`, `fileToDataUrl`); the **meal-plan bridge** (`recipeForSlot`,
+  `plannedServingsForEntry`, `mealEntryValue`, `displayMealName`, `renderPlanner`,
+  `updateMealPlannedServingsFromContext`, `removeRecipeFromMealSlots`, the recipe/ingredient
+  pickers); **health** (`dailyDozenRecipeSuggestions`, `dailyDozenCategoryName`,
+  `openDailyDozenPage`); groceries (`formatGroceryAmount`, `groceryAmountToNumber`,
+  `renderGroceries`); Supabase primitives; restore helpers (`tryPreChangeBackup`, …);
+  `activateEatShell`, `setPageTitle`, `keepScreenOn`/`allowScreenOff`, `makeSortable` (imported).
+- **`createId` + `normalize` are module-scope copies** (not injected).
+- **Cross-domain OUT (other code depends on these — keep stable):** the interface exposes
+  `activeRecipes`/`trashedRecipes`/`openRecipeView`/`openRecipeDialog`/`saveRecipeRow`/
+  `renderRecipes`/`renderFolders`/`scaleIngredientAmount`/`normalizeIngredients`/the boot
+  normalizers to **meal-plan** (pickers, auto-generate, slot resolution, import-to-slot) and
+  the restore machinery; `saveRecipeRow` is called by meal-plan's `importMealPlanRecipeDirect`.
+  `onRecipeViewDialogClose` is wired by bindEvents. Don't rename these without updating callers.
+- **No UI test coverage:** the recipe/cook tests cover pure logic only, not `recipes-ui.js`
+  render/handlers. Verify UI changes by hand and say so.
+
+### ⚠️ Landmines / do-not-touch
+- **The restore/backup machinery STAYS in app.js and is NOT in this module:**
+  `mergeMissingRecipesFromBackup` (a general restore orchestrator — recipes + published weeks
+  + calendars + settings + tasks), `isMissingRestoreRecipe`, `normalizeRestoreFolder`. Never
+  move that into `recipes-ui.js`; it gets recipe accessors injected. If a change seems to need
+  it, flag it.
+- **The `eat` shell + section are shared** with meal-plan. The eat shell (`activateEatShell`)
+  stays glue in app.js; don't split it. Don't touch meal-plan internals — call the injected bridge.
+- **Ingredient-options + the scan seam are shared** (groceries/finance/article). Don't fold them
+  into recipes; use the injected versions.
+- **Known latent bug, preserved (do NOT "fix" silently):** `readableDuration` is referenced by
+  `parseJsonLd` but is undefined in the client (only exists in server.js) — it throws only if a
+  recipe-import JSON-LD ISO-8601 duration path runs. Left as-is per the structural-move rule;
+  flag if you intend to address it.
+
