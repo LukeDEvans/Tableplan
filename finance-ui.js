@@ -2286,18 +2286,153 @@ function financeNotifAlertCardWrap(kicker, body) {
       </div>
     </div>`;
 }
+// ── Recurring-charge filing picker (notifications deck) ─────────────────────
+// Draft per recurring id: the group/category being browsed, and whether the
+// "new category" box is open. The saved link itself is r.lineItemKey.
+const financeRecPickDraft = new Map();
+function financeRecPickDraftFor(r) {
+  if (!financeRecPickDraft.has(r.id)) {
+    const li = financeResolveLineItem(r.lineItemKey);
+    financeRecPickDraft.set(r.id, { g: li?.g.id || "", c: li?.c.id || "" });
+  }
+  return financeRecPickDraft.get(r.id);
+}
+function financeRecurringPickerHtml(r) {
+  const d = financeRecPickDraftFor(r);
+  const groups = state.financeBudgetGroups || [];
+  const g = groups.find((x) => x.id === d.g);
+  const c = g?.categories.find((x) => x.id === d.c);
+  const li = financeResolveLineItem(r.lineItemKey);
+  const opt = (v, label, sel) => `<option value="${escapeHtml(v)}" ${sel ? "selected" : ""}>${escapeHtml(label)}</option>`;
+  const step = (label, key, options) => `
+    <label class="fin-rec-step"><span class="fin-rec-step-label">${label}</span>
+      <select class="fin-scenario-select fin-editor-select" data-rec-step="${key}" aria-label="${label} for ${escapeHtml(r.name)}">${options}</select>
+    </label>`;
+  let html = step("Type", "g", opt("", "Needs, wants or savings…", !g) + groups.map((x) => opt(x.id, x.label, x.id === d.g)).join(""));
+  if (g) {
+    html += step("Category", "c", opt("", "Choose a category…", !c && d.c !== "__new")
+      + g.categories.map((x) => opt(x.id, x.name || "Category", x.id === d.c)).join("")
+      + opt("__new", "+ New category…", d.c === "__new"));
+  }
+  if (g && d.c === "__new") {
+    html += `
+    <div class="fin-rec-new">
+      <input type="text" class="fin-rec-new-input" data-rec-new-name placeholder="New ${escapeHtml(g.label.toLowerCase())} category" aria-label="New category name" />
+      <button type="button" class="secondary-btn fin-add-btn" data-rec-new-add>Add</button>
+    </div>`;
+  }
+  if (c) {
+    const linkedHere = li && li.c.id === c.id ? li.it.id : "";
+    html += step("Line", "i", opt("", "Choose a line…", !linkedHere)
+      + c.items.map((it) => opt(it.id, `${it.name || "(unnamed)"} · ${formatFinMoney(it.amount || 0)}`, it.id === linkedHere)).join("")
+      + opt("__new", `+ New line: ${r.name} · ${formatFinMoney(r.lastAmount)}`, false));
+  }
+  if (li) html += `<div class="fin-rec-filed">Filed under <b>${escapeHtml(li.g.label)} › ${escapeHtml(li.c.name || "Category")} › ${escapeHtml(li.it.name || "(unnamed)")}</b></div>`;
+  return `<div class="fin-rec-pick" data-fin-rec-pick="${escapeHtml(r.id)}">${html}</div>`;
+}
+// Link a recurring charge to a budget line AND file its charges in that line's
+// category: label this merchant's charges that are unlabeled or still in the
+// previously linked category, and make the merchant rule prefer the new one so
+// later charges land there too. One persist.
+function linkFinanceRecurring(r, g, c, it, { fresh = false } = {}) {
+  const prev = financeResolveLineItem(r.lineItemKey);
+  const prevCat = prev ? `cat:${prev.g.id}:${prev.c.id}` : "";
+  const catKey = `cat:${g.id}:${c.id}`;
+  r.lineItemKey = `item:${g.id}:${c.id}:${it.id}`;
+  r.newAck = true;
+  // A line made from this charge already matches it; an existing line may not.
+  r.ackAmount = fresh ? r.lastAmount : null;
+  if (catKey !== prevCat) {
+    if (!state.financeTxnLabels || typeof state.financeTxnLabels !== "object") state.financeTxnLabels = {};
+    if (!state.financeTxnRules || typeof state.financeTxnRules !== "object") state.financeTxnRules = {};
+    const labels = state.financeTxnLabels;
+    const ruleKeys = new Set();
+    for (const t of financeFeedWindow(financeLabeledTxns())) {
+      if ((t.amount || 0) >= 0 || !t.id || financeMerchantKey(t.description) !== r.merchantKey) continue;
+      const cur = labels[t.id] || "";
+      if (cur && cur !== prevCat) continue; // filed by hand somewhere else — leave it
+      delete labels[t.id];
+      labels[t.id] = catKey;
+      const rk = financeMemoryKey(t.description);
+      if (rk) ruleKeys.add(rk);
+    }
+    const ids = Object.keys(labels);
+    for (let i = 0; i < ids.length - 600; i++) delete labels[ids[i]];
+    for (const rk of ruleKeys) {
+      const counts = (state.financeTxnRules[rk] && typeof state.financeTxnRules[rk] === "object") ? state.financeTxnRules[rk] : {};
+      const top = Math.max(0, ...Object.values(counts).map((n) => Number(n) || 0));
+      counts[catKey] = top + 1; // the latest pick wins over older counts
+      delete state.financeTxnRules[rk];
+      state.financeTxnRules[rk] = counts;
+    }
+    if (ruleKeys.size) trimFinanceRules();
+    invalidateFinanceLabeled();
+    updateFinanceMonthActuals();
+  }
+  setPageNotifCount("finance", financeBellCount());
+  persist();
+}
+function refreshFinanceRecPicker(box, r) {
+  box.outerHTML = financeRecurringPickerHtml(r);
+  const card = document.querySelector(`[data-fin-rec-done="${CSS.escape(r.id)}"]`);
+  if (card) card.disabled = !r.lineItemKey;
+}
+function onFinanceRecPickerInput(e) {
+  const box = e.target.closest("[data-fin-rec-pick]");
+  if (!box) return false;
+  const r = (state.financeRecurring || []).find((x) => x.id === box.dataset.finRecPick);
+  if (!r) return true;
+  const d = financeRecPickDraftFor(r);
+  const groups = state.financeBudgetGroups || [];
+  const g = groups.find((x) => x.id === d.g);
+  const sel = e.target.closest("[data-rec-step]");
+  if (e.type === "change" && sel) {
+    const v = sel.value;
+    if (sel.dataset.recStep === "g") { d.g = v; d.c = ""; }
+    else if (sel.dataset.recStep === "c") d.c = v;
+    else if (sel.dataset.recStep === "i" && v) {
+      const c = g?.categories.find((x) => x.id === d.c);
+      if (!c) return true;
+      let it = c.items.find((x) => x.id === v);
+      const fresh = v === "__new";
+      if (fresh) {
+        it = { id: createId("fin-item"), name: String(r.name || "Recurring").slice(0, 48), amount: r.lastAmount || 0, note: "" };
+        c.items.push(it);
+      }
+      if (!it) return true;
+      linkFinanceRecurring(r, g, c, it, { fresh });
+    }
+    refreshFinanceRecPicker(box, r);
+    if (d.c === "__new") document.querySelector(`[data-fin-rec-pick="${CSS.escape(r.id)}"] [data-rec-new-name]`)?.focus();
+    return true;
+  }
+  const isAdd = e.type === "click" && e.target.closest("[data-rec-new-add]");
+  const isEnter = e.type === "keydown" && e.key === "Enter" && e.target.closest("[data-rec-new-name]");
+  if (isAdd || isEnter) {
+    e.preventDefault();
+    const name = box.querySelector("[data-rec-new-name]")?.value.trim();
+    if (!g || !name) return true;
+    const cat = { id: createId("fin-cat"), name, items: [] };
+    g.categories.push(cat);
+    d.c = cat.id;
+    persist();
+    refreshFinanceRecPicker(box, r);
+    return true;
+  }
+  return false;
+}
 function financeRecurringAlertCardHtml(a) {
   let body;
   if (a.kind === "new") {
+    // File the charge step by step (Needs / Wants / Savings → category → line).
+    // Picking doesn't close the card: you can change any step, and only Done
+    // (or Not recurring) moves on — a wrong pick is fixable right there.
     body = `
       <div class="fin-alert-text">New recurring charge: <b>${escapeHtml(a.r.name)}</b> · ${formatFinMoney(a.r.lastAmount)} around day ${a.r.expectedDay}</div>
-      <div class="fin-item-row fin-item-row--tools">
-        <select class="fin-scenario-select fin-editor-select" data-fin-edit="recurring-link" data-id="${a.r.id}" aria-label="Budget line for ${escapeHtml(a.r.name)}">
-          <option value="">link to budget line…</option>
-          ${financeLineItemOptionsHtml("")}
-        </select>
-        <button class="secondary-btn fin-add-btn" type="button" data-fin-action="recurring-ignore" data-id="${a.r.id}">Ignore</button>
+      ${financeRecurringPickerHtml(a.r)}
+      <div class="fin-item-row fin-item-row--tools fin-rec-actions">
         <button class="secondary-btn fin-add-btn fin-danger" type="button" data-fin-action="recurring-not" data-id="${a.r.id}">Not recurring</button>
+        <button class="secondary-btn fin-add-btn fin-rec-done" type="button" data-fin-action="recurring-done" data-id="${a.r.id}" data-fin-rec-done="${a.r.id}" ${a.r.lineItemKey ? "" : "disabled"}>Done</button>
       </div>`;
   } else if (a.kind === "price") {
     body = `
@@ -2854,8 +2989,11 @@ function wireFinanceReviewDeck(overlay) {
     alertCard.remove();
     updateFinanceReviewProgress(deck);
   };
-  deck.addEventListener("click", (e) => advanceAlertCard(e, onFinanceGridClick, "[data-fin-action]"));
-  deck.addEventListener("change", (e) => advanceAlertCard(e, onFinanceGridChange, "[data-fin-edit]"));
+  // The recurring-charge filing picker handles its own selects and "Add"; they
+  // never close the card (only Done / Not recurring, which are data-fin-action).
+  deck.addEventListener("click", (e) => { if (!onFinanceRecPickerInput(e)) advanceAlertCard(e, onFinanceGridClick, "[data-fin-action]"); });
+  deck.addEventListener("change", (e) => { if (!onFinanceRecPickerInput(e)) advanceAlertCard(e, onFinanceGridChange, "[data-fin-edit]"); });
+  deck.addEventListener("keydown", (e) => { if (e.key === "Enter") onFinanceRecPickerInput(e); });
 
   deck.addEventListener("scroll", () => updateFinanceReviewProgress(deck), { passive: true });
 
@@ -6099,7 +6237,7 @@ function onFinanceGridClick(e) {
     const r = (state.financeRecurring || []).find((x) => x.id === btn.dataset.id);
     if (!r) return;
     if (action === "recurring-not") r.active = false;
-    else if (action === "recurring-ignore") r.newAck = true;
+    else if (action === "recurring-done") r.newAck = true; // filed in the notifications deck
     else if (action === "recurring-price-update") {
       const li = financeResolveLineItem(r.lineItemKey);
       if (li) li.it.amount = r.lastAmount;
@@ -6397,17 +6535,6 @@ function onFinanceGridChange(e) {
   }
   if (kind === "return-link-q") {
     if (financeReturnLinkSearch?.txnId === el.dataset.id) financeReturnLinkSearch.q = el.value.trim();
-    renderFinancePage();
-    return;
-  }
-  if (kind === "recurring-link") {
-    const r = (state.financeRecurring || []).find((x) => x.id === el.dataset.id);
-    if (!r) return;
-    r.lineItemKey = el.value;
-    r.newAck = true; // linked (or explicitly unlinked) — the "new" alert is answered
-    r.ackAmount = null; // fresh link: let a price mismatch surface
-    setPageNotifCount("finance", financeBellCount());
-    persist();
     renderFinancePage();
     return;
   }
