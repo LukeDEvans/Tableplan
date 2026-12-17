@@ -133,6 +133,7 @@ function receiptScanInstructions(categories = [], { ocrText = "", storeHints = "
     "- products (leave k out). Never skip a line, even one that repeats the line above: buying two of something prints it twice.",
     "- coupons, instant savings, member, Circle or Prime offers printed among the items: k \"d\", price NEGATIVE, and \"for\" = the index in lines of the product it applies to, when clear. Never net a coupon into a product's price.",
     "- fees, deposits or bags printed among the items: k \"f\".",
+    "Pair each price with its item by the item's own printed row, never by counting rows: on a curled or tilted photo the price column can drift up or down against the names. Department headings between items (GROCERY, NON RETAIL, TOYS…) and rows that continue the item above (\"2 @ $1.49 ea\", \"Bag Fee\", a weight) are not lines and never take a price. No item ever has the SUBTOTAL or TOTAL as its price.",
     "Leave out payment, change, card, loyalty-balance and \"you saved\" summary lines.",
     "A return or refund receipt (items brought back: printed as RETURN, REFUND or CREDIT, or with prices and total marked with a minus sign, before or after the number): add ret true, and still give every product price and the summary numbers as positive amounts. Savings printed on it are taken back, so they stay negative with k \"d\" as on a purchase. A receipt with both purchases and returned items: leave ret out and give the returned items NEGATIVE prices.",
     "Also copy, only when printed: tip = a tip or gratuity amount written or printed on the receipt (0 when there's none or the tip line is blank; it is not part of total unless the receipt adds it in, in which case still give it); card = the last 4 digits of the payment card (\"\" when not printed).",
@@ -170,7 +171,8 @@ function receiptRecheckPrompt(categories = [], { ocrText = "", storeHints = "", 
   return [
     ...receiptScanInstructions(categories, { ocrText, storeHints }),
     "You read this receipt once already (below), but its numbers don't add up: " + String(previous.message || "the lines, subtotal and total disagree.").slice(0, 400),
-    "Look at the receipt again line by line and return the complete corrected JSON in the same shape. Fix only what was misread or missed: a skipped line, a misread price, a coupon or fee left out or put in the wrong place, or a summary number misread.",
+    "Look at the receipt again line by line and return the complete corrected JSON in the same shape. Fix only what was misread or missed: a skipped line, a misread price, a coupon or fee left out or put in the wrong place, a price paired with the wrong item (a heading or continuation row taking a price shifts every price after it by one row), or a summary number misread.",
+    "Never change a price just to make the numbers add up, and where the phone's text recognition shows a price, its digits win over yours.",
     "First reading: " + String(previous.rawText || "").slice(0, 12000),
   ].join("\n");
 }

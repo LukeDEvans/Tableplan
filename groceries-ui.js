@@ -1433,6 +1433,14 @@ function openReceiptEditView(receiptId, { lineId = "" } = {}) {
   const returnEl = document.getElementById("editReceiptIsReturn");
   if (returnEl) returnEl.checked = Boolean(receipt.isReturn);
   renderEditReceiptAccount(receipt);
+  // Which view the receipt is filed in (Luke, 2026-12-17): only someone with a
+  // Personal view can move one between Household and Personal.
+  const bookRow = document.getElementById("editReceiptBookRow");
+  const bookSel = document.getElementById("editReceiptBook");
+  if (bookRow && bookSel) {
+    bookRow.hidden = !canMarkPersonal();
+    bookSel.value = receipt.view === "personal" ? "personal" : "";
+  }
   const pantryBtn = document.getElementById("editReceiptPantryBtn");
   if (pantryBtn) {
     pantryBtn.hidden = Boolean(receipt.pantryAddedAt) || receipt.view === "personal" || Boolean(receipt.isReturn) || !(receipt.lineItems || []).length;
@@ -1813,6 +1821,7 @@ function editedReceiptFromForm() {
     tip: document.getElementById("editReceiptTip")?.value ?? original.tip,
     isReturn: document.getElementById("editReceiptIsReturn")?.checked ?? Boolean(original.isReturn),
     accountId,
+    view: canMarkPersonal() ? (document.getElementById("editReceiptBook")?.value === "personal" ? "personal" : "") : (original.view || ""),
     lineItems: editReceiptLines.map((line) => ({ ...line }))
   }, createId);
 }

@@ -2372,6 +2372,15 @@ function linkFinanceRecurring(r, g, c, it, { fresh = false } = {}) {
   setPageNotifCount("finance", financeBellCount());
   persist();
 }
+// The newest charge from a recurring merchant (for "View transaction").
+function financeRecurringLatestTxnId(r) {
+  let best = null;
+  for (const t of financeFeedWindow(financeLabeledTxns())) {
+    if ((t.amount || 0) >= 0 || !t.id || financeMerchantKey(t.description) !== r.merchantKey) continue;
+    if (!best || (t.posted || "") > (best.posted || "")) best = t;
+  }
+  return best?.id || "";
+}
 function refreshFinanceRecPicker(box, r) {
   box.outerHTML = financeRecurringPickerHtml(r);
   const card = document.querySelector(`[data-fin-rec-done="${CSS.escape(r.id)}"]`);
@@ -2429,6 +2438,7 @@ function financeRecurringAlertCardHtml(a) {
     // (or Not recurring) moves on — a wrong pick is fixable right there.
     body = `
       <div class="fin-alert-text">New recurring charge: <b>${escapeHtml(a.r.name)}</b> · ${formatFinMoney(a.r.lastAmount)} around day ${a.r.expectedDay}</div>
+      ${financeRecurringLatestTxnId(a.r) ? `<div class="fin-review-quick"><button class="fin-review-quick-btn" type="button" data-fin-rec-view="${escapeHtml(a.r.id)}" title="Open the latest charge">View transaction</button></div>` : ""}
       ${financeRecurringPickerHtml(a.r)}
       <div class="fin-item-row fin-item-row--tools fin-rec-actions">
         <button class="secondary-btn fin-add-btn fin-danger" type="button" data-fin-action="recurring-not" data-id="${a.r.id}">Not recurring</button>
@@ -2852,7 +2862,10 @@ function skipFinanceReviewCard(card) {
 // the advanced editors (split, receipt scan, return linking, sign correction)
 // — reused rather than duplicated inside the review deck.
 function openFinanceTxnDetailFromReview(card) {
-  const id = card?.dataset.txnId;
+  openFinanceTxnDetailFromDeck(card?.dataset.txnId);
+}
+// "View" on any notifications card: the full transaction card on the page.
+function openFinanceTxnDetailFromDeck(id) {
   if (!id) return;
   const overlay = document.getElementById("finReviewOverlay");
   commitAllFinanceReviewCards(overlay); // don't lose staged edits when handing off to the detail card
@@ -2868,6 +2881,7 @@ function openFinanceTxnDetailFromReview(card) {
 function financeReviewQuickChipsHtml(t) {
   const amt = t.amount || 0;
   return `
+    <button class="fin-review-quick-btn" type="button" data-fin-review-view title="Open the whole transaction">View</button>
     <button class="fin-review-quick-btn${state.financeTxnSignFlips?.[t.id] ? " is-on" : ""}" type="button" data-fin-review-flip title="Flip the sign — this was actually income / a refund the bank posted as a charge (or vice-versa)">⇅ Sign</button>
     ${amt < 0 ? `<button class="fin-review-quick-btn" type="button" data-fin-review-split title="Split this across several budget categories">Split</button>` : ""}
     ${amt < 0 ? `<button class="fin-review-quick-btn" type="button" data-fin-review-receipt title="Scan a receipt to itemize + categorize this">Receipt</button>` : ""}
@@ -2966,6 +2980,7 @@ function wireFinanceReviewDeck(overlay) {
       openFinanceTxnDetailFromReview(card);
       return;
     }
+    if (e.target.closest("[data-fin-review-view]")) { openFinanceTxnDetailFromReview(card); return; }
     if (e.target.closest("[data-fin-review-flip]")) { flipFinanceReviewCardSign(card); return; }
     if (e.target.closest("[data-fin-review-split]")) { handoffFinanceReviewCard(card, "split"); return; }
     if (e.target.closest("[data-fin-review-receipt]")) { handoffFinanceReviewCard(card, "receipt"); return; }
@@ -2991,7 +3006,15 @@ function wireFinanceReviewDeck(overlay) {
   };
   // The recurring-charge filing picker handles its own selects and "Add"; they
   // never close the card (only Done / Not recurring, which are data-fin-action).
-  deck.addEventListener("click", (e) => { if (!onFinanceRecPickerInput(e)) advanceAlertCard(e, onFinanceGridClick, "[data-fin-action]"); });
+  deck.addEventListener("click", (e) => {
+    const view = e.target.closest("[data-fin-rec-view]");
+    if (view) {
+      const r = (state.financeRecurring || []).find((x) => x.id === view.dataset.finRecView);
+      if (r) openFinanceTxnDetailFromDeck(financeRecurringLatestTxnId(r));
+      return;
+    }
+    if (!onFinanceRecPickerInput(e)) advanceAlertCard(e, onFinanceGridClick, "[data-fin-action]");
+  });
   deck.addEventListener("change", (e) => { if (!onFinanceRecPickerInput(e)) advanceAlertCard(e, onFinanceGridChange, "[data-fin-edit]"); });
   deck.addEventListener("keydown", (e) => { if (e.key === "Enter") onFinanceRecPickerInput(e); });
 
