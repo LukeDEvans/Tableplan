@@ -538,6 +538,8 @@ Stored or external names that still say Eat / Tableplan / Live. Code-only names 
 
 ## P2
 
+- [ ] **[P2] Receipts: moving a receipt to Personal leaves a stale household copy on other members' devices** (finance/groceries · receipts-sync.js pull · 2026-12-17, receipt View row)
+      Moving a receipt changes its `fin_receipts.scope` to `u-<uid>`; row security then hides the row from the rest of the household, so their next pull never sees the change and their `state.receipts` keeps the old Household copy. Fix: a pull that also asks for ids it holds that are no longer visible (or a `moved_to` marker row) so other devices drop it.
 - [ ] **[P2] Taxes: Schedule M1M line numbers changed for 2026 — Liv's M1M lines still follow 2025** (taxes · taxes/forms.js `minnesotaForms` M1M block · 2026-12-15, December rules task)
       The 2026 forms-changes summary adds M1M lines 7–12 (new additions + a total) and moves subtractions down (total subtractions is now line 43; the M1 instructions put K-12 expenses on line 15, Liv says 19). The 2026 M1M form itself wasn't posted yet, so the new numbers for the charitable / Social Security / 529 / U.S. bond lines couldn't be confirmed. Amounts are unaffected; only the line labels (and the FreeTaxUSA check's keys) are off. → January rules task: map them from the posted 2026 M1M.
 - [ ] **[P2] Taxes: Form 1062 (farmland sale deferral, new §1062) and Schedule 3-A aren't handled** (taxes · taxes/rules/federal-2026.js `notCovered` · 2026-12-15, December rules task)

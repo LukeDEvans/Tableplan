@@ -34,7 +34,7 @@ export const RECEIPT_STORE_PROFILES = [
   },
   {
     id: "target", match: /\btarget\b/i, discounts: "after", fees: "before",
-    hint: "Target: Circle offers print as their own line under the item; \"RedCard Savings\" (5%) prints BELOW the subtotal; a bag fee is part of the subtotal.",
+    hint: "Target: every item starts with a 9-digit item number. Department headings (GROCERY, NON RETAIL, TOYS, HOME…) have no item number and are not lines. A row like \"2 @ $1.49 ea\" or \"Bag Fee\" under an item belongs to that item (TARGET BAG + Bag Fee is one bag-fee line, usually a few cents). Circle offers print as their own line under the item; \"Target Circle Card 5%\" (was RedCard) prints BELOW the subtotal with its amount followed by \"-\": a discount. \"T = MN TAX 9.02500 on $22.78\" is the tax line; its amount is the tax.",
   },
   {
     id: "aldi", match: /\baldi\b/i, fees: "before",
@@ -126,9 +126,14 @@ export function reconcileReceipt(receipt, { tolerance = TOLERANCE, profile } = {
       return 0;
     })[0].c;
 
-  const ok = best.totalOk !== false && best.subtotalOk !== false;
+  // Lines that can't be right whatever the arithmetic says: a department
+  // heading read as an item, or an item carrying the subtotal / total as its
+  // price — both signs that names and prices slipped a row (Target, 2026-12-17).
+  const problems = receiptLineProblems(receipt);
+  const ok = best.totalOk !== false && best.subtotalOk !== false && !problems.length;
   return {
     ok,
+    problems,
     // Nothing to check against (no subtotal and no total printed).
     checked: best.totalOk !== null || best.subtotalOk !== null,
     layout: { discounts: best.discounts, fees: best.fees },
@@ -140,8 +145,34 @@ export function reconcileReceipt(receipt, { tolerance = TOLERANCE, profile } = {
     subtotalOk: best.subtotalOk,
     totalOk: best.totalOk,
     profile: storeProfile?.id || "",
-    message: reconcileMessage(best, { L, S, TOT }),
+    message: [reconcileMessage(best, { L, S, TOT }), ...problems].filter(Boolean).join(" "),
   };
+}
+
+// Store department headings printed between items ("GROCERY", "NON RETAIL",
+// "TOYS" on Target receipts). They have no item number and no price of their own.
+// Checked only on Target receipts: elsewhere a line can legitimately be named
+// "Grocery" or "Deli".
+const DEPARTMENT_HEADING = /^(grocery|non[\s-]?retail|toys?|home|electronics|apparel(?: and accessories)?|health(?: and| &) beauty|household essentials|baby|pets?|sporting goods|seasonal|personal care|school(?: and| &)? office)$/i;
+export function receiptLineProblems(receipt) {
+  const lines = Array.isArray(receipt?.lineItems) ? receipt.lineItems : [];
+  const S = round2(num(receipt?.subtotal));
+  const TOT = round2(num(receipt?.total));
+  const target = storeProfileFor(receipt?.storeName)?.id === "target";
+  const positiveSum = round2(lines.reduce((sum, l) => sum + Math.max(0, num(l?.totalPrice)), 0));
+  const out = [];
+  for (const line of lines) {
+    const price = round2(num(line?.totalPrice));
+    const name = String(line?.normalizedName || line?.rawText || "").trim();
+    const raw = String(line?.rawText || "").replace(/\$?\d+\.\d{2}\S*/g, "").replace(/\b[A-Z]{1,2}\b/g, "").trim();
+    if (target && price > 0 && !/\d{5,}/.test(String(line?.rawText || "")) && (DEPARTMENT_HEADING.test(name) || DEPARTMENT_HEADING.test(raw))) {
+      out.push(`"${name}" is a department heading, not an item — the prices below it may be paired with the wrong items.`);
+    }
+    if (price > 0 && positiveSum - price > 0.009 && ((S > 0 && price === S) || (TOT > 0 && price === TOT))) {
+      out.push(`"${name}" has the ${price === S ? "subtotal" : "total"} (${money(price)}) as its price.`);
+    }
+  }
+  return out;
 }
 
 function reconcileMessage(best, { L, S, TOT }) {
