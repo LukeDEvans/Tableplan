@@ -38695,7 +38695,10 @@ function replaceNowPlayingIfLeftQueue(id) {
     hideMiniPlayer();
     if (activeAppArea === "media" && activeMediaTab === "queue") renderMediaAllList();
   }
-  try { updateNowPlayingModal(); refreshMiniPlayerFromNowPlaying(); } catch { /* window not built yet */ }
+  // After "play", the iPhone's player may still be loading the next episode
+  // (nothing loaded yet); refreshing the bar then would turn it idle and list
+  // the starting episode as "Up next". The starting item sets the bar itself.
+  try { updateNowPlayingModal(); if (action !== "play" || nowPlayingKind()) refreshMiniPlayerFromNowPlaying(); } catch { /* window not built yet */ }
   return true;
 }
 
@@ -45946,6 +45949,12 @@ async function startNativePodcastEpisode(episode, show) {
   listenArticle = null; listenAudio = null; listenLoading = false; listenSpeaking = false;
   listenTotalDuration = session.audioDur;
   clearWebMediaSession();
+  // Point the bar at this episode again now that it is loaded: while chapters
+  // loaded nothing was, and a refresh in that gap (marking the old show played,
+  // replaceNowPlayingIfLeftQueue) left the bar idle, showing this episode as
+  // "Up next" while it played (Luke, 2026-12-16). This also redraws the
+  // queue's Now Playing slot (setMiniPlayer → syncQueueNowPlaying).
+  showMiniPlayer(episode, show);
   recordMediaHistory({ kind: "podcast", id: episode.id, title: episode.title || "", subtitle: (show && show.title) || "", artworkUrl: episode.art || (show && show.art) || "", ref: { episodeId: episode.id, showId: show && show.id } });
   await wireNativeSession(tts, session);
   try {

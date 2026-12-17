@@ -77,6 +77,16 @@ try {
   await tap('[data-all-played="e1"]');
   check(await waitPlaying("e2"), "marking the playing e1 played → e2 plays in its place", JSON.stringify(await now()));
   check((await qa("listenProgressForQa"))?.e1?.played === true, "e1 stays played");
+  // The bar and the queue show e2 as playing, not as "Up next" (Luke, 2026-12-16).
+  await page.waitForTimeout(500);
+  const shown = await page.evaluate(() => ({
+    idle: document.getElementById("miniPlayer")?.classList.contains("is-idle"),
+    title: document.getElementById("miniPlayerTitle")?.textContent || "",
+    sub: document.getElementById("miniPlayerShow")?.textContent || "",
+    rows: [...document.querySelectorAll("#mediaAllList > *")].map((el) => el.classList.contains("playlist-section-head") ? `[${el.textContent}]` : el.dataset.allId),
+  }));
+  check(!shown.idle && shown.title === "Episode 2" && !/up next/i.test(shown.sub), "mini-player shows e2 as playing, not up next", JSON.stringify(shown));
+  check(JSON.stringify(shown.rows) === JSON.stringify(["[Now Playing]", "e2", "[Up Next]", "e3", "e4"]), "queue lists e2 once, under Now Playing", JSON.stringify(shown.rows));
 
   await tap('[data-all-remove="e2"]');
   check(await waitPlaying("e3"), "removing the playing e2 → e3 plays in its place", JSON.stringify(await now()));
