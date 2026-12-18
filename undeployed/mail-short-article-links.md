@@ -1,5 +1,1 @@
-# Short in-text article links in a paper's own email (2026-12-18)
-
-- What: a short linked phrase on The Economist's / NYT's / other papers' own click-tracker, in that paper's email, now gets Liv's tap-to-read and long-press menu (Add to Listen). MAIL_ARTICLE_LINKS_DESIGN.md §9.
-- Ships to the iPhone with the TestFlight build; the web app with the next deploy.
-- Post-deploy: none (no server change).
+- **Short in-text article links in a paper's own email get Liv's menu** · PR #577 (claude/mail-short-article-links) · A short linked phrase (2+ words) on a paper's own click-tracker in that paper's email (e.g. "Self-interest gets results" in The Economist's climate newsletter) now opens in Liv's reader and gets the long-press Add to Listen menu, and is listed under the email's articles. MAIL_ARTICLE_LINKS_DESIGN.md §9. iPhone via TestFlight; web with the next deploy. Post-deploy: none.
