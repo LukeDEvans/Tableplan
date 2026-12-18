@@ -310,3 +310,16 @@ article links go through LinkOut (`mail-article.liv.invalid` + token), never a c
 Holding any other web link (in an email or anywhere in Liv) shows Liv's Open · Copy Link ·
 Share menu from the same delegate — the empty configuration that was meant to fall back to
 WebKit's menu showed nothing (Luke, 2026-12-11: couldn't copy a link from an email).
+
+## 9. Short in-text links (Luke, 2026-12-18)
+
+"Some embedded article links don't offer the ability to send to listen." The Economist's climate
+newsletter links a short phrase inside its prose ("Self-interest gets results") through its own
+click-tracker (`click.e.economist.com/?qs=…`, opaque — no address inside). The tracker rule wanted a
+headline (4+ words), so the link was left alone and the iPhone showed iOS's own menu. Now a phrase of
+2+ words (not a button label or the paper's name) on **a paper's own tracker in that paper's own
+email** counts as a probable article (`phrase: true`); the phrase stands in as the title until the
+reader fetches the real headline. Email services' trackers still need a headline.
+
+- **Checks:** `test/mail-articles.test.js` +1 (the phrase is taken and listed; one word, button words,
+  the paper's name, another sender, an email service's tracker aren't).

@@ -91,6 +91,17 @@ function headlineLike(text) {
   if (JUNK_TEXT_RE.test(t) && t.split(" ").length <= 6) return false;
   return !/^https?:\/\//i.test(t);
 }
+// A short phrase linked inside a paper's own prose ("Self-interest gets results" in The
+// Economist's climate newsletter, Luke 2026-12-18): too short for a headline, but in the
+// paper's own email, on the paper's own click-tracker, it points at one of its articles.
+// Two words or more, not a button label, not the paper's name.
+const PAPER_NAME_RE = /^(?:the )?(?:economist|new york times|nyt|athletic|star tribune|wall street journal|wsj|barron'?s|marketwatch)$/i;
+function phraseLike(text) {
+  const t = cleanText(text);
+  if (t.length < 10 || t.length > 220 || t.split(" ").length < 2) return false;
+  if (JUNK_TEXT_RE.test(t) || PAPER_NAME_RE.test(t)) return false;
+  return !/^https?:\/\//i.test(t) && /[a-z]/i.test(t);
+}
 // The address's last path piece is a readable slug ("how-china-won-the-race").
 function hasArticleSlug(u) {
   const parts = u.pathname.split("/").filter(Boolean);
@@ -104,8 +115,9 @@ function hasArticleSlug(u) {
 // → { kind: "article" | "maybe" | "", paper, url, open }.
 //   article — the address itself is an article (a paper's pattern, or a dated / slugged page
 //             with a headline);
-//   maybe   — a click-tracker with headline words in a news sender's email: probably an
-//             article, known for sure only once the reader follows it.
+//   maybe   — a click-tracker with headline words in a news sender's email (or a short
+//             phrase on a paper's own tracker in that paper's email — `phrase: true`):
+//             probably an article, known for sure only once the reader follows it.
 // `open`: a tap should open it in Liv's reader rather than the browser — a paper's
 // article, anything from a news sender, or a dated news-style address. A slugged page
 // in a shop's email is listed under Articles but a tap still goes to the browser.
@@ -123,9 +135,12 @@ export function classifyMailLink(href, text, { from = "" } = {}) {
   const known = PAPERS.find((p) => p.articleRe.test(url));
   if (known) return { kind: "article", paper: known.paper, url, open: true };
   const senderPaper = paperForSender(from);
-  const tracker = PAPERS.find((p) => p.trackerRe.test(url)) || (ESP_TRACKER_RE.test(url) ? { paper: senderPaper } : null);
+  const paperTracker = PAPERS.find((p) => p.trackerRe.test(url));
+  const tracker = paperTracker || (ESP_TRACKER_RE.test(url) ? { paper: senderPaper } : null);
   if (tracker) {
     if ((headlineLike(words) || continueLink) && isNewsSender(from)) return { kind: "maybe", paper: tracker.paper || senderPaper, url, open: true };
+    // The paper's own tracker in the paper's own email: a short in-text phrase counts too.
+    if (paperTracker && paperTracker.paper === senderPaper && phraseLike(words)) return { kind: "maybe", paper: tracker.paper, url, open: true, phrase: true };
     return none;
   }
   if (hasArticleSlug(u) && (headlineLike(words) || continueLink || isNewsSender(from))) {
@@ -138,14 +153,15 @@ export function classifyMailLink(href, text, { from = "" } = {}) {
 // Every article an email links to, in order, one per address:
 // anchors = [{ href, text, alt }] (alt = an image link's alt text).
 // → [{ url, title, paper, sure }]. A "Read more" link takes the headline of a
-// neighbouring link to the same address when there is one.
+// neighbouring link to the same address when there is one. An in-text phrase stands in
+// as the title until the reader fetches the real headline.
 export function articleLinksFromAnchors(anchors, { from = "", limit = 40 } = {}) {
   const byUrl = new Map();
   for (const a of Array.isArray(anchors) ? anchors : []) {
     const text = cleanText(a?.text) || cleanText(a?.alt);
     const c = classifyMailLink(a?.href, text, { from });
     if (!c.kind) continue;
-    const title = headlineLike(text) ? text : "";
+    const title = headlineLike(text) || c.phrase ? text : "";
     const prev = byUrl.get(c.url);
     if (prev) { if (!prev.title && title) prev.title = title; continue; }
     if (byUrl.size >= limit) break;
