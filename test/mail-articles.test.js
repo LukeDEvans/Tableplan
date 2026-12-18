@@ -16,6 +16,18 @@ describe("classifyMailLink", () => {
     expect(c).toMatchObject({ kind: "maybe", paper: "economist", open: true });
     expect(classifyMailLink("https://nl.nytimes.com/f/newsletter/abc", "Read more", { from: NYT }).kind).toBe("maybe");
   });
+  it("a short phrase linked in a paper's own prose, on its own tracker, is a probable article (Luke, 2026-12-18)", () => {
+    const href = "https://click.e.economist.com/?qs=ABl7ImQiOjUwOTQsInQiOjkw";
+    expect(classifyMailLink(href, "Self-interest gets results", { from: ECON })).toMatchObject({ kind: "maybe", paper: "economist", open: true, phrase: true });
+    expect(articleLinksFromAnchors([{ href, text: "Self-interest gets results" }], { from: ECON }))
+      .toEqual([{ url: href, title: "Self-interest gets results", paper: "economist", sure: false }]);
+    // Not: one word, button words, the paper's name, another sender, an email service's tracker.
+    expect(classifyMailLink(href, "results", { from: ECON }).kind).toBe("");
+    expect(classifyMailLink(href, "Read online", { from: ECON }).kind).toBe("");
+    expect(classifyMailLink(href, "The Economist", { from: ECON }).kind).toBe("");
+    expect(classifyMailLink(href, "Self-interest gets results", { from: SHOP }).kind).toBe("");
+    expect(classifyMailLink("https://click.target.com/?x=1", "Self-interest gets results", { from: ECON }).kind).toBe("");
+  });
   it("a tracker without headline words, or outside a news email, isn't", () => {
     expect(classifyMailLink("https://click.e.economist.com/?qs=abc", "Manage your preferences", { from: ECON }).kind).toBe("");
     expect(classifyMailLink("https://click.target.com/?x=1", "Our biggest holiday deals are here now", { from: SHOP }).kind).toBe("");

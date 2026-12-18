@@ -14197,7 +14197,7 @@ function wireMailArticleLinks(holder, root, msg) {
     const c = classifyMailLink(a.href, a.text || a.alt, { from });
     if (!c.kind || !c.open) return; // other links open in the browser as before
     const title = (a.text || a.alt || "").replace(/\s+/g, " ").trim();
-    const link = { url: c.url, title: title.split(" ").length >= 4 ? title : "", paper: c.paper };
+    const link = { url: c.url, title: title.split(" ").length >= 4 || c.phrase ? title : "", paper: c.paper }; // a phrase stands in until the real headline is fetched
     if (native) { // see above: the tap comes back through the plugin
       a.el.setAttribute("href", mailArticleTapUrl(link));
       a.el.setAttribute("target", "_blank");
