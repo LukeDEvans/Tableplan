@@ -12,7 +12,15 @@ describe("makeReaderOrigin", () => {
       scroll: [{ id: "newsContent", top: 412.6 }, { id: "x", top: 0 }, { top: 50 }, null, { id: "y", top: NaN }],
       windowY: -3,
     });
-    expect(o).toEqual({ area: "news", tab: null, scroll: [{ id: "newsContent", top: 413 }], windowY: 0 });
+    expect(o).toEqual({ area: "news", tab: null, detail: null, scroll: [{ id: "newsContent", top: 413 }], windowY: 0 });
+  });
+});
+
+describe("makeReaderOrigin detail", () => {
+  it("keeps what was open on the page (Mail: the open email), else null", () => {
+    expect(makeReaderOrigin({ area: "mail", detail: "thread-17" }).detail).toBe("thread-17");
+    expect(makeReaderOrigin({ area: "mail", detail: "" }).detail).toBe(null);
+    expect(makeReaderOrigin({ area: "mail" }).detail).toBe(null);
   });
 });
 

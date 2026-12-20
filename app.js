@@ -10489,7 +10489,10 @@ function showShopApp(event) {
   closeAppMenu();
 }
 
-function showMailApp(event, hashParams) {
+// keepView: coming back from the article reader (an article linked in an email).
+// Mail is left as it was — same folder, list and open email — instead of
+// reloading the inbox, which closed the email (Luke, 2026-12-20).
+function showMailApp(event, hashParams, { keepView = false, threadId = null } = {}) {
   event?.stopPropagation();
   activeAppArea = "mail";
   fileTaxInbox(); // tax forms from email → Document › Taxes (best-effort, throttled)
@@ -10508,7 +10511,14 @@ function showMailApp(event, hashParams) {
   setPageHash("mail");
   closePageTitleMenu();
   closeAppMenu();
-  initMailPage(hashParams);
+  const restore = keepView && mailPageInitialized && mailGmailConnected;
+  if (restore && threadId) {
+    // Messages tab chosen meanwhile? The email lives on the Mail tab.
+    if (currentMessageTab() !== "mail") { try { localStorage.setItem(MESSAGE_TAB_KEY, "mail"); } catch { /* private mode */ } }
+    if (mailOpenThreadId === threadId && elements.mailThread.innerHTML.trim()) elements.mailThread.hidden = false;
+    else openMailThread(threadId);
+  }
+  if (!restore) initMailPage(hashParams);
   applyMessageTab();
 }
 
@@ -43785,6 +43795,8 @@ function snapshotReaderOrigin() {
     tab: activeAppArea === "media" ? activeMediaTab : null,
     scroll: captureScroll(page),
     windowY: window.scrollY,
+    // An article opened from an email: come back to that email, not the inbox (Luke, 2026-12-20).
+    detail: activeAppArea === "mail" && mailOpenThreadId && !elements.mailThread?.hidden ? mailOpenThreadId : null,
   });
 }
 
@@ -43825,7 +43837,7 @@ function hideReaderQuietly() {
 function returnToReaderOrigin(origin) {
   const show = {
     news: showNewsApp, media: showMediaApp, plan: showPlanApp, eat: showEatApp,
-    mail: () => showMailApp(), shop: showShopApp, inventory: showInventoryApp,
+    mail: () => showMailApp(null, null, { keepView: true, threadId: origin.detail }), shop: showShopApp, inventory: showInventoryApp,
     finance: showFinanceApp, recreate: showRecreateApp, explore: showExploreApp,
     play: showPlayApp, weather: showWeatherApp, contacts: showContactsApp,
     home: showHomeApp, watch: showWatchApp, documents: showDocumentsApp, photos: showPhotosApp,
