@@ -1,0 +1,1 @@
+- **Calendar: Today now selects today** · PR (claude/calendar-today-selects-day) · In the month view, Today jumped to the current month but left an earlier-tapped day selected in the day list; it now also selects today (`planTodayBtn` sets `planMonthSelectedDay`). Post-deploy: none (web) — reaches the iPhone with the TestFlight build.
