@@ -33859,6 +33859,9 @@ function initPlanCalListDelegation() {
   });
   document.getElementById("planTodayBtn")?.addEventListener("click", () => {
     planViewDate = new Date();
+    // Also select today in the month view's day list — otherwise a day tapped
+    // earlier in this month stays selected.
+    planMonthSelectedDay = dateKeyFromDate(planViewDate);
     setWeekToolsMode("plan");
     renderPlanPage();
   });
