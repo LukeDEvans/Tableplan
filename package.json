@@ -16,6 +16,7 @@
     "qa:reader-fast-open": "node scripts/qa-reader-fast-open.mjs",
     "qa:mail-attachments": "node scripts/qa-mail-attachments.mjs",
     "assistant:check": "node scripts/check-assistant.mjs",
+    "qa:mail-unsubscribe": "node scripts/qa-mail-unsubscribe.mjs",
     "qa:mail-menus": "node scripts/qa-mail-menus.mjs",
     "qa:p0p1": "node scripts/qa-p0p1.mjs",
     "qa:receipts": "node scripts/qa-receipts.mjs",

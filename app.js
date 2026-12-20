@@ -12766,6 +12766,76 @@ async function spamMailThread(thread) {
   if (data?.ok) afterMailThreadAction(thread.id);
 }
 
+// The Blocked senders list in Mail › gear › Automation (read on open only).
+async function loadMailBlockedSenders() {
+  const box = document.getElementById("mailBlockedList");
+  if (!box) return;
+  const data = await callGmailApi({ action: "blockedSenders" });
+  if (!document.body.contains(box)) return;
+  if (!data) { box.innerHTML = `<p class="settings-hint">${escapeHtml(lastGmailApiError || "Couldn't load blocked senders.")}</p>`; return; }
+  const senders = data.senders || [];
+  box.innerHTML = senders.length
+    ? senders.map((s) => `
+      <div class="mail-blocked-row">
+        <span class="mail-blocked-addr">${escapeHtml(s.address)}</span>
+        <button type="button" class="mail-blocked-unblock" data-unblock-filter="${escapeHtml(s.filterId)}">Unblock</button>
+      </div>`).join("")
+    : `<p class="settings-hint">No blocked senders.</p>`;
+  box.querySelectorAll("[data-unblock-filter]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      const res = await callGmailApi({ action: "unblockSender", filterId: btn.dataset.unblockFilter });
+      if (res?.ok) btn.closest(".mail-blocked-row")?.remove();
+      else { btn.disabled = false; showMailToast(lastGmailApiError || "Couldn't unblock."); }
+      if (!box.querySelector(".mail-blocked-row")) box.innerHTML = `<p class="settings-hint">No blocked senders.</p>`;
+    });
+  });
+}
+
+// ── Unsubscribe / Block sender (Luke, 2026-12-20) ──
+// The email the sender sent: the thread's first message (later ones may be our replies).
+function mailSenderMessage(thread, lastMsg) {
+  return thread?.messages?.[0] || lastMsg || null;
+}
+
+// Unsubscribe uses the sender's own one-click / mailto request, done on the
+// server; a sender with only a web page gets that page opened.
+async function unsubscribeMailSender(thread, lastMsg) {
+  const msg = mailSenderMessage(thread, lastMsg);
+  if (!msg?.id) return;
+  showMailToast("Unsubscribing…", null, { durationMs: 8000 });
+  const data = await callGmailApi({ action: "unsubscribe", messageId: msg.id });
+  if (!data) { showMailToast(lastGmailApiError || "Couldn't unsubscribe."); return; }
+  const who = data.name || data.address || "this sender";
+  if (data.done) {
+    showMailToast(`Unsubscribed from ${who}`, () => blockMailSender(thread, lastMsg, { skipConfirm: true }), { actionLabel: "Block too", durationMs: 8000 });
+  } else if (data.method === "page" && data.url) {
+    if (nativeBrowser()) openLivBrowserPage(data.url);
+    else window.open(data.url, "_blank", "noopener");
+    showMailToast(`Finish on ${who}'s page`, () => blockMailSender(thread, lastMsg, { skipConfirm: true }), { actionLabel: "Block instead", durationMs: 8000 });
+  } else {
+    showMailToast(`${who} has no unsubscribe link`, () => blockMailSender(thread, lastMsg, { skipConfirm: true }), { actionLabel: "Block", durationMs: 8000 });
+  }
+}
+
+// Block sender = a Gmail filter: their mail skips the inbox, filed under
+// "Filtered" (archived, never deleted). Undo in Mail › gear › Blocked senders.
+async function blockMailSender(thread, lastMsg, { skipConfirm = false } = {}) {
+  const msg = mailSenderMessage(thread, lastMsg);
+  if (!msg?.id) return;
+  const addr = mailSenderAddress(msg.from || "") || "this sender";
+  if (!skipConfirm && !window.confirm(`Block ${addr}?\n\nTheir mail, now and in future, skips your inbox and goes to the Filtered label. You can unblock in Mail settings › Blocked senders.`)) return;
+  const data = await callGmailApi({ action: "blockSender", messageId: msg.id });
+  if (!data?.ok) { showMailToast(lastGmailApiError || "Couldn't block that sender."); return; }
+  afterMailThreadAction(thread.id);
+  const filterId = data.filterId;
+  const more = data.moved > 1 ? ` · ${data.moved} moved to Filtered` : "";
+  showMailToast(`Blocked ${data.address}${more}`, filterId ? async () => {
+    const res = await callGmailApi({ action: "unblockSender", filterId });
+    showMailToast(res?.ok ? "Unblocked. Past mail stays in Filtered." : (lastGmailApiError || "Couldn't unblock."));
+  } : null, { durationMs: 8000 });
+}
+
 function deleteMailThread(thread) {
   mailThreadActionWithUndo(thread.id, "Moved to Trash",
     { addLabelIds: ["TRASH"], removeLabelIds: ["INBOX"] },
@@ -12817,6 +12887,14 @@ function showMailMoreMenu(thread, lastMsg) {
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
       Report spam
     </button>
+    <button class="mail-more-option" type="button" data-action="unsubscribe">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="m4 7 8 6 8-6"/><line x1="3" y1="21" x2="21" y2="3"/></svg>
+      Unsubscribe
+    </button>
+    <button class="mail-more-option" type="button" data-action="block-sender">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>
+      Block sender
+    </button>
     <button class="mail-more-option" type="button" data-action="unread">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="m4 7 8 6 8-6"/></svg>
       Mark as unread
@@ -12856,6 +12934,8 @@ function showMailMoreMenu(thread, lastMsg) {
     else if (action === "reply-all") mailReplyForwardTrigger?.("reply-all");
     else if (action === "forward") mailReplyForwardTrigger?.("forward");
     else if (action === "spam") spamMailThread(thread);
+    else if (action === "unsubscribe") unsubscribeMailSender(thread, lastMsg);
+    else if (action === "block-sender") blockMailSender(thread, lastMsg);
     else if (action === "unread") markMailUnread(thread);
     else if (action === "add-task") addEmailToTasks(lastMsg?.subject || "(no subject)");
     else if (action === "create-event") createEventFromEmail(lastMsg?.subject || "");
@@ -14564,12 +14644,12 @@ async function callGmailApi(body) {
   lastGmailApiError = null;
   // Any action that changes inbox membership invalidates the warm inbox
   // snapshot, so a stale preload can never resurrect a moved/snoozed row.
-  if (body && (body.action === "move" || body.action === "snooze" || body.action === "unsnooze")) {
+  if (body && (body.action === "move" || body.action === "snooze" || body.action === "unsnooze" || body.action === "blockSender")) {
     invalidateMailListPreload();
   }
   // Anything that changes what a folder list shows (membership, read state, a
   // sent message) also retires the folder cache.
-  if (body && (body.action === "move" || body.action === "snooze" || body.action === "unsnooze" ||
+  if (body && (body.action === "move" || body.action === "snooze" || body.action === "unsnooze" || body.action === "blockSender" ||
     body.action === "send" || (body.action === "get" && !body.peek))) {
     noteMailMutation();
   }
@@ -22726,13 +22806,16 @@ function renderContextSettingsDialog(kind) {
             ${settingsInfoPanel(`mail-ai-${f.key}`, f.desc)}
           </div>
         `).join("")}
-      </div>`;
+      </div>
+      ${infoHeading({ title: "Blocked senders", id: "mail-blocked", text: "Senders you blocked from an email's ⋯ menu. Their mail skips your inbox and is kept under the Filtered label. Unblock stops filing new mail; what's already in Filtered stays there." })}
+      <div class="mail-blocked-list" id="mailBlockedList"><p class="settings-hint">Loading…</p></div>`;
     elements.contextSettingsBody.querySelectorAll("[data-mail-ai-key]").forEach((input) => {
       input.addEventListener("change", () => {
         state.mailAiSettings[input.dataset.mailAiKey] = input.checked;
         persist();
       });
     });
+    loadMailBlockedSenders();
     return;
   }
 

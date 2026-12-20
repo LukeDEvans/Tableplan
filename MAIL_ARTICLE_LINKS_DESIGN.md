@@ -335,3 +335,13 @@ shown as it was — same folder, list, scroll and email — with no reload. If G
 page was never set up, it enters Mail the usual way. `qa:mail-articles` +1 (fails on the old code, with a
 faked connected Gmail); `test/media-reader-return.test.js` +1.
 
+## Unsubscribe and Block sender (Luke, 2026-12-20)
+
+Luke gets many GitHub emails while developing and couldn't keep up with unsubscribing (GitHub's link only stops one
+thread). Decided: both an **Unsubscribe** and a **Block sender** in an open email's ⋯ menu; blocked mail is **archived
+under a "Filtered" label** (chosen over Trash or mark-read). Unsubscribe: `_mail-unsubscribe.js` reads List-Unsubscribe
+from the email re-read on the server; one-click (RFC 8058) POST only to a public https host, no redirects; else a mailto
+request sent from his address; else the page opens in Liv's browser. Block: a Gmail filter `from:<address>` → add
+Filtered, remove INBOX, plus one batch move of what's already in the inbox (≤ 500). Unblock (toast or Automation ›
+Blocked senders) deletes only filters of that exact shape, never one he made in Gmail. `test/mail-unsubscribe.test.js`.
+
