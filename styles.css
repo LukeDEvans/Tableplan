@@ -20040,6 +20040,12 @@ body.app-authed #appLockScreen { display: none; }
 .mail-new-folder-btn { color: var(--text-muted, #888); }
 .mail-new-folder-btn:hover { color: var(--ink); }
 .mail-ai-feature-list { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
+/* Mail › Automation › Blocked senders (Luke, 2026-12-20) */
+.mail-blocked-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.mail-blocked-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.mail-blocked-addr { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; color: var(--ink); }
+.mail-blocked-unblock { flex: none; border: 1px solid var(--line); background: var(--surface); color: var(--accent); border-radius: 999px; padding: 4px 12px; font-size: 0.82rem; cursor: pointer; }
+.mail-blocked-unblock:disabled { opacity: 0.5; }
 .mail-ai-feature-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .mail-ai-feature-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .mail-ai-feature-text--inline { flex-direction: row; align-items: center; gap: 8px; }

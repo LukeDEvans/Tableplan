@@ -12,6 +12,7 @@ const NewsLinks = require("./_news-links");
 const NewsStore = require("./_news-store");
 const { saveArticleToMediaSection } = require("./_news-articles");
 const TaxInbox = require("./_tax-inbox.js");
+const Unsub = require("./_mail-unsubscribe.js");
 
 // Domains that send travel booking confirmations, used by listBookingEmails
 const TRAVEL_SENDERS = [
@@ -659,6 +660,91 @@ exports.handler = async (event) => {
     return json(200, { ok: true, attached: attachments.length, skipped: namedSkips });
   }
 
+  // ── Unsubscribe / Block sender (Luke, 2026-12-20; _mail-unsubscribe.js) ──
+  // The sender and its List-Unsubscribe header are always re-read here from
+  // Gmail — never taken from the client.
+  if (action === "unsubscribe" || action === "blockSender") {
+    const { messageId } = body;
+    if (!messageId || !/^[A-Za-z0-9_-]{6,64}$/.test(String(messageId))) return json(400, { error: "messageId required" });
+    const q = ["From", "List-Unsubscribe", "List-Unsubscribe-Post"].map((h) => `metadataHeaders=${encodeURIComponent(h)}`).join("&");
+    const mr = await gFetch(gToken, `/messages/${messageId}?format=metadata&${q}`);
+    if (!mr.ok) return json(502, { error: "Couldn't open that email." });
+    const hdrs = headersMap((await mr.json()).payload?.headers);
+    const address = Unsub.senderAddress(hdrs.from);
+    const name = Unsub.senderName(hdrs.from);
+
+    if (action === "unsubscribe") {
+      const plan = Unsub.unsubscribePlan(hdrs);
+      if (plan.method === "one-click") {
+        const res = await Unsub.oneClickUnsubscribe(plan.url);
+        if (res.ok) return json(200, { done: true, method: "one-click", address, name });
+        // One-click refused: fall back to the page, so the person can still finish it.
+        return json(200, { done: false, method: "page", url: plan.url, address, name });
+      }
+      if (plan.method === "mailto") {
+        const m = Unsub.parseMailto(plan.mailto);
+        if (m) {
+          const raw = buildRaw({ from: tokens.email, to: m.to, subject: m.subject, body: m.body });
+          const sr = await gFetch(gToken, `/messages/send`, "POST", { raw });
+          if (sr.ok) return json(200, { done: true, method: "mailto", address, name });
+        }
+        if (plan.url) return json(200, { done: false, method: "page", url: plan.url, address, name });
+        return json(502, { error: "Couldn't send the unsubscribe request." });
+      }
+      if (plan.method === "page") return json(200, { done: false, method: "page", url: plan.url, address, name });
+      return json(200, { done: false, method: "none", address, name });
+    }
+
+    // blockSender
+    if (!address) return json(400, { error: "Couldn't find the sender's address." });
+    const myEmail = String(tokens.email || "").toLowerCase();
+    if (myEmail && address === myEmail) return json(400, { error: "That's your own address." });
+    const labelId = await ensureFilteredLabel(gToken);
+    if (!labelId) return json(502, { error: "Couldn't create the Filtered label." });
+    let filterId = "";
+    const fr = await gFetch(gToken, "/settings/filters", "POST", Unsub.blockFilterBody(address, labelId));
+    const fdata = await fr.json().catch(() => ({}));
+    if (fr.ok) filterId = fdata.id || "";
+    else if (!/exist/i.test(fdata.error?.message || "")) {
+      return json(502, { error: fdata.error?.status === "PERMISSION_DENIED" || fr.status === 403
+        ? "Reconnect Gmail to let Liv make filters." : (fdata.error?.message || "Couldn't make the filter.") });
+    }
+    // Mail already in the inbox from them gets the same treatment (one page, ≤ 500).
+    let moved = 0;
+    const lr = await gFetch(gToken, `/messages?maxResults=500&q=${encodeURIComponent(`from:(${address}) in:inbox`)}`);
+    const ids = lr.ok ? ((await lr.json()).messages || []).map((m) => m.id) : [];
+    if (ids.length) {
+      const br = await gFetch(gToken, "/messages/batchModify", "POST", { ids, addLabelIds: [labelId], removeLabelIds: ["INBOX"] });
+      if (br.ok) moved = ids.length;
+    }
+    return json(200, { ok: true, address, name, filterId, labelId, moved });
+  }
+
+  if (action === "blockedSenders") {
+    const labelId = await findFilteredLabel(gToken);
+    if (!labelId) return json(200, { senders: [] });
+    const r = await gFetch(gToken, "/settings/filters");
+    if (!r.ok) return json(502, { error: r.status === 403 ? "Reconnect Gmail to let Liv see filters." : "Couldn't load filters." });
+    const filters = (await r.json()).filter || [];
+    const senders = filters.filter((f) => Unsub.isLivBlockFilter(f, labelId))
+      .map((f) => ({ filterId: f.id, address: Unsub.senderAddress(f.criteria.from) }))
+      .sort((a, b) => a.address.localeCompare(b.address));
+    return json(200, { senders, labelId });
+  }
+
+  if (action === "unblockSender") {
+    const filterId = String(body.filterId || "");
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(filterId)) return json(400, { error: "filterId required" });
+    const labelId = await findFilteredLabel(gToken);
+    const gr = await gFetch(gToken, `/settings/filters/${encodeURIComponent(filterId)}`);
+    if (!gr.ok) return json(gr.status === 404 ? 200 : 502, gr.status === 404 ? { ok: true } : { error: "Couldn't find that filter." });
+    // Only a filter Liv made; one Luke made in Gmail is never deleted from here.
+    if (!Unsub.isLivBlockFilter(await gr.json(), labelId)) return json(400, { error: "That filter wasn't made by Liv." });
+    const dr = await gFetch(gToken, `/settings/filters/${encodeURIComponent(filterId)}`, "DELETE");
+    if (!dr.ok && dr.status !== 404) return json(502, { error: "Couldn't remove the filter." });
+    return json(200, { ok: true });
+  }
+
   if (action === "labels") {
     const r = await gFetch(gToken, "/labels");
     if (!r.ok) return json(502, { error: "Labels fetch failed." });
@@ -865,6 +951,22 @@ function buildMimeMessage({ from, to, cc, subject, body, html, inReplyTo, refere
   }
 
   return [...topHeaders, ...core.headers, "", core.body].join(CRLF);
+}
+
+// The "Filtered" label Block sender files mail under (found by name, any case).
+async function findFilteredLabel(gToken) {
+  const r = await gFetch(gToken, "/labels");
+  if (!r.ok) return "";
+  const want = Unsub.FILTERED_LABEL.toLowerCase();
+  const hit = ((await r.json()).labels || []).find((l) => String(l.name || "").toLowerCase() === want);
+  return hit?.id || "";
+}
+async function ensureFilteredLabel(gToken) {
+  const found = await findFilteredLabel(gToken);
+  if (found) return found;
+  const r = await gFetch(gToken, "/labels", "POST", { name: Unsub.FILTERED_LABEL, labelListVisibility: "labelShow", messageListVisibility: "show" });
+  const data = await r.json().catch(() => ({}));
+  return r.ok ? (data.id || "") : await findFilteredLabel(gToken); // lost a race → it exists now
 }
 
 function buildRaw(opts) {

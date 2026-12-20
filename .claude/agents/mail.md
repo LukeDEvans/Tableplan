@@ -16,6 +16,7 @@ changes to Mail only.
 - Reading frame: `buildMailBodyFrame`, `prepareMailImages`, `handleNativeMailPinch` (`mail-frame.js`); `wireMailNativePinch`, `loadMailEmbeddedImage` (app.js); `html-sanitize.js`; iPhone pinch in `LinkOutPlugin.swift`.
 - Article links: `classifyMailLink`, `articleLinksFromAnchors` (`mail-articles.js`); `wireMailArticleLinks`, `openMailArticlesSheet` (app.js).
 - Send to Finance: `createMailReceiptModule` (`mail-receipt-ui.js`). Send to Explore sits in the Mail block but is travel's.
+- Unsubscribe / Block sender: `unsubscribeMailSender`, `blockMailSender`, `loadMailBlockedSenders` (app.js); server actions unsubscribe, blockSender, blockedSenders, unblockSender in `gmail.js`, pure helpers in `netlify/functions/_mail-unsubscribe.js`.
 - Server: `netlify/functions/gmail.js` (actions; client `callGmailApi`), `gmail-auth.js` / `gmail-callback.js` (OAuth), `gmail-webhook.js`, `gmail-watch-rearm.js`, `gmail-attachment.mjs`, `_gmail-shared.js` (`runInboxSweep`, `getValidAccessToken`, `gFetch`, `gBatchGet`), `sweep-background.js`, `_mail-jobs.js`, `scheduled-email.js`.
 - Data: tables `mail_accounts`, `mail_sweep_state`; config section `state.mailAiSettings`, `state.mailMoveMemory`.
 
@@ -31,7 +32,7 @@ changes to Mail only.
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `mail-frame.js`, `mail-articles.js`, `mail-receipt-ui.js`, `mail-attachment-view.js`, `mail-attachment-viewers.js`, `html-sanitize.js`, `netlify/functions/gmail*.js`, `netlify/functions/gmail-attachment.mjs`, `netlify/functions/_gmail-shared.js`, `netlify/functions/sweep-background.js`, `netlify/functions/_mail-jobs.js`, `netlify/functions/scheduled-email.js`, `netlify/functions/recipe-digest.js`, `netlify/functions/_recipe-digest.js`
+- files: `mail-frame.js`, `mail-articles.js`, `mail-receipt-ui.js`, `mail-attachment-view.js`, `mail-attachment-viewers.js`, `html-sanitize.js`, `netlify/functions/gmail*.js`, `netlify/functions/gmail-attachment.mjs`, `netlify/functions/_gmail-shared.js`, `netlify/functions/_mail-unsubscribe.js`, `netlify/functions/sweep-background.js`, `netlify/functions/_mail-jobs.js`, `netlify/functions/scheduled-email.js`, `netlify/functions/recipe-digest.js`, `netlify/functions/_recipe-digest.js`
 - state: `mail*`
 
 
@@ -49,6 +50,7 @@ changes to Mail only.
   The viewer reaches other pages only through `showMailAttachment`. **Security:** never render
   sender HTML/SVG, never make a blob with the sender's type, put file values in via `textContent`,
   contact photos only as inline bitmaps.
+- **Unsubscribe / Block sender** (Luke, 2026-12-20): Unsubscribe re-reads List-Unsubscribe on the server and does one-click (public https only, no redirects) or mailto, else hands back the page. Block sender = a Gmail filter `from:` → label **Filtered**, out of the inbox (archive, never Trash); Unblock deletes only filters of that exact shape. Undo in Automation › Blocked senders.
 - **Send to Finance is manual only** (no Automation toggle); receipt id = Gmail message id, saved
   through Shop's `importFinanceInboxReceipts`.
 - **Thread menus** close on outside `pointerdown`, a tap on the email, a second tap of their button,
