@@ -10816,7 +10816,7 @@ body.touch-drag-active * {
 }
 
 .watch-delete-btn:hover {
-  color: var(--danger, #c0392b);
+  color: var(--danger);
 }
 
 /* ── Discover (universal media search) ── */
@@ -11147,7 +11147,7 @@ body.touch-drag-active * {
 }
 
 .watch-delete-btn:hover {
-  color: var(--danger, #c0392b);
+  color: var(--danger);
 }
 
 /* ── Discover (universal media search) ── */
@@ -11512,7 +11512,7 @@ body[data-theme="dark"] .watch-type-badge.watch-type-tv {
   padding: 0;
   border-radius: 50%;
   background: var(--accent);
-  color: var(--on-accent, #fff);
+  color: var(--on-accent);
   font-size: .82rem;
   font-weight: 800;
 }
@@ -11964,7 +11964,7 @@ body[data-theme="dark"] .watch-provider-link:hover {
 }
 
 .watch-search-error {
-  color: var(--danger, #c0392b);
+  color: var(--danger);
 }
 
 .watch-search-cancel {
@@ -18071,8 +18071,8 @@ button.listen-card { appearance: none; -webkit-appearance: none; min-height: 0; 
   border-radius: 8px;
   font-size: .78rem;
   line-height: 1.35;
-  color: var(--danger, #c0392b);
-  background: color-mix(in srgb, var(--danger, #c0392b) 10%, transparent);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 .podcast-bundle-waiting {
   display: flex;
@@ -19639,7 +19639,7 @@ body:has(#exploreMainPage:not([hidden])) #exploreMainPage {
 /* Travel Mode activation banner */
 .itin-tm-banner { display: flex; align-items: center; gap: 12px; margin: 10px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent); }
 .itin-tm-banner-text { flex: 1; font-size: 0.86rem; }
-.travel-mode-btn { background: var(--accent) !important; color: var(--on-accent, #fff) !important; }
+.travel-mode-btn { background: var(--accent) !important; color: var(--on-accent) !important; }
 
 /* Travel Mode overlay — deliberately low-density, high-contrast, glanceable */
 .travel-mode-overlay { position: fixed; inset: 0; z-index: 5000; background: var(--bg); overflow-y: auto; -webkit-overflow-scrolling: touch; }
@@ -27330,7 +27330,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   font-weight: 750;
   cursor: pointer;
 }
-.utility-tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
+.utility-tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .utility-empty { color: var(--muted); text-align: center; padding: 28px 8px; }
 .utility-row {
   display: flex;
@@ -28114,6 +28114,94 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .home-btn:disabled { opacity: 0.6; }
 .home-btn-quiet { border: 1.5px solid var(--line); background: transparent; color: var(--ink); }
 /* ══ end Home ══ */
+
+/* ── Listen › Ambient (ambient-ui.js, AMBIENT_DESIGN.md §6) ─────────────────── */
+.ambient-panel { display: flex; flex-direction: column; min-height: 100%; }
+.ambient-panel[hidden] { display: none; }
+.ambient-page { padding: 10px 10px 16px; flex: 1; }
+.ambient-mixes { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.ambient-mix-chip {
+  display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  max-width: 100%; padding: 7px 12px; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.ambient-mix-chip > span { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambient-mix-chip.is-on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.ambient-mix-chip.is-armed { border-color: var(--danger); color: var(--danger); }
+.ambient-mix-kicker { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.ambient-group { margin-bottom: 16px; }
+.ambient-group-title { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+.ambient-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 2px; }
+.ambient-tile {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  min-width: 0; padding: 2px 0; border: 0; background: none; color: var(--ink);
+  font: inherit; cursor: pointer; -webkit-touch-callout: none; user-select: none; touch-action: manipulation;
+}
+.ambient-tile-disc {
+  --ring: var(--line);
+  display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%;
+  background: var(--surface); color: var(--muted);
+  box-shadow: inset 0 0 0 1.5px var(--ring);
+  transition: background .2s, color .2s;
+}
+.ambient-tile.is-on .ambient-tile-disc {
+  color: var(--on-accent);
+  background:
+    radial-gradient(closest-side, var(--accent) calc(100% - 4px), transparent calc(100% - 3px)),
+    conic-gradient(color-mix(in srgb, var(--accent) 55%, var(--ink)) var(--vol), color-mix(in srgb, var(--accent) 30%, var(--surface)) 0);
+  box-shadow: none;
+}
+.ambient-tile-name { max-width: 100%; font-size: 11.5px; letter-spacing: -0.01em; line-height: 1.2; text-align: center; overflow-wrap: break-word; hyphens: auto; }
+.ambient-tile.is-soon { cursor: default; }
+.ambient-tile.is-soon .ambient-tile-disc { opacity: .45; }
+.ambient-tile.is-soon .ambient-tile-name { color: var(--muted); }
+.ambient-tile-soon {
+  position: absolute; top: 0; right: calc(50% - 34px); padding: 1px 5px; border-radius: 8px;
+  font-size: 9px; font-weight: 600; background: var(--line); color: var(--muted);
+}
+.ambient-bar {
+  position: sticky; bottom: 0; z-index: 2;
+  border-top: 1px solid var(--line); background: var(--surface);
+  box-shadow: 0 -6px 16px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.ambient-bar-row { display: flex; align-items: center; gap: 4px; padding: 8px 10px; }
+.ambient-bar-sounds {
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
+  border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; padding: 0;
+}
+.ambient-bar-icons { display: flex; flex-shrink: 0; color: var(--accent); }
+.ambient-bar-icons svg { width: 20px; height: 20px; margin-right: -4px; }
+.ambient-bar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; padding-left: 6px; }
+.ambient-bar-btn {
+  display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; min-width: 38px; height: 38px;
+  justify-content: center; padding: 0 8px; border: 0; border-radius: 19px;
+  background: none; color: var(--ink); font: inherit; font-size: 12px; cursor: pointer;
+}
+.ambient-bar-btn.is-set { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.ambient-bar-time:empty { display: none; }
+.ambient-bar-stop { color: var(--muted); }
+.ambient-vols { display: grid; gap: 4px; padding: 10px 12px 2px; }
+.ambient-vol { display: grid; grid-template-columns: 22px 92px 1fr; align-items: center; gap: 8px; font-size: 13px; }
+.ambient-vol-icon svg { width: 20px; height: 20px; color: var(--muted); }
+.ambient-vol-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambient-vol input[type="range"] { width: 100%; accent-color: var(--accent); }
+.ambient-vol-master { grid-template-columns: 22px 92px 1fr; padding-top: 4px; border-top: 1px solid var(--line); }
+.ambient-vol-master .ambient-vol-name { grid-column: 2; font-weight: 600; }
+.ambient-vol-master input { grid-column: 3; }
+.ambient-sheet { padding: 10px 10px 2px; border-bottom: 1px solid var(--line); }
+.ambient-sheet-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.ambient-sheet-opt, .ambient-sheet-go {
+  padding: 7px 12px; border-radius: 16px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer;
+}
+.ambient-sheet-go { margin-left: auto; border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.ambient-sheet input[type="text"] {
+  flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--ink); font: inherit; font-size: 14px;
+}
+.ambient-until label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.ambient-until input[type="time"] { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
 
 /* ══ Bottom-up layout (Luke, 2026-11-29; a permanent choice 2026-11-30) ══════
    Settings › Display › Layout › Bottom-up. On a phone, the page header

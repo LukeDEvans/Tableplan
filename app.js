@@ -81,7 +81,7 @@ import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './financ
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
 import { createPushDevice } from "./push-device.js";
 import { buildWidgetSnapshot, snapshotFingerprint, parseWidgetUrl } from './calendar/widget-snapshot.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeLivPush, nativeLivCall, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, nativeAudiobooks, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeLivPush, nativeLivCall, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, nativeAudiobooks, nativeAmbient, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { signInWithAppleNative } from './apple-signin.js';
 import { syncLivShareKey, LIV_SHARE_OFF_KEY, LIV_SHARE_ID_KEY } from './liv-share-key.js';
@@ -157,6 +157,9 @@ import { installInputClear } from './input-clear.js';
 import { publicationLogoUrl, senderDomain, emailArticleLogoDomain, installLogoSharpness } from './publication-logo.js';
 import { createAssistantConnectorsPanel } from './assistant-connectors-ui.js';
 import { createAssistantSettings, livPrefs } from './assistant-settings-ui.js';
+import { createAmbientModule } from './ambient-ui.js';
+import { createAmbientPlayer } from './ambient-player.js';
+import { normalizeAmbientPrefs } from './ambient-sounds.js';
 import { mergeToolResults } from './assistant-agent-loop.js';
 import { resolveSettingChange } from './assistant-settings-tool.js';
 import { inboxQuery, cardHeading, cardNote, isOpenQuestion, questionAnswers, isHouseholdAnswer } from './assistant-inbox.js';
@@ -414,7 +417,7 @@ const STATE_SECTIONS = {
   media:     ["readingItems", "readingSettings", "savedArticles", "articleSync", "readPublications", "articleSortOrder", "readArticleIds", "articleReadDates", "articleHistory", "podcasts", "podcastPlaylists", "podcastPlaylistItems", "podcastQueue", "podcastSaved", "podcastSavedCategories", "podcastSavedEpisodeCategories", "podcastShowTiers", "podcastEpisodeTiers", "podcastTierCount", "podcastPrioritySort", "podcastPlaylistWindow", "podcastRecentWindow", "podcastPlaylistIncludeArticles", "podcastSkipAds", "publicationTiers", "libraryKey", "podcastBundleSeries", "podcastReleasedSeries", "mediaQueueFallback", "mediaSaved", "musicLibrary", "radioFavorites", "radioFollowedPrograms", "radioUserStations", "mediaListStamps", "mediaSettingStamps", "mediaRowReset"],
   // The person's own Listen queue and positions, the same in every view
   // (listen-queue.js, LISTEN_QUEUE_DESIGN.md). Never swapped by a view switch.
-  listen:    ["podcastProgress", "mediaProgress", "readingProgress", "mediaQueueAdded", "mediaQueueRemoved", "podcastAutoSkipped", "mediaAllPinnedOrder", "mediaHistory", "listenReadArticleIds"],
+  listen:    ["podcastProgress", "mediaProgress", "readingProgress", "mediaQueueAdded", "mediaQueueRemoved", "podcastAutoSkipped", "mediaAllPinnedOrder", "mediaHistory", "listenReadArticleIds", "ambientPrefs", "listenSettingStamps"],
   plan:      ["calendars", "planEvents", "planCalendars", "calendarSources", "planHiddenSources", "planExternalExclusions", "planExternalOverrides", "planMealPlanCalendars", "planSettingStamps"],
   health:    ["familyMembers", "dailyDozenCategories", "dailyDozenEntries", "dailyChecklistEntries", "foodLogEntries", "nutritionIngredientMappings", "checklistTemplates", "personChecklistSettings", "personGoals", "foodHealthVersion"],
   inventory: ["inventoryBoxes", "inventoryItems", "inventoryRoomVisibility"],
@@ -6187,6 +6190,7 @@ function defaultState() {
     songMatches: [],
     mediaQueueRemoved: [],
     listenReadArticleIds: [],
+    ambientPrefs: {},
     podcastAutoSkipped: [],
     podcastSkipAds: false,
     publicationTiers: {},
@@ -6636,6 +6640,7 @@ function normalizeState(parsed) {
     songMatches: Array.isArray(parsed?.songMatches) ? parsed.songMatches.filter((x) => x && x.id).slice(0, 100) : [],
     mediaQueueRemoved: Array.isArray(parsed?.mediaQueueRemoved) ? parsed.mediaQueueRemoved : [],
     listenReadArticleIds: Array.isArray(parsed?.listenReadArticleIds) ? parsed.listenReadArticleIds.filter((x) => typeof x === "string").slice(-LISTEN_READ_KEEP) : [],
+    ambientPrefs: normalizeAmbientPrefs(parsed?.ambientPrefs),
     podcastTierCount: deriveMediaTierCount(parsed?.podcastTierCount, parsed?.podcastShowTiers, parsed?.publicationTiers),
     podcastPrioritySort: parsed?.podcastPrioritySort === "newest" ? "newest" : "oldest"
   };
@@ -8218,6 +8223,7 @@ function mergeStates(newer, older, { ownerOf = tombstoneOwner } = {}) {
   // Episodes taken out of the queue by hand (still listed under Recent / their show).
   merged.mediaQueueRemoved = unionStrings(newer.mediaQueueRemoved, older.mediaQueueRemoved);
   merged.listenReadArticleIds = unionStrings(newer.listenReadArticleIds, older.listenReadArticleIds).slice(-LISTEN_READ_KEEP);
+  merged.ambientPrefs = { ...(older.ambientPrefs || {}), ...(newer.ambientPrefs || {}) }; // each field then goes by its own stamp
 
   // ── Flat keyed maps: union keys, newer wins on conflict ───────────────────
   for (const key of [
@@ -8346,7 +8352,8 @@ function mergeStates(newer, older, { ownerOf = tombstoneOwner } = {}) {
   // stateUpdatedAt used to put the old value back). Runs last so it overrides
   // the rules above only where a stamp exists. Also merges the per-section
   // stamp maps ("configSettingStamps", "mediaSettingStamps",
-  // "grocerySettingStamps", "recreateSettingStamps", "planSettingStamps") — see settings-sync.js.
+  // "grocerySettingStamps", "recreateSettingStamps", "planSettingStamps",
+  // "listenSettingStamps") — see settings-sync.js.
   // Finance: what a move between Household and Personal took out of this row
   // (FINANCE_SPLIT_DESIGN.md §8). The record from the later move wins; the side
   // that hadn't seen that move contributes no month totals (they still count
@@ -35085,6 +35092,29 @@ const savedArticlesForNews = {
 
 const MEDIA_SERVICE_TABS = ["books", "podcasts", "music", "radio"];
 
+// Ambient — sleep and relaxation sounds (ambient-ui.js, AMBIENT_DESIGN.md). Made on
+// first use: the player plays alongside the queue and never touches it.
+let ambientModule = null;
+function ambientTab() {
+  if (!ambientModule) {
+    ambientModule = createAmbientModule({
+      getState: () => state,
+      persist: () => persist(),
+      toast: (t) => showMailToast(t, null, { durationMs: 2500 }),
+      player: createAmbientPlayer({
+        native: nativeAmbient(),
+        // Web only (the phone's timer pauses its own player natively): the sleep
+        // timer ending pauses whatever the page is playing too.
+        onTimerEnd: () => {
+          document.querySelectorAll("audio, video").forEach((el) => { try { el.pause(); } catch { /* gone */ } });
+          try { window.speechSynthesis?.pause(); } catch { /* none */ }
+        },
+      }),
+    });
+  }
+  return ambientModule;
+}
+
 function switchMediaTab(tab) {
   activeMediaTab = tab;
   podcastPlayerBackToQueue = false;
@@ -35105,7 +35135,9 @@ function switchMediaTab(tab) {
   const allPanel = document.getElementById("mediaAllPanel");
   const musicPanel = document.getElementById("mediaMusicPanel");
   const radioPanel = document.getElementById("mediaRadioPanel");
+  const ambientPanel = document.getElementById("mediaAmbientPanel");
 
+  if (ambientPanel) ambientPanel.hidden = true;
   if (booksPanel) booksPanel.hidden = true;
   if (podcastsPanel) podcastsPanel.hidden = true;
   if (allPanel) allPanel.hidden = true;
@@ -35134,6 +35166,9 @@ function switchMediaTab(tab) {
   } else if (tab === "radio") {
     if (radioPanel) radioPanel.hidden = false;
     initRadioPanel();
+  } else if (tab === "ambient") {
+    if (ambientPanel) ambientPanel.hidden = false;
+    ambientTab().show();
   } else {
     // Saved articles moved to News (MEDIA_SPLIT_DESIGN.md); anything unknown —
     // an old "all"/publication key — lands on the queue.

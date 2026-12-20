@@ -213,6 +213,9 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
         NotificationCenter.default.addObserver(
             self, selector: #selector(handleMediaReset(_:)),
             name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleAmbientSleepFade(_:)),
+            name: .livSleepFade, object: nil)
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let up = path.status == .satisfied
             DispatchQueue.main.async { self?.networkUp = up }
@@ -429,6 +432,32 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
         }
     }
 
+    // Ambient's sleep timer is ending (LivAmbientPlugin, AMBIENT_DESIGN.md §5):
+    // fade a podcast / book out over the same seconds, then pause it like this
+    // plugin's own sleep timer does. Speech and songs can't fade; they pause at the end.
+    private var ambientFadeTick: Timer?
+    @objc private func handleAmbientSleepFade(_ note: Notification) {
+        let seconds = max(0.5, (note.userInfo?["seconds"] as? Double) ?? 30)
+        DispatchQueue.main.async {
+            guard self.current != nil, self.isActivelyPlaying() else { return }
+            self.ambientFadeTick?.invalidate()
+            let fadingPlayer = self.current?.kind == .audio ? self.player : nil
+            let startVolume = fadingPlayer?.volume ?? 1
+            let started = Date()
+            self.ambientFadeTick = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] t in
+                guard let self = self else { t.invalidate(); return }
+                let p = min(1, Date().timeIntervalSince(started) / seconds)
+                fadingPlayer?.volume = startVolume * Float(1 - p)
+                guard p >= 1 else { return }
+                t.invalidate()
+                self.ambientFadeTick = nil
+                if self.current != nil && !self.userPaused { self.doPause(notify: true) }
+                fadingPlayer?.volume = startVolume
+                self.notifyListeners("ttsSleep", data: ["fired": true])
+            }
+        }
+    }
+
     // Skip to the next upcoming item. Resolves { advanced: false } when there is
     // none, so the web app can fall back to its own advance.
     @objc func next(_ call: CAPPluginCall) {
@@ -497,6 +526,7 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
             self.stopOutput()
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             self.unwireRemoteCommands()
+            NotificationCenter.default.post(name: .livMainPlayback, object: nil, userInfo: ["playing": false, "active": false])
             call.resolve()
         }
     }
@@ -1644,6 +1674,10 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
     }
 
     private func updateNowPlaying(playing: Bool) {
+        // Ambient (LivAmbientPlugin) lowers itself while this plays and leaves the
+        // lock screen to it while anything is loaded (AMBIENT_DESIGN.md §5).
+        NotificationCenter.default.post(name: .livMainPlayback, object: nil,
+                                        userInfo: ["playing": playing && current != nil, "active": current != nil])
         guard let item = current else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return

@@ -16,6 +16,7 @@ changes to the Listen page's audio (everything except streaming music) only.
 - Radio: `getRadio`, `renderRadioPanel`, `renderRadioSettings` (app.js); `createRadioRegistry` (radio.js).
 - Books: `renderBooksView`, `renderReadingPlanner`, `playAudiobook`, `takeSharedBooks` (app.js); `bookHandoff` (book-links.js), `parseLibbyTimeline` (book-sources.js), `audiobookResume` (audiobooks.js).
 - Player: `showMiniPlayer`, `openNowPlayingModal`, `idlePlaybackPlan` (app.js); `createPlaybackEngine` (playback-engine.js), `chooseTarget` (playback-coordinator.js) — shared infra.
+- Ambient (sleep sounds tab): `ambientTab`, `switchMediaTab` (app.js); `createAmbientModule` (ambient-ui.js), `createAmbientPlayer` / `fillNoise` (ambient-player.js), `AMBIENT_SOUNDS` / `normalizeAmbientPrefs` / `playableLayers` (ambient-sounds.js); iOS `LivAmbientPlugin` (`ios/App/App/LivAmbientPlugin.swift`).
 - Read-aloud: `startListenTTS`, `startListenNativeArticleAudio`, `toggleListenPlayPause`, `prepareEmilyArticles`, `speakAsLiv` (app.js); `createVoiceService` (voice-service.js); iOS `LivTtsPlugin` (`ios/App/App/LivTtsPlugin.swift`). Music shows: `createMusicShowsModule` (media-music-show-ui.js).
 - Server: `netlify/functions/fetch-podcast.js`, `netlify/functions/generate-tts.js`, `netlify/functions/kokoro-tts.mjs`, `netlify/functions/presynth-cron.mjs`, `netlify/functions/tts-cache-cleanup.js`, `netlify/functions/check-hcl.js`, `netlify/functions/_music-show.js`; Supabase `supabase/functions/azure-tts`, `supabase/functions/podcast-upcoming`.
 
@@ -32,10 +33,10 @@ changes to the Listen page's audio (everything except streaming music) only.
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `media-queue-*.js`, `listen-queue.js`, `media-tier.js`, `media-progress.js`, `media-history.js`, `media-state.js`, `media-sources.js`, `media-model.js`, `media-search.js`, `media-provider.js`, `media-provider-podcast.js`, `media-provider-radio.js`, `media-content.js`, `radio*.js`, `podcast-retention.js`, `podcast-upcoming.js`, `listen-search-rank.js`, `listen-search-sources.js`, `book-links.js`, `book-sources.js`, `audiobooks.js`, `playback-*.js`, `voice-*.js`, `tts-*.js`, `tts-*.mjs`, `kokoro-*.mjs`, `article-body-backfill.mjs`, `netlify/functions/fetch-podcast.js`, `netlify/functions/generate-tts.js`, `netlify/functions/kokoro-tts.mjs`, `netlify/functions/presynth-*.mjs`, `netlify/functions/_presynth-key.mjs`, `netlify/functions/tts-cache-cleanup.js`, `netlify/functions/check-hcl.js`, `media-music-show.js`, `media-music-show-ui.js`, `netlify/functions/_music-show.js`, `publication-logo.js`
-- state: `podcast*`, `media*`, `radio*`, `readingItems`, `readingSettings`, `readingProgress`, `libraryKey`, `publicationTiers`, `listenReadArticleIds`
+- files: `media-queue-*.js`, `listen-queue.js`, `media-tier.js`, `media-progress.js`, `media-history.js`, `media-state.js`, `media-sources.js`, `media-model.js`, `media-search.js`, `media-provider.js`, `media-provider-podcast.js`, `media-provider-radio.js`, `media-content.js`, `radio*.js`, `podcast-retention.js`, `podcast-upcoming.js`, `listen-search-rank.js`, `listen-search-sources.js`, `book-links.js`, `book-sources.js`, `audiobooks.js`, `playback-*.js`, `voice-*.js`, `tts-*.js`, `tts-*.mjs`, `kokoro-*.mjs`, `article-body-backfill.mjs`, `netlify/functions/fetch-podcast.js`, `netlify/functions/generate-tts.js`, `netlify/functions/kokoro-tts.mjs`, `netlify/functions/presynth-*.mjs`, `netlify/functions/_presynth-key.mjs`, `netlify/functions/tts-cache-cleanup.js`, `netlify/functions/check-hcl.js`, `media-music-show.js`, `media-music-show-ui.js`, `netlify/functions/_music-show.js`, `publication-logo.js`, `ambient-*.js`
+- state: `podcast*`, `media*`, `radio*`, `readingItems`, `readingSettings`, `readingProgress`, `libraryKey`, `publicationTiers`, `listenReadArticleIds`, `ambientPrefs`, `listenSettingStamps`
 
-Also yours: `ios/App/App/LivTtsPlugin.swift` (native player, TTS, episode downloads) and `supabase/functions/azure-tts` / `supabase/functions/podcast-upcoming`.
+Also yours: `ios/App/App/LivTtsPlugin.swift` (native player, TTS, episode downloads), `ios/App/App/LivAmbientPlugin.swift` (Ambient's engine) and `supabase/functions/azure-tts` / `supabase/functions/podcast-upcoming`.
 
 ## Rules (keep these)
 History and reasons: LISTEN_QUEUE_DESIGN.md "Decision history".
@@ -54,6 +55,7 @@ History and reasons: LISTEN_QUEUE_DESIGN.md "Decision history".
 - **Native speech:** after any interruption re-speak on a fresh synthesizer (`resetSynth`); every `tts.<method>()` must be in the plugin's `pluginMethods` (`test/tts-plugin-contract.test.js`).
 - **Radio favourites/followed** merge by union with stamps (`stamped-lists.js`, `mediaListStamps`); a change only needs `persist()`.
 - **Logos** come only from `publication-logo.js` (256px site icon, sender's logo for email, no 📰 emoji).
+- **Ambient** (AMBIENT_DESIGN.md): sounds layer (each its own volume, max 6); plays alongside the queue on its own native engine and never touches the queue; ducks to 60% while LivTts plays (`.livMainPlayback`); its sleep timer fades out over 30 s and pauses LivTts too (`.livSleepFade`); mixes per person in the `listen` row (`ambientPrefs`, TRACKED_SETTINGS fields). One generic recording per sound to start; CC0 only.
 - Mini-player: no rewind button; shared dock colours. Bottom-up: the queue is a `column-reverse` list with section heads after their rows (`data-controls="bottom"`).
 
 ## Shared infrastructure you steward
