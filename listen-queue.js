@@ -29,6 +29,10 @@ export const LISTEN_PERSON_KEYS = Object.freeze([
   "listenReadArticleIds", // articles finished, whatever view was on screen (2026-12-13)
 ]);
 
+// Keys born in the person's `listen` row (nothing to move from `media`):
+// Ambient's mixes and settings (AMBIENT_DESIGN.md) and their sync stamps.
+export const LISTEN_ROW_EXTRA_KEYS = Object.freeze(["ambientPrefs", "listenSettingStamps"]);
+
 const HISTORY_CAP = 60; // history-log.js keeps mediaHistory at 60
 
 function obj(v) { return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }

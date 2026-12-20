@@ -26,6 +26,7 @@ export const SETTING_STAMP_KEYS = Object.freeze({
   recreate: "recreateSettingStamps",
   plan: "planSettingStamps",
   finance: "financeSettingStamps", // STATE_SCHEMA_VERSION 9 (2026-12-13)
+  listen: "listenSettingStamps", // the person's own listen row (Ambient, 2026-12-20)
 });
 
 // Section → { stateKey: mode }.
@@ -72,6 +73,9 @@ export const TRACKED_SETTINGS = Object.freeze({
     viewLayers: "fields", // household · business — layers on the Personal calendar (views.js)
     languagePrefs: "fields", // newPerDay · showStarter · autoPlay · speechRate (language-progress.js)
     livPrefs: "fields", // tone · model (assistant-settings-ui.js) — per person
+  }),
+  listen: Object.freeze({
+    ambientPrefs: "fields", // mixes · last · master · timerMinutes (ambient-sounds.js) — per person
   }),
   plan: Object.freeze({
     planMealPlanCalendars: "fields", // { calendarId: on } — "Show on Meal Plan" per calendar

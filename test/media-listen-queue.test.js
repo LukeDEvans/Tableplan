@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { LISTEN_PERSON_KEYS, mergeProgressMaps, mergeListenSeed, listenKeysSelect, listenKeysFromRow } from "../listen-queue.js";
+import { LISTEN_PERSON_KEYS, LISTEN_ROW_EXTRA_KEYS, mergeProgressMaps, mergeListenSeed, listenKeysSelect, listenKeysFromRow } from "../listen-queue.js";
 import { listenHomeScope, scopeForView, VIEW_TOGGLE_SECTIONS } from "../views.js";
 
 const SRC = readFileSync(fileURLToPath(new URL("../app.js", import.meta.url)), "utf8");
@@ -13,7 +13,7 @@ const sectionKeys = (name) => {
 
 describe("the person's own Listen row (LISTEN_QUEUE_DESIGN.md)", () => {
   it("app.js's listen section holds exactly these keys, and media no longer does", () => {
-    expect(sectionKeys("listen")).toEqual([...LISTEN_PERSON_KEYS]);
+    expect(sectionKeys("listen")).toEqual([...LISTEN_PERSON_KEYS, ...LISTEN_ROW_EXTRA_KEYS]);
     const media = sectionKeys("media");
     for (const k of LISTEN_PERSON_KEYS) expect(media).not.toContain(k);
   });

@@ -1,0 +1,204 @@
+// Ambient — the Listen tab of sleep and relaxation sounds (AMBIENT_DESIGN.md).
+//
+// Pure and DOM-free (ARCHITECTURE §11): the sound catalog, the person's saved
+// mixes and the sleep-timer arithmetic. The player (ambient-player.js) and the
+// tab (ambient-ui.js) build on this.
+//
+// Decisions (Luke, 2026-12-20): sounds layer, each with its own volume; mixes are
+// per person (the person's own `listen` row); Ambient plays alongside podcasts,
+// books and music and never touches the queue; the sleep timer fades everything
+// out and stops it. One generic recording per sound to start — every sound is a
+// list of variants so "the same sound from places around the world" can come
+// later without changing this shape.
+
+export const AMBIENT_GROUPS = Object.freeze([
+  { id: "nature", name: "Nature" },
+  { id: "water", name: "Water" },
+  { id: "night", name: "Night & air" },
+  { id: "indoor", name: "Indoor" },
+  { id: "noise", name: "Noise" },
+]);
+
+// kind "noise": generated on the device, no file. kind "file": a looping
+// recording; `variants` lists them (url, place, licence). A file sound with no
+// variant yet shows as "Soon" and can't be turned on.
+export const AMBIENT_SOUNDS = Object.freeze([
+  { id: "forest", name: "Forest", group: "nature", kind: "file", variants: [] },
+  { id: "rainforest", name: "Rainforest", group: "nature", kind: "file", variants: [] },
+  { id: "ocean", name: "Ocean waves", group: "nature", kind: "file", variants: [] },
+  { id: "rain", name: "Rain", group: "nature", kind: "file", variants: [] },
+  { id: "thunderstorm", name: "Thunderstorm", group: "nature", kind: "file", variants: [] },
+  { id: "stream", name: "Stream", group: "water", kind: "file", variants: [] },
+  { id: "rain-roof", name: "Rain on a roof", group: "water", kind: "file", variants: [] },
+  { id: "waterfall", name: "Waterfall", group: "water", kind: "file", variants: [] },
+  { id: "crickets", name: "Night crickets", group: "night", kind: "file", variants: [] },
+  { id: "wind", name: "Wind", group: "night", kind: "file", variants: [] },
+  { id: "birdsong", name: "Birdsong", group: "night", kind: "file", variants: [] },
+  { id: "fireplace", name: "Fireplace", group: "indoor", kind: "file", variants: [] },
+  { id: "fan", name: "Fan", group: "indoor", kind: "file", variants: [] },
+  { id: "white", name: "White noise", group: "noise", kind: "noise", noise: "white" },
+  { id: "pink", name: "Pink noise", group: "noise", kind: "noise", noise: "pink" },
+  { id: "brown", name: "Brown noise", group: "noise", kind: "noise", noise: "brown" },
+].map((s) => Object.freeze(s)));
+
+const BY_ID = new Map(AMBIENT_SOUNDS.map((s) => [s.id, s]));
+
+export const DEFAULT_VOLUME = 0.7;
+export const DEFAULT_MASTER = 0.8;
+export const FADE_SECONDS = 30;       // the sleep timer's fade-out
+export const DUCK_LEVEL = 0.6;        // Ambient's level while something else plays
+export const MAX_MIXES = 20;
+export const MAX_LAYERS = 6;          // more than this is mush, and costs battery
+export const TIMER_CHOICES = Object.freeze([15, 30, 60, 90]); // minutes; 0 = all night
+
+export function ambientSound(id) { return BY_ID.get(id) || null; }
+
+// Can this sound play now? Noise always; a recording once it has a variant.
+export function soundAvailable(id) {
+  const s = BY_ID.get(id);
+  if (!s) return false;
+  return s.kind === "noise" || (Array.isArray(s.variants) && s.variants.length > 0);
+}
+
+export function soundsInGroup(groupId) { return AMBIENT_SOUNDS.filter((s) => s.group === groupId); }
+
+const clamp01 = (n, d) => {
+  const v = Number(n);
+  return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : d;
+};
+
+// One layer of a mix: { id, vol, variant? } — unknown sounds are dropped.
+function normLayer(l) {
+  if (!l || typeof l !== "object" || !BY_ID.has(l.id)) return null;
+  const out = { id: l.id, vol: clamp01(l.vol, DEFAULT_VOLUME) };
+  if (typeof l.variant === "string" && l.variant) out.variant = l.variant;
+  return out;
+}
+
+export function normalizeLayers(list) {
+  const seen = new Set();
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const l = normLayer(raw);
+    if (!l || seen.has(l.id)) continue;
+    seen.add(l.id);
+    out.push(l);
+    if (out.length >= MAX_LAYERS) break;
+  }
+  return out;
+}
+
+function normMix(m) {
+  if (!m || typeof m !== "object") return null;
+  const sounds = normalizeLayers(m.sounds);
+  if (!sounds.length) return null;
+  const id = typeof m.id === "string" && m.id ? m.id : `mix-${Math.random().toString(36).slice(2, 10)}`;
+  const name = typeof m.name === "string" && m.name.trim() ? m.name.trim().slice(0, 40) : mixLabel(sounds);
+  return { id, name, sounds };
+}
+
+// The person's Ambient settings, kept in their own `listen` row. Each field is a
+// separate choice (TRACKED_SETTINGS "fields"), so saving a mix on one phone and
+// changing the timer on another both stick.
+export function normalizeAmbientPrefs(raw) {
+  const p = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const seen = new Set();
+  const mixes = [];
+  for (const m of Array.isArray(p.mixes) ? p.mixes : []) {
+    const n = normMix(m);
+    if (!n || seen.has(n.id)) continue;
+    seen.add(n.id);
+    mixes.push(n);
+    if (mixes.length >= MAX_MIXES) break;
+  }
+  const minutes = Number(p.timerMinutes);
+  return {
+    mixes,
+    last: normalizeLayers(p.last),
+    master: clamp01(p.master, DEFAULT_MASTER),
+    timerMinutes: Number.isFinite(minutes) && minutes > 0 ? Math.min(12 * 60, Math.round(minutes)) : 0,
+  };
+}
+
+// "Rain + Thunderstorm", or "Rain + Thunderstorm + 2 more".
+export function mixLabel(layers) {
+  const names = normalizeLayers(layers).map((l) => BY_ID.get(l.id).name);
+  if (!names.length) return "";
+  if (names.length <= 3) return names.join(" + ");
+  return `${names.slice(0, 2).join(" + ")} + ${names.length - 2} more`;
+}
+
+// Turn a sound on (at the default volume, or the one it had in `remember`) or off.
+export function toggleLayer(layers, id, remember = []) {
+  const cur = normalizeLayers(layers);
+  if (cur.some((l) => l.id === id)) return cur.filter((l) => l.id !== id);
+  if (!soundAvailable(id) || cur.length >= MAX_LAYERS) return cur;
+  const prior = normalizeLayers(remember).find((l) => l.id === id);
+  return [...cur, { id, vol: prior ? prior.vol : DEFAULT_VOLUME }];
+}
+
+export function setLayerVolume(layers, id, vol) {
+  return normalizeLayers(layers).map((l) => (l.id === id ? { ...l, vol: clamp01(vol, l.vol) } : l));
+}
+
+export function sameLayers(a, b) {
+  const x = normalizeLayers(a).map((l) => l.id).sort().join("|");
+  const y = normalizeLayers(b).map((l) => l.id).sort().join("|");
+  return x === y && x !== "";
+}
+
+// Save the current layers as a mix: a mix with the same sounds is updated (new
+// volumes, and the name if one is given) rather than duplicated. Newest first.
+export function saveMix(prefs, layers, name, makeId = () => `mix-${Date.now().toString(36)}`) {
+  const p = normalizeAmbientPrefs(prefs);
+  const sounds = normalizeLayers(layers);
+  if (!sounds.length) return p;
+  const existing = p.mixes.find((m) => sameLayers(m.sounds, sounds));
+  const label = typeof name === "string" && name.trim() ? name.trim().slice(0, 40) : (existing?.name || mixLabel(sounds));
+  const mix = { id: existing?.id || makeId(), name: label, sounds };
+  const rest = p.mixes.filter((m) => m.id !== mix.id);
+  return { ...p, mixes: [mix, ...rest].slice(0, MAX_MIXES) };
+}
+
+export function removeMix(prefs, id) {
+  const p = normalizeAmbientPrefs(prefs);
+  return { ...p, mixes: p.mixes.filter((m) => m.id !== id) };
+}
+
+// Minutes from `now` until the next HH:MM (today, or tomorrow if it's passed).
+export function minutesUntil(hhmm, now = new Date()) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || "").trim());
+  if (!m) return 0;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h > 23 || min > 59) return 0;
+  const target = new Date(now.getTime());
+  target.setHours(h, min, 0, 0);
+  if (target.getTime() <= now.getTime()) target.setDate(target.getDate() + 1);
+  return Math.max(1, Math.round((target.getTime() - now.getTime()) / 60000));
+}
+
+// What the timer button says: "45 min", "1 h 5 min", "All night".
+export function timerLabel(endsAt, now = Date.now()) {
+  const ms = Number(endsAt) - now;
+  if (!Number.isFinite(ms) || ms <= 0) return "All night";
+  const mins = Math.max(1, Math.ceil(ms / 60000));
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const r = mins % 60;
+  return r ? `${h} h ${r} min` : `${h} h`;
+}
+
+// What the native player / Web Audio engine gets: each layer with what it needs to
+// make sound. A layer that can't play (no recording yet) is left out.
+export function playableLayers(layers) {
+  const out = [];
+  for (const l of normalizeLayers(layers)) {
+    const s = BY_ID.get(l.id);
+    if (s.kind === "noise") { out.push({ id: s.id, kind: "noise", noise: s.noise, vol: l.vol }); continue; }
+    const variants = Array.isArray(s.variants) ? s.variants : [];
+    const v = variants.find((x) => x.id === l.variant) || variants[0];
+    if (v?.url) out.push({ id: s.id, kind: "file", url: v.url, vol: l.vol });
+  }
+  return out;
+}

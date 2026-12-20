@@ -525,6 +525,15 @@ export function nativeAudiobooks() {
   return _audiobooks;
 }
 
+// Ambient sleep sounds (LivAmbientPlugin.swift, AMBIENT_DESIGN.md §5): play({ layers,
+// master, label }), stop(), setTimer({ seconds, fade }) → { endsAt }, getState();
+// event "ambientState" { playing, endsAt, reason }. null → the Web Audio engine.
+let _ambient;
+export function nativeAmbient() {
+  if (_ambient === undefined) _ambient = _registerIfAvailable("LivAmbient");
+  return _ambient;
+}
+
 // Alarms and timers through AlarmKit (LivClockPlugin.swift, iOS 26+):
 // authorization(), requestAuthorization(), list(), scheduleAlarm({ hour, minute,
 // label, weekdays }), scheduleTimer({ seconds, label }), cancel({ id }),
