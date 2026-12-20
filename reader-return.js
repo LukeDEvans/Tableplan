@@ -11,11 +11,13 @@
 //   tab       the page's own sub-view when it has one (Media's tab), or null
 //   scroll    [{ id, top }] for each scrolled element that has an id
 //   windowY   the window's own scroll
-export function makeReaderOrigin({ area, tab = null, scroll = [], windowY = 0 } = {}) {
+//   detail    what was open on that page (Mail: the open email's thread id), or null
+export function makeReaderOrigin({ area, tab = null, scroll = [], windowY = 0, detail = null } = {}) {
   if (!area) return null;
   return {
     area: String(area),
     tab: tab == null ? null : String(tab),
+    detail: detail == null || detail === "" ? null : String(detail),
     scroll: (Array.isArray(scroll) ? scroll : [])
       .filter((s) => s && s.id && Number.isFinite(s.top) && s.top > 0)
       .map((s) => ({ id: String(s.id), top: Math.round(s.top) })),

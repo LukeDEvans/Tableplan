@@ -41,10 +41,28 @@ await page.route(/\/app\.js(\?.*)?$/, async (route) => {
   const res = await route.fetch();
   const body = await res.text();
   await route.fulfill({ response: res, body: body + `
-;window.__ma = { mountMailMessageBody, saved: () => (state.savedArticles || []).map((a) => ({ id: a.id, url: a.url, title: a.title })), openId: () => openArticleId,
+;window.__ma = { mountMailMessageBody,
+  backToEmail: async (url) => {
+    // Mail as it is with an email open (no Gmail here): the reader's close must come back to it.
+    mailPageInitialized = true; mailGmailConnected = true;
+    // A connected Gmail (the route below answers it), so a re-entry would reload the inbox as it does on the phone.
+    mailStatusPromise = Promise.resolve({ connected: true, email: "qa@example.com" });
+    try { localStorage.setItem(MESSAGE_TAB_KEY, "mail"); } catch {}
+    hideAllPages(); activeAppArea = "mail"; elements.mailMainPage.hidden = false; applyMessageTab();
+    elements.mailList.innerHTML = '<div class="mail-row" id="qaInboxRow">inbox row</div>';
+    elements.mailThread.innerHTML = '<div id="qaOpenEmail">the open email</div>'; elements.mailThread.hidden = false; mailOpenThreadId = "qa-thread";
+    openMailArticle({ url, title: "America is walking into a tariff trap" });
+    const inReader = activeAppArea === "news" && openArticleId != null;
+    closeArticleReader();
+    await new Promise((r) => setTimeout(r, 1200));
+    return { inReader, area: activeAppArea, mailShown: !elements.mailMainPage.hidden, emailShown: !elements.mailThread.hidden && !!document.getElementById("qaOpenEmail"),
+      thread: mailOpenThreadId, listKept: !!document.getElementById("qaInboxRow") };
+  }, saved: () => (state.savedArticles || []).map((a) => ({ id: a.id, url: a.url, title: a.title })), openId: () => openArticleId,
   markRead: (url, iso) => { const id = mailArticleId(url); state.readArticleIds = [...(state.readArticleIds || []), id]; state.articleReadDates = { ...(state.articleReadDates || {}), [id]: iso }; return id; } };
 ` });
 });
+await page.route("**/.netlify/functions/gmail**", (route) => route.fulfill({ status: 200, contentType: "application/json",
+  body: JSON.stringify({ connected: true, labels: [], threads: [], suggestions: [], snoozes: [] }) }));
 await page.route("**/.netlify/functions/fetch-article", (route) => route.fulfill({ status: 200, contentType: "application/json",
   body: JSON.stringify({ title: "America is walking into a tariff trap", text:
     '<figure class="article-photo"><img src="https://img.qa-liv.test/lead.png" alt="Lead"></figure>' +
@@ -191,6 +209,10 @@ await page.waitForTimeout(200);
 const r4b = await page.evaluate((u) => ({ saved: window.__ma.saved().some((a) => a.url === u), toast: document.getElementById("mailToast")?.textContent || "" }), A4);
 check("Remove takes it back out", !r4b.saved && r4b.toast === "Removed", JSON.stringify(r4b));
 check("no page errors", errors.length === 0, errors.join(" | "));
+
+// Closing the reader returns to the email it was opened from, not the inbox (Luke, 2026-12-20).
+const back = await page.evaluate((u) => window.__ma.backToEmail(u), A1);
+check("closing an email's article returns to that email, not the inbox", back.inReader && back.area === "mail" && back.mailShown && back.emailShown && back.thread === "qa-thread" && back.listKept, JSON.stringify(back));
 
 await browser.close();
 console.log(results.join("\n"));

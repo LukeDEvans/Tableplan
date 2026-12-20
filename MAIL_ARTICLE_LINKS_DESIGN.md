@@ -323,3 +323,15 @@ reader fetches the real headline. Email services' trackers still need a headline
 
 - **Checks:** `test/mail-articles.test.js` +1 (the phrase is taken and listed; one word, button words,
   the paper's name, another sender, an email service's tracker aren't).
+
+## 10. Closing the reader goes back to the email (Luke, 2026-12-20)
+
+"When I go to push the back button or close the browser, I get moved back to the inbox, rather than the
+email from which I clicked the link." Closing the reader went back to Mail through `showMailApp()`, which
+re-ran `initMailPage` → `loadMailList`, and that closes the open email. Now the reader's origin records the
+open email (`makeReaderOrigin` `detail` = thread id, set in `snapshotReaderOrigin` only on Mail with an email
+showing), and `returnToReaderOrigin` calls `showMailApp(null, null, { keepView: true, threadId })`: Mail is
+shown as it was — same folder, list, scroll and email — with no reload. If Gmail isn't connected yet or the
+page was never set up, it enters Mail the usual way. `qa:mail-articles` +1 (fails on the old code, with a
+faked connected Gmail); `test/media-reader-return.test.js` +1.
+
