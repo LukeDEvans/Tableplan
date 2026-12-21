@@ -83,7 +83,10 @@ export function normalizeJob(input = {}) {
   const schedule = normalizeSchedule(input.schedule || input);
   if (schedule.error) return { error: schedule.error };
   const tz = validTimeZone(input.tz) ? String(input.tz) : DEFAULT_TZ;
-  return { job: { title, instruction, kind: "time", schedule: { days: schedule.days, time: schedule.time }, tz } };
+  // A nightly check-in (assistant-checkin.js) keeps its settings through every edit.
+  const checkin = input.checkin ?? input.schedule?.checkin;
+  const keep = checkin && typeof checkin === "object" ? { checkin } : {};
+  return { job: { title, instruction, kind: "time", schedule: { days: schedule.days, time: schedule.time, ...keep }, tz } };
 }
 
 // The local wall-clock parts of an instant in a time zone.

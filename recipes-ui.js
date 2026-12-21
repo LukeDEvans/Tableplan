@@ -18,6 +18,7 @@ import { usableViewportBottom } from './dock-space.js';
 import { icon as ldeIcon } from './live-icons.js';
 import { findIngredientConflicts } from './food-restrictions.js';
 import { rankRecipes, scoreRecipe } from './recipe-search.js';
+import { normalizeFeedback, feedbackText } from './recipe-cook-feedback.js';
 import { recipePhotoDisplayUrl, recipePhotoKind, recipePhotoThumbPath, pickImageUrl, absoluteHttpsUrl, recipesNeedingWebsitePhoto, applyWebsitePhotos, chunk } from './recipe-photos.js';
 
 // Module-scope copies of two tiny standalone helpers (identical to app.js) so the pure
@@ -141,7 +142,11 @@ export function normalizeCookLog(log) {
       notes: String(entry?.notes || "").trim(),
       servings: Math.max(1, Number(entry?.servings) || 1),
       durationSeconds: Math.max(0, Number(entry?.durationSeconds) || 0),
-      photoUrl: entry?.photoUrl || entry?.photo_url || ""
+      photoUrl: entry?.photoUrl || entry?.photo_url || "",
+      // The nightly check-in's per-person answers (recipe-cook-feedback.js) and the
+      // date it was for; kept through every save.
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(String(entry?.date || "")) ? { date: entry.date } : {}),
+      ...(normalizeFeedback(entry?.feedback).length ? { feedback: normalizeFeedback(entry.feedback) } : {})
     }))
     .filter((entry) => entry.cookedAt)
     .sort((a, b) => Date.parse(b.cookedAt) - Date.parse(a.cookedAt));
@@ -2319,7 +2324,8 @@ function cookLogTemplate(cookLog) {
             <span>${escapeHtml([formatServingsLabel(entry.servings), entry.durationSeconds ? formatCookingDuration(entry.durationSeconds) : ""].filter(Boolean).join(" · "))}</span>
           </div>
           ${entry.photoUrl ? cookLogPhotoTemplate(entry.photoUrl) : ""}
-          ${entry.notes ? `<p>${escapeHtml(entry.notes)}</p>` : `<p class="muted-note">No notes added.</p>`}
+          ${(entry.feedback || []).map((f) => `<p class="cook-log-feedback">${escapeHtml(feedbackText(f))}</p>`).join("")}
+          ${entry.notes ? `<p>${escapeHtml(entry.notes)}</p>` : entry.feedback?.length ? "" : `<p class="muted-note">No notes added.</p>`}
         </li>
       `).join("")}
     </ol>
@@ -2743,6 +2749,8 @@ function cookLogRowTemplate(entry) {
   return `
       <div class="cook-log-row" data-cook-log-id="${escapeHtml(entry.id)}">
       <input type="hidden" data-cook-log-photo-url value="${escapeHtml(entry.photoUrl || "")}" />
+      <input type="hidden" data-cook-log-extra value="${escapeHtml(JSON.stringify({ date: entry.date || "", feedback: entry.feedback || [] }))}" />
+      ${(entry.feedback || []).map((f) => `<p class="cook-log-feedback">${escapeHtml(feedbackText(f))}</p>`).join("")}
       ${entry.photoUrl ? cookLogPhotoTemplate(entry.photoUrl) : ""}
       <div class="cook-log-row-grid">
         <label>
@@ -2777,8 +2785,18 @@ function collectCookLogRows() {
       servings: Number(row.querySelector("[data-cook-log-servings]").value) || 1,
       durationSeconds: parseCookingDuration(row.querySelector("[data-cook-log-duration]").value),
       notes: row.querySelector("[data-cook-log-notes]").value.trim(),
-      photoUrl: row.querySelector("[data-cook-log-photo-url]")?.value || ""
+      photoUrl: row.querySelector("[data-cook-log-photo-url]")?.value || "",
+      ...cookLogExtra(row)
     })));
+}
+
+// The check-in's answers ride through the editor untouched (they aren't edited here).
+function cookLogExtra(row) {
+  try {
+    const extra = JSON.parse(row.querySelector("[data-cook-log-extra]")?.value || "{}");
+    const date = extra?.date ? row.querySelector("[data-cook-log-date]")?.value || extra.date : "";
+    return { date, feedback: Array.isArray(extra?.feedback) ? extra.feedback : [] };
+  } catch { return {}; }
 }
 
 function parseCookingDuration(value) {

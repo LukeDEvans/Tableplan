@@ -28,6 +28,7 @@ import {
   eventJobPrompt, calendarSnapshot, diffSnapshots, diffEmpty, diffText, dateIn, EVENT_CHECK_MS, parsePlanIcs,
   parseShareKey, formatShareKey, sameDigest, shareKeyUsable, shareAccess, shareTurnPrompt, SHARE_RULES, SHARE_MAX_MESSAGES, SHARE_HOURLY_CALLS, NOT_IN_SHARE_SHEET, detectShared, detectMessages, parseDetectReply, shareProposal,
   EVAL_ITEMS, runEvalItem, summarize, passesSwitch, feedbackItems, newerModels, EVAL_STEP_ITEMS, EVAL_STEP_PARALLEL, MODELS,
+  isCheckinJob, checkinPrompt, checkinShouldRun,
 } from "./gateway.bundle.js";
 
 const ALLOWED_ORIGINS = [
@@ -441,7 +442,16 @@ async function runJob(job: any, { prompt: givenPrompt = "", watch_state = null }
   const service = `Bearer ${env("SUPABASE_SERVICE_ROLE_KEY")}`;
   // Server tools only — nothing on a phone runs; a job can't start other jobs.
   const tools = agentToolSpecs(access).filter((t: { name: string }) => SERVER_TOOL_NAMES.has(t.name) && t.name !== "create_job");
-  const prompt = givenPrompt || jobPrompt(job, Date.now());
+  // The nightly check-in: look first; a quiet night stops here (no model call, no push).
+  let prompt = givenPrompt;
+  if (!prompt && isCheckinJob(job)) {
+    const look = await runLivTool(service, "checkin_context", {}, userId);
+    if (look.isError) return finishJob(job, "skipped", "Couldn't read tonight's plan.");
+    const go = checkinShouldRun(look.text, job.schedule, dateIn(job.tz));
+    if (!go.run) return finishJob(job, "skipped", go.reason || "Nothing to ask tonight.");
+    prompt = checkinPrompt(job, look.text, Date.now());
+  }
+  prompt = prompt || jobPrompt(job, Date.now());
   const recorder = createAwayRecorder();
   // Recorded first so the app can put the job's own words back into the conversation.
   recorder.push({ type: "meta", job: { id: job.id, title: job.title, prompt } });

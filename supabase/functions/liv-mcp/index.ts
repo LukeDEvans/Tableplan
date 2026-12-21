@@ -289,6 +289,16 @@ function makeDb(s: ReturnType<typeof svc>, who: { keyId: string; userId: string;
       const filter = ids ? `&id=in.(${ids.map((i) => `"${String(i).replace(/["\\]/g, "")}"`).join(",")})` : "";
       return s.get(`eat_recipes?select=${RECIPE_COLUMNS}${filter}&order=name.asc`);
     },
+    // The nightly check-in's cook feedback (recipe-cook-feedback.js): just the cook log.
+    async recipeCookLogs(ids: string[]) {
+      if (!ids?.length) return [];
+      const filter = `&id=in.(${ids.slice(0, 20).map((i) => `"${String(i).replace(/["\\]/g, "")}"`).join(",")})`;
+      return s.get(`eat_recipes?select=id,name,cook_log${filter}`);
+    },
+    async setRecipeCookLog(id: string, log: unknown[]) {
+      const rows = await s.send("PATCH", `eat_recipes?id=eq.${enc(String(id))}&select=id`, { cook_log: log, updated_at: new Date().toISOString() });
+      return Array.isArray(rows) && rows.length > 0;
+    },
     // Just what search needs (UNIVERSAL_SEARCH_DESIGN.md): no steps, no times.
     recipeIndex: () => s.get(`eat_recipes?select=id,name,tags,ingredients&order=name.asc`),
   };

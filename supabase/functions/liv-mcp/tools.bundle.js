@@ -1054,7 +1054,9 @@ function normalizeJob(input = {}) {
   const schedule = normalizeSchedule(input.schedule || input);
   if (schedule.error) return { error: schedule.error };
   const tz = validTimeZone(input.tz) ? String(input.tz) : DEFAULT_TZ;
-  return { job: { title, instruction, kind: "time", schedule: { days: schedule.days, time: schedule.time }, tz } };
+  const checkin = input.checkin ?? input.schedule?.checkin;
+  const keep = checkin && typeof checkin === "object" ? { checkin } : {};
+  return { job: { title, instruction, kind: "time", schedule: { days: schedule.days, time: schedule.time, ...keep }, tz } };
 }
 function partsIn(tz, ms) {
   const f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", weekday: "short" });
@@ -1273,6 +1275,16 @@ function formatAutoFillRules(rules, recipesById = /* @__PURE__ */ new Map()) {
 function autoFillRuleRecipeIds(rules) {
   return (Array.isArray(rules) ? rules : []).filter((r) => r?.action === "custom" && typeof r.value === "string" && r.value && !r.value.includes("::")).map((r) => r.value);
 }
+function dinnerRecipeIds(daySlots) {
+  const ids = /* @__PURE__ */ new Set();
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (v && typeof v === "object" && v.recipeId) ids.add(String(v.recipeId));
+    else if (typeof v === "string" && v && !v.includes("::")) ids.add(v);
+  };
+  for (const [key, v] of Object.entries(daySlots || {})) if (/ Dinner$/.test(key)) walk(v);
+  return [...ids];
+}
 
 // assistant-soundalike.js
 var fold2 = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
@@ -1393,6 +1405,57 @@ function removeFromQueue(state, ids) {
   return { ...state || {}, items: next };
 }
 
+// recipe-cook-feedback.js
+var VERDICTS = Object.freeze({ make_again: "Make again", fine: "It was fine", not_again: "Not again" });
+var LIMITS = { person: 40, note: 600, people: 8 };
+var clean2 = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+function normalizeFeedback(list2) {
+  if (!Array.isArray(list2)) return [];
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const f of list2) {
+    const person = clean2(f?.person, LIMITS.person);
+    const verdict = f?.verdict in VERDICTS ? f.verdict : "";
+    const note = clean2(f?.note, LIMITS.note);
+    if (!person || !verdict && !note) continue;
+    const key = person.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ person, verdict, note, at: typeof f?.at === "string" ? f.at : "" });
+    if (out.length >= LIMITS.people) break;
+  }
+  return out;
+}
+function entryDate(entry, timeZone = "America/Chicago") {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(entry?.date || ""))) return entry.date;
+  const t = Date.parse(entry?.cookedAt || "");
+  if (!Number.isFinite(t)) return "";
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
+}
+function addCookFeedback(cookLog, { date, person, verdict, note = "", at, newId }) {
+  const log = Array.isArray(cookLog) ? cookLog.map((e) => ({ ...e })) : [];
+  const line = normalizeFeedback([{ person, verdict, note, at }])[0];
+  if (!line) return { log, entryId: null };
+  let entry = log.find((e) => entryDate(e) === date);
+  if (!entry) {
+    entry = { id: newId("log"), date, cookedAt: `${date}T18:00:00.000Z`, notes: "", servings: 1, durationSeconds: 0, photoUrl: "", feedback: [] };
+    log.unshift(entry);
+  }
+  const others = normalizeFeedback(entry.feedback).filter((f) => f.person.toLowerCase() !== line.person.toLowerCase());
+  entry.feedback = [...others, line];
+  if (!entry.date) entry.date = date;
+  return { log, entryId: entry.id };
+}
+function feedbackFor(cookLog, date, person) {
+  const want = clean2(person, LIMITS.person).toLowerCase();
+  for (const e of Array.isArray(cookLog) ? cookLog : []) {
+    if (entryDate(e) !== date) continue;
+    const f = normalizeFeedback(e.feedback).find((x) => x.person.toLowerCase() === want);
+    if (f) return f;
+  }
+  return null;
+}
+
 // supabase/functions/liv-mcp/write-tools.js
 var TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
 var MAX_TOMBSTONES_PER_KEY = 200;
@@ -1410,8 +1473,8 @@ var PERSON_ALIASES = { mj: "marijane" };
 var DEFAULT_PEOPLE = ["Marijane", "Luke", "Sophia"];
 var DATE_RE2 = /^\d{4}-\d{2}-\d{2}$/;
 var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-var clean2 = (v, max = 300) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
-var norm = (v) => clean2(v).toLowerCase();
+var clean3 = (v, max = 300) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+var norm = (v) => clean3(v).toLowerCase();
 function prepWeekKey(dateKey) {
   return weekKeyForDateKey(dateKey);
 }
@@ -1471,15 +1534,15 @@ function findOne(list2, title, extra = () => true, label = "item") {
   const hits = exact.length ? exact : pool.filter((x) => norm(x.title || x.name).includes(q));
   if (!hits.length) {
     const near = closestByName(title, pool, (x) => x.title || x.name);
-    const ask = near.length ? ` Did you mean ${near.map((x) => `"${clean2(x.item.title || x.item.name, 60)}"`).join(" or ")}? (It sounds alike \u2014 call again with that name.)` : "";
-    return { error: `No ${label} matching "${clean2(title)}".${ask}` };
+    const ask = near.length ? ` Did you mean ${near.map((x) => `"${clean3(x.item.title || x.item.name, 60)}"`).join(" or ")}? (It sounds alike \u2014 call again with that name.)` : "";
+    return { error: `No ${label} matching "${clean3(title)}".${ask}` };
   }
-  if (hits.length > 1) return { error: `${hits.length} ${label}s match "${clean2(title)}": ${hits.slice(0, 6).map((x) => `"${clean2(x.title || x.name, 60)}"${x.date ? ` (${x.date})` : ""}`).join(", ")}. Be more specific${label === "event" ? " or give the date" : ""}.` };
+  if (hits.length > 1) return { error: `${hits.length} ${label}s match "${clean3(title)}": ${hits.slice(0, 6).map((x) => `"${clean3(x.title || x.name, 60)}"${x.date ? ` (${x.date})` : ""}`).join(", ")}. Be more specific${label === "event" ? " or give the date" : ""}.` };
   return { item: hits[0] };
 }
 function eventFields(args, base = {}) {
   const out = { ...base };
-  if (args.title != null || args.new_title != null) out.title = clean2(args.new_title ?? args.title, 200);
+  if (args.title != null || args.new_title != null) out.title = clean3(args.new_title ?? args.title, 200);
   const date = args.new_date ?? (base.id ? void 0 : args.date);
   if (date != null) {
     if (!DATE_RE2.test(date)) return { error: "Dates are YYYY-MM-DD." };
@@ -1499,15 +1562,15 @@ function eventFields(args, base = {}) {
     out.startTime = null;
     out.endTime = null;
   } else if (out.startTime) out.allDay = false;
-  if (args.notes != null) out.notes = clean2(args.notes, 2e3);
-  if (args.location != null) out.location = clean2(args.location) ? { name: clean2(args.location) } : null;
+  if (args.notes != null) out.notes = clean3(args.notes, 2e3);
+  if (args.location != null) out.location = clean3(args.location) ? { name: clean3(args.location) } : null;
   return { event: out };
 }
 async function addEvent(db, ctx, args, { newId, now }) {
   const view = args.view || "personal";
   const bad = checkView(ctx, view, ["personal", "household", "business"]);
   if (bad) return { text: bad };
-  if (!clean2(args.title)) return { text: "An event needs a title." };
+  if (!clean3(args.title)) return { text: "An event needs a title." };
   if (!DATE_RE2.test(args.date || "")) return { text: "An event needs a date (YYYY-MM-DD)." };
   const f = eventFields(args);
   if (f.error) return { text: f.error };
@@ -1573,7 +1636,7 @@ async function addTask(db, ctx, args, { newId, now, today }) {
   const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
   const bad = checkView(ctx, view, ["personal", "household"]);
   if (bad) return { text: bad };
-  const title = clean2(args.title, 200);
+  const title = clean3(args.title, 200);
   if (!title) return { text: "A task needs a title." };
   const ref = rowRef(ctx, view, "do");
   const task = { id: newId("task"), title, done: false, createdAt: now.toISOString() };
@@ -1656,7 +1719,7 @@ async function deleteTask(db, ctx, args) {
 }
 async function shopping(db, ctx, args, { now }, add) {
   if (!viewsFor(ctx).includes("household")) return { text: "Shop is a Household page, and Household isn't available." };
-  const items = (Array.isArray(args.items) ? args.items : [args.items]).map((i) => clean2(i, 120)).filter(Boolean).slice(0, 50);
+  const items = (Array.isArray(args.items) ? args.items : [args.items]).map((i) => clean3(i, 120)).filter(Boolean).slice(0, 50);
   if (!items.length) return { text: "No items given." };
   const ref = rowRef(ctx, "household", "grocery");
   const iso = now.toISOString();
@@ -1720,17 +1783,17 @@ async function setMeal(db, ctx, args, _env, clear = false) {
   if (!clear) {
     const special = norm(args.special);
     if (special === "out" || special === "leftovers") {
-      value = `special-meal::${encodeURIComponent(special)}::${encodeURIComponent(clean2(args.note, 200))}`;
+      value = `special-meal::${encodeURIComponent(special)}::${encodeURIComponent(clean3(args.note, 200))}`;
       label = special === "out" ? "Out" : "Leftovers";
-    } else if (clean2(args.recipe)) {
+    } else if (clean3(args.recipe)) {
       const recipes = await db.recipes(null);
       const m = findOne((recipes || []).map((r) => ({ ...r, title: r.name })), args.recipe, () => true, "recipe");
       if (m.error) return { text: `${m.error} (Use "text" for something that isn't in the recipe box.)` };
       value = String(m.item.id);
       label = m.item.name;
-    } else if (clean2(args.text)) {
-      value = `grocery-item::${encodeURIComponent(clean2(args.text, 120))}::1`;
-      label = clean2(args.text, 120);
+    } else if (clean3(args.text)) {
+      value = `grocery-item::${encodeURIComponent(clean3(args.text, 120))}::1`;
+      label = clean3(args.text, 120);
     } else return { text: "Give a recipe (name from the recipe box), text, or special: out / leftovers." };
   }
   const { week, dayId } = mealDayFor(args.date);
@@ -1785,7 +1848,7 @@ async function addWatch(db, ctx, args, { newId, now }) {
   const view = args.view || "household";
   const bad = checkView(ctx, view, ["personal", "household"]);
   if (bad) return { text: bad };
-  const title = clean2(args.title, 200);
+  const title = clean3(args.title, 200);
   if (!title) return { text: "A title is needed." };
   const type = args.type === "tv" ? "tv" : "movie";
   const year = Number.isInteger(args.year) ? args.year : null;
@@ -1848,7 +1911,7 @@ async function setWatchStatus(db, ctx, args, { today }) {
 }
 async function addTrip(db, ctx, args, { newId, now }) {
   if (!viewsFor(ctx).includes("household")) return { text: "Explore is a Household page, and Household isn't available." };
-  const name = clean2(args.name, 120);
+  const name = clean3(args.name, 120);
   if (!name) return { text: "A trip needs a name." };
   for (const k of ["start_date", "end_date"]) if (args[k] && !DATE_RE2.test(args[k])) return { text: `${k} is YYYY-MM-DD.` };
   const status = ["idea", "planning", "booked"].includes(args.status) ? args.status : "planning";
@@ -1857,7 +1920,7 @@ async function addTrip(db, ctx, args, { newId, now }) {
   const trip = {
     id: newId("trip"),
     name,
-    destination: clean2(args.destination, 160),
+    destination: clean3(args.destination, 160),
     status,
     startDate: args.start_date || "",
     endDate: args.end_date || "",
@@ -1867,7 +1930,7 @@ async function addTrip(db, ctx, args, { newId, now }) {
     logistics: [],
     expenses: [],
     packingList: [],
-    notes: clean2(args.notes, 2e3),
+    notes: clean3(args.notes, 2e3),
     saved: [],
     refs: [],
     createdAt: iso,
@@ -1884,9 +1947,9 @@ async function addBook(db, ctx, args, { newId, now }) {
   const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
   const bad = checkView(ctx, view, ["personal", "household"]);
   if (bad) return { text: bad };
-  const title = clean2(args.title, 200);
+  const title = clean3(args.title, 200);
   if (!title) return { text: "A book needs a title." };
-  const authors = (Array.isArray(args.authors) ? args.authors : []).map((a) => clean2(a, 120)).filter(Boolean).slice(0, 6);
+  const authors = (Array.isArray(args.authors) ? args.authors : []).map((a) => clean3(a, 120)).filter(Boolean).slice(0, 6);
   const ref = rowRef(ctx, view, "media");
   const book = {
     id: newId("book"),
@@ -1950,8 +2013,26 @@ async function memberFor(db, ctx, state, person) {
   const first = norm(String(me?.display_name || "").split(" ")[0]);
   return first && members.find((m) => norm(m.name).startsWith(first) || first.startsWith(norm(m.name))) || members[0] || null;
 }
+async function logCookFeedback(db, ctx, args, { newId, today, now }) {
+  const id = clean3(args.recipe_id, 80);
+  if (!id) return { text: "Say which recipe (recipe_id)." };
+  const verdict = args.verdict in VERDICTS ? args.verdict : "";
+  const note = clean3(args.note, 600);
+  if (!verdict && !note) return { text: "Give a verdict (make_again, fine, not_again) or a note." };
+  const date = args.date || today;
+  if (!DATE_RE2.test(date)) return { text: "date is YYYY-MM-DD." };
+  const row = (await db.recipeCookLogs([id]) || [])[0];
+  if (!row) return { text: "No recipe with that id." };
+  const me = (await db.householdMembers(ctx.groupId) || []).find((r) => r.user_id === ctx.userId);
+  const person = String(me?.display_name || "").trim().split(/\s+/)[0] || "Someone";
+  const before = Array.isArray(row.cook_log) ? row.cook_log : [];
+  const { log } = addCookFeedback(before, { date, person, verdict, note, at: (now || /* @__PURE__ */ new Date()).toISOString(), newId });
+  if (!await db.setRecipeCookLog(id, log)) return { text: "Couldn't save it \u2014 the recipe may be gone." };
+  const said = [VERDICTS[verdict], note && `"${note}"`].filter(Boolean).join(", ");
+  return { text: `Saved on ${row.name}: ${person} \u2014 ${said}.`, undo: { kind: "cookLog", recipeId: id, name: row.name, before } };
+}
 async function logMeal(db, ctx, args, { newId, today }) {
-  const name = clean2(args.name, 200);
+  const name = clean3(args.name, 200);
   if (!name) return { text: "Say what was eaten." };
   const mealType = ["breakfast", "lunch", "dinner", "snack"].includes(args.meal_type) ? args.meal_type : "snack";
   const date = args.date ? args.date : today;
@@ -1961,7 +2042,7 @@ async function logMeal(db, ctx, args, { newId, today }) {
   let undo = null;
   const rows = await db.row(ref.id, ["familyMembers"]).catch(() => null);
   const member = await memberFor(db, ctx, rows || {}, args.person);
-  if (!member) return { text: `No family member called "${clean2(args.person, 40)}".` };
+  if (!member) return { text: `No family member called "${clean3(args.person, 40)}".` };
   const entry = {
     id: newId("food-log"),
     familyMemberId: member.id,
@@ -1991,11 +2072,11 @@ async function logChecklistEntry(db, ctx, args, { newId, today }) {
   const ref = rowRef(ctx, "household", "health");
   const read = await db.row(ref.id, ["familyMembers", "dailyDozenCategories"]).catch(() => null) || {};
   const member = await memberFor(db, ctx, read, args.person);
-  if (!member) return { text: `No family member called "${clean2(args.person, 40)}".` };
+  if (!member) return { text: `No family member called "${clean3(args.person, 40)}".` };
   const cats = normalizeCategories(read.dailyDozenCategories);
   const want = norm(args.category);
   const cat = want && (cats.find((c) => norm(c.name) === want) || cats.find((c) => norm(c.name).includes(want) || want.includes(norm(c.name))));
-  if (!cat) return { text: `No daily dozen category matching "${clean2(args.category, 40)}". Categories: ${cats.map((c) => c.name).join(", ")}.` };
+  if (!cat) return { text: `No daily dozen category matching "${clean3(args.category, 40)}". Categories: ${cats.map((c) => c.name).join(", ")}.` };
   const entry = { id: newId("dd-entry"), personId: member.id, checklistItemId: `daily-dozen:${cat.id}`, date, completedAmount: servings, notes: "", sourceType: "manual", sourceId: "" };
   await db.update(ref.id, (state) => {
     state.dailyChecklistEntries = [...Array.isArray(state.dailyChecklistEntries) ? state.dailyChecklistEntries : [], entry];
@@ -2015,11 +2096,11 @@ async function logWorkout(db, ctx, args, { newId, now, today }) {
     const list2 = Array.isArray(state.workouts) ? state.workouts : [];
     const w = list2.find((x) => norm(x?.title || x?.name) === q) || list2.find((x) => norm(x?.title || x?.name).includes(q));
     if (!w) {
-      text3 = `No workout matching "${clean2(args.workout_name, 60)}". The library: ${list2.slice(0, 10).map((x) => x?.title || x?.name).filter(Boolean).join(", ") || "empty"}.`;
+      text3 = `No workout matching "${clean3(args.workout_name, 60)}". The library: ${list2.slice(0, 10).map((x) => x?.title || x?.name).filter(Boolean).join(", ") || "empty"}.`;
       return { changed: false };
     }
     undo = { kind: "replace", row: ref.id, key: "workouts", id: w.id, before: structuredClone(w) };
-    const log = { id: newId("workout-log"), date, createdAt: now.toISOString(), gameNotes: clean2(args.notes, 1e3), distanceUnit: args.distance_unit === "mi" ? "mi" : "km" };
+    const log = { id: newId("workout-log"), date, createdAt: now.toISOString(), gameNotes: clean3(args.notes, 1e3), distanceUnit: args.distance_unit === "mi" ? "mi" : "km" };
     const mins = Math.round(Number(args.duration_minutes) || 0);
     if (mins > 0) {
       log.timedHours = String(Math.floor(mins / 60) || "");
@@ -2039,7 +2120,7 @@ async function logWorkout(db, ctx, args, { newId, now, today }) {
   return { text: text3, undo };
 }
 async function addWorkout(db, ctx, args, { newId, now }) {
-  const title = clean2(args.title, 120);
+  const title = clean3(args.title, 120);
   if (!title) return { text: "A workout needs a name." };
   const ref = rowRef(ctx, "personal", "play");
   const w = {
@@ -2065,7 +2146,7 @@ async function addWorkout(db, ctx, args, { newId, now }) {
   return { text: `Added "${title}" to the exercise library.`, undo: { kind: "remove", row: ref.id, key: "workouts", id: w.id, owner: null } };
 }
 async function addPianoSong(db, ctx, args, { newId }) {
-  const title = clean2(args.title, 160);
+  const title = clean3(args.title, 160);
   if (!title) return { text: "A song needs a title." };
   const ref = rowRef(ctx, "personal", "recreate");
   const song = { id: newId("piano"), title, learned: false, sheetMusicUrl: "" };
@@ -2103,8 +2184,8 @@ async function updateTask(db, ctx, args, { newId, today }) {
     const entry = entries.find((e) => e.task === m.item);
     const before = structuredClone(m.item);
     const changes = [];
-    if (args.new_title != null && clean2(args.new_title, 200)) {
-      m.item.title = clean2(args.new_title, 200);
+    if (args.new_title != null && clean3(args.new_title, 200)) {
+      m.item.title = clean3(args.new_title, 200);
       changes.push("renamed");
     }
     if (typeof args.done === "boolean" && Boolean(m.item.done) !== args.done) {
@@ -2158,10 +2239,10 @@ async function removeFromList(db, ctx, args) {
 }
 async function addTravelIdea(db, ctx, args, { newId, now }) {
   if (!viewsFor(ctx).includes("household")) return { text: "Explore is a Household page, and Household isn't available." };
-  const destination = clean2(args.destination, 160);
+  const destination = clean3(args.destination, 160);
   if (!destination) return { text: "Give a destination." };
   const ref = rowRef(ctx, "household", "travel");
-  const idea = { id: newId("tidea"), destination, description: clean2(args.description, 2e3), tags: [], createdAt: now.toISOString() };
+  const idea = { id: newId("tidea"), destination, description: clean3(args.description, 2e3), tags: [], createdAt: now.toISOString() };
   await db.update(ref.id, (state) => {
     state.travelIdeas = [...Array.isArray(state.travelIdeas) ? state.travelIdeas : [], idea];
     return { changed: true };
@@ -2198,15 +2279,15 @@ var addItineraryDay = (db, ctx, args, { newId, now }) => {
   if (!DATE_RE2.test(args.date || "")) return { text: "date is YYYY-MM-DD." };
   const activities = (Array.isArray(args.activities) ? args.activities : []).slice(0, 20).map((a) => ({
     id: newId("tact"),
-    time: clean2(a?.time, 20),
-    title: clean2(a?.title, 160),
+    time: clean3(a?.time, 20),
+    title: clean3(a?.title, 160),
     type: ["activity", "meal", "accommodation", "transport", "rest"].includes(a?.type) ? a.type : "activity",
-    notes: clean2(a?.notes, 1e3),
+    notes: clean3(a?.notes, 1e3),
     estimatedCost: 0
   })).filter((a) => a.title);
   return editTrip(db, ctx, args.trip_name, (trip) => {
-    trip.itinerary = [...Array.isArray(trip.itinerary) ? trip.itinerary : [], { date: args.date, location: clean2(args.location, 160), activities }].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
-    return `Added ${weekdayLabel(args.date)}${clean2(args.location) ? ` in ${clean2(args.location, 80)}` : ""} to "${trip.name}" (${activities.length} plan${activities.length === 1 ? "" : "s"}).`;
+    trip.itinerary = [...Array.isArray(trip.itinerary) ? trip.itinerary : [], { date: args.date, location: clean3(args.location, 160), activities }].sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+    return `Added ${weekdayLabel(args.date)}${clean3(args.location) ? ` in ${clean3(args.location, 80)}` : ""} to "${trip.name}" (${activities.length} plan${activities.length === 1 ? "" : "s"}).`;
   }, now);
 };
 var addTripExpense = (db, ctx, args, { newId, now, today }) => {
@@ -2215,7 +2296,7 @@ var addTripExpense = (db, ctx, args, { newId, now, today }) => {
   const date = args.date || today;
   if (!DATE_RE2.test(date)) return { text: "date is YYYY-MM-DD." };
   const category = ["flights", "accommodation", "food", "activities", "transport", "other"].includes(args.category) ? args.category : "other";
-  const description = clean2(args.description, 200);
+  const description = clean3(args.description, 200);
   return editTrip(db, ctx, args.trip_name, (trip) => {
     trip.expenses = [...Array.isArray(trip.expenses) ? trip.expenses : [], { id: newId("texp"), date, description, amount, category }];
     return `Logged $${amount.toFixed(2)}${description ? ` for ${description}` : ""} on "${trip.name}".`;
@@ -2226,7 +2307,7 @@ var addPackingItems = (db, ctx, args, { newId, now }) => editTrip(db, ctx, args.
   const list2 = Array.isArray(trip.packingList) ? trip.packingList : [];
   const added = [];
   for (const raw of (Array.isArray(args.items) ? args.items : []).slice(0, 80)) {
-    const item = clean2(raw?.item ?? raw, 120);
+    const item = clean3(raw?.item ?? raw, 120);
     if (!item || list2.some((p) => norm(p?.item) === norm(item)) || added.some((p) => norm(p.item) === norm(item))) continue;
     added.push({ id: newId("tpack"), item, category: PACK_CATS.includes(raw?.category) ? raw.category : "other", packed: false });
   }
@@ -2237,14 +2318,14 @@ var addPackingItems = (db, ctx, args, { newId, now }) => editTrip(db, ctx, args.
 async function saveRecipe(db, ctx, args, { newId, now }) {
   const lines = (v, max) => (Array.isArray(v) ? v : String(v ?? "").split(/\n+/)).map((x) => String(x ?? "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, max);
   const recipe = {
-    name: clean2(args.name, 300),
+    name: clean3(args.name, 300),
     ingredients: lines(args.ingredients, 200).map((x) => x.slice(0, 300)),
     steps: lines(args.steps, 100).map((x) => x.slice(0, 4e3)),
     servings: Number(args.servings) || 0,
-    prepTime: clean2(args.prep_time, 60),
-    cookTime: clean2(args.cook_time, 60),
-    sourceUrl: /^https?:\/\//i.test(String(args.source_url || "")) ? clean2(args.source_url, 2e3) : "",
-    photoUrl: /^https:\/\//i.test(String(args.photo_url || "")) ? clean2(args.photo_url, 2e3) : "",
+    prepTime: clean3(args.prep_time, 60),
+    cookTime: clean3(args.cook_time, 60),
+    sourceUrl: /^https?:\/\//i.test(String(args.source_url || "")) ? clean3(args.source_url, 2e3) : "",
+    photoUrl: /^https:\/\//i.test(String(args.photo_url || "")) ? clean3(args.photo_url, 2e3) : "",
     tags: lines(args.tags, 20).map((x) => x.slice(0, 60))
   };
   if (!recipe.name) return { text: "A recipe needs a name." };
@@ -2311,7 +2392,7 @@ async function applyUndo(db, ctx, undo, { newId }) {
         state[undo.key] = [...Array.isArray(state[undo.key]) ? state[undo.key] : [], item];
         return { changed: true };
       });
-      return `Put "${clean2(item.title || item.name, 80)}" back.`;
+      return `Put "${clean3(item.title || item.name, 80)}" back.`;
     }
     case "restoreTask": {
       const task = { ...undo.task, id: newId("task") };
@@ -2325,7 +2406,7 @@ async function applyUndo(db, ctx, undo, { newId }) {
         }
         return { changed: true };
       });
-      return `Put the task "${clean2(task.title, 80)}" back.`;
+      return `Put the task "${clean3(task.title, 80)}" back.`;
     }
     case "replace": {
       let found = false;
@@ -2353,6 +2434,10 @@ async function applyUndo(db, ctx, undo, { newId }) {
     case "shopping": {
       const r = await shopping(db, ctx, { items: undo.items }, { now: /* @__PURE__ */ new Date() }, undo.add);
       return r.text;
+    }
+    case "cookLog": {
+      const ok2 = await db.setRecipeCookLog(undo.recipeId, Array.isArray(undo.before) ? undo.before : []);
+      return ok2 ? `Took back the cooking note on "${undo.name}".` : "That recipe is gone.";
     }
     case "slots": {
       await db.update(undo.row, (state) => {
@@ -2621,6 +2706,18 @@ var WRITE_TOOLS = [
     inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: { type: "string" }, meal_type: { type: "string", enum: ["breakfast", "lunch", "dinner", "snack"] }, date: dateP("YYYY-MM-DD; default today."), person: { type: "string", description: "A family member's name; default the person asking." } } }
   },
   {
+    name: "log_cook_feedback",
+    title: "Say how a recipe went",
+    annotations: WRITE,
+    description: "Save how a cooked recipe went for the person you're talking to (the nightly check-in's dinner question): make_again, fine or not_again, plus what they'd change, in their words. Kept per person on the recipe's cook log; answering again replaces their answer for that day.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["recipe_id"], properties: {
+      recipe_id: { type: "string", description: "The recipe's id (from checkin_context, get_meal_plan or search_recipes)." },
+      verdict: { type: "string", enum: ["make_again", "fine", "not_again"] },
+      note: { type: "string", description: "What they'd change or noticed, in their words." },
+      date: dateP("The day it was cooked, YYYY-MM-DD; default today.")
+    } }
+  },
+  {
     name: "log_checklist_entry",
     title: "Log a daily dozen serving",
     annotations: WRITE,
@@ -2810,6 +2907,7 @@ var WRITE_HANDLERS = {
   update_book_status: setBookStatus,
   remove_from_list: removeFromList,
   log_meal: logMeal,
+  log_cook_feedback: logCookFeedback,
   log_checklist_entry: logChecklistEntry,
   log_workout: logWorkout,
   add_workout: addWorkout,
@@ -2817,7 +2915,7 @@ var WRITE_HANDLERS = {
 };
 var HOUSEHOLD_LIMITS = Object.freeze({ open: 10, question: 500, answer: 500, answers: 4, answerWord: 40 });
 function pickMember(members = [], to = "", selfId = "") {
-  const want = clean2(to, 60).toLowerCase();
+  const want = clean3(to, 60).toLowerCase();
   if (!want) return { error: "Say who to ask." };
   const others = members.filter((m) => m.user_id !== selfId && m.display_name);
   const exact = others.filter((m) => m.display_name.toLowerCase() === want);
@@ -2834,14 +2932,14 @@ function pickMember(members = [], to = "", selfId = "") {
 function cleanAnswers(list2) {
   const out = [];
   for (const a of Array.isArray(list2) ? list2 : []) {
-    const t = clean2(a, HOUSEHOLD_LIMITS.answerWord);
+    const t = clean3(a, HOUSEHOLD_LIMITS.answerWord);
     if (t && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
     if (out.length >= HOUSEHOLD_LIMITS.answers) break;
   }
   return out.length >= 2 ? out : ["Yes", "No"];
 }
 async function askHousehold(db, ctx, args) {
-  const question = clean2(args.question, HOUSEHOLD_LIMITS.question);
+  const question = clean3(args.question, HOUSEHOLD_LIMITS.question);
   if (question.length < 3) return "Write the question to ask.";
   const members = await db.householdMembers(ctx.groupId) || [];
   const { member, error } = pickMember(members, args.to, ctx.userId);
@@ -2853,7 +2951,7 @@ async function askHousehold(db, ctx, args) {
     source: "household",
     kind: "question",
     ref: db.newId(),
-    title: clean2(`${me}: ${question}`, 120),
+    title: clean3(`${me}: ${question}`, 120),
     body: question.length > 100 ? question : null,
     from_user: ctx.userId,
     answers: cleanAnswers(args.answers),
@@ -2866,7 +2964,7 @@ async function askHousehold(db, ctx, args) {
 async function answerHouseholdQuestion(db, ctx, args) {
   const id = String(args.question_id || "");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return "That isn't a question id.";
-  const answer = clean2(args.answer, HOUSEHOLD_LIMITS.answer);
+  const answer = clean3(args.answer, HOUSEHOLD_LIMITS.answer);
   if (!answer) return "Give an answer.";
   const q = await db.inboxRow(id);
   if (!q || q.user_id !== ctx.userId || q.kind !== "question") return "No question with that id for you.";
@@ -2881,7 +2979,7 @@ async function answerHouseholdQuestion(db, ctx, args) {
       source: "household",
       kind: "status",
       ref: `ans-${id}`,
-      title: clean2(`${me} answered: ${asked}`, 120),
+      title: clean3(`${me} answered: ${asked}`, 120),
       body: answer,
       status: "done",
       from_user: ctx.userId
@@ -2929,7 +3027,8 @@ async function updateJob(db, ctx, args, env) {
   if (!cur) return "No job with that id.";
   const schedule = cur.schedule?.watch === "calendar" ? { schedule: cur.schedule } : {
     days: args.days !== void 0 ? args.days : cur.schedule?.days,
-    time: args.time !== void 0 ? args.time : cur.schedule?.time
+    time: args.time !== void 0 ? args.time : cur.schedule?.time,
+    checkin: cur.schedule?.checkin
   };
   const { job, error } = normalizeJob({ title: args.title ?? cur.title, instruction: args.instruction ?? cur.instruction, ...schedule, tz: cur.tz });
   if (error) return error;
@@ -2956,15 +3055,15 @@ async function runWriteTool(name, dbIn, ctx, args, env) {
     if (ctx.role !== "admin") return "The improvement log is for Luke only.";
     if (name === "log_improvement") {
       const kind = ["bug", "feature", "instructions", "eval"].includes(args.kind) ? args.kind : null;
-      const summary = clean2(args.summary, 300);
+      const summary = clean3(args.summary, 300);
       if (!kind || summary.length < 3) return "Give a kind and a one-line summary.";
       const priority = [1, 2, 3].includes(Number(args.priority)) ? Number(args.priority) : 2;
-      const row2 = await db.addImprovement({ kind, summary, detail: clean2(args.detail, 2e3) || null, priority, source: "assistant", reporter: ctx.userId });
+      const row2 = await db.addImprovement({ kind, summary, detail: clean3(args.detail, 2e3) || null, priority, source: "assistant", reporter: ctx.userId });
       return row2?.id ? `Added to the improvement log [${row2.id}]: ${summary}` : "Couldn't add it.";
     }
     const id = String(args.id || "");
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return "That isn't an improvement id (see list_improvements).";
-    const note = clean2(args.note, 1e3);
+    const note = clean3(args.note, 1e3);
     if (!note) return "Say what was done in note.";
     const status = args.status === "dismissed" ? "dismissed" : "done";
     const row = await db.closeImprovement(id, { status, note, at: env.now.toISOString() });
@@ -2974,9 +3073,9 @@ async function runWriteTool(name, dbIn, ctx, args, env) {
     const jobId = String(args.job_id || "").trim();
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) return "job_id must be 1\u201364 letters, digits, - or _.";
     const status = ["working", "needs_you", "done", "failed"].includes(args.status) ? args.status : null;
-    const title = clean2(args.title, 120);
+    const title = clean3(args.title, 120);
     if (!status || title.length < 2) return "Give a title and a status (working, needs_you, done or failed).";
-    const row = await db.postInbox({ ref: jobId, title, status, body: clean2(args.summary, 4e3) || null });
+    const row = await db.postInbox({ ref: jobId, title, status, body: clean3(args.summary, 4e3) || null });
     return row ? `Status card ${status === "done" ? "updated: done" : `posted: ${status.replace("_", " ")}`} \u2014 "${title}".` : "Couldn't post the card.";
   }
   if (name === "ask_household") return askHousehold(db, ctx, args);
@@ -3047,6 +3146,11 @@ var GUIDE = Object.freeze([
     id: "assistant",
     keys: ["assistant", "liv settings", "tone", "budget", "model", "finance access", "mail access", "health access", "improvement log"],
     text: "Settings \u203A Assistant: Liv's tone (each person's own: warm and chatty, warm but concise, warm with light Irish wording, dry and concise); for the owner, the model choice, each person's share of the $15 monthly AI budget and the model versions. Switches there let Liv read Finance and Exercise health data (off by default); email access is in Mail \u203A gear \u203A Automation."
+  },
+  {
+    id: "checkin",
+    keys: ["check-in", "checkin", "nightly", "how did dinner go", "prep day", "thaw", "cook feedback", "make again"],
+    text: "Liv's nightly check-in is a standing job (Settings \u203A Assistant \u203A Jobs: change its time or days, pause it). Each evening (8:30 pm by default) it asks in your Liv chat how dinner went (Make again / It was fine / Not again, and what you'd change \u2014 saved on the recipe's cooking notes, each person separately), suggests task-list changes, asks what Liv could do better, and flags tomorrow. Tuesdays plan next week's meals and the prep-and-freeze list, Thursdays bring thaw reminders and Friday's prep checklist. Nights with nothing to ask send nothing."
   },
   {
     id: "calendar",
@@ -4498,7 +4602,7 @@ function duplicateMap(list2) {
 }
 
 // supabase/functions/liv-mcp/server-reads.js
-var clean3 = (v, max = 300) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+var clean4 = (v, max = 300) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 var READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 var OPEN_READ = { ...READ, openWorldHint: true };
 var SERVER_READ_LIV_ONLY = Object.freeze(["web_search", "read_web_page", "health_summary", "search_mail", "read_mail_thread", "search_documents", "read_document", "wallet_cards", "query_transactions"]);
@@ -4607,7 +4711,7 @@ var SERVER_READ_TOOLS = [
   }
 ];
 async function web(db, args, search2) {
-  const payload = search2 ? { action: "search", query: clean3(args.query, 300), freshness: args.freshness, count: args.count } : { action: "read", url: clean3(args.url, 2e3), page: args.page };
+  const payload = search2 ? { action: "search", query: clean4(args.query, 300), freshness: args.freshness, count: args.count } : { action: "read", url: clean4(args.url, 2e3), page: args.page };
   if (search2 ? !payload.query : !payload.url) return search2 ? "No search words given." : "No web address given.";
   const out = await db.web(payload).catch(() => null);
   if (out?.text) return out.text;
@@ -4654,7 +4758,7 @@ function foldDays(periods = [], tz = "America/Chicago", now = /* @__PURE__ */ ne
       high: day2 ? day2.temperatureF : null,
       low: night ? night.temperatureF : temps.length ? Math.min(...temps) : null,
       pop: Math.max(0, ...ps.map((p) => p.precipProbabilityPercent || 0)),
-      condition: cond ? conditionLabel(cond.key) : clean3(src.description, 60)
+      condition: cond ? conditionLabel(cond.key) : clean4(src.description, 60)
     };
   });
 }
@@ -4662,7 +4766,7 @@ function weatherText(snapshot, label, now = /* @__PURE__ */ new Date()) {
   const c = snapshot?.current || {};
   if (c.temperatureF == null) return "The weather isn't available right now.";
   const tz = snapshot?.location?.timezone || "America/Chicago";
-  const head = [`${label || snapshot?.location?.label || "Weather"}: ${Math.round(c.temperatureF)}\xB0F`, clean3(c.description, 60)].filter(Boolean).join(", ");
+  const head = [`${label || snapshot?.location?.label || "Weather"}: ${Math.round(c.temperatureF)}\xB0F`, clean4(c.description, 60)].filter(Boolean).join(", ");
   const extra = [
     c.apparentTemperatureF != null ? `feels like ${Math.round(c.apparentTemperatureF)}\xB0F` : "",
     c.humidityPercent != null ? `humidity ${Math.round(c.humidityPercent)}%` : "",
@@ -4670,7 +4774,7 @@ function weatherText(snapshot, label, now = /* @__PURE__ */ new Date()) {
   ].filter(Boolean).join(", ");
   const temp = (d) => d.high == null ? `low ${d.low ?? "\u2013"}\xB0` : `${d.high}\xB0 / ${d.low ?? "\u2013"}\xB0`;
   const days = foldDays(snapshot?.daily || [], tz, now).slice(0, 5).map((d) => `  ${d.name}: ${temp(d)}, ${d.condition}${d.pop ? `, ${d.pop}% chance of rain or snow` : ""}`);
-  const alerts = (snapshot?.alerts || []).map((a) => clean3(a?.event || a?.headline, 120)).filter(Boolean);
+  const alerts = (snapshot?.alerts || []).map((a) => clean4(a?.event || a?.headline, 120)).filter(Boolean);
   return [head + (extra ? ` (${extra})` : ""), days.length ? "Next days:" : "", ...days, alerts.length ? `Alerts: ${alerts.join("; ")}` : ""].filter(Boolean).join("\n");
 }
 function homeQueries(home) {
@@ -4690,7 +4794,7 @@ async function getWeather(db, ctx, args, now) {
     return r ? { latitude: r.latitude, longitude: r.longitude, label: r.label || q, timezone: r.timezone } : null;
   };
   let loc = null;
-  const place = clean3(args.place, 120);
+  const place = clean4(args.place, 120);
   if (place) {
     loc = await lookUp(place);
     if (!loc) return `Couldn't find "${place}" (US places only).`;
@@ -4712,13 +4816,13 @@ async function getWeather(db, ctx, args, now) {
 }
 function newsText(rows = [], { query = "", section = "" } = {}) {
   if (!rows.length) return `No ${section ? `${section} ` : ""}stories${query ? ` with "${query}"` : ""} on the News page right now.`;
-  const lines = rows.map((r) => `  - ${clean3(r.title, 200)}${r.paper ? ` \u2014 ${clean3(r.paper, 40)}` : ""}${r.section ? ` \xB7 ${clean3(r.section, 30)}` : ""}${r.published_at ? ` \xB7 ${String(r.published_at).slice(0, 16).replace("T", " ")} UTC` : ""}${r.read_at ? " \xB7 read" : ""}${r.url ? ` \xB7 ${clean3(r.url, 300)}` : ""}`);
+  const lines = rows.map((r) => `  - ${clean4(r.title, 200)}${r.paper ? ` \u2014 ${clean4(r.paper, 40)}` : ""}${r.section ? ` \xB7 ${clean4(r.section, 30)}` : ""}${r.published_at ? ` \xB7 ${String(r.published_at).slice(0, 16).replace("T", " ")} UTC` : ""}${r.read_at ? " \xB7 read" : ""}${r.url ? ` \xB7 ${clean4(r.url, 300)}` : ""}`);
   return `News (${rows.length}, newest first):
 ${fenceData(lines.join("\n"), { source: "News headlines" })}`;
 }
 async function newsHeadlines(db, ctx, args) {
-  const query = clean3(args.query, 80);
-  const section = clean3(args.section, 40);
+  const query = clean4(args.query, 80);
+  const section = clean4(args.section, 40);
   const limit = Math.min(25, Math.max(1, Number(args.limit) || 12));
   const rows = await db.news({ userId: ctx.userId, query, section, unread: args.unread_only === true, limit }).catch(() => null) || [];
   return newsText(rows, { query, section });
@@ -4741,7 +4845,7 @@ function healthText(days = [], workouts = [], { start, end, tz = "America/Chicag
         when = new Date(w.started_at).toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
       } catch {
       }
-      const name = ACTIVITY[w.activity] || clean3(String(w.activity || "workout").replace(/_/g, " "), 40);
+      const name = ACTIVITY[w.activity] || clean4(String(w.activity || "workout").replace(/_/g, " "), 40);
       const bits = [w.duration_s ? `${Math.round(w.duration_s / 60)} min` : "", w.distance_m ? `${(w.distance_m / 1609.344).toFixed(2)} mi` : "", w.energy_kcal ? `${Math.round(w.energy_kcal)} kcal` : "", w.hr_avg ? `avg HR ${w.hr_avg}` : ""].filter(Boolean);
       lines.push(`  ${when} \xB7 ${w.indoor ? "Indoor " : ""}${name}${bits.length ? ` \xB7 ${bits.join(", ")}` : ""}`);
     }
@@ -4758,7 +4862,7 @@ async function healthSummary(db, ctx, args, now) {
   return healthText(days || [], workouts || [], { start, end });
 }
 async function searchMail(db, ctx, args) {
-  const q = clean3(args.query, 300);
+  const q = clean4(args.query, 300);
   if (!q) return "No search words given.";
   const max = Math.min(15, Math.max(1, Number(args.max_results) || 8));
   const data = await db.gmail({ action: "list", q, maxResults: max, labelIds: [] });
@@ -4779,12 +4883,12 @@ var scopeLabel = (ctx, scope) => scope === ctx.groupId ? "Household" : scope ===
 var DOC_PART = 8e3;
 var masked = (t) => maskText(String(t ?? "")).text;
 async function searchDocuments(db, ctx, args) {
-  const q = clean3(args.query, 80);
+  const q = clean4(args.query, 80);
   if (!q) return "No search words given.";
   const limit = Math.min(20, Math.max(1, Number(args.limit) || 10));
   const rows = await db.documents({ scopes: scopesFor(ctx), query: q, limit }) || [];
   if (!rows.length) return `No documents match "${q}".`;
-  const lines = rows.map((r) => `  - ${masked(clean3(r.name, 120))} \xB7 ${scopeLabel(ctx, r.scope)}${r.doc_date ? ` \xB7 ${r.doc_date}` : ""}${r.page_count ? ` \xB7 ${r.page_count} page${r.page_count === 1 ? "" : "s"}` : ""}${(r.tags || []).length ? ` \xB7 tags: ${r.tags.slice(0, 5).join(", ")}` : ""} [id ${r.id}]`);
+  const lines = rows.map((r) => `  - ${masked(clean4(r.name, 120))} \xB7 ${scopeLabel(ctx, r.scope)}${r.doc_date ? ` \xB7 ${r.doc_date}` : ""}${r.page_count ? ` \xB7 ${r.page_count} page${r.page_count === 1 ? "" : "s"}` : ""}${(r.tags || []).length ? ` \xB7 tags: ${r.tags.slice(0, 5).join(", ")}` : ""} [id ${r.id}]`);
   return `Documents matching "${q}" (${rows.length}):
 ${fenceData(lines.join("\n"), { source: "Document page" })}`;
 }
@@ -4794,11 +4898,11 @@ async function readDocument(db, ctx, args) {
   const row = await db.document({ id, scopes: scopesFor(ctx) }) || null;
   if (!row) return "No document with that id.";
   const text3 = masked(row.body_text || "");
-  if (!text3.trim()) return `"${masked(clean3(row.name, 120))}" has no text Liv can read (a photo or a scan without text).`;
+  if (!text3.trim()) return `"${masked(clean4(row.name, 120))}" has no text Liv can read (a photo or a scan without text).`;
   const parts = Math.max(1, Math.ceil(text3.length / DOC_PART));
   const part = Math.min(parts, Math.max(1, Number(args.part) || 1));
   const body = text3.slice((part - 1) * DOC_PART, part * DOC_PART);
-  return `${masked(clean3(row.name, 120))} (${scopeLabel(ctx, row.scope)}${row.doc_date ? `, ${row.doc_date}` : ""}) \u2014 part ${part} of ${parts}:
+  return `${masked(clean4(row.name, 120))} (${scopeLabel(ctx, row.scope)}${row.doc_date ? `, ${row.doc_date}` : ""}) \u2014 part ${part} of ${parts}:
 ${fenceData(body, { source: "a document", max: DOC_PART + 100 })}`;
 }
 async function walletCards(db, ctx, args) {
@@ -4806,10 +4910,10 @@ async function walletCards(db, ctx, args) {
     db.row(`${ctx.groupId}:config`, ["walletCards"]).catch(() => null),
     db.row(`u-${ctx.userId}:recreate`, ["walletCardsPersonal"]).catch(() => null)
   ]);
-  const q = clean3(args.query, 60).toLowerCase();
+  const q = clean4(args.query, 60).toLowerCase();
   const cards = [...(home?.walletCards || []).map((c) => ({ ...c, who: "Household" })), ...(mine?.walletCardsPersonal || []).map((c) => ({ ...c, who: "Personal" }))].filter((c) => c && (!q || String(c.name || "").toLowerCase().includes(q) || String(c.note || "").toLowerCase().includes(q)));
-  if (!cards.length) return q ? `No Wallet card matching "${clean3(args.query, 60)}".` : "The Wallet is empty.";
-  const lines = cards.slice(0, 30).map((c) => `  - ${clean3(c.name, 80)} (${c.kind === "ticket" ? "ticket" : "card"}, ${c.who})${c.number ? ` \xB7 number ${clean3(c.number, 120)}` : ""}${c.date ? ` \xB7 ${c.date}` : ""}${c.note ? ` \xB7 ${clean3(c.note, 160)}` : ""}`);
+  if (!cards.length) return q ? `No Wallet card matching "${clean4(args.query, 60)}".` : "The Wallet is empty.";
+  const lines = cards.slice(0, 30).map((c) => `  - ${clean4(c.name, 80)} (${c.kind === "ticket" ? "ticket" : "card"}, ${c.who})${c.number ? ` \xB7 number ${clean4(c.number, 120)}` : ""}${c.date ? ` \xB7 ${c.date}` : ""}${c.note ? ` \xB7 ${clean4(c.note, 160)}` : ""}`);
   return `Wallet (${cards.length}):
 ${fenceData(lines.join("\n"), { source: "the Wallet" })}`;
 }
@@ -4874,7 +4978,7 @@ var SERVER_READ_HANDLERS = {
 };
 
 // supabase/functions/liv-mcp/tools.js
-var LIV_ONLY_TOOLS = Object.freeze(/* @__PURE__ */ new Set(["find_contact", "ask_household", "answer_household_question", "create_job", "list_jobs", "update_job", "delete_job", ...SERVER_READ_LIV_ONLY]));
+var LIV_ONLY_TOOLS = Object.freeze(/* @__PURE__ */ new Set(["checkin_context", "find_contact", "ask_household", "answer_household_question", "create_job", "list_jobs", "update_job", "delete_job", ...SERVER_READ_LIV_ONLY]));
 var SERVER_INFO = Object.freeze({ name: "liv", title: "Liv", version: "0.2.0" });
 var SUPPORTED_PROTOCOLS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);
 var TIME_ZONE = "America/Chicago";
@@ -5187,6 +5291,12 @@ var TOOLS = [
     inputSchema: { type: "object", required: ["query"], properties: { query: { type: "string", description: "Name, group, email or phone fragment." } }, additionalProperties: false }
   },
   {
+    name: "checkin_context",
+    title: "Tonight's check-in",
+    description: "What the nightly check-in can talk about tonight: tonight's dinner (and whether you've already said how it went), tomorrow's meals and events, and today's tasks. Ends with whether a check-in is worth it.",
+    inputSchema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD; default today." } }, additionalProperties: false }
+  },
+  {
     name: "list_trips",
     title: "Trips",
     description: "The household's trips in Explore (ideas, planning, booked, under way), with dates and destinations.",
@@ -5245,6 +5355,54 @@ ${open.map((t) => `  - ${String(t.title).trim()}`).join("\n")}` : `TASKS (${VIEW
       if (trips.length) parts.push(`TRIPS:
 ${trips.map((t) => `  - ${t}`).join("\n")}`);
     }
+    return parts.join("\n\n");
+  },
+  // The nightly check-in (assistant-checkin.js; Luke, 2026-12-20): what there is to
+  // ask about tonight, and whether it's worth a check-in at all.
+  async checkin_context(db, ctx, args, now) {
+    const day2 = args.date || localDateKey(now);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day2)) return "Invalid date \u2014 use YYYY-MM-DD.";
+    const tomorrow = addDaysKey2(day2, 1);
+    const me = (await db.householdMembers?.(ctx.groupId) || []).find((r) => r.user_id === ctx.userId);
+    const person = String(me?.display_name || "").trim().split(/\s+/)[0] || "you";
+    const parts = [`CHECK-IN CONTEXT \u2014 ${weekdayLabel(day2)} (${day2}) for ${person}`];
+    const reasons = [];
+    const mw = await mealWeek(db, ctx, day2);
+    if (mw) {
+      const dayIds = dayIdsFor(mw.week, day2);
+      const ids = [...new Set(dayIds.flatMap((id) => dinnerRecipeIds(mw.slots[id])))];
+      const logs = ids.length ? await db.recipeCookLogs?.(ids) || [] : [];
+      const byId = new Map(logs.map((r) => [String(r.id), r]));
+      const dinners = ids.map((id) => {
+        const r = byId.get(id) || mw.recipesById.get(id);
+        const name = r?.name || "(a recipe no longer in the box)";
+        const had = r && feedbackFor(r.cook_log, day2, person);
+        if (!had) reasons.push(`how ${name} went`);
+        return `  - ${name} [recipe ${id}] \u2014 ${had ? `already answered (${had.verdict || "note"})` : `no answer from ${person} yet`}`;
+      });
+      const lines = dayIds.flatMap((id) => formatDayMeals(mw.slots[id], mw.recipesById, mw.mealNotes?.[id], mw.combined?.[id]));
+      const dinnerLine = lines.find((l) => l.startsWith("Dinner:"));
+      parts.push(dinners.length ? `TONIGHT'S DINNER:
+${dinners.join("\n")}` : `TONIGHT'S DINNER: ${dinnerLine ? `${dinnerLine.slice(8)} (not a Recipe Box recipe)` : "nothing planned."}`);
+      const mwT = mw.week === prepWeekKey2(tomorrow) ? mw : await mealWeek(db, ctx, tomorrow);
+      const tLines = dayIdsFor(mwT.week, tomorrow).flatMap((id) => formatDayMeals(mwT.slots[id], mwT.recipesById, mwT.mealNotes?.[id], mwT.combined?.[id]));
+      parts.push(`TOMORROW'S MEALS (${weekdayLabel(tomorrow)}): ${tLines.length ? tLines.join("; ") : "nothing planned."}`);
+    }
+    parts.push(`TOMORROW'S EVENTS:
+${formatCalendarRange(await calendarEvents(db, ctx, viewsFor2(ctx), tomorrow, tomorrow), tomorrow, tomorrow)}`);
+    const taskView2 = viewsFor2(ctx).includes("personal") ? "personal" : "household";
+    const lists = await taskLists(db, ctx, taskView2, day2);
+    const todays = lists.days.filter((d) => d.date === day2).flatMap((d) => d.tasks).filter((t) => t && String(t.title || "").trim());
+    const open = todays.filter((t) => !t.done);
+    const weekOpen = lists.days.filter((d) => d.date < day2).flatMap((d) => d.tasks).filter((t) => t && !t.done && String(t.title || "").trim());
+    parts.push(`TODAY'S TASKS (${VIEW_LABELS[taskView2]}): ${todays.length - open.length} done, ${open.length} open${open.length ? `:
+${open.map((t) => `  - ${String(t.title).trim()}`).join("\n")}` : "."}`);
+    if (weekOpen.length) {
+      parts.push(`STILL OPEN FROM EARLIER THIS WEEK:
+${weekOpen.slice(0, 15).map((t) => `  - ${String(t.title).trim()}`).join("\n")}`);
+      reasons.push("tasks left from earlier in the week");
+    }
+    parts.push(reasons.length ? `Worth a check-in: yes \u2014 ${reasons.join("; ")}` : "Worth a check-in: no \u2014 nothing to ask about tonight");
     return parts.join("\n\n");
   },
   async get_calendar_range(db, ctx, args) {

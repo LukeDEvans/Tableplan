@@ -8910,6 +8910,14 @@ textarea {
   line-height: 1.45;
 }
 
+/* The nightly check-in's per-person answers on a cook-log entry. */
+.cook-log-list p.cook-log-feedback,
+.cook-log-row .cook-log-feedback {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .cook-log-editor-list {
   display: grid;
   gap: 10px;

@@ -121,3 +121,16 @@ export function autoFillRuleRecipeIds(rules) {
     .filter((r) => r?.action === "custom" && typeof r.value === "string" && r.value && !r.value.includes("::"))
     .map((r) => r.value);
 }
+
+// The recipe ids in a day's dinner slots ("<Person> Dinner", "Combined Dinner"),
+// for the nightly check-in (assistant-checkin.js). → ["r1", …] (unique)
+export function dinnerRecipeIds(daySlots) {
+  const ids = new Set();
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (v && typeof v === "object" && v.recipeId) ids.add(String(v.recipeId));
+    else if (typeof v === "string" && v && !v.includes("::")) ids.add(v);
+  };
+  for (const [key, v] of Object.entries(daySlots || {})) if (/ Dinner$/.test(key)) walk(v);
+  return [...ids];
+}

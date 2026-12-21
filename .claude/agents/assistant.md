@@ -16,6 +16,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 - Context: `buildChatContext` / `detectOpenItem` (app.js), `pruneContextBlocks` / `OPEN_ITEM_TYPES` (assistant-open-item.js); safety `fenceData` (assistant-fence.js).
 - Chat UI: `splitCards` (assistant-chat-cards.js), `renderAssistantReply` / `confirmCard` (assistant-chat-ui.js), `readAttachment` (assistant-attachments.js), `showAssistantInbox` (app.js).
 - Settings › Assistant: `createAssistantSettings` (assistant-settings-ui.js), `renderJobsSection` (assistant-jobs-ui.js); memory `createLivMemory` (assistant-memory.js), `livMemory` (app.js).
+- Nightly check-in: `checkinPrompt` / `checkinShouldRun` / `newCheckinJob` (assistant-checkin.js), run by `runJob` (liv-assistant index.ts) after liv-mcp `checkin_context`; answers via `logCookFeedback` (write-tools.js).
 - Jobs `nextRunAt` / `calendarSnapshot` (assistant-jobs.js); share sheet `shareAccess` (assistant-share.js); evals `EVAL_CASES` / `summarize` (assistant-evals.js); app guide `GUIDE` (assistant-app-guide.js).
 - app.js sections: `@agent assistant` (memory, chat panel, tool calls, chat context, panel init). Talk and chat search are the utilities agent's.
 
@@ -27,7 +28,7 @@ claude.ai Project, not the repo; decisions 2026-12-03 and 2026-12-05).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`, `assistant-attachments.js`, `assistant-away.js`, `assistant-jobs.js`, `assistant-jobs-ui.js`, `assistant-share.js`, `liv-share-key.js`, `assistant-fence.js`, `assistant-evals.js`, `assistant-meals.js`, `assistant-soundalike.js`, `assistant-share-detect.js`, `assistant-doc-picker.js`
+- files: `assistant-settings-ui.js`, `assistant-agent-loop.js`, `assistant-tool-layer.js`, `assistant-app-guide.js`, `assistant-settings-tool.js`, `assistant-inbox.js`, `assistant-device-tools.js`, `assistant-memory-crypto.js`, `assistant-memory.js`, `assistant-memory-ui.js`, `assistant-memory-tools.js`, `assistant-memory-pass.js`, `assistant-open-item.js`, `assistant-chat-cards.js`, `assistant-chat-ui.js`, `assistant-activity.js`, `assistant-attachments.js`, `assistant-away.js`, `assistant-jobs.js`, `assistant-jobs-ui.js`, `assistant-share.js`, `liv-share-key.js`, `assistant-fence.js`, `assistant-evals.js`, `assistant-meals.js`, `assistant-soundalike.js`, `assistant-share-detect.js`, `assistant-doc-picker.js`, `assistant-checkin.js`
 - state: `livPrefs`
 
 ## Rules (keep these)
@@ -47,6 +48,7 @@ Decision history (decisions 1–38, each step's build notes) is in **AI_ASSISTAN
 - **Photos** are sent once, then kept in history only as a note (`pruneOldImages` / `imagesToNotes`); nothing is uploaded. A photo turn never goes to a home-server model unless it is marked `vision: true`.
 - **Never poll:** inbox cards and away replies are read when the chat opens (and on return after a cut-off turn). pg_cron jobs fire only when something is due; calendar-watch jobs look every 2 hours, and no change means no model call.
 - **Evals** run against the made-up `EVAL_WORLD` household, never real data; the harder set is scored apart from `score` so version switches compare like with like. Eval cost counts inside the $15.
+- **Nightly check-in** (Luke, 2026-12-20): a standing job with `schedule.checkin` (plan / thaw / prep days; default 8:30 pm, Tue / Thu / Fri). Each person has their own; Marijane's starts paused. A quiet night (nothing in `checkin_context`, not a prep-week night) makes no model call and no push. Improvement questions only about what Liv can change; anything else is logged as "Missing ability:". Every edit path keeps `schedule.checkin` (normalizeJob).
 - "Next <weekday>" is the one after the coming one; plain "Thursday" is the coming one (eval cal-03).
 
 ## Verify
