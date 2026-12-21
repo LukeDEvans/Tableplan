@@ -1,4 +1,5 @@
 const { getUserIdFromToken, getUserGroupId, loadSection, updateSection } = require("./_state-sections.js");
+const { savedArticleKey } = require("./_news-article-key.js");
 
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
@@ -50,13 +51,14 @@ exports.handler = async (event) => {
   try {
     await updateSection(serviceKey, `u-${userId}`, "media", (state) => {
       const existing = Array.isArray(state.savedArticles) ? state.savedArticles : [];
-      const existingUrls = new Set(existing.map((a) => a.url));
+      const existingUrls = new Set(existing.map((a) => savedArticleKey(a.url))); // one copy per article, whatever tags its link carries
       nytAdded = 0;
       economistAdded = 0;
       newArticles = [];
       for (const item of fetched) {
-        if (existingUrls.has(item.url)) continue;
-        existingUrls.add(item.url);
+        const key = savedArticleKey(item.url);
+        if (existingUrls.has(key)) continue;
+        existingUrls.add(key);
         newArticles.push({ ...item, savedAt: new Date().toISOString(), author: null, date: null, text: null });
         if (item.publication === "economist") economistAdded++; else nytAdded++;
       }

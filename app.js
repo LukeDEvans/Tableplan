@@ -6,6 +6,7 @@ import { fileHealthWorkout, healthLogFields, healthInbox, ringFractions, ringWee
 import { safeUrl, isSafeHref, isSafeSrc, parseInertHtml, scrubActiveAttributes, sanitizeUntrustedHtml } from './html-sanitize.js';
 import { buildMailBodyFrame as buildMailFrame, sanitizeMailFrameHtml, useNativeMailPinch, handleNativeMailPinch } from './mail-frame.js';
 import { classifyMailLink, articleLinksFromAnchors, linkHostLabel } from './mail-articles.js';
+import { findSavedByUrl, savedArticleKey, savedDuplicates, missingFromCopies, oneRowPerArticle } from './news-saved-dupes.js';
 import { newsStoryIdForUrl, localReadDate, latestDate, alreadyReadNotice } from './news-read-record.js';
 import { createMealplanModule, autoRule, defaultMealPlanConfig, groceryMealSlotId, mealEntryList, minimumMealEntryCount, normalizeMealPlanConfig, defaultMealEntries, weekdayDefaultDayIds, daySpecificDefaultMealEntries } from './mealplan-ui.js';
 import { createRecipesModule, combinedRecipeTime, defaultRecipeTags, migrateRecipeFoldersToTags, normalizeActiveCooking, normalizeCookLog, normalizeInstructionSteps, normalizeNutritionCandidate, normalizeNutritionFacts, normalizeRecipe, normalizeRecipeTagSelection, normalizeRecipeTags, normalizeTrashedRecipe, seedFolders } from './recipes-ui.js';
@@ -3642,6 +3643,7 @@ async function initializeApp() {
   // the user's agreement) if it hasn't been answered on this device.
   if (isPageEnabled("weather") && authSession?.access_token) ensureLocationConsent();
   scheduleArticleBodyBackfill(); // offload any still-inline saved-article bodies (background)
+  settleSavedDuplicates(); // one copy of each saved article
 }
 
 function handleHashNavigation() {
@@ -10430,6 +10432,7 @@ function showMediaApp(event, { keepView = false } = {}) {
   if (!isPageEnabled("read")) { showHomeApp(); return; }
   activeAppArea = "media";
   applyListenReadMarks();
+  settleSavedDuplicates();
   hideAllPages();
   elements.mediaMainPage.hidden = false;
   // No date bar on Media (like Mail/Explore) — hide the week-tools row.
@@ -14355,6 +14358,8 @@ function addSessionArticleToListen(id) {
   const copy = newsSessionArticles.get(id);
   if (!copy) return false;
   if (!Array.isArray(state.savedArticles)) state.savedArticles = [];
+  // The reader may have followed a click-tracker to an article that's already saved.
+  if (findSavedArticleByUrl(copy.url)) return false;
   const savedAt = new Date().toISOString();
   const { sessionOnly, ...rest } = copy;
   // Read before under this id (Luke, 2026-12-13): the read marks are union-merged
@@ -14370,7 +14375,8 @@ function addSessionArticleToListen(id) {
   newsSessionArticles.delete(id);
   persist();
   if (article.text) stashArticleBody(article);
-  else ensureArticleText(article.id).catch(() => {});
+  // Once a click-tracker is followed, it may turn out to be a story already saved.
+  else ensureArticleText(article.id).then(() => settleSavedDuplicates()).catch(() => {});
   return article.id;
 }
 // The saved article's id, or false when it was already saved.
@@ -14428,7 +14434,13 @@ function updateReaderAddToListenBtn() {
   btn.hidden = !(a && a.fromEmailLink);
 }
 function onReaderAddToListen() {
-  if (!openArticleId || !addSessionArticleToListen(openArticleId)) return;
+  if (!openArticleId) return;
+  if (!addSessionArticleToListen(openArticleId)) {
+    if (!findSavedArticleByUrl(readerArticle(openArticleId)?.url)) return;
+    document.getElementById("articleAddToListenBtn").hidden = true;
+    showMailToast("Already in Listen");
+    return;
+  }
   updateReaderAddToListenBtn();
   showMailToast("Added to Listen");
 }
@@ -37010,7 +37022,7 @@ async function copyMediaItemToOtherScope(kind, id) {
     const article = (state.savedArticles || []).find((a) => a.id === id);
     if (!article) return;
     if (!Array.isArray(shadow.savedArticles)) shadow.savedArticles = [];
-    const dup = shadow.savedArticles.some((a) => (a.url && article.url) ? a.url === article.url : a.id === article.id);
+    const dup = article.url ? !!findSavedByUrl(shadow.savedArticles, article.url) : shadow.savedArticles.some((a) => a.id === article.id);
     if (dup) { showMailToast(`Already in ${targetName}.`); return; }
     shadow.savedArticles.push({ ...article, id: createId("article") });
   } else {
@@ -37915,7 +37927,7 @@ function applyListenReadMarks() {
   if (listenLibrary() !== state) return;
   const read = new Set(state.readArticleIds || []);
   const pending = (state.listenReadArticleIds || []).filter((id) => !read.has(id) && (state.savedArticles || []).some((a) => a.id === id));
-  for (const id of pending) markArticleRead(id);
+  for (const id of pending) markArticleRead(id, { copies: false });
 }
 
 function getAutoPlaylist(forceIncludeArticles = false, { hoist = true } = {}) {
@@ -37945,7 +37957,7 @@ function getAutoPlaylist(forceIncludeArticles = false, { hoist = true } = {}) {
     const articleItems = (lib.savedArticles || [])
       .filter(a => !readIds.has(a.id) && !isMusicShow(a) && articleHasListenableBody(a)) // shows live under the Listen bell
       .map(articleQueueItem);
-    items = [...items, ...articleItems];
+    items = [...items, ...oneRowPerArticle(articleItems, { currentId: nowPlayingQueueId() })];
   }
 
   const effectiveTier = (e) => {
@@ -43835,8 +43847,16 @@ function purgeSavedArticle(id) {
   triggerArticleStorageSweep();
 }
 
-function markArticleRead(id) {
+// copies: also mark other saved copies of the same article (news-saved-dupes.js), so
+// one that was in the player while its copy was tidied can't leave a second to play.
+function markArticleRead(id, { copies = true } = {}) {
   if (!id) return;
+  if (copies) {
+    const article = (state.savedArticles || []).find((a) => a.id === id);
+    const key = article?.url ? savedArticleKey(article.url) : "";
+    const others = key ? state.savedArticles.filter((a) => a.id !== id && a.url && savedArticleKey(a.url) === key) : [];
+    for (const other of others) markArticleRead(other.id, { copies: false });
+  }
   if (!Array.isArray(state.listenReadArticleIds)) state.listenReadArticleIds = [];
   if (!state.listenReadArticleIds.includes(id)) state.listenReadArticleIds = [...state.listenReadArticleIds, id].slice(-LISTEN_READ_KEEP);
   if (!Array.isArray(state.readArticleIds)) state.readArticleIds = [];
@@ -44288,6 +44308,30 @@ function applyFetchedArticleBody(article, res) {
   }
   persist();
   stashArticleBody(article); // mirror the fetched body into the content store
+}
+
+// Keep one copy of each saved article (Luke, 2026-12-21; rules in news-saved-dupes.js).
+// Runs at boot, when Listen opens and when a link just added has been followed.
+// A copy in the player or the reader is left until next time; the queue lists one row
+// per article meanwhile (getAutoPlaylist).
+function settleSavedDuplicates() {
+  const groups = savedDuplicates(state.savedArticles, { readIds: [...(state.readArticleIds || []), ...(state.listenReadArticleIds || [])] });
+  if (!groups.length) return 0;
+  const inUse = new Set([nowPlayingQueueId(), readQueueHeldId(), listenArticle?.id, openArticleId]);
+  const gone = new Set();
+  for (const { keep, drop } of groups) {
+    const dropped = drop.filter((a) => !inUse.has(a.id));
+    if (!dropped.length) continue;
+    Object.assign(keep, missingFromCopies(keep, dropped));
+    for (const a of dropped) { gone.add(a.id); recordDeletion("savedArticles", a.id); }
+  }
+  if (!gone.size) return 0;
+  state.savedArticles = state.savedArticles.filter((a) => !gone.has(a.id));
+  persist();
+  mediaQueueIdCache = null;
+  refreshRunningQueueOrder(); // the iPhone's player was handed its next items up front
+  if (activeAppArea === "media" && activeMediaTab === "queue") renderMediaAllList();
+  return gone.size;
 }
 
 // Live fetch of an article body. In the iPhone app, NYT / Economist / Star
@@ -44793,13 +44837,10 @@ function saveArticleUrl(url) {
 // Save an article the import gateway already extracted — richer than saveArticleUrl's
 // stub (carries the detected title/author/date/text). Dedups on the exact URL so
 // re-importing the same link doesn't pile up duplicates.
-// Two saved-article URLs are "the same" if they canonicalize equal — so the same
-// link shared with different tracking params / trailing slash / fragment dedupes
-// to one article. Compares against a stored canonicalUrl when present, else
-// canonicalizes the existing url on the fly (so pre-existing articles dedupe too).
+// The one check for "already saved", whatever tracking tags the link carries
+// (savedArticleKey in news-saved-dupes.js).
 function findSavedArticleByUrl(url) {
-  const canon = canonicalizeImportUrl(url);
-  return (state.savedArticles || []).find((a) => (a.canonicalUrl || canonicalizeImportUrl(a.url)) === canon);
+  return findSavedByUrl(state.savedArticles, url);
 }
 
 function saveImportedArticle(data, sourceUrl) {
@@ -45038,11 +45079,11 @@ async function syncSavedArticles(source, silent = false) {
       if (!Array.isArray(state.savedArticles)) state.savedArticles = [];
       if (Array.isArray(res.articles)) {
         for (const a of res.articles) {
-          if (!state.savedArticles.find((x) => x.url === a.url)) {
+          const existing = findSavedArticleByUrl(a.url);
+          if (!existing) {
             state.savedArticles.push(a);
           } else {
-            const existing = state.savedArticles.find((x) => x.url === a.url);
-            if (existing && a.title && a.title !== a.url) existing.title = a.title;
+            if (a.title && a.title !== a.url) existing.title = a.title;
           }
         }
       }

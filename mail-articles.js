@@ -34,6 +34,10 @@ const PAPERS = [
     trackerRe: new RegExp(`^https?:\\/\\/(?!www\\.)[^/]*(?:${host}|dowjones\\.com)\\/`, "i")
   }))
 ];
+// One of the papers' own article pages (not a tracker): its query never picks the article.
+export function isPaperArticleUrl(url) {
+  return PAPERS.some((p) => p.articleRe.test(String(url || "")));
+}
 // Email services' click-trackers (any sender).
 const ESP_TRACKER_RE = /^https?:\/\/(?:(?:click|clicks|link|links|email|e|t|go|trk|track|tracking|r)\.[^/]+\/|[^/]*(?:exacttarget|sailthru|cmail\d*|list-manage|sendgrid|braze|bnc\.lt|mailchimp|mcsv\.net|beehiiv|convertkit|ck\.page|mailgun|hubspotlinks|sparkpost|ctrk)[^/]*\/|(?:[^/]*\.)?substack\.com\/redirect\/)/i;
 // Newsletters that aren't one of the papers but are still news to read.

@@ -1,4 +1,5 @@
 const { getUserIdFromToken, getUserGroupId, updateSection } = require("./_state-sections.js");
+const { savedArticleKey } = require("./_news-article-key.js");
 
 exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return cors(json(200, {}));
@@ -27,7 +28,7 @@ exports.handler = async (event) => {
   try {
     await updateSection(serviceKey, `u-${userId}`, "media", (state) => {
       const existing = Array.isArray(state.savedArticles) ? state.savedArticles : [];
-      const existingUrls = new Set(existing.map((a) => a.url));
+      const existingUrls = new Set(existing.map((a) => savedArticleKey(a.url))); // one copy per article, whatever tags its link carries
       const now = new Date().toISOString();
       const next = [...existing];
       imported = 0;
@@ -35,8 +36,9 @@ exports.handler = async (event) => {
       for (const a of incoming) {
         if (!a.url || typeof a.url !== "string") continue;
         const url = a.url.split("?")[0].split("#")[0].replace(/\/$/, "");
-        if (existingUrls.has(url)) continue;
-        existingUrls.add(url);
+        const key = savedArticleKey(url);
+        if (existingUrls.has(key)) continue;
+        existingUrls.add(key);
         next.push({
           id: crypto.randomUUID(),
           url,
