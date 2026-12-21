@@ -1,5 +1,6 @@
 const { getUserIdFromToken, getUserGroupId, updateSection } = require("./_state-sections.js");
 const { canonicalizeUrl } = require("./_import-url.js");
+const { savedArticleKey } = require("./_news-article-key.js");
 
 exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return cors(json(200, {}));
@@ -30,9 +31,9 @@ exports.handler = async (event) => {
     const canon = canonicalizeUrl(url);
     await updateSection(serviceKey, `u-${userId}`, "media", (state) => {
       const articles = Array.isArray(state.savedArticles) ? state.savedArticles : [];
-      // Dedupe on the canonical URL so the same link shared with different
-      // tracking params / trailing slash doesn't create a second article.
-      const existing = articles.find((a) => (a.canonicalUrl || canonicalizeUrl(a.url)) === canon);
+      // One copy per article, whatever tracking tags the link carries.
+      const key = savedArticleKey(url);
+      const existing = articles.find((a) => a.url && savedArticleKey(a.url) === key);
       if (existing) {
         alreadySaved = true;
         existingId = existing.id;

@@ -7,6 +7,7 @@
 //   • Add to Listen saves it (News › Saved / Listen's queue) and the button goes;
 //   • a tap on a non-article link is left to the browser;
 //   • the Articles sheet lists them, + adds one, ✓ shows what's in Listen; it fits 360px;
+//   • one copy per article: another newsletter's link, copies already saved, a tracker once followed;
 //   • right-click (the long-press menu's browser form) → Add to Listen adds straight away.
 import { chromium } from "playwright";
 import { existsSync } from "node:fs";
@@ -57,7 +58,7 @@ await page.route(/\/app\.js(\?.*)?$/, async (route) => {
     await new Promise((r) => setTimeout(r, 1200));
     return { inReader, area: activeAppArea, mailShown: !elements.mailMainPage.hidden, emailShown: !elements.mailThread.hidden && !!document.getElementById("qaOpenEmail"),
       thread: mailOpenThreadId, listKept: !!document.getElementById("qaInboxRow") };
-  }, saved: () => (state.savedArticles || []).map((a) => ({ id: a.id, url: a.url, title: a.title })), openId: () => openArticleId,
+  }, dupes: () => ({ settle: settleSavedDuplicates, state, queue: () => getAllListenList().filter((i) => i.type === "article"), add: addMailArticleToListen, read: markArticleRead, setOpen: (id) => { openArticleId = id; } }), saved: () => (state.savedArticles || []).map((a) => ({ id: a.id, url: a.url, title: a.title })), openId: () => openArticleId,
   markRead: (url, iso) => { const id = mailArticleId(url); state.readArticleIds = [...(state.readArticleIds || []), id]; state.articleReadDates = { ...(state.articleReadDates || {}), [id]: iso }; return id; } };
 ` });
 });
@@ -182,6 +183,45 @@ check("Add to Listen from the menu saves it without opening it", r3.saved && !r3
 await page.waitForTimeout(600);
 const toast3 = await page.evaluate(() => document.getElementById("mailToast")?.textContent || "");
 check("an article never read gets the plain toast, no Remove", toast3 === "Added to Listen", toast3);
+
+// One copy per article (Luke, 2026-12-21): the same story from two newsletters.
+const D = "https://www.economist.com/united-states/2026/12/15/seized-tankers-are-costly";
+const dup = await page.evaluate(async (u) => {
+  const d = window.__ma.dupes();
+  const mine = () => d.state.savedArticles.filter((a) => (a.url || "").startsWith(u)).map((a) => a.id);
+  const rows = () => d.queue().filter((a) => (a.url || "").startsWith(u)).map((a) => a.id);
+  const out = {};
+  out.first = !!d.add({ url: `${u}?etear=nl_today_2&utm_campaign=a`, title: "Seized tankers are absurdly costly" });
+  out.second = d.add({ url: `${u}?etear=nl_candb_6&utm_campaign=b`, title: "Seized tankers are absurdly costly" });
+  out.savedOnce = mine().length;
+  const keep = mine()[0];
+  // Copies already saved by an older build.
+  const copy = (id, extra = {}) => d.state.savedArticles.unshift({ id, url: `${u}?etear=nl_x_9`, title: "copy", publication: "economist", savedAt: new Date(Date.now() + 60000).toISOString(), text: "<p>x</p>", ...extra });
+  copy("dup-1", { narrationUrl: "https://www.economist.com/a.mp3" });
+  out.queueOneRow = rows().join() === keep;
+  out.settled = d.settle(); out.left = mine().join() === keep;
+  out.narrationKept = d.state.savedArticles.find((a) => a.id === keep).narrationUrl === "https://www.economist.com/a.mp3";
+  out.tombstone = JSON.stringify(d.state.tombstones || {}).includes("dup-1");
+  // One open in the reader stays; finishing either marks both.
+  copy("dup-2"); d.setOpen("dup-2"); out.inUseKept = d.settle() === 0 && mine().length === 2; d.setOpen(null);
+  d.read("dup-2"); out.readBoth = mine().length === 0 && rows().length === 0;
+  return out;
+}, D);
+check("a story from a second newsletter isn't added again", dup.first && dup.second === false && dup.savedOnce === 1, JSON.stringify(dup));
+check("copies already saved: one queue row, then tidied to the oldest, keeping the narration", dup.queueOneRow && dup.settled === 1 && dup.left && dup.narrationKept && dup.tombstone, JSON.stringify(dup));
+check("a copy in use is left alone, and finishing it finishes both", dup.inUseKept && dup.readBoth, JSON.stringify(dup));
+// A click-tracker that turns out to be a saved story, once followed.
+await page.route("**/.netlify/functions/fetch-article", (route) => !/qs=zzz/.test(route.request().postData() || "") ? route.fallback() : route.fulfill({ status: 200, contentType: "application/json",
+  body: JSON.stringify({ title: "Tracked", finalUrl: "https://www.economist.com/leaders/2026/12/15/tracked-story?etear=b", text: "<p>" + "Tracked text for reading. ".repeat(60) + "</p>" }) }));
+const tracked = await page.evaluate(async () => {
+  const d = window.__ma.dupes();
+  d.add({ url: "https://www.economist.com/leaders/2026/12/15/tracked-story?etear=a", title: "Tracked" });
+  const id = d.add({ url: "https://click.e.economist.com/u/?qs=zzz", title: "Tracked story from a tracker link" });
+  const other = d.add({ url: "https://www.economist.com/leaders/2026/12/15/another-story-here", title: "Another" });
+  await new Promise((r) => setTimeout(r, 1500));
+  return { added: !!id, left: d.state.savedArticles.filter((a) => /tracked-story|qs=zzz/.test(a.url)).length, otherKept: d.state.savedArticles.some((a) => a.id === other) };
+});
+check("a tracker that leads to a saved story is tidied once followed", tracked.added && tracked.left === 1 && tracked.otherKept, JSON.stringify(tracked));
 
 // Already read (Luke, 2026-12-13): a link read three days ago → the toast names the day, Remove takes it out.
 const A4 = "https://www.economist.com/united-states/2026/12/04/a-fourth-story-already-read";

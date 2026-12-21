@@ -45,7 +45,7 @@ History and reasons: LISTEN_QUEUE_DESIGN.md "Decision history".
 - **One search bar** (the top bar, shared with music): Podcasts, Radio and Books have no search of their own; one Best result across every kind via `rankListenSearch`.
 - **Podcasts › Shows and Books use Watch's grid** (`.watch-grid`, panel under the row, `placeGridPanelPointer`); never open a show as its own page on tap.
 - **Upcoming episodes** show only in the show's panel/full list (never the queue, no notifications); the multi-part series hold applies to every show; only `supabase/functions/podcast-upcoming/apple.js` may know Apple's URLs or page format.
-- **Saved articles join the queue**; newsletter briefings live only in Listen; tapping an article opens News's reader and returns via `showMediaApp(null, { keepView: true })`. No article goes to Listen automatically.
+- **Saved articles join the queue**, one row per article (`oneRowPerArticle`, `news-saved-dupes.js`); newsletter briefings live only in Listen; tapping an article opens News's reader and returns via `showMediaApp(null, { keepView: true })`. No article goes to Listen automatically.
 - **Books stays in Listen.** Audiobooks stay inside every service's terms: Libby/Audible are handed off (`book-links.js`); connect only by share-to-Liv or the service's own export; Liv plays only LibriVox and DRM-free files.
 - **Queue windows stop at "Past month"** (30-day retention in `podcast-retention.js`).
 - **Leaving the queue replaces Now Playing:** every manual played/remove calls `replaceNowPlayingIfLeftQueue(id)`; "Next" from anywhere goes through `nowPlayingNext()`; a podcast that never loads moves the queue on (`onPodcastLoadFailed`).

@@ -345,3 +345,22 @@ request sent from his address; else the page opens in Liv's browser. Block: a Gm
 Filtered, remove INBOX, plus one batch move of what's already in the inbox (≤ 500). Unblock (toast or Automation ›
 Blocked senders) deletes only filters of that exact shape, never one he made in Gmail. `test/mail-unsubscribe.test.js`.
 
+
+## 11. One copy per article (Luke, 2026-12-21)
+
+"The same economist article will play back to back." Two newsletters linked one story with
+different tags (`etear=nl_today_2`, `etear=nl_candb_6`). The saved check only ignored a list of
+known tracking tags, and `etear` was not on it. Also, a click-tracker shows its real address only
+after it is followed, and nothing compared it again then.
+
+- **One rule for "the same article"** (`savedArticleKey`, `news-saved-dupes.js`; server mirror
+  `_news-article-key.js`): a known paper's article is its host and path, whatever the query; anything
+  else keeps the conservative `canonicalizeUrl` (two trackers never match on their path).
+- **Tidying** (`settleSavedDuplicates`): at boot, when Listen opens, and once a link just added has
+  been followed. The oldest save stays and takes over a narration, body or pin it lacks. Always the
+  oldest, so two devices tidying at once cannot delete each other's survivor. A copy in the player or
+  reader is left for next time; finishing any copy marks the others read.
+- **The queue lists one row per article** whatever is saved (`oneRowPerArticle`).
+- Not covered: newsletters themselves. NYT's Global Update came on Dec 20 and 21 with the same subject;
+  those are two emails, so both stay.
+- Checks: `test/news-saved-dupes.test.js`; `qa:mail-articles` +4. Not verified on the iPhone.

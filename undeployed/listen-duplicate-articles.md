@@ -1,0 +1,1 @@
+- **One copy of each saved article in Listen** · PR (claude/listen-duplicate-articles) · The app half (check, tidy-up, queue) ships by TestFlight. Waiting on a deploy: `save-article`, `save-page-articles` and `sync-saved-articles` use the same rule (the app tidies any copy they add meanwhile). Post-deploy: none.

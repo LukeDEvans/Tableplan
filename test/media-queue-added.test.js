@@ -7,6 +7,7 @@ import {
 } from "../media-queue-added.js";
 import { upNextOrder, withSkippedLast } from "../media-queue-order.js";
 import { isMusicShow } from "../media-music-show.js";
+import { oneRowPerArticle } from "../news-saved-dupes.js";
 
 // Manual "Add to queue" entries: the pure list helpers, then the REAL app.js
 // functions that place them in the queue and hand playback back after an album
@@ -67,7 +68,7 @@ describe("queue-added items in the Media queue (real app.js functions)", () => {
   // unless given — e.g. Personal's off-screen copy while Household is showing.
   function build(state, lib = state) {
     const env = {
-      state, normalizeQueueAdded, listenLibrary: () => lib, libraryAlbumTracks, isMusicShow,
+      state, normalizeQueueAdded, listenLibrary: () => lib, libraryAlbumTracks, isMusicShow, oneRowPerArticle,
       withSkippedLast, mediaAllQueueSkipped: [], nowPlayingQueueId: () => null, queueNowId: () => null,
       RECENT_WINDOW_OPTIONS: [{ value: "month", ms: 30 * 864e5 }, 0, 0, 0, { value: "month", ms: 30 * 864e5 }],
       getBundleHeldEpisodeIds: () => new Set(),
