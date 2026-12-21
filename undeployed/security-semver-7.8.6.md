@@ -1,0 +1,1 @@
+- **semver 7.8.5 → 7.8.6 (security watch)** · PR (claude/security-semver-7.8.6) · Lockfile-only patch bump fixing GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing). semver is build-time only (opensheetmusicdisplay → gl → node-gyp / node-abi); nothing in the app bundle or functions changes. Post-deploy: none.
