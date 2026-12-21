@@ -26,7 +26,7 @@ export function jobPatch(job, changes = {}, nowMs = Date.now()) {
   const watching = job.schedule?.watch === "calendar";
   const merged = watching
     ? { title: changes.title ?? job.title, instruction: changes.instruction ?? job.instruction, schedule: job.schedule, tz: job.tz }
-    : { title: changes.title ?? job.title, instruction: changes.instruction ?? job.instruction, days: changes.days ?? job.schedule?.days, time: changes.time ?? job.schedule?.time, tz: job.tz };
+    : { title: changes.title ?? job.title, instruction: changes.instruction ?? job.instruction, days: changes.days ?? job.schedule?.days, time: changes.time ?? job.schedule?.time, checkin: job.schedule?.checkin, tz: job.tz };
   const { job: clean, error } = normalizeJob(merged);
   if (error) return { error };
   const paused = typeof changes.paused === "boolean" ? changes.paused : Boolean(job.paused);

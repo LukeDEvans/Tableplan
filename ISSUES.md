@@ -14,6 +14,11 @@ security), **P1** (real bug / silent behavior change), **P2** (test gap / scope 
 
 ---
 
+- [ ] **[P2] A recipe saved from an older copy on a device can drop a check-in answer** (recipes / assistant · liv-mcp write-tools.js logCookFeedback, recipes-ui.js saveRecipeRow · 2026-12-21)
+      `log_cook_feedback` writes `eat_recipes.cook_log` on the server. A device that still holds its pre-answer copy of that recipe and then saves it (editing it, or finishing a Cook session) writes its whole row back, so the answer is lost — the same known limit as any edit made by two devices close together. The app reads `cook_log` from the server on load, so it only bites when the recipe is saved before a refresh. Fix later: merge cook-log entries by id on save (union, newer `feedback` wins). Verdict: logged, not fixed in the first slice.
+- [ ] **[P3] The check-in can't yet see task history across weeks** (assistant · assistant-checkin.js, liv-mcp checkin_context · 2026-12-21)
+      Luke wants task-list suggestions like "pushed three weeks running". `checkin_context` sees this week's tasks only, so suggestions come from this week's pattern. Needs a small read of the last few weeks' `doPlans`. Make-ahead notes saved on recipes (for the prep plan) are also still to build; the model reads each recipe's steps instead.
+
 - [x] **[P3] News › Save then Remove (already-read notice) leaves the story's server `sent_at` set** (news · news-ui.js sendToMedia · 2026-12-13)
       Remove clears the saved copy (tombstoned) and the card's local "Saved ✓", but there's no "unsend" decision, so after a reload the card shows "Saved ✓" again and it stays in the server's sent list (nothing is re-added to Saved). Same as deleting a News-saved article from Saved today. → An `unsend` decision in `applyDecisions` (sent_at = null) — only once every build in use knows it, since an older server rejects the whole batch on an unknown decision. Verdict: OBSERVED in code.
       → Fixed 2026-12-13 (claude/open-issues-p3): a new `unsend` decision clears `sent_at` (and a save still waiting to go out is just dropped). It goes in its own request and is never retried, so a server from before it (an iPhone build ahead of the web deploy) answering 400 doesn't hold up other decisions. Test: mail-news-rss.test.js.

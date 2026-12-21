@@ -29,14 +29,15 @@ import { SOURCES, SOURCE_TYPES, toSearchDocsForViews, buildIndex, search as sear
 import { WRITE_TOOLS, WRITE_TOOL_NAMES, runWriteTool } from "./write-tools.js";
 import { findContacts, formatContacts } from "../../../assistant-queries.js";
 import { guideFor } from "../../../assistant-app-guide.js";
-import { slotText, formatDayMeals, formatAutoFillRules, autoFillRuleRecipeIds } from "../../../assistant-meals.js";
+import { slotText, formatDayMeals, formatAutoFillRules, autoFillRuleRecipeIds, dinnerRecipeIds } from "../../../assistant-meals.js";
+import { feedbackFor } from "../../../recipe-cook-feedback.js";
 import { closestByName, soundalikeWinner } from "../../../assistant-soundalike.js";
 export { slotText, formatDayMeals };
 import { SERVER_READ_TOOLS, SERVER_READ_HANDLERS, SERVER_READ_LIV_ONLY } from "./server-reads.js";
 
 // Tools only Liv in the app gets (signed in as the person, ctx.liv) — never a
 // connector key. Contacts stay out of Duet (DUET_CONNECTOR_DESIGN.md).
-export const LIV_ONLY_TOOLS = Object.freeze(new Set(["find_contact", "ask_household", "answer_household_question", "create_job", "list_jobs", "update_job", "delete_job", ...SERVER_READ_LIV_ONLY]));
+export const LIV_ONLY_TOOLS = Object.freeze(new Set(["checkin_context", "find_contact", "ask_household", "answer_household_question", "create_job", "list_jobs", "update_job", "delete_job", ...SERVER_READ_LIV_ONLY]));
 
 export const SERVER_INFO = Object.freeze({ name: "liv", title: "Liv", version: "0.2.0" });
 export const SUPPORTED_PROTOCOLS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);
@@ -384,6 +385,12 @@ export const TOOLS = [
     inputSchema: { type: "object", required: ["query"], properties: { query: { type: "string", description: "Name, group, email or phone fragment." } }, additionalProperties: false },
   },
   {
+    name: "checkin_context",
+    title: "Tonight's check-in",
+    description: "What the nightly check-in can talk about tonight: tonight's dinner (and whether you've already said how it went), tomorrow's meals and events, and today's tasks. Ends with whether a check-in is worth it.",
+    inputSchema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD; default today." } }, additionalProperties: false },
+  },
+  {
     name: "list_trips",
     title: "Trips",
     description: "The household's trips in Explore (ideas, planning, booked, under way), with dates and destinations.",
@@ -441,6 +448,51 @@ const HANDLERS = {
       const trips = await tripsList(db, ctx, day, { soonDays: 14 });
       if (trips.length) parts.push(`TRIPS:\n${trips.map((t) => `  - ${t}`).join("\n")}`);
     }
+    return parts.join("\n\n");
+  },
+
+  // The nightly check-in (assistant-checkin.js; Luke, 2026-12-20): what there is to
+  // ask about tonight, and whether it's worth a check-in at all.
+  async checkin_context(db, ctx, args, now) {
+    const day = args.date || localDateKey(now);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return "Invalid date — use YYYY-MM-DD.";
+    const tomorrow = addDaysKey(day, 1);
+    const me = ((await db.householdMembers?.(ctx.groupId)) || []).find((r) => r.user_id === ctx.userId);
+    const person = String(me?.display_name || "").trim().split(/\s+/)[0] || "you";
+    const parts = [`CHECK-IN CONTEXT — ${weekdayLabel(day)} (${day}) for ${person}`];
+    const reasons = [];
+    const mw = await mealWeek(db, ctx, day);
+    if (mw) {
+      const dayIds = dayIdsFor(mw.week, day);
+      const ids = [...new Set(dayIds.flatMap((id) => dinnerRecipeIds(mw.slots[id])))];
+      const logs = ids.length ? ((await db.recipeCookLogs?.(ids)) || []) : [];
+      const byId = new Map(logs.map((r) => [String(r.id), r]));
+      const dinners = ids.map((id) => {
+        const r = byId.get(id) || mw.recipesById.get(id);
+        const name = r?.name || "(a recipe no longer in the box)";
+        const had = r && feedbackFor(r.cook_log, day, person);
+        if (!had) reasons.push(`how ${name} went`);
+        return `  - ${name} [recipe ${id}] — ${had ? `already answered (${had.verdict || "note"})` : `no answer from ${person} yet`}`;
+      });
+      const lines = dayIds.flatMap((id) => formatDayMeals(mw.slots[id], mw.recipesById, mw.mealNotes?.[id], mw.combined?.[id]));
+      const dinnerLine = lines.find((l) => l.startsWith("Dinner:"));
+      parts.push(dinners.length ? `TONIGHT'S DINNER:\n${dinners.join("\n")}` : `TONIGHT'S DINNER: ${dinnerLine ? `${dinnerLine.slice(8)} (not a Recipe Box recipe)` : "nothing planned."}`);
+      const mwT = mw.week === prepWeekKey(tomorrow) ? mw : await mealWeek(db, ctx, tomorrow);
+      const tLines = dayIdsFor(mwT.week, tomorrow).flatMap((id) => formatDayMeals(mwT.slots[id], mwT.recipesById, mwT.mealNotes?.[id], mwT.combined?.[id]));
+      parts.push(`TOMORROW'S MEALS (${weekdayLabel(tomorrow)}): ${tLines.length ? tLines.join("; ") : "nothing planned."}`);
+    }
+    parts.push(`TOMORROW'S EVENTS:\n${formatCalendarRange(await calendarEvents(db, ctx, viewsFor(ctx), tomorrow, tomorrow), tomorrow, tomorrow)}`);
+    const taskView = viewsFor(ctx).includes("personal") ? "personal" : "household";
+    const lists = await taskLists(db, ctx, taskView, day);
+    const todays = lists.days.filter((d) => d.date === day).flatMap((d) => d.tasks).filter((t) => t && String(t.title || "").trim());
+    const open = todays.filter((t) => !t.done);
+    const weekOpen = lists.days.filter((d) => d.date < day).flatMap((d) => d.tasks).filter((t) => t && !t.done && String(t.title || "").trim());
+    parts.push(`TODAY'S TASKS (${VIEW_LABELS[taskView]}): ${todays.length - open.length} done, ${open.length} open${open.length ? `:\n${open.map((t) => `  - ${String(t.title).trim()}`).join("\n")}` : "."}`);
+    if (weekOpen.length) {
+      parts.push(`STILL OPEN FROM EARLIER THIS WEEK:\n${weekOpen.slice(0, 15).map((t) => `  - ${String(t.title).trim()}`).join("\n")}`);
+      reasons.push("tasks left from earlier in the week");
+    }
+    parts.push(reasons.length ? `Worth a check-in: yes — ${reasons.join("; ")}` : "Worth a check-in: no — nothing to ask about tonight");
     return parts.join("\n\n");
   },
 

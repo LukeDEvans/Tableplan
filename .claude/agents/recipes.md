@@ -26,10 +26,11 @@ a single-page, vanilla-ESM web app. Recipes has been **extracted into
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
      from the repo root; `*` matches within one name. When you add, rename or remove a
      module, function or state key in this domain, update these lines in the same PR. -->
-- files: `recipes-ui.js`, `recipe-photos.js`, `recipe-search.js`, `recipe-scan.js`, `daily-dozen.js`, `nutrition-*.js`, `netlify/functions/import-recipe.js`, `netlify/functions/clean-recipe.js`, `netlify/functions/scan-recipe.js`, `netlify/functions/recipe-website-photo.js`, `netlify/functions/_recipe-photo.js`, `netlify/functions/recipe-review.js`, `recipe-review-queue.js`, `netlify/functions/_recipe-extract.js`, `netlify/functions/estimate-nutrition.js`
+- files: `recipes-ui.js`, `recipe-cook-feedback.js`, `recipe-photos.js`, `recipe-search.js`, `recipe-scan.js`, `daily-dozen.js`, `nutrition-*.js`, `netlify/functions/import-recipe.js`, `netlify/functions/clean-recipe.js`, `netlify/functions/scan-recipe.js`, `netlify/functions/recipe-website-photo.js`, `netlify/functions/_recipe-photo.js`, `netlify/functions/recipe-review.js`, `recipe-review-queue.js`, `netlify/functions/_recipe-extract.js`, `netlify/functions/estimate-nutrition.js`
 - state: `recipes`, `trashedRecipes`, `folders`, `recipeTags`, `ingredientOptions`, `activeCooking`
 
 ## Rules (keep these)
+- **Cook feedback** (Luke, 2026-12-20): the nightly check-in's per-person answers live on cook-log entries as `feedback` + `date` (recipe-cook-feedback.js). `normalizeCookLog` and the cook-log editor must keep both; liv-mcp `log_cook_feedback` writes `eat_recipes.cook_log` directly.
 - **Boot normalizers stay top-level exports** of recipes-ui.js (`normalizeRecipe`, `normalizeCookLog`, `normalizeActiveCooking`, `seedFolders`, …), not inside the factory — app.js calls them from `defaultState` / `normalizeState` / `mergeStates`.
 - **Never reach for an app.js global from the module** — add an injected dep (`test/architecture-injected-names.test.js` checks). `createId` and `normalize` are module-scope copies.
 - **Keep the cross-domain interface stable:** `activeRecipes`, `trashedRecipes`, `openRecipeView`, `openRecipeDialog`, `saveRecipeRow` (meal-plan's `importMealPlanRecipeDirect` calls it), `renderRecipes`, `renderFolders`, `scaleIngredientAmount`, `normalizeIngredients`, `onRecipeViewDialogClose` (wired in `bindEvents`). Rename only with every caller.

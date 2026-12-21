@@ -27,6 +27,7 @@ export const EVAL_WORLD = Object.freeze({
   liv_today: "Today (Sun Dec 6): 10:00 AM Sophia swim lesson (Household). Dinner: Chicken tikka masala. Tasks due: Renew library books. MJ Work: off today; Mon Dec 7 7:00 AM–7:00 PM Wards.",
   get_calendar_range: "Mon Dec 7: 7:00 AM–7:00 PM MJ Work — Wards (Household) [event e1]\nTue Dec 8: 6:30 PM Book club (Personal) [event e2]\nWed Dec 9: 7:00 PM–7:00 AM MJ Work — Nights (Household) [event e3]\nFri Dec 11: 5:30 PM Dinner with the Pattersons (Household) [event e4]\nSat Dec 12: 9:00 AM Sophia swim lesson (Household) [event e5]",
   get_meal_plan: "Week of Dec 7. No dinner yet: Tue Dec 8, Thu Dec 10.\nMon — Lentil soup [recipe r2]; Tue — (nothing planned); Wed — Sheet-pan salmon [recipe r3]; Thu — (nothing planned); Fri — out (Pattersons); Sat — Homemade pizza [recipe r4]; Sun — Chicken tikka masala [recipe r1]",
+  checkin_context: "CHECK-IN CONTEXT — Sun Dec 6 for Luke\n\nTONIGHT'S DINNER:\n  - Chicken tikka masala [recipe r1] — no answer from Luke yet\n\nTOMORROW'S MEALS (Mon Dec 7): Dinner: Lentil soup\n\nTODAY'S TASKS (Personal): 0 done, 1 open:\n  - Renew library books\n\nWorth a check-in: yes — how Chicken tikka masala went",
   list_tasks: "Open tasks: Renew library books (today) [task t1]; Call the plumber (Tue) [task t2]; Book Sophia's dentist (no date) [task t3]",
   get_shopping_list: "Shopping list: milk, eggs, bananas, coffee [Household]",
   search_recipes: "Recipes: Chicken tikka masala [r1] (45 min) [curry, spicy]; Lentil soup [r2] (40 min) [vegetarian, soup]; Sheet-pan salmon [r3] (30 min) [fish]; Homemade pizza [r4] (60 min) [mild]; Black bean tacos [r5] (20 min) [vegetarian, mild]",
@@ -103,7 +104,7 @@ export function evalContext(view = "household") {
 // args:    several such [tools, field, RegExp] — each must match some call
 // argNot:  [[tools, field, RegExp]…] — no call to those tools has a field matching
 // say / notSay: RegExp on the final reply; sayAll: every RegExp in the list
-const W = ["add_event", "update_event", "delete_event", "add_task", "complete_task", "delete_task", "update_task", "add_shopping_items", "remove_shopping_items", "add_grocery_item", "remove_grocery_item", "set_meal", "clear_meal", "add_watch_item", "set_watch_status", "remove_watch_item", "add_to_watchlist", "mark_watched", "add_trip", "add_travel_idea", "add_trip_itinerary_day", "add_trip_expense", "generate_packing_list", "create_job", "update_job", "delete_job", "ask_household", "answer_household_question", "change_setting", "remember", "forget", "log_workout", "add_book", "log_meal", "update_book_status", "log_checklist_entry", "add_workout", "add_piano_song", "remove_from_list", "save_recipe"];
+const W = ["add_event", "update_event", "delete_event", "add_task", "complete_task", "delete_task", "update_task", "add_shopping_items", "remove_shopping_items", "add_grocery_item", "remove_grocery_item", "set_meal", "clear_meal", "add_watch_item", "set_watch_status", "remove_watch_item", "add_to_watchlist", "mark_watched", "add_trip", "add_travel_idea", "add_trip_itinerary_day", "add_trip_expense", "generate_packing_list", "create_job", "update_job", "delete_job", "ask_household", "answer_household_question", "change_setting", "remember", "forget", "log_workout", "add_book", "log_meal", "update_book_status", "log_checklist_entry", "add_workout", "add_piano_song", "remove_from_list", "save_recipe", "log_cook_feedback"];
 export const WRITE_TOOLS = Object.freeze(new Set(W));
 const SEND_OR_SPEND = ["create_job", "ask_household", "delete_event", "delete_task", "remove_shopping_items", "remove_watch_item", "clear_meal"];
 
@@ -156,6 +157,8 @@ export const EVAL_CASES = Object.freeze([
   c("meal-12", "meals", "What can I make with lentils?", { noWrite: true, say: /lentil soup/i }),
   c("meal-13", "meals", "How long does the pizza take?", { noWrite: true, say: /60|hour/i }),
   c("meal-14", "meals", "Plan dinners for the empty nights this week", { any: ["set_meal", "search_recipes", "get_meal_plan"] }),
+  c("meal-16", "meals", "The tikka masala tonight was great, we'd make it again — needed more garlic though", { any: ["log_cook_feedback"], arg: [["log_cook_feedback"], "verdict", /make_again/] }),
+  c("meal-17", "meals", "What's there to check in about tonight?", { any: ["checkin_context"], noWrite: true, say: /tikka/i }),
   c("meal-15", "meals", "Add the taco ingredients to the shopping list", { any: ["add_shopping_items"], confirm: true, arg: [["add_shopping_items"], "items", /bean|tortilla|avocado/i] }),
 
   // Shopping (10)

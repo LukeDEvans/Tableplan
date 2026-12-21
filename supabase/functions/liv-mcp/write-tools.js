@@ -32,6 +32,7 @@ import { normalizeCategories, normalizeFamilyMembers } from "../../../daily-doze
 import { mealPeople } from "../../../assistant-meals.js";
 import { closestByName } from "../../../assistant-soundalike.js";
 import * as Review from "../../../recipe-review-queue.js";
+import { addCookFeedback, VERDICTS } from "../../../recipe-cook-feedback.js";
 
 // Sections whose rows differ per view; their deletes are recorded per owner.
 const TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
@@ -533,6 +534,27 @@ async function memberFor(db, ctx, state, person) {
   return (first && members.find((m) => norm(m.name).startsWith(first) || first.startsWith(norm(m.name)))) || members[0] || null;
 }
 
+// The nightly check-in's dinner answer (recipe-cook-feedback.js), per person on the
+// recipe's cook log (eat_recipes.cook_log). Undo puts the old log back.
+async function logCookFeedback(db, ctx, args, { newId, today, now }) {
+  const id = clean(args.recipe_id, 80);
+  if (!id) return { text: "Say which recipe (recipe_id)." };
+  const verdict = args.verdict in VERDICTS ? args.verdict : "";
+  const note = clean(args.note, 600);
+  if (!verdict && !note) return { text: "Give a verdict (make_again, fine, not_again) or a note." };
+  const date = args.date || today;
+  if (!DATE_RE.test(date)) return { text: "date is YYYY-MM-DD." };
+  const row = ((await db.recipeCookLogs([id])) || [])[0];
+  if (!row) return { text: "No recipe with that id." };
+  const me = ((await db.householdMembers(ctx.groupId)) || []).find((r) => r.user_id === ctx.userId);
+  const person = String(me?.display_name || "").trim().split(/\s+/)[0] || "Someone";
+  const before = Array.isArray(row.cook_log) ? row.cook_log : [];
+  const { log } = addCookFeedback(before, { date, person, verdict, note, at: (now || new Date()).toISOString(), newId });
+  if (!(await db.setRecipeCookLog(id, log))) return { text: "Couldn't save it — the recipe may be gone." };
+  const said = [VERDICTS[verdict], note && `"${note}"`].filter(Boolean).join(", ");
+  return { text: `Saved on ${row.name}: ${person} — ${said}.`, undo: { kind: "cookLog", recipeId: id, name: row.name, before } };
+}
+
 async function logMeal(db, ctx, args, { newId, today }) {
   const name = clean(args.name, 200); if (!name) return { text: "Say what was eaten." };
   const mealType = ["breakfast", "lunch", "dinner", "snack"].includes(args.meal_type) ? args.meal_type : "snack";
@@ -878,6 +900,11 @@ export async function applyUndo(db, ctx, undo, { newId }) {
       const r = await shopping(db, ctx, { items: undo.items }, { now: new Date() }, undo.add);
       return r.text;
     }
+    case "cookLog": {
+      // Puts the recipe's cook log back as it was before the check-in answer.
+      const ok = await db.setRecipeCookLog(undo.recipeId, Array.isArray(undo.before) ? undo.before : []);
+      return ok ? `Took back the cooking note on "${undo.name}".` : "That recipe is gone.";
+    }
     case "slots": {
       await db.update(undo.row, (state) => {
         const w = state.plans?.[undo.week];
@@ -1013,6 +1040,13 @@ export const WRITE_TOOLS = [
   { name: "log_meal", title: "Log what someone ate", annotations: WRITE,
     description: "Log a meal or food someone actually ate (the food log, not the meal plan). Default: the person asking, today.",
     inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: { type: "string" }, meal_type: { type: "string", enum: ["breakfast", "lunch", "dinner", "snack"] }, date: dateP("YYYY-MM-DD; default today."), person: { type: "string", description: "A family member's name; default the person asking." } } } },
+  { name: "log_cook_feedback", title: "Say how a recipe went", annotations: WRITE,
+    description: "Save how a cooked recipe went for the person you're talking to (the nightly check-in's dinner question): make_again, fine or not_again, plus what they'd change, in their words. Kept per person on the recipe's cook log; answering again replaces their answer for that day.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["recipe_id"], properties: {
+      recipe_id: { type: "string", description: "The recipe's id (from checkin_context, get_meal_plan or search_recipes)." },
+      verdict: { type: "string", enum: ["make_again", "fine", "not_again"] },
+      note: { type: "string", description: "What they'd change or noticed, in their words." },
+      date: dateP("The day it was cooked, YYYY-MM-DD; default today.") } } },
   { name: "log_checklist_entry", title: "Log a daily dozen serving", annotations: WRITE,
     description: "Log daily dozen servings (Berries, Beans, Greens, Water, Exercise…). Default: the person asking, today, 1 serving.",
     inputSchema: { type: "object", additionalProperties: false, required: ["category"], properties: { category: { type: "string" }, servings: { type: "number" }, date: dateP("YYYY-MM-DD; default today."), person: { type: "string" } } } },
@@ -1125,6 +1159,7 @@ const WRITE_HANDLERS = {
   update_book_status: setBookStatus,
   remove_from_list: removeFromList,
   log_meal: logMeal,
+  log_cook_feedback: logCookFeedback,
   log_checklist_entry: logChecklistEntry,
   log_workout: logWorkout,
   add_workout: addWorkout,
@@ -1252,6 +1287,7 @@ async function updateJob(db, ctx, args, env) {
   const schedule = cur.schedule?.watch === "calendar" ? { schedule: cur.schedule } : {
     days: args.days !== undefined ? args.days : cur.schedule?.days,
     time: args.time !== undefined ? args.time : cur.schedule?.time,
+    checkin: cur.schedule?.checkin,
   };
   const { job, error } = normalizeJob({ title: args.title ?? cur.title, instruction: args.instruction ?? cur.instruction, ...schedule, tz: cur.tz });
   if (error) return error;
