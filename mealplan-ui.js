@@ -632,7 +632,10 @@ function openMealSlotMenu(event) {
   // each person's own meal (Luke, 2026-12-11).
   const isCombined = isCombinedMealKey(meal);
   const canDelete = entries.length > 0 || isCombined;
-  if (!entries.length && !hasCopied && !canDelete) return;
+  // Share with another person's meal in the same column (or join/extend a shared
+  // meal) without dragging — the drag doesn't reach a third person on the iPhone.
+  const shareTargets = mealShareTargets(day, meal);
+  if (!entries.length && !hasCopied && !canDelete && !shareTargets.length) return;
 
   const menu = document.createElement("div");
   menu.className = "folder-context-menu meal-entry-context-menu";
@@ -640,6 +643,7 @@ function openMealSlotMenu(event) {
   menu.innerHTML = `
     ${entries.length ? `<button type="button" role="menuitem" data-copy-meal-slot-menu>Copy meal</button>` : ""}
     ${hasCopied ? `<button type="button" role="menuitem" data-paste-meal-slot-menu>Paste meal</button>` : ""}
+    ${shareTargets.map((t) => `<button type="button" role="menuitem" data-share-meal-slot-menu="${escapeHtml(t.meal)}">${escapeHtml(t.label)}</button>`).join("")}
     ${canDelete ? `<button type="button" role="menuitem" data-delete-meal-slot-menu>${isCombined ? "Delete and split" : "Delete meal"}</button>` : ""}
   `;
 
@@ -670,6 +674,11 @@ function openMealSlotMenu(event) {
   menu.querySelector("[data-paste-meal-slot-menu]")?.addEventListener("pointerdown", runAction(() => pasteMealSlot(day, meal)));
   menu.querySelector("[data-paste-meal-slot-menu]")?.addEventListener("mousedown", runAction(() => pasteMealSlot(day, meal)));
   menu.querySelector("[data-paste-meal-slot-menu]")?.addEventListener("click", runAction(() => pasteMealSlot(day, meal)));
+
+  menu.querySelectorAll("[data-share-meal-slot-menu]").forEach((btn) => {
+    const share = runAction(() => combineMealSections(day, meal, btn.dataset.shareMealSlotMenu));
+    ["pointerdown", "mousedown", "click"].forEach((type) => btn.addEventListener(type, share));
+  });
 
   menu.querySelector("[data-delete-meal-slot-menu]")?.addEventListener("pointerdown", runAction(() => deleteMealSection(day, meal)));
   menu.querySelector("[data-delete-meal-slot-menu]")?.addEventListener("mousedown", runAction(() => deleteMealSection(day, meal)));
@@ -3265,6 +3274,28 @@ function canCombineMealSections(sourceDay, sourceMeal, targetDay, targetMeal) {
   const members = combinedMealSections[sourceGroup].members;
   return (sourceMeal === sourceGroup || members.includes(sourceMeal))
     && (targetMeal === targetGroup || members.includes(targetMeal));
+}
+
+// The meals on this day that `meal` can be shared with, labelled by whose they
+// are: "Share with Luke" for one person's meal, "Share with Marijane & Sophia" for
+// a meal already shared. Same rule as the drag (same column, same day).
+function mealShareTargets(dayId, meal) {
+  const day = prepDays.find((item) => item.id === dayId);
+  const groupKey = combineGroupKeyForMeal(meal);
+  const column = mealColumnConfigs.find((c) => c.combinedMeal === groupKey);
+  if (!day || !column) return [];
+  const combinedState = combinedMealSectionsForWeek(weekState());
+  const typeLabel = combinedMealSections[groupKey]?.label || column.label;
+  const person = (m) => m.endsWith(` ${typeLabel}`) ? m.slice(0, -(typeLabel.length + 1)) : m;
+  return columnMealsForDay(day, column, combinedState)
+    .filter((target) => target && target !== meal && canCombineMealSections(dayId, meal, dayId, target))
+    .map((target) => {
+      const people = isCombinedMealKey(target)
+        ? combinedMealMembersForDay(day, combinedState, target).map(person)
+        : [person(target)];
+      return { meal: target, label: `Share with ${people.join(" & ")}` };
+    })
+    .filter((t) => t.label !== "Share with ");
 }
 
 function combineMealSections(dayId, sourceMeal, targetMeal) {
