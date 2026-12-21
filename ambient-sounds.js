@@ -20,21 +20,24 @@ export const AMBIENT_GROUPS = Object.freeze([
 ]);
 
 // kind "noise": generated on the device, no file. kind "file": a looping
-// recording; `variants` lists them (url, place, licence). A file sound with no
-// variant yet shows as "Soon" and can't be turned on.
+// recording; `variants` lists them ({ id, file, place?, credit }). `file` names an
+// object under ambient/ in R2 (from the repo's ambient-audio/, see its SOURCES.md);
+// a new recording gets a new file name (…-v2.m4a) so phones fetch it afresh. A
+// file sound with no variant yet shows as "Soon" and can't be turned on.
+// Licences (Luke, 2026-12-20): CC0 / public domain, or CC BY with a credit.
 export const AMBIENT_SOUNDS = Object.freeze([
   { id: "forest", name: "Forest", group: "nature", kind: "file", variants: [] },
   { id: "rainforest", name: "Rainforest", group: "nature", kind: "file", variants: [] },
-  { id: "ocean", name: "Ocean waves", group: "nature", kind: "file", variants: [] },
-  { id: "rain", name: "Rain", group: "nature", kind: "file", variants: [] },
-  { id: "thunderstorm", name: "Thunderstorm", group: "nature", kind: "file", variants: [] },
-  { id: "stream", name: "Stream", group: "water", kind: "file", variants: [] },
+  { id: "ocean", name: "Ocean waves", group: "nature", kind: "file", variants: [{ id: "v1", file: "ocean-v1.m4a", credit: { title: "Waves", author: "Luftrum", url: "https://freesound.org/people/Luftrum/sounds/48412/", licence: "CC BY", editor: "Porrumentzio" } }] },
+  { id: "rain", name: "Rain", group: "nature", kind: "file", variants: [{ id: "v1", file: "rain-v1.m4a", credit: { title: "Rain", author: "alex36917", url: "https://freesound.org/people/alex36917/sounds/524605/", licence: "CC BY", editor: "Porrumentzio" } }] },
+  { id: "thunderstorm", name: "Thunderstorm", group: "nature", kind: "file", variants: [{ id: "v1", file: "thunderstorm-v1.m4a", credit: { title: "Storm", author: "Digifish music", url: "https://freesound.org/people/digifishmusic/sounds/41739/", licence: "CC BY", editor: "Porrumentzio" } }] },
+  { id: "stream", name: "Stream", group: "water", kind: "file", variants: [{ id: "v1", file: "stream-v1.m4a", credit: { title: "Stream", author: "gluckose", url: "https://freesound.org/people/gluckose/sounds/333987/", licence: "CC0" } }] },
   { id: "rain-roof", name: "Rain on a roof", group: "water", kind: "file", variants: [] },
   { id: "waterfall", name: "Waterfall", group: "water", kind: "file", variants: [] },
-  { id: "crickets", name: "Night crickets", group: "night", kind: "file", variants: [] },
-  { id: "wind", name: "Wind", group: "night", kind: "file", variants: [] },
-  { id: "birdsong", name: "Birdsong", group: "night", kind: "file", variants: [] },
-  { id: "fireplace", name: "Fireplace", group: "indoor", kind: "file", variants: [] },
+  { id: "crickets", name: "Night crickets", group: "night", kind: "file", variants: [{ id: "v1", file: "crickets-v1.m4a", credit: { title: "Crickets Chirping At Night", author: "Lisa Redfern", url: "https://soundbible.com/2083-Crickets-Chirping-At-Night.html", licence: "Public domain" } }] },
+  { id: "wind", name: "Wind", group: "night", kind: "file", variants: [{ id: "v1", file: "wind-v1.m4a", credit: { title: "Wind", author: "felix.blume", url: "https://freesound.org/people/felix.blume/sounds/217506/", licence: "CC0", editor: "Porrumentzio" } }] },
+  { id: "birdsong", name: "Birdsong", group: "night", kind: "file", variants: [{ id: "v1", file: "birdsong-v1.m4a", credit: { title: "Birds", author: "kvgarlic", url: "https://freesound.org/people/kvgarlic/sounds/156826/", licence: "CC0", editor: "Porrumentzio" } }] },
+  { id: "fireplace", name: "Fireplace", group: "indoor", kind: "file", variants: [{ id: "v1", file: "fireplace-v1.m4a", credit: { title: "Fireplace", author: "ezwa", url: "https://soundbible.com/1543-Fireplace.html", licence: "Public domain" } }] },
   { id: "fan", name: "Fan", group: "indoor", kind: "file", variants: [] },
   { id: "white", name: "White noise", group: "noise", kind: "noise", noise: "white" },
   { id: "pink", name: "Pink noise", group: "noise", kind: "noise", noise: "pink" },
@@ -198,7 +201,25 @@ export function playableLayers(layers) {
     if (s.kind === "noise") { out.push({ id: s.id, kind: "noise", noise: s.noise, vol: l.vol }); continue; }
     const variants = Array.isArray(s.variants) ? s.variants : [];
     const v = variants.find((x) => x.id === l.variant) || variants[0];
-    if (v?.url) out.push({ id: s.id, kind: "file", url: v.url, vol: l.vol });
+    if (v?.file) out.push({ id: s.id, kind: "file", file: v.file, vol: l.vol });
   }
   return out;
 }
+
+// Every recording in use, for the credits note (CC BY needs one; the rest get one too).
+export function ambientCredits() {
+  const out = [];
+  for (const s of AMBIENT_SOUNDS) {
+    for (const v of Array.isArray(s.variants) ? s.variants : []) {
+      if (v.credit) out.push({ sound: s.name, ...v.credit });
+    }
+  }
+  return out;
+}
+
+// Every recording file in the catalog (for "Save all for offline").
+export function ambientFiles() {
+  return AMBIENT_SOUNDS.flatMap((s) => (Array.isArray(s.variants) ? s.variants : []).map((v) => v.file).filter(Boolean));
+}
+
+export const AMBIENT_FILE_RE = /^[a-z0-9-]+-v\d+\.m4a$/;

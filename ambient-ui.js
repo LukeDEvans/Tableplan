@@ -11,7 +11,7 @@
 import {
   AMBIENT_GROUPS, soundsInGroup, ambientSound, soundAvailable, normalizeAmbientPrefs,
   normalizeLayers, toggleLayer, setLayerVolume, playableLayers, saveMix, removeMix,
-  mixLabel, sameLayers, minutesUntil, timerLabel, TIMER_CHOICES,
+  mixLabel, sameLayers, minutesUntil, timerLabel, TIMER_CHOICES, ambientCredits, ambientFiles,
 } from "./ambient-sounds.js";
 
 const ICONS = {
@@ -50,6 +50,8 @@ export function createAmbientModule(deps) {
   let armedRemove = "";     // a mix chip held once: tap again removes
   let tick = null;
   let persistTimer = null;
+  let offline = null;       // { have, total } on the phone; null elsewhere
+  let saving = false;
 
   const prefs = () => normalizeAmbientPrefs(getState().ambientPrefs);
   const setPrefs = (next, { soon = false } = {}) => {
@@ -70,6 +72,11 @@ export function createAmbientModule(deps) {
       sheet = "";
     }
     if (s.reason === "timer") toast("Sleep timer ended");
+    if (s.reason === "download-failed") {
+      const name = ambientSound(s.id)?.name || "That sound";
+      layers = layers.filter((l) => l.id !== s.id);
+      toast(`${name} couldn't be downloaded — check your connection`);
+    }
     render();
   });
 
@@ -174,6 +181,24 @@ export function createAmbientModule(deps) {
     </div>`;
   }
 
+  // "Save all for offline" (the phone only) and the recordings' credits behind an (i).
+  function footerHtml() {
+    const credits = ambientCredits().map((c) => `<li><b>${esc(c.sound)}</b> — “${esc(c.title)}” by ${esc(c.author)}${c.editor ? `, edited by ${esc(c.editor)}` : ""} · ${esc(c.licence)} · <a href="${esc(c.url)}" target="_blank" rel="noopener">source</a></li>`).join("");
+    const save = offline && offline.total
+      ? `<button type="button" class="ambient-offline" data-ambient-save-all${offline.have >= offline.total || saving ? " disabled" : ""}>${saving ? "Saving sounds…" : offline.have >= offline.total ? "All sounds saved for offline" : `Save all sounds for offline (${offline.have} of ${offline.total})`}</button>`
+      : "";
+    return `<div class="ambient-foot">${save}
+      <div class="info-head ambient-credits-head"><span>Sound credits</span><button type="button" class="settings-info-btn" data-settings-info="ambient-credits" aria-expanded="false" aria-controls="settings-info-ambient-credits" aria-label="About sound credits">i</button></div>
+      <div class="settings-info-pop" id="settings-info-ambient-credits" role="note" hidden><ul class="ambient-credits">${credits}</ul><p>Noise is generated on your device. Recordings are CC0, public domain or CC BY, looped and levelled for Liv.</p></div>
+    </div>`;
+  }
+
+  async function refreshOffline() {
+    const st = await player.offlineStatus?.(ambientFiles());
+    offline = st && st.total ? { have: st.have.length, total: st.total } : null;
+    render();
+  }
+
   function render() {
     const el = panel();
     if (!el || el.hidden) return;
@@ -182,7 +207,7 @@ export function createAmbientModule(deps) {
       <h3 class="ambient-group-title">${esc(g.name)}</h3>
       <div class="ambient-grid">${soundsInGroup(g.id).map(tileHtml).join("")}</div>
     </section>`).join("");
-    el.innerHTML = `<div class="ambient-page">${chipsHtml()}${groups}</div>${barHtml()}`;
+    el.innerHTML = `<div class="ambient-page">${chipsHtml()}${groups}${footerHtml()}</div>${barHtml()}`;
     if (focusId === "ambientMixName") document.getElementById("ambientMixName")?.focus();
     if (tick) clearInterval(tick);
     tick = endsAt ? setInterval(() => {
@@ -255,6 +280,14 @@ export function createAmbientModule(deps) {
         return;
       }
       if (e.target.closest("[data-ambient-save-go]")) { doSave(); return; }
+      if (e.target.closest("[data-ambient-save-all]")) {
+        saving = true;
+        render();
+        Promise.resolve(player.saveAll(ambientFiles()))
+          .catch(() => toast("Couldn't save the sounds — try again on Wi-Fi or with a signal"))
+          .finally(() => { saving = false; refreshOffline(); });
+        return;
+      }
       if (e.target.closest("[data-ambient-stop]")) {
         layers = [];
         sheet = "";
@@ -309,6 +342,7 @@ export function createAmbientModule(deps) {
       if (!el) return;
       wire(el);
       Promise.resolve(player.refresh?.()).finally(render);
+      refreshOffline();
       render();
     },
     isPlaying: () => playing,

@@ -35095,6 +35095,22 @@ const MEDIA_SERVICE_TABS = ["books", "podcasts", "music", "radio"];
 // Ambient — sleep and relaxation sounds (ambient-ui.js, AMBIENT_DESIGN.md). Made on
 // first use: the player plays alongside the queue and never touches it.
 let ambientModule = null;
+// Short-lived download links for Ambient's recordings (doc-storage, tier "ambient",
+// which copies a recording into R2 from the repo the first time it's asked for).
+// Local dev serves them straight from the repo's ambient-audio/ folder.
+async function ambientFileUrls(names) {
+  if (!names.length) return {};
+  if (localDevMode) return Object.fromEntries(names.map((n) => [n, `/ambient-audio/${n}`]));
+  const { edgePresigner } = await import('./documents/storage.js');
+  const presign = edgePresigner({ functionsUrl: `${supabaseBaseUrl()}/functions/v1`, getToken: async () => authSession?.access_token || "" });
+  const out = {};
+  for (let i = 0; i < names.length; i += 25) {
+    const batch = names.slice(i, i + 25);
+    const urls = await presign("get", batch.map((part) => ({ tier: "ambient", part })));
+    batch.forEach((n, j) => { if (urls?.[j]?.url) out[n] = urls[j].url; });
+  }
+  return out;
+}
 function ambientTab() {
   if (!ambientModule) {
     ambientModule = createAmbientModule({
@@ -35103,6 +35119,7 @@ function ambientTab() {
       toast: (t) => showMailToast(t, null, { durationMs: 2500 }),
       player: createAmbientPlayer({
         native: nativeAmbient(),
+        resolveFiles: ambientFileUrls,
         // Web only (the phone's timer pauses its own player natively): the sleep
         // timer ending pauses whatever the page is playing too.
         onTimerEnd: () => {

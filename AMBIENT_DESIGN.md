@@ -32,10 +32,28 @@ Ambient shows there (Ambient · mix name, play/pause) only when nothing else is 
 lock-screen pause during a podcast pauses the podcast only; Ambient stops from its own bar or
 the timer.
 
+## Recordings (step 2, 2026-12-20)
+Luke, 2026-12-20: **CC BY allowed with a credit** (behind an (i) at the bottom of the tab);
+files in **R2, saved on the phone the first time each plays** ("Save all sounds for offline"
+on the phone); he **judges them in TestFlight** (any he doesn't like get swapped); the last
+five come from **Freesound with his API key**.
+
+- Eight from Blanket (Rain, Thunderstorm, Ocean waves, Stream, Night crickets, Wind, Birdsong,
+  Fireplace): `ambient-audio/*.m4a`, sources and licences in `ambient-audio/SOURCES.md`, made
+  with `scripts/ambient-make-loops.py` (silence trimmed, seam crossfaded, ≥ 90 s, −23 LUFS).
+- Each sound's `variants: [{ id, file, credit }]` (`ambient-sounds.js`). A changed recording
+  gets a new file name, never an in-place change.
+- Links: `doc-storage` tier `ambient` (GET only, any signed-in user). The first ask for a file
+  copies it into R2 (`ambient/<file>`) from the repo; after that it's a HEAD and a signed GET.
+- Phone: keeps each file under its name in Application Support/Ambient (`cachedFiles`,
+  `prefetch`); asks for links only for files it doesn't have, so saved sounds play offline.
+  Offline with an unsaved sound: that layer is left out and the rest plays.
+- Short loops (Wind 15 s, Thunderstorm and Fireplace 25 s) repeat noticeably sooner; first in
+  line to replace if Luke doesn't like them.
+
 ## Next
-1. The recordings: pick CC0 loops (3–5 min, crossfaded, ~−23 LUFS, AAC 128 kbps), `SOURCES.md`,
-   upload to R2, fill each sound's `variants` with `{ id, url, place, licence }`. The phone
-   downloads each on first use into Application Support/Ambient (not backed up).
+1. The last five (Forest, Rainforest, Rain on a roof, Waterfall, Fan) from Freesound once
+   Luke has the API key.
 2. Mini-player icon while Ambient plays alongside; an Ambient section in Listen search.
 3. Later: places per sound (Earth.fm partnership or CC archives), morning fade-in, Siri / Watch.
 
