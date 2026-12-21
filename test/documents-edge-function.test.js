@@ -19,6 +19,9 @@ const realFetch = globalThis.fetch;
 let mfaChecks = 0;
 let msgAllow = new Set();
 let msgCalls = [];
+let r2Objects = new Map(); // ambient/<file> → bytes
+let r2Calls = [];
+let repoFiles = new Map([["rain-v1.m4a", new Uint8Array([1, 2, 3, 4])]]);
 
 beforeAll(async () => {
   globalThis.Deno = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
@@ -51,6 +54,17 @@ beforeAll(async () => {
     if (String(url).endsWith("/rest/v1/rpc/session_meets_mfa")) {
       mfaChecks++;
       return new Response(JSON.stringify(init.headers.authorization !== "Bearer enrolled.token"), { status: 200 });
+    }
+    if (String(url).startsWith("https://acct.r2.cloudflarestorage.com/")) {
+      const key = decodeURIComponent(new URL(url).pathname.replace(/^\/liv-documents\//, ""));
+      const method = init?.method || "GET";
+      r2Calls.push({ method, key });
+      if (method === "HEAD") return new Response(null, { status: r2Objects.has(key) ? 200 : 404 });
+      if (method === "PUT") { r2Objects.set(key, init.body); return new Response(null, { status: 200 }); }
+    }
+    if (String(url).startsWith("https://raw.githubusercontent.com/LukeDEvans/tableplan/main/ambient-audio/")) {
+      const name = String(url).split("/").pop();
+      return repoFiles.has(name) ? new Response(repoFiles.get(name), { status: 200 }) : new Response("nope", { status: 404 });
     }
     throw new Error(`unexpected fetch ${url}`);
   };
@@ -235,5 +249,32 @@ describe("doc-storage: Messages photos (tier msg)", () => {
     expect((await call({ op: "get", items: [{ tier: "msg", fileId: blob, part: "blob" }] })).status).toBe(403);
     expect((await call({ op: "delete", items: [{ tier: "msg", fileId: blob, part: "blob" }] })).status).toBe(200);
     expect((await call({ op: "get", items: [{ tier: "msg", fileId: blob, part: "blob" }] }, { auth: "Bearer bad.token" })).status).toBe(403);
+  });
+
+  it("ambient: any signed-in user gets download links; the first ask copies the file into R2 from the repo", async () => {
+    allowed = new Set();
+    r2Objects = new Map(); r2Calls = [];
+    const res = await call({ op: "get", items: [{ tier: "ambient", part: "rain-v1.m4a" }] });
+    expect(res.status).toBe(200);
+    const { urls } = await res.json();
+    expect(urls[0].url).toMatch(/^https:\/\/acct\.r2\.cloudflarestorage\.com\/liv-documents\/ambient\/rain-v1\.m4a\?/);
+    expect(urls[0].url).toMatch(/X-Amz-Expires=600/);
+    expect(r2Calls.map((c) => c.method)).toEqual(["HEAD", "PUT"]);
+    expect([...r2Objects.get("ambient/rain-v1.m4a")]).toEqual([1, 2, 3, 4]);
+    // Already there: no copy.
+    r2Calls = [];
+    expect((await call({ op: "get", items: [{ tier: "ambient", part: "rain-v1.m4a" }] })).status).toBe(200);
+    expect(r2Calls.map((c) => c.method)).toEqual(["HEAD"]);
+  });
+
+  it("ambient: download only, file names only, and a file the repo doesn't have is 404", async () => {
+    expect((await call({ op: "put", items: [{ tier: "ambient", part: "rain-v1.m4a", size: 4 }] })).status).toBe(400);
+    expect((await call({ op: "delete", items: [{ tier: "ambient", part: "rain-v1.m4a" }] })).status).toBe(400);
+    for (const part of ["../p/x", "rain.m4a", "Rain-v1.m4a", "rain-v1.mp3", "a/b-v1.m4a"]) {
+      expect((await call({ op: "get", items: [{ tier: "ambient", part }] })).status).toBe(400);
+    }
+    expect((await call({ op: "get", items: [{ tier: "ambient", part: "rain-v1.m4a", scope }] })).status).toBe(400);
+    expect((await call({ op: "get", items: [{ tier: "ambient", part: "fan-v1.m4a" }] })).status).toBe(404);
+    expect((await call({ op: "get", items: [{ tier: "ambient", part: "rain-v1.m4a" }] }, { auth: "" })).status).toBe(401);
   });
 });

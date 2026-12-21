@@ -8,6 +8,8 @@ import {
 } from "../ambient-sounds.js";
 import { fillNoise, createAmbientPlayer } from "../ambient-player.js";
 import { TRACKED_SETTINGS, SETTING_STAMP_KEYS } from "../settings-sync.js";
+import { ambientCredits, ambientFiles, AMBIENT_FILE_RE } from "../ambient-sounds.js";
+import { existsSync } from "node:fs";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
@@ -21,11 +23,35 @@ describe("catalog", () => {
   });
   it("noise plays now; a recording only once it has a variant", () => {
     expect(soundAvailable("brown")).toBe(true);
-    expect(soundAvailable("rain")).toBe(false);
+    expect(soundAvailable("rain")).toBe(true);
+    expect(soundAvailable("forest")).toBe(false);
     expect(soundAvailable("nope")).toBe(false);
   });
   it("every file sound is a list of variants (room for places later)", () => {
     for (const s of AMBIENT_SOUNDS.filter((x) => x.kind === "file")) expect(Array.isArray(s.variants)).toBe(true);
+  });
+});
+
+describe("recordings", () => {
+  it("every recording file exists in ambient-audio/, is named for caching, and has a credit", () => {
+    const files = ambientFiles();
+    expect(files.length).toBeGreaterThanOrEqual(8);
+    for (const f of files) {
+      expect(f).toMatch(AMBIENT_FILE_RE);
+      expect(existsSync(new URL(`../ambient-audio/${f}`, import.meta.url))).toBe(true);
+    }
+    expect(ambientCredits()).toHaveLength(files.length);
+    for (const c of ambientCredits()) expect(["CC0", "CC BY", "Public domain"]).toContain(c.licence);
+  });
+  it("SOURCES.md lists every file", () => {
+    const md = read("ambient-audio/SOURCES.md");
+    for (const f of ambientFiles()) expect(md).toContain(f);
+  });
+  it("doc-storage and the phone accept the same file names", () => {
+    const fn = read("supabase/functions/doc-storage/index.ts");
+    expect(fn).toContain("const AMBIENT_FILE_RE = /^[a-z0-9-]+-v\\d+\\.m4a$/;");
+    expect(String(AMBIENT_FILE_RE)).toBe("/^[a-z0-9-]+-v\\d+\\.m4a$/");
+    expect(read("ios/App/App/LivAmbientPlugin.swift")).toContain('"^[a-z0-9-]+-v[0-9]+\\\\.m4a$"');
   });
 });
 
@@ -40,7 +66,7 @@ describe("layers", () => {
     expect(toggleLayer([], "brown", [{ id: "brown", vol: 0.3 }])).toEqual([{ id: "brown", vol: 0.3 }]);
   });
   it("won't turn on a sound with no recording yet", () => {
-    expect(toggleLayer([], "rain")).toEqual([]);
+    expect(toggleLayer([], "forest")).toEqual([]);
   });
   it("caps layers and drops duplicates and unknowns", () => {
     const many = AMBIENT_SOUNDS.map((s) => ({ id: s.id, vol: 0.5 }));
@@ -56,7 +82,8 @@ describe("layers", () => {
     expect(mixLabel([{ id: "white" }, { id: "pink" }, { id: "brown" }, { id: "forest" }])).toBe("White noise + Pink noise + 2 more");
   });
   it("gives the engine only what can play", () => {
-    expect(playableLayers([{ id: "pink", vol: 0.4 }, { id: "rain", vol: 1 }])).toEqual([{ id: "pink", kind: "noise", noise: "pink", vol: 0.4 }]);
+    expect(playableLayers([{ id: "pink", vol: 0.4 }, { id: "forest", vol: 1 }])).toEqual([{ id: "pink", kind: "noise", noise: "pink", vol: 0.4 }]);
+    expect(playableLayers([{ id: "rain", vol: 0.5 }])).toEqual([{ id: "rain", kind: "file", file: "rain-v1.m4a", vol: 0.5 }]);
   });
 });
 
@@ -127,8 +154,11 @@ describe("native player wrapper", () => {
       stop: vi.fn(async () => ({})),
       setTimer: vi.fn(async ({ seconds }) => ({ endsAt: seconds ? 123 : 0 })),
       getState: vi.fn(async () => ({ playing: true, endsAt: 0, layers: [{ id: "pink", vol: 0.5 }] })),
+      cachedFiles: vi.fn(async () => ({ names: ["wind-v1.m4a"] })),
+      prefetch: vi.fn(async () => ({ saved: 1 })),
     };
-    const p = createAmbientPlayer({ native: plugin });
+    const resolveFiles = vi.fn(async (names) => Object.fromEntries(names.map((n) => [n, `https://r2.example/${n}?sig`])));
+    const p = createAmbientPlayer({ native: plugin, resolveFiles });
     const seen = [];
     p.onState((s) => seen.push(s));
     expect(await p.setMix([{ id: "pink", kind: "noise", noise: "pink", vol: 0.5 }], 0.8, "Pink noise")).toBe(true);
@@ -136,9 +166,25 @@ describe("native player wrapper", () => {
     expect(await p.setTimer(1800)).toBe(123);
     expect(plugin.setTimer).toHaveBeenCalledWith({ seconds: 1800, fade: 30 });
     handler({ playing: false, endsAt: 0, reason: "timer" });
-    expect(seen.at(-1)).toEqual({ playing: false, endsAt: 0, reason: "timer" });
+    expect(seen.at(-1)).toEqual({ playing: false, endsAt: 0, reason: "timer", id: "" });
     await p.refresh();
     expect(seen.at(-1).layers).toEqual([{ id: "pink", vol: 0.5 }]);
+
+    // Recordings: a link only for what the phone doesn't have; cached ones play offline.
+    await p.setMix([{ id: "wind", kind: "file", file: "wind-v1.m4a", vol: 0.6 }, { id: "rain", kind: "file", file: "rain-v1.m4a", vol: 0.4 }], 0.8, "Wind + Rain");
+    expect(resolveFiles).toHaveBeenCalledWith(["rain-v1.m4a"]);
+    expect(plugin.play).toHaveBeenLastCalledWith({ master: 0.8, label: "Wind + Rain", layers: [
+      { id: "wind", kind: "file", cacheKey: "wind-v1.m4a", url: "", vol: 0.6 },
+      { id: "rain", kind: "file", cacheKey: "rain-v1.m4a", url: "https://r2.example/rain-v1.m4a?sig", vol: 0.4 },
+    ] });
+    expect(await p.saveAll(["wind-v1.m4a", "rain-v1.m4a"])).toBe(1);
+    expect(plugin.prefetch).toHaveBeenCalledWith({ items: [{ cacheKey: "rain-v1.m4a", url: "https://r2.example/rain-v1.m4a?sig" }] });
+  });
+  it("offline, a recording the phone hasn't saved is left out instead of failing the mix", async () => {
+    const plugin = { addListener() {}, play: vi.fn(async () => ({ playing: true })), stop: vi.fn(), setTimer: vi.fn(), getState: vi.fn(), cachedFiles: vi.fn(async () => ({ names: [] })), prefetch: vi.fn() };
+    const p = createAmbientPlayer({ native: plugin, resolveFiles: async () => { throw new Error("offline"); } });
+    await p.setMix([{ id: "brown", kind: "noise", noise: "brown", vol: 1 }, { id: "rain", kind: "file", file: "rain-v1.m4a", vol: 1 }], 1);
+    expect(plugin.play.mock.calls[0][0].layers.map((l) => l.id)).toEqual(["brown"]);
   });
 });
 

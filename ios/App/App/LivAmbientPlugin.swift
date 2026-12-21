@@ -19,8 +19,12 @@ import Capacitor
 // For its last `fade` seconds Ambient fades out and posts .livSleepFade, which
 // tells LivTtsPlugin to fade and pause whatever it's playing too.
 //
-// Methods: play({ layers: [{ id, kind: "noise"|"file", noise?, url?, vol }], master, label? })
-//          stop(), setTimer({ seconds, fade }) → { endsAt }, getState() → { playing, endsAt, layers }
+// Methods: play({ layers: [{ id, kind: "noise"|"file", noise?, cacheKey?, url?, vol }], master, label? })
+//          stop(), setTimer({ seconds, fade }) → { endsAt }, getState() → { playing, endsAt, layers },
+//          cachedFiles({ names }) → { names } (the recordings already on the phone),
+//          prefetch({ items: [{ cacheKey, url }] }) — save recordings for offline.
+// A recording is kept under its cacheKey (its file name, e.g. "rain-v1.m4a"); the url
+// is a short-lived link, sent only when the phone doesn't have the file yet.
 // Event:   "ambientState" { playing, endsAt, reason }
 
 extension Notification.Name {
@@ -37,6 +41,8 @@ public class LivAmbientPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setTimer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getState", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cachedFiles", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "prefetch", returnType: CAPPluginReturnPromise),
     ]
 
     private static let duckLevel: Float = 0.6
@@ -174,7 +180,7 @@ public class LivAmbientPlugin: CAPPlugin, CAPBridgedPlugin {
             let vol = Float((s["vol"] as? Double) ?? 0.7)
             let key: String
             if kind == "noise" { key = "noise:\((s["noise"] as? String) ?? "white")" }
-            else if let url = s["url"] as? String, !url.isEmpty { key = url }
+            else if let name = s["cacheKey"] as? String, LivAmbientPlugin.validName(name) { key = name }
             else { continue }
             wanted.append(id)
             if let have = layers[id], have.key == key {
@@ -184,10 +190,11 @@ public class LivAmbientPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             if layers[id] != nil { removeLayer(id) }
             if kind == "noise" { addNoise(id: id, key: key, colour: String(key.dropFirst(6)), volume: vol) }
-            else { addFile(id: id, key: key, volume: vol) }
+            else { addFile(id: id, key: key, url: (s["url"] as? String) ?? "", volume: vol) }
         }
         for id in order where !wanted.contains(id) { removeLayer(id) }
         order = wanted.filter { layers[$0] != nil || downloads[keyFor($0, in: spec)] != nil }
+        if layers.isEmpty && downloads.isEmpty { stopAll(reason: "stopped"); return }
         startEngine()
         updateMixer()
         refreshNowPlaying()
@@ -195,7 +202,7 @@ public class LivAmbientPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func keyFor(_ id: String, in spec: [JSObject]) -> String {
-        for s in spec where (s["id"] as? String) == id { return (s["url"] as? String) ?? "" }
+        for s in spec where (s["id"] as? String) == id { return (s["cacheKey"] as? String) ?? "" }
         return ""
     }
 
@@ -234,31 +241,69 @@ public class LivAmbientPlugin: CAPPlugin, CAPBridgedPlugin {
         return dir
     }
 
-    private static func cachedFile(for url: URL) -> URL? {
-        guard let dir = cacheDir() else { return nil }
-        let name = url.absoluteString.data(using: .utf8)!.base64EncodedString()
-            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "+", with: "-").suffix(80)
-        return dir.appendingPathComponent(String(name) + "." + (url.pathExtension.isEmpty ? "m4a" : url.pathExtension))
+    // File names only, like "rain-v1.m4a" — never a path.
+    static func validName(_ name: String) -> Bool {
+        return name.range(of: "^[a-z0-9-]+-v[0-9]+\\.m4a$", options: .regularExpression) != nil
     }
 
-    private func addFile(id: String, key: String, volume: Float) {
-        guard let remote = URL(string: key), let local = LivAmbientPlugin.cachedFile(for: remote) else { return }
+    private static func cachedFile(named name: String) -> URL? {
+        guard validName(name), let dir = cacheDir() else { return nil }
+        return dir.appendingPathComponent(name)
+    }
+
+    @objc func cachedFiles(_ call: CAPPluginCall) {
+        let names = call.getArray("names", String.self) ?? []
+        let have = names.filter { name in
+            guard let f = LivAmbientPlugin.cachedFile(named: name) else { return false }
+            return FileManager.default.fileExists(atPath: f.path)
+        }
+        call.resolve(["names": have])
+    }
+
+    @objc func prefetch(_ call: CAPPluginCall) {
+        let items = call.getArray("items", JSObject.self) ?? []
+        let group = DispatchGroup()
+        var saved = 0
+        let lock = NSLock()
+        for item in items {
+            guard let name = item["cacheKey"] as? String, let urlString = item["url"] as? String,
+                  let remote = URL(string: urlString), remote.scheme == "https",
+                  let local = LivAmbientPlugin.cachedFile(named: name),
+                  !FileManager.default.fileExists(atPath: local.path) else { continue }
+            group.enter()
+            URLSession.shared.downloadTask(with: remote) { tmp, response, error in
+                if LivAmbientPlugin.keep(tmp, response, error, at: local) { lock.lock(); saved += 1; lock.unlock() }
+                group.leave()
+            }.resume()
+        }
+        group.notify(queue: .main) { call.resolve(["saved": saved]) }
+    }
+
+    private static func keep(_ tmp: URL?, _ response: URLResponse?, _ error: Error?, at local: URL) -> Bool {
+        let ok = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+        guard let tmp = tmp, ok, error == nil else { return false }
+        try? FileManager.default.removeItem(at: local)
+        return (try? FileManager.default.moveItem(at: tmp, to: local)) != nil
+    }
+
+    private func addFile(id: String, key: String, url: String, volume: Float) {
+        guard let local = LivAmbientPlugin.cachedFile(named: key) else { return }
         if FileManager.default.fileExists(atPath: local.path) {
             attachFile(id: id, key: key, file: local, volume: volume)
             return
         }
+        guard let remote = URL(string: url), remote.scheme == "https" else {
+            notifyListeners("ambientState", data: ["playing": playing, "endsAt": endsAt, "reason": "download-failed", "id": id])
+            return
+        }
         if downloads[key] != nil { return }
         let task = URLSession.shared.downloadTask(with: remote) { [weak self] tmp, response, error in
-            let ok = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
-            if let tmp = tmp, ok, error == nil {
-                try? FileManager.default.removeItem(at: local)
-                try? FileManager.default.moveItem(at: tmp, to: local)
-            }
+            _ = LivAmbientPlugin.keep(tmp, response, error, at: local)
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.downloads[key] = nil
                 // Still wanted? (The person may have turned it off meanwhile.)
-                guard self.lastSpec.contains(where: { ($0["id"] as? String) == id && ($0["url"] as? String) == key }) else { return }
+                guard self.lastSpec.contains(where: { ($0["id"] as? String) == id && ($0["cacheKey"] as? String) == key }) else { return }
                 if FileManager.default.fileExists(atPath: local.path) {
                     self.attachFile(id: id, key: key, file: local, volume: volume)
                     if !self.order.contains(id) { self.order.append(id) }

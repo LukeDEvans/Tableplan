@@ -5,12 +5,17 @@
 // §3: 'ph/<photo id>/thumb', each checked with photo_blob_allowed, which also says
 // whether one may be deleted), and with tier "msg", for Messages' encrypted photos
 // (MESSAGING_DESIGN.md §20: 'm/<blob id>', checked with msg_blob_claim / msg_blob_readable /
-// msg_blob_deletable). Supabase Edge Function (Deno).
+// msg_blob_deletable), and with tier "ambient", for Listen › Ambient's sleep-sound
+// recordings (AMBIENT_DESIGN.md: 'ambient/<name>-v<n>.m4a', download only, any signed-in
+// user). Supabase Edge Function (Deno).
 //
 // The store's secret key lives only here (function secrets). A caller gets URLs
 // only for scopes they may use, checked by asking Postgres as them
 // (doc_can_access through PostgREST with their own token, so row security applies).
 // Bytes never pass through this function. Safe blobs are encrypted on the device.
+// The one exception is the public "ambient" tier: the first time a recording is asked
+// for, the function copies it into the bucket from the repo's ambient-audio/ folder
+// (public, CC0 / CC BY sounds — ambient-audio/SOURCES.md), then hands out GET links.
 //
 // Secrets: DOC_S3_ENDPOINT (https://<account>.r2.cloudflarestorage.com),
 //          DOC_S3_BUCKET, DOC_S3_ACCESS_KEY_ID, DOC_S3_SECRET_ACCESS_KEY,
@@ -37,6 +42,10 @@ const MAX_MSG_READERS = 33;
 const MAX_BATCH = 25;
 const EXPIRES = 600;
 const METHOD: Record<string, string> = { put: "PUT", get: "GET", delete: "DELETE" };
+// Keep in step with ambient-sounds.js AMBIENT_FILE_RE.
+const AMBIENT_FILE_RE = /^[a-z0-9-]+-v\d+\.m4a$/;
+const AMBIENT_SOURCE = "https://raw.githubusercontent.com/LukeDEvans/tableplan/main/ambient-audio/";
+const MAX_AMBIENT_BYTES = 12 * 1024 * 1024;
 
 const ALLOWED_ORIGINS = [
   /^https:\/\/effervescent-malabi-e0af55\.netlify\.app$/,
@@ -109,6 +118,11 @@ Deno.serve(async (req) => {
   if (!METHOD[op] || items.length < 1 || items.length > MAX_BATCH) return reply(400, { error: "request" }, origin);
   for (const it of items) {
     if (!it || typeof it !== "object") return reply(400, { error: "item" }, origin);
+    if (it.tier === "ambient") {
+      // A sleep-sound recording: download only, named by file.
+      if (op !== "get" || it.scope !== undefined || it.fileId !== undefined || !AMBIENT_FILE_RE.test(it.part || "")) return reply(400, { error: "item" }, origin);
+      continue;
+    }
     if (it.tier === "msg") {
       // A Messages photo: one encrypted blob; an upload names who may read it.
       if (it.scope !== undefined || !UUID_RE.test(it.fileId || "") || it.part !== "blob") return reply(400, { error: "item" }, origin);
@@ -144,7 +158,7 @@ Deno.serve(async (req) => {
       : await ask(op === "get" ? "msg_blob_readable" : "msg_blob_deletable", { p_blob: id }, auth);
     if (!ok) return reply(403, { error: "message photo" }, origin);
   }
-  const docItems = items.filter((i) => i.tier !== "photos" && i.tier !== "msg");
+  const docItems = items.filter((i) => i.tier !== "photos" && i.tier !== "msg" && i.tier !== "ambient");
   for (const scope of new Set(docItems.map((i) => i.scope!))) {
     if (!(await ask("doc_can_access", { p_scope: scope }, auth))) return reply(403, { error: "scope" }, origin);
   }
@@ -158,7 +172,24 @@ Deno.serve(async (req) => {
   }
 
   const region = Deno.env.get("DOC_S3_REGION") || "auto";
+  // Ambient recordings: copy any the bucket doesn't have yet from the repo.
+  for (const name of new Set(items.filter((i) => i.tier === "ambient").map((i) => i.part!))) {
+    const key = `ambient/${name}`;
+    const sign = (method: string, headers: Record<string, string> = {}) => presignS3({ method, endpoint, bucket, key, region, accessKeyId, secretAccessKey, expires: 60, headers });
+    const head = await fetch(await sign("HEAD"), { method: "HEAD" });
+    if (head.ok) continue;
+    const src = await fetch(AMBIENT_SOURCE + name);
+    if (!src.ok) return reply(404, { error: "no such sound" }, origin);
+    const bytes = new Uint8Array(await src.arrayBuffer());
+    if (bytes.length < 1 || bytes.length > MAX_AMBIENT_BYTES) return reply(502, { error: "sound size" }, origin);
+    const put = await fetch(await sign("PUT", { "content-length": String(bytes.length) }), { method: "PUT", body: bytes });
+    if (!put.ok) return reply(502, { error: "store" }, origin);
+  }
   const urls = await Promise.all(items.map(async (it) => {
+    if (it.tier === "ambient") {
+      const url = await presignS3({ method: "GET", endpoint, bucket, key: `ambient/${it.part}`, region, accessKeyId, secretAccessKey, expires: EXPIRES, headers: {} });
+      return { url, headers: {} };
+    }
     const key = it.tier === "msg"
       ? `m/${it.fileId!.toLowerCase()}`
       : it.tier === "photos"

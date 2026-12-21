@@ -47,11 +47,12 @@ for (const [name, width, height, controls] of [["phone", 390, 844, "top"], ["pho
     }), "four tiles a row on a phone");
   }
   check(await noSideScroll(), "no sideways scroll");
-  check(await page.evaluate(() => document.querySelector('[data-ambient-sound="rain"]').classList.contains("is-soon")), "recordings not in yet show Soon");
+  check(await page.evaluate(() => document.querySelector('[data-ambient-sound="forest"]').classList.contains("is-soon")), "recordings not in yet show Soon");
+  check(await page.evaluate(() => !document.querySelector('[data-ambient-sound="rain"]').classList.contains("is-soon")), "Rain is ready");
   await shot("1-tab");
 
   // A sound that isn't ready does nothing.
-  await page.click('[data-ambient-sound="rain"]', { force: true });
+  await page.click('[data-ambient-sound="forest"]', { force: true });
   await page.waitForTimeout(200);
   check(await page.evaluate(() => !document.querySelector(".ambient-bar")), "tapping a Soon tile doesn't start anything");
 
@@ -64,6 +65,15 @@ for (const [name, width, height, controls] of [["phone", 390, 844, "top"], ["pho
   check(/Brown noise \+ Pink noise/.test(await page.textContent(".ambient-bar-label")), "mix bar names the mix");
   check(await page.evaluate(() => window.__liveQA?.state ? true : true), "page alive");
   await shot("2-playing");
+
+  // A recording layers in too (local dev serves ambient-audio/ from the repo).
+  await page.click('[data-ambient-sound="rain"]');
+  await page.waitForTimeout(2500);
+  check(await page.evaluate(() => document.querySelector('[data-ambient-sound="rain"]').classList.contains("is-on")), "Rain recording plays");
+  check(await page.evaluate(() => !/couldn't be downloaded/.test(document.getElementById("mailToast")?.textContent || "")), "no download error");
+  await page.click('[data-ambient-sound="rain"]');
+  await page.waitForTimeout(300);
+  check(await page.evaluate(() => document.querySelector(".ambient-credits")?.textContent.includes("alex36917")), "credits list the recordists");
 
   // Volumes.
   await page.click("[data-ambient-bar]");

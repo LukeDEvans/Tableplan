@@ -15,11 +15,14 @@
 
 import { FADE_SECONDS } from "./ambient-sounds.js";
 
-export function createAmbientPlayer({ native = null, AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext, fetchFn = globalThis.fetch?.bind(globalThis), onTimerEnd = null } = {}) {
-  return native ? nativePlayer(native) : webPlayer({ AudioContextCtor, fetchFn, onTimerEnd });
+// resolveFiles(names) → { name: url } — short-lived download links for recordings
+// (the doc-storage function, tier "ambient"). Called only for files this device
+// doesn't already have, so cached sounds play offline.
+export function createAmbientPlayer({ native = null, resolveFiles = async () => ({}), AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext, fetchFn = globalThis.fetch?.bind(globalThis), onTimerEnd = null } = {}) {
+  return native ? nativePlayer(native, resolveFiles) : webPlayer({ AudioContextCtor, fetchFn, onTimerEnd, resolveFiles });
 }
 
-function nativePlayer(plugin) {
+function nativePlayer(plugin, resolveFiles) {
   const listeners = new Set();
   let playing = false;
   let endsAt = 0;
@@ -28,14 +31,35 @@ function nativePlayer(plugin) {
     plugin.addListener?.("ambientState", (d) => {
       playing = !!d?.playing;
       endsAt = Number(d?.endsAt) || 0;
-      emit({ playing, endsAt, reason: d?.reason || "" });
+      emit({ playing, endsAt, reason: d?.reason || "", id: d?.id || "" });
     });
   } catch { /* no listener support: state still comes back from each call */ }
+
+  // Each recording goes to the phone as { cacheKey: file name, url? }: a url only
+  // when the phone doesn't have the file yet.
+  async function withUrls(layers) {
+    const files = [...new Set(layers.filter((l) => l.kind === "file").map((l) => l.file))];
+    if (!files.length) return layers;
+    let have = [];
+    try { have = (await plugin.cachedFiles({ names: files }))?.names || []; } catch { /* older build */ }
+    const missing = files.filter((f) => !have.includes(f));
+    let urls = {};
+    if (missing.length) { try { urls = (await resolveFiles(missing)) || {}; } catch { urls = {}; } }
+    return layers.flatMap((l) => {
+      if (l.kind !== "file") return [l];
+      const url = urls[l.file] || "";
+      if (!url && !have.includes(l.file)) return []; // offline and not saved yet
+      return [{ id: l.id, kind: "file", cacheKey: l.file, url, vol: l.vol }];
+    });
+  }
+
   return {
     kind: "native",
     async setMix(layers, master, label = "") {
       if (!layers.length) return this.stop();
-      const r = await plugin.play({ layers, master, label });
+      const ready = await withUrls(layers);
+      if (!ready.length) return false;
+      const r = await plugin.play({ layers: ready, master, label });
       playing = r?.playing !== false;
       return playing;
     },
@@ -59,6 +83,19 @@ function nativePlayer(plugin) {
         endsAt = Number(r?.endsAt) || 0;
         emit({ playing, endsAt, reason: "refresh", layers: Array.isArray(r?.layers) ? r.layers : null });
       } catch { /* older build without getState */ }
+    },
+    // "Save all for offline": which of `files` the phone has, and fetch the rest.
+    async offlineStatus(files) {
+      try { return { have: (await plugin.cachedFiles({ names: files }))?.names || [], total: files.length }; } catch { return null; }
+    },
+    async saveAll(files) {
+      const { have = [] } = (await this.offlineStatus(files)) || {};
+      const missing = files.filter((f) => !have.includes(f));
+      if (!missing.length) return 0;
+      const urls = (await resolveFiles(missing)) || {};
+      const items = missing.filter((f) => urls[f]).map((f) => ({ cacheKey: f, url: urls[f] }));
+      if (items.length) await plugin.prefetch({ items });
+      return items.length;
     },
     onState(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     isPlaying: () => playing,
@@ -104,7 +141,7 @@ export function fillNoise(out, colour, random = Math.random) {
   return out;
 }
 
-function webPlayer({ AudioContextCtor, fetchFn, onTimerEnd }) {
+function webPlayer({ AudioContextCtor, fetchFn, onTimerEnd, resolveFiles }) {
   const listeners = new Set();
   let ctx = null;
   let masterGain = null;
@@ -129,7 +166,7 @@ function webPlayer({ AudioContextCtor, fetchFn, onTimerEnd }) {
   }
 
   async function bufferFor(layer) {
-    const key = layer.kind === "noise" ? `noise:${layer.noise}` : layer.url;
+    const key = layer.kind === "noise" ? `noise:${layer.noise}` : layer.file;
     if (buffers.has(key)) return buffers.get(key);
     let buf;
     if (layer.kind === "noise") {
@@ -137,7 +174,10 @@ function webPlayer({ AudioContextCtor, fetchFn, onTimerEnd }) {
       buf = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
       fillNoise(buf.getChannelData(0), layer.noise);
     } else {
-      const res = await fetchFn(layer.url);
+      const url = (await resolveFiles([layer.file]))?.[layer.file];
+      if (!url) throw new Error("no link");
+      const res = await fetchFn(url);
+      if (!res.ok) throw new Error(`download ${res.status}`);
       buf = await ctx.decodeAudioData(await res.arrayBuffer());
     }
     buffers.set(key, buf);
@@ -184,10 +224,11 @@ function webPlayer({ AudioContextCtor, fetchFn, onTimerEnd }) {
       if (ctx.state === "suspended") { try { await ctx.resume(); } catch { /* needs a tap */ } }
       master = Number.isFinite(newMaster) ? newMaster : master;
       if (!fading) masterGain.gain.setTargetAtTime(master, ctx.currentTime, 0.1);
+      const failed = [];
       const want = new Set(layers.map((l) => l.id));
       for (const id of [...nodes.keys()]) if (!want.has(id)) dropNode(id);
       for (const layer of layers) {
-        const key = layer.kind === "noise" ? `noise:${layer.noise}` : layer.url;
+        const key = layer.kind === "noise" ? `noise:${layer.noise}` : layer.file;
         const have = nodes.get(layer.id);
         if (have && have.key === key) {
           have.gain.gain.setTargetAtTime(layer.vol, ctx.currentTime, 0.1);
@@ -195,7 +236,7 @@ function webPlayer({ AudioContextCtor, fetchFn, onTimerEnd }) {
         }
         if (have) dropNode(layer.id);
         let buf;
-        try { buf = await bufferFor(layer); } catch { continue; }
+        try { buf = await bufferFor(layer); } catch { failed.push(layer.id); continue; }
         const src = ctx.createBufferSource();
         src.buffer = buf;
         src.loop = true;
@@ -207,6 +248,7 @@ function webPlayer({ AudioContextCtor, fetchFn, onTimerEnd }) {
         nodes.set(layer.id, { src, gain, key });
       }
       playing = nodes.size > 0;
+      for (const id of failed) for (const fn of listeners) { try { fn({ playing, endsAt, reason: "download-failed", id }); } catch { /* listener */ } }
       emit("mix");
       return playing;
     },
@@ -233,6 +275,8 @@ function webPlayer({ AudioContextCtor, fetchFn, onTimerEnd }) {
       return endsAt;
     },
     async refresh() {},
+    async offlineStatus() { return null; },
+    async saveAll() { return 0; },
     onState(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     isPlaying: () => playing,
     timerEndsAt: () => endsAt,
