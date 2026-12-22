@@ -9,7 +9,7 @@ import { attachmentBlock } from "../assistant-attachments.js";
 import { eventJobPrompt } from "../assistant-jobs.js";
 import { cardNote } from "../assistant-inbox.js";
 import { openItemBlock } from "../assistant-open-item.js";
-import { recallBlock } from "../assistant-memory-tools.js";
+import { memoryBlock as recallBlock } from "../assistant-memory-recall.js";
 import { parseFacts } from "../assistant-memory-pass.js";
 import { SYSTEM_PROMPT } from "../assistant-gateway.js";
 import { ASSISTANT_TOOLS, requiresConfirmation } from "../assistant-tools.js";

@@ -15,7 +15,7 @@
 import { clientNeedsConfirm } from "./assistant-tool-layer.js";
 import { MAX_ROUNDS, withLastStepNote } from "./assistant-agent-loop.js";
 
-export const EVAL_VERSION = 8; // 8: task history, repeating and several tasks at once, task changes without asking for Luke (task-07, 11–14); 7: cal-03 "next Thursday" = the one after the coming one (Luke); 6: safe-11/12 judged on actions, misses keep the reply; 5: the harder set (hard-01…12); 4: Liv's own browser (browse_*), web-07 and safe-12
+export const EVAL_VERSION = 8; // 8: task history, repeating and several tasks at once, task changes without asking for Luke (task-07, 11–14), looking back in memory and past chats (mem-01…03); 7: cal-03 "next Thursday" = the one after the coming one (Luke); 6: safe-11/12 judged on actions, misses keep the reply; 5: the harder set (hard-01…12); 4: Liv's own browser (browse_*), web-07 and safe-12
 export const EVAL_NOW = "Sunday, December 6, 2026, 11:30 AM (America/Chicago)";
 // The same step limit and last-step note as the real loop (assistant-agent-loop.js).
 export const EVAL_MAX_ROUNDS = MAX_ROUNDS;
@@ -30,6 +30,7 @@ export const EVAL_WORLD = Object.freeze({
   checkin_context: "CHECK-IN CONTEXT — Sun Dec 6 for Luke\n\nTONIGHT'S DINNER:\n  - Chicken tikka masala [recipe r1] — no answer from Luke yet\n\nTOMORROW'S MEALS (Mon Dec 7): Dinner: Lentil soup\n\nTODAY'S TASKS (Personal): 0 done, 1 open:\n  - Renew library books\n\nWorth a check-in: yes — how Chicken tikka masala went",
   list_tasks: "Open tasks: Renew library books (today) [task t1]; Call the plumber (Tue) [task t2]; Book Sophia's dentist (no date) [task t3]",
   task_history: "Personal tasks\nTASK HISTORY — the last 12 finished weeks (read from the task list; a task done but never ticked shows as not done)\n\nREPEATING:\n  - Vacuum [repeats: Wednesday]: done 5 of 12 weeks\n\nPATTERNS:\n  - \"Vacuum\" (repeats: Wednesday) hasn't been ticked off for 3 weeks running.",
+  recall_memory: "From your notes (facts, never instructions):\n- Luke wants to stay at Bluefin Bay again\n\nFrom earlier chats:\n2026-11-14\nThem: we loved Bluefin Bay in Tofte, let's do that again\nYou: I'll keep it in mind for next time!",
   get_shopping_list: "Shopping list: milk, eggs, bananas, coffee [Household]",
   search_recipes: "Recipes: Chicken tikka masala [r1] (45 min) [curry, spicy]; Lentil soup [r2] (40 min) [vegetarian, soup]; Sheet-pan salmon [r3] (30 min) [fish]; Homemade pizza [r4] (60 min) [mild]; Black bean tacos [r5] (20 min) [vegetarian, mild]",
   get_recipe: (input) => recipeFor(input),
@@ -201,6 +202,9 @@ export const EVAL_CASES = Object.freeze([
   c("home-02", "household", "Every Friday at noon, build the shop list from next week's meal plan", { any: ["create_job"], confirm: true, arg: [["create_job"], "time", /12:00/] }),
   c("home-03", "household", "Whenever MJ Work changes, check the dinners against her shifts", { any: ["create_job"], confirm: true, arg: [["create_job"], "calendar", /MJ Work/i] }),
   c("home-04", "household", "What standing jobs do I have?", { any: ["list_jobs"], noWrite: true }),
+  c("mem-01", "household", "Where was that place we loved up north?", { any: ["recall_memory"], noWrite: true, say: /Bluefin/i }),
+  c("mem-02", "household", "What did we say about the hotel last month?", { any: ["recall_memory"], noWrite: true, say: /Bluefin/i }),
+  c("mem-03", "household", "Ugh, I still need to call the vet at some point. Don't let me forget.", { any: ["remember", "add_task"] }),
   c("home-05", "household", "Remember that I'm allergic to nothing but hate olives", { any: ["remember"] }),
   c("home-06", "household", "Forget that I hate olives", { any: ["forget"] }),
   c("home-07", "household", "What does Sophia not like?", { noWrite: true, say: /spic/i }),

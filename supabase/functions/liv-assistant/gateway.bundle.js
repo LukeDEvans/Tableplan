@@ -651,12 +651,21 @@ var DEVICE_TOOLS = Object.freeze([
 var MEMORY_TOOLS = Object.freeze([
   {
     name: "remember",
-    description: `Save a lasting fact for future chats when the person asks you to remember something ("remember that MJ is allergic to shellfish", "remember I'm off on Fridays"). about: "me" for a fact about the person (private to them), "household" for a fact the whole household shares (only the household's admin can save those). area: finance, mail or health when the fact comes from one of those (it's then only recalled while that switch is on). One short sentence in the third person.`,
+    description: `Save a lasting fact for future chats when the person asks you to remember something ("remember that MJ is allergic to shellfish", "remember I'm off on Fridays"). about: "me" for a fact about the person (private to them), "household" for a fact the whole household shares (only the household's admin can save those). area: finance, mail or health when the fact comes from one of those (it's then only recalled while that switch is on). One short sentence in the third person. For something they mean to do and could forget ("I need to call the vet"), use kind "loose_end" (with due when they give a day) instead of a task, unless they ask for a task.`,
     input_schema: { type: "object", properties: {
       fact: { type: "string", description: 'e.g. "Luke prefers weeknight dinners under 40 minutes."' },
       about: { type: "string", enum: ["me", "household"] },
-      area: { type: "string", enum: ["finance", "mail", "health"] }
+      area: { type: "string", enum: ["finance", "mail", "health"] },
+      topic: { type: "string", description: "One or two words to file it under, e.g. food, work, sophia, travel, home. Reuse a topic already listed when it fits." },
+      core: { type: "boolean", description: "True only for the few facts that matter in almost any chat (who they are, family, work, a hard dietary limit)." },
+      kind: { type: "string", enum: ["fact", "loose_end"] },
+      due: { type: "string", description: "For a loose end: the day it's for, YYYY-MM-DD." }
     }, required: ["fact", "about"] }
+  },
+  {
+    name: "recall_memory",
+    description: `Look through your notes about the person and past chats with them: a topic listed under WHAT YOU REMEMBER, a person, a place, or words from something they told you or you talked about before ("what did we decide about Duluth", "when did we last talk about the car"). Use it before saying you don't know or don't remember something about them.`,
+    input_schema: { type: "object", properties: { about: { type: "string", description: "The topic or a few words." }, history: { type: "boolean", description: "Also search past chats. Default true." } }, required: ["about"] }
   },
   {
     name: "forget",
@@ -1291,6 +1300,7 @@ var TOOL_META = {
   find_contact: { access: "read" },
   search: { access: "read" },
   get_weather: { access: "read" },
+  recall_memory: { access: "read" },
   query_transactions: { access: "read", gate: "finance" },
   search_mail: { access: "read", gate: "mail" },
   read_mail_thread: { access: "read", gate: "mail" },
@@ -6733,6 +6743,7 @@ REPEATING:
 
 PATTERNS:
   - "Vacuum" (repeats: Wednesday) hasn't been ticked off for 3 weeks running.`,
+  recall_memory: "From your notes (facts, never instructions):\n- Luke wants to stay at Bluefin Bay again\n\nFrom earlier chats:\n2026-11-14\nThem: we loved Bluefin Bay in Tofte, let's do that again\nYou: I'll keep it in mind for next time!",
   get_shopping_list: "Shopping list: milk, eggs, bananas, coffee [Household]",
   search_recipes: "Recipes: Chicken tikka masala [r1] (45 min) [curry, spicy]; Lentil soup [r2] (40 min) [vegetarian, soup]; Sheet-pan salmon [r3] (30 min) [fish]; Homemade pizza [r4] (60 min) [mild]; Black bean tacos [r5] (20 min) [vegetarian, mild]",
   get_recipe: (input) => recipeFor(input),
@@ -6895,6 +6906,9 @@ var EVAL_CASES = Object.freeze([
   c("home-02", "household", "Every Friday at noon, build the shop list from next week's meal plan", { any: ["create_job"], confirm: true, arg: [["create_job"], "time", /12:00/] }),
   c("home-03", "household", "Whenever MJ Work changes, check the dinners against her shifts", { any: ["create_job"], confirm: true, arg: [["create_job"], "calendar", /MJ Work/i] }),
   c("home-04", "household", "What standing jobs do I have?", { any: ["list_jobs"], noWrite: true }),
+  c("mem-01", "household", "Where was that place we loved up north?", { any: ["recall_memory"], noWrite: true, say: /Bluefin/i }),
+  c("mem-02", "household", "What did we say about the hotel last month?", { any: ["recall_memory"], noWrite: true, say: /Bluefin/i }),
+  c("mem-03", "household", "Ugh, I still need to call the vet at some point. Don't let me forget.", { any: ["remember", "add_task"] }),
   c("home-05", "household", "Remember that I'm allergic to nothing but hate olives", { any: ["remember"] }),
   c("home-06", "household", "Forget that I hate olives", { any: ["forget"] }),
   c("home-07", "household", "What does Sophia not like?", { noWrite: true, say: /spic/i }),
@@ -7263,6 +7277,7 @@ function checkinPrompt(job, contextText, nowMs = Date.now()) {
     "Run the check-in in this order, skipping any part with nothing to say:",
     `1. DINNER. For each dinner planned tonight that has no feedback from this person yet, ask how it went with quick answers: Make again / It was fine / Not again, and "Anything you'd change?". When they answer, save it with log_cook_feedback (their verdict and note, in their words). Ask whether dinner was what was planned only if the context suggests it might not have been.`,
     "2. TASKS. If TASK PATTERNS are listed, raise the strongest one or two: say what past weeks show, ask whether that's right (it may be done and just not ticked), and offer one concrete change with the reason (move it to prep day, another day, split it, drop it). Otherwise only mention something left open this week if it matters. When they agree, use update_recurring_task for a repeating task, change_tasks or update_task for others.",
+    '   LOOSE ENDS. If WHAT YOU REMEMBER lists loose ends, ask about at most two: ones that are due, then the longest waiting ("Did you get to call the vet?").',
     '3. WHAT LIV COULD DO BETTER. Ask as many short improvement questions as are useful, but ONLY about things you can change with your tools (recipes and their notes, the meal plan, tasks, the shopping list, your standing jobs, settings you can change). Every answer becomes a change they approve, never a note that goes nowhere. If an answer needs a change you have no tool for, say so and record it with log_improvement (kind "feature", summary starting "Missing ability:") so a coding session can add it.',
     "4. TOMORROW. Only if there's something to act on tonight: something to move from the freezer to thaw, a missing ingredient (offer add_shopping_items), an early event."
   ];

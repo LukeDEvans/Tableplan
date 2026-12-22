@@ -33,6 +33,7 @@
     "qa:news-scores": "node scripts/qa-news-scores.mjs",
     "qa:news-blend": "node scripts/qa-news-blend.mjs",
     "qa:liv-home": "node scripts/qa-liv-home.mjs",
+    "qa:liv-memory": "node scripts/qa-liv-memory.mjs",
     "qa:page-groups": "node scripts/qa-page-groups.mjs",
     "qa:views": "node scripts/qa-views.mjs",
     "qa:listen-queue": "node scripts/qa-listen-queue.mjs",

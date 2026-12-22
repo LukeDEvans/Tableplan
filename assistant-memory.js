@@ -15,10 +15,14 @@
 // the chat stays on this device. Everything that touches Supabase is injected (`rest`),
 // and nothing here polls: reads happen when the chat opens or the Memory screen does.
 
-import { sealFact, openFact, openAway, encryptChat, decryptChat, FACT_LIMITS } from "./assistant-memory-crypto.js";
+import { sealFact, openFact, openAway, encryptChat, decryptChat, sealArchive, openArchive, wrapServerAccess, FACT_LIMITS } from "./assistant-memory-crypto.js";
+import { recallText, archiveOf, cleanArchive } from "./assistant-memory-recall.js";
 import { toB64, fromB64 } from "./messaging/crypto/bytes.js";
 
-export { MEMORY_RECALL_LIMIT, recallBlock } from "./assistant-memory-tools.js";
+export { memoryBlock } from "./assistant-memory-recall.js";
+export const FACTS_LOADED = 1500;    // rows read when memory opens (about 2 KB each)
+export const ARCHIVE_SEARCHED = 120; // newest past chats a search opens
+const IMPORT_BATCH = 50;
 
 const SWAPPED = "The key Liv's memory is saved to doesn't match your Safe. New memories from chats are paused — ask Claude to look into it.";
 
@@ -86,27 +90,57 @@ export function createLivMemory({ rest, userId, groupId = () => null, isHousehol
     await unlock({ prompt });
     const gid = groupId();
     const [p, h] = await Promise.all([
-      keys ? rest.get(`assistant_memory_personal?user_id=eq.${userId}&deleted_at=is.null&select=id,key_version,sealed,created_at&order=created_at.asc&limit=500`) : [],
+      keys ? rest.get(`assistant_memory_personal?user_id=eq.${userId}&deleted_at=is.null&select=id,key_version,sealed,created_at&order=created_at.desc&limit=${FACTS_LOADED}`) : [],
       gid ? rest.get(`assistant_memory_household?group_id=eq.${gid}&deleted_at=is.null&select=id,text,source,created_at,updated_at&order=created_at.asc&limit=500`) : [],
     ]);
     cache = {
-      personal: (p || []).map(openRow).filter(Boolean),
+      personal: (p || []).slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).map(openRow).filter(Boolean),
       household: (h || []).map((r) => ({ id: r.id, text: r.text, source: r.source, at: r.updated_at || r.created_at })),
       loaded: true,
     };
     return cache;
   }
 
-  async function addPersonal(text, { area = null, source = "told" } = {}) {
+  async function addPersonal(text, { area = null, source = "told", topic = "", core = false, kind = null, due = null } = {}) {
     const k = await unlock();
     if (!k) return { ok: false, message: "Liv's memory is locked — unlock it with Face ID to save things about you." };
     const id = newId();
     const cur = k.versions.get(k.current);
-    const sealed = sealFact(cur, { factId: id, userId, keyVersion: k.current }, { text, area, source, at: now().toISOString() });
+    const sealed = sealFact(cur, { factId: id, userId, keyVersion: k.current }, { text, area, source, topic, core, kind, due, at: now().toISOString() });
     await rest.post("assistant_memory_personal", { id, user_id: userId, key_version: k.current, sealed: toB64(sealed) });
     const fact = openRow({ id, key_version: k.current, sealed: toB64(sealed) });
     if (fact) cache.personal.push(fact);
     return { ok: true, fact };
+  }
+
+  // Many at once (the import): [{ text, about, topic, core, area }] → how many were kept.
+  async function addMany(items, { source = "import" } = {}) {
+    const mine = items.filter((x) => x.about !== "household");
+    const shared = items.filter((x) => x.about === "household");
+    let saved = 0;
+    if (mine.length) {
+      const k = await unlock();
+      if (!k) return { ok: false, saved: 0, message: "Liv's memory is locked — unlock it with Face ID to save things about you." };
+      const cur = k.versions.get(k.current);
+      for (let i = 0; i < mine.length; i += IMPORT_BATCH) {
+        const rows = mine.slice(i, i + IMPORT_BATCH).map((x) => {
+          const id = newId();
+          const sealed = sealFact(cur, { factId: id, userId, keyVersion: k.current }, { text: x.text, area: x.area, topic: x.topic, core: x.core, source, at: now().toISOString() });
+          return { id, user_id: userId, key_version: k.current, sealed: toB64(sealed) };
+        });
+        await rest.post("assistant_memory_personal", rows);
+        cache.personal.push(...rows.map(openRow).filter(Boolean));
+        saved += rows.length;
+      }
+    }
+    if (shared.length) {
+      const gid = groupId();
+      if (!gid || !isHouseholdAdmin()) return { ok: false, saved, message: "Only your household's admin can add to Household memory." };
+      const rows = await rest.post("assistant_memory_household?select=id,text,created_at", shared.map((x) => ({ group_id: gid, text: x.text.slice(0, FACT_LIMITS.text), source: "told", created_by: userId })));
+      cache.household.push(...(rows || []).map((r) => ({ id: r.id, text: r.text, source: "told", at: r.created_at })));
+      saved += shared.length;
+    }
+    return { ok: true, saved };
   }
 
   // An edit re-seals the fact under the same id (and the current key).
@@ -114,7 +148,7 @@ export function createLivMemory({ rest, userId, groupId = () => null, isHousehol
     const k = await unlock();
     if (!k) return { ok: false, message: "Liv's memory is locked." };
     const old = cache.personal.find((f) => f.id === id);
-    const sealed = sealFact(k.versions.get(k.current), { factId: id, userId, keyVersion: k.current }, { text, area: old?.area ?? null, source: "edited", at: now().toISOString() });
+    const sealed = sealFact(k.versions.get(k.current), { factId: id, userId, keyVersion: k.current }, { text, area: old?.area ?? null, topic: old?.topic, core: old?.core, kind: old?.kind, due: old?.due, source: "edited", at: now().toISOString() });
     await rest.patch(`assistant_memory_personal?id=eq.${id}&user_id=eq.${userId}`, { key_version: k.current, sealed: toB64(sealed) });
     if (old) Object.assign(old, { text: text.trim(), source: "edited" });
     return { ok: true };
@@ -184,6 +218,60 @@ export function createLivMemory({ rest, userId, groupId = () => null, isHousehol
     try { return { messages: decryptChat(v.chatKey, fromB64(row.enc), { userId, chatId: userId, keyVersion: row.key_version }), updatedAt: row.updated_at }; } catch { return null; }
   }
 
+  // ── Past chats (the history layer) ──
+  // The new turns of a chat, kept under the chat key when it's closed. Searched here;
+  // on the server only if the person let Liv's server open their memory.
+  let history = null;
+  async function archiveChat(messages, { visible } = {}) {
+    if (!keys) return false;
+    const at = now().toISOString();
+    const body = archiveOf(messages, { at, visible });
+    if (!body) return false;
+    const id = newId();
+    const enc = sealArchive(keys.versions.get(keys.current).chatKey, { userId, chatId: id, keyVersion: keys.current }, body);
+    await rest.post("assistant_chat_archive", { id, user_id: userId, key_version: keys.current, enc: toB64(enc) });
+    history?.unshift(body);
+    return true;
+  }
+  async function loadHistory() {
+    if (history || !keys) return history || [];
+    const rows = await rest.get(`assistant_chat_archive?user_id=eq.${userId}&select=id,key_version,enc,created_at&order=created_at.desc&limit=${ARCHIVE_SEARCHED}`);
+    history = (rows || []).map((r) => {
+      const v = keys.versions.get(r.key_version);
+      try { return v ? cleanArchive(openArchive(v.chatKey, fromB64(r.enc), { userId, chatId: r.id, keyVersion: r.key_version })) : null; } catch { return null; }
+    }).filter(Boolean);
+    return history;
+  }
+  async function forgetHistory() {
+    await rest.del(`assistant_chat_archive?user_id=eq.${userId}`);
+    history = [];
+    return { ok: true };
+  }
+  async function recall(about, { access = {}, past = true } = {}) {
+    if (!cache.loaded || !keys) await load({ prompt: true });
+    const chats = past ? await loadHistory().catch(() => []) : null;
+    return recallText({ facts: cache, chats, about, access });
+  }
+
+  // ── Letting Liv's server open this memory (off unless turned on here) ──
+  async function serverAccess() {
+    const rows = await rest.get(`assistant_server_access?user_id=eq.${userId}&select=key_version,created_at&limit=1`);
+    return rows?.[0] || null;
+  }
+  // serverPub: { boxPub, kemPub } bytes, from the liv-memory function.
+  async function allowServer(serverPub) {
+    const k = await unlock();
+    if (!k) return { ok: false, message: "Unlock Liv's memory with Face ID first." };
+    const wrapped = wrapServerAccess(serverPub, { userId, versions: k.versions });
+    await rest.del(`assistant_server_access?user_id=eq.${userId}`);
+    await rest.post("assistant_server_access", { user_id: userId, key_version: k.current, wrapped: toB64(wrapped) });
+    return { ok: true };
+  }
+  async function stopServer() {
+    await rest.del(`assistant_server_access?user_id=eq.${userId}`);
+    return { ok: true };
+  }
+
   // #29: a reply Liv finished while the app was away (an assistant_inbox row) →
   // its events, or null when locked / it doesn't open here.
   function openAwayReply(row) {
@@ -196,6 +284,7 @@ export function createLivMemory({ rest, userId, groupId = () => null, isHousehol
     openAwayReply,
     unlock, load, addPersonal, editPersonal, forgetPersonal, addHousehold, editHousehold, forgetHousehold,
     matching, saveChat, loadChat,
+    addMany, archiveChat, loadHistory, forgetHistory, recall, serverAccess, allowServer, stopServer,
     get facts() { return cache; },
     get unlocked() { return Boolean(keys); },
     get warning() { return keyWarning; },

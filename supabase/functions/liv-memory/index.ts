@@ -12,12 +12,17 @@
 //      #21), Household facts saved only from the household admin's chats (#14) →
 //      usage logged (counts toward the person's share, #20) → the job closed.
 //
-// Who may call: submit needs the person's sign-in (aal2 when they have a factor, like
+//   3. server_key (the signed-in app): the public key a device wraps its Liv keys to when
+//      its owner turns on "Use my memory when Liv is closed" (Luke, 2026-12-22).
+//   4. recall  (liv-assistant only, for a standing job or check-in): opens THAT person's
+//      facts and past chats, only if they turned it on (assistant_server_access).
+//
+// Who may call: recall needs the service key itself; submit needs the person's sign-in (aal2 when they have a factor, like
 // every function); collect needs `x-memory-key`, checked by Postgres
 // (liv_memory_key_ok). The gateway's JWT check is off (pg_cron sends none).
 // Secrets: ANTHROPIC_API_KEY; LIV_MEMORY_DISABLED=1 switches it off.
 
-import { batchRequest, parseFacts, routeFacts, passCost, PASS_MODEL, sealFact, loadSodium, toB64, fromB64 } from "./lib.bundle.js";
+import { batchRequest, parseFacts, routeFacts, passCost, PASS_MODEL, sealFact, openFact, openArchive, deriveServerKeys, openServerAccess, memoryBlock, recallText, cleanArchive, looseEnds, loadSodium, toB64, fromB64 } from "./lib.bundle.js";
 
 const ALLOWED_ORIGINS = [
   /^https:\/\/effervescent-malabi-e0af55\.netlify\.app$/,
@@ -87,8 +92,12 @@ async function submit(req: Request, origin: string | null) {
   if (!user) return json(401, { error: "sign in" }, h);
   const raw = await req.text();
   if (raw.length > MAX_BODY) return json(413, { error: "too large" }, h);
-  let body: { messages?: unknown[]; known?: unknown[]; name?: string };
+  let body: { op?: string; messages?: unknown[]; known?: unknown[]; name?: string; today?: string };
   try { body = JSON.parse(raw); } catch { return json(400, { error: "json" }, h); }
+  if (body.op === "server_key") {
+    const k = await serverKeys(svc());
+    return k ? json(200, { box_pub: toB64(k.boxPub), kem_pub: toB64(k.kemPub) }, h) : json(503, { error: "not set up" }, h);
+  }
   const messages = Array.isArray(body.messages) ? body.messages : [];
   if (messages.length < 2) return json(200, { skipped: "nothing to remember" }, h);
   const s = svc();
@@ -106,7 +115,7 @@ async function submit(req: Request, origin: string | null) {
   } catch { /* budget lookup failed: let the pass run (it costs fractions of a cent) */ }
   const jobId = crypto.randomUUID();
   const known = (Array.isArray(body.known) ? body.known : []).filter((k) => typeof k === "string") as string[];
-  const r = await anthropic("messages/batches", { method: "POST", body: JSON.stringify({ requests: [batchRequest({ customId: jobId, name: String(body.name || "").slice(0, 60), messages, known })] }) });
+  const r = await anthropic("messages/batches", { method: "POST", body: JSON.stringify({ requests: [batchRequest({ customId: jobId, name: String(body.name || "").slice(0, 60), messages, known, today: /^\d{4}-\d{2}-\d{2}$/.test(String(body.today || "")) ? body.today : "" })] }) });
   if (!r.ok) { console.error("[liv-memory] batch create", r.status); return json(502, { error: "couldn't start the memory pass" }, h); }
   const batch = await r.json();
   await s.send("POST", "assistant_memory_jobs", { id: jobId, user_id: user.id, batch_id: String(batch.id || ""), status: "pending" }, "return=minimal");
@@ -129,7 +138,7 @@ async function collect() {
       if (batch.processing_status !== "ended" || !batch.results_url) continue;
       const res = await fetch(batch.results_url, { headers: { "x-api-key": env("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01" } });
       const lines = (await res.text()).split("\n").filter(Boolean);
-      let facts: Array<{ text: string; about: string; area: string | null }> = [];
+      let facts: Array<{ text: string; about: string; area: string | null; topic?: string; core?: boolean; kind?: string; due?: string }> = [];
       let usage = { input_tokens: 0, output_tokens: 0 };
       for (const line of lines) {
         const row = JSON.parse(line);
@@ -147,7 +156,7 @@ async function collect() {
       const rows = key ? personal.map((f) => {
         const id = crypto.randomUUID();
         const pub = { boxPub: fromB64(key.box_pub), kemPub: kem?.kem_pub ? fromB64(kem.kem_pub) : null };
-        const sealed = sealFact(pub, { factId: id, userId: job.user_id, keyVersion: key.key_version }, { text: f.text, area: f.area, source: "auto", at });
+        const sealed = sealFact(pub, { factId: id, userId: job.user_id, keyVersion: key.key_version }, { text: f.text, area: f.area, topic: f.topic, core: f.core, kind: f.kind, due: f.due, source: "auto", at });
         return { id, user_id: job.user_id, key_version: key.key_version, sealed: toB64(sealed) };
       }) : [];
       if (rows.length) await s.send("POST", "assistant_memory_personal", rows, "return=minimal");
@@ -171,11 +180,56 @@ async function close(s: ReturnType<typeof svc>, id: string, status: string, fact
   await s.send("PATCH", `assistant_memory_jobs?id=eq.${enc(id)}`, { status, facts, finished_at: new Date().toISOString() }, "return=minimal");
 }
 
+// ── server access ──
+const FACTS_MAX = 1500;
+const CHATS_MAX = 120;
+// The function's own keys, from the seed in Supabase Vault (service role only). null
+// until the seed exists: then nobody can turn this on and nothing can be opened.
+async function serverKeys(s: ReturnType<typeof svc>) {
+  const seed = await s.rpc("liv_memory_access_seed", {}).catch(() => null);
+  if (typeof seed !== "string" || !seed) return null;
+  await loadSodium();
+  const bytes = fromB64(seed);
+  return bytes.length === 32 ? deriveServerKeys(bytes) : null;
+}
+
+// One person's memory for one run. Nothing opened here is stored or logged.
+async function recall(req: Request) {
+  const body = await req.json().catch(() => null) as { op?: string; user_id?: string; mode?: string; about?: string; access?: Record<string, boolean> } | null;
+  const userId = String(body?.user_id || "");
+  if (body?.op !== "recall" || !UUID_RE.test(userId)) return json(400, { error: "bad request" });
+  const s = svc();
+  const row = (await s.get(`assistant_server_access?user_id=eq.${enc(userId)}&select=wrapped&limit=1`))?.[0];
+  if (!row) return json(200, { on: false });
+  const own = await serverKeys(s);
+  if (!own) return json(200, { on: false });
+  let versions: Map<number, any>;
+  try { versions = openServerAccess(own, fromB64(row.wrapped), { userId }); } catch { console.warn("[liv-memory] server access doesn't open"); return json(200, { on: false }); }
+  const access = { finance: body.access?.finance === true, mail: body.access?.mail === true, health: body.access?.health === true };
+  const rows = await s.get(`assistant_memory_personal?user_id=eq.${enc(userId)}&deleted_at=is.null&select=id,key_version,sealed,created_at&order=created_at.desc&limit=${FACTS_MAX}`);
+  const personal = rows.reverse().map((r: any) => {
+    const v = versions.get(r.key_version);
+    try { return v ? { id: r.id, ...openFact(v, fromB64(r.sealed), { factId: r.id, userId, keyVersion: r.key_version }) } : null; } catch { return null; }
+  }).filter(Boolean);
+  const member = (await s.get(`live_group_members?user_id=eq.${enc(userId)}&select=group_id&order=joined_at.asc,group_id.asc&limit=1`))?.[0];
+  const household = member?.group_id ? await s.get(`assistant_memory_household?group_id=eq.${enc(member.group_id)}&deleted_at=is.null&select=text&order=created_at.asc&limit=500`) : [];
+  if (body.mode === "search") {
+    const chats = (await s.get(`assistant_chat_archive?user_id=eq.${enc(userId)}&select=id,key_version,enc&order=created_at.desc&limit=${CHATS_MAX}`)).map((r: any) => {
+      const v = versions.get(r.key_version);
+      try { return v ? cleanArchive(openArchive(v.chatKey, fromB64(r.enc), { userId, chatId: r.id, keyVersion: r.key_version })) : null; } catch { return null; }
+    }).filter(Boolean);
+    return json(200, { on: true, text: recallText({ facts: { personal, household }, chats, about: String(body.about || "").slice(0, 200), access }) });
+  }
+  return json(200, { on: true, text: memoryBlock({ personal, household }, access), due: looseEnds(personal, access).map((f: any) => f.due).filter(Boolean) });
+}
+
 export async function handle(req: Request): Promise<Response> {
   const origin = req.headers.get("origin");
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
   if (req.method !== "POST") return json(405, { error: "POST only" });
   if (env("LIV_MEMORY_DISABLED") === "1" || !env("ANTHROPIC_API_KEY")) return json(503, { error: "switched off" }, cors(origin));
+  const service = env("SUPABASE_SERVICE_ROLE_KEY");
+  if (service && req.headers.get("authorization") === `Bearer ${service}`) return recall(req);
   const key = req.headers.get("x-memory-key") || "";
   if (key) {
     const s = svc();
