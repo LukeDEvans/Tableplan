@@ -357,7 +357,10 @@ async function handleSignedIn(req: Request, token: string, origin: string | null
     user = { id: jobUser };
   } else {
     const res = await fetch(`${env("SUPABASE_URL")}/auth/v1/user`, { headers: { apikey: env("SUPABASE_ANON_KEY")!, authorization: `Bearer ${token}` } });
-    if (!res.ok) return json(401, { error: "sign in" }, h);
+    if (!res.ok) {
+      if (jobUser) console.warn("liv-mcp: a standing job's key didn't match this function's service key");
+      return json(401, { error: "sign in" }, h);
+    }
     const who = await res.json();
     const factors = Array.isArray(who?.factors) ? who.factors : [];
     if (tokenAal(token) !== "aal2" && factors.some((f: { status?: string }) => f?.status === "verified")) return json(401, { error: "authenticator code" }, h);
@@ -393,7 +396,11 @@ export async function handle(req: Request): Promise<Response> {
   const [keyId, secret] = key.split(".");
   const unauthorized = () => json(401, { error: "A valid Liv connector key is required." });
   if (!UUID_RE.test(keyId || "") || !SECRET_RE.test(secret || "")) {
-    if (JWT_RE.test(key)) return handleSignedIn(req, key, origin);
+    // A standing job sends the service key, which isn't a JWT when the project uses
+    // the newer secret-key format (first nightly check-in, 2026-12-21: 401 here).
+    const serviceKey = env("SUPABASE_SERVICE_ROLE_KEY");
+    if (JWT_RE.test(key) || (serviceKey && key === serviceKey)) return handleSignedIn(req, key, origin);
+    if (req.headers.get("x-liv-user")) console.warn("liv-mcp: a standing job's key wasn't accepted");
     return unauthorized();
   }
 
