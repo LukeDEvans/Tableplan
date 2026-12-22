@@ -19,7 +19,7 @@
 //     reads Liv's own events. Duet reads Google through its own Google connector.
 
 import { normalizePlanEvents } from "../../../calendar/model.js";
-import { weekKeyForDateKey, migrateMealPlans, migrateDayPlans, migratePublishedWeeks, isLegacyWeekKey } from "../../../week-shape.js";
+import { weekKeyForDateKey, migrateMealPlans, migrateDayPlans, migrateDayIdList, migratePublishedWeeks, isLegacyWeekKey } from "../../../week-shape.js";
 import { eventInstancesInRange } from "../../../calendar/projection.js";
 import { normalizeDateRange, formatCalendarRange, formatTaskList, addDaysKey, weekdayLabel } from "../../../assistant-queries.js";
 import { availableViews, scopeForView, rowIdForScope, VIEW_LABELS } from "../../../views.js";
@@ -30,6 +30,7 @@ import { WRITE_TOOLS, WRITE_TOOL_NAMES, runWriteTool } from "./write-tools.js";
 import { findContacts, formatContacts } from "../../../assistant-queries.js";
 import { guideFor } from "../../../assistant-app-guide.js";
 import { slotText, formatDayMeals, formatAutoFillRules, autoFillRuleRecipeIds, dinnerRecipeIds } from "../../../assistant-meals.js";
+import { taskPatterns, formatTaskHistory, HISTORY_WEEKS } from "../../../assistant-task-history.js";
 import { feedbackFor } from "../../../recipe-cook-feedback.js";
 import { closestByName, soundalikeWinner } from "../../../assistant-soundalike.js";
 export { slotText, formatDayMeals };
@@ -178,6 +179,11 @@ async function mealWeek(db, ctx, dateKey) {
 
 function dayIdsFor(weekKey, dateKey) {
   return PREP_DAYS.filter((d) => addDaysKey(weekKey, d.offset) === dateKey).map((d) => d.id);
+}
+
+async function taskHistoryData(db, ctx, view) {
+  const row = (await readRow(db, rowFor(ctx, view, "do"), ["doPlans", "recurringTasks", "doBacklog"])) || {};
+  return { doPlans: migrateDayPlans(row.doPlans || {}).plans, recurringTasks: live(row.recurringTasks, row, "recurringTasks").map((r) => ({ ...r, dayIds: migrateDayIdList(r.dayIds || []) })), doBacklog: live(row.doBacklog, row, "doBacklog") };
 }
 
 async function taskLists(db, ctx, view, dateKey) {
@@ -388,7 +394,13 @@ export const TOOLS = [
     name: "checkin_context",
     title: "Tonight's check-in",
     description: "What the nightly check-in can talk about tonight: tonight's dinner (and whether you've already said how it went), tomorrow's meals and events, and today's tasks. Ends with whether a check-in is worth it.",
-    inputSchema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD; default today." } }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD; default today." }, raised: { type: "object", description: "Task patterns already raised lately (set by the check-in's runner)." } }, additionalProperties: false },
+  },
+  {
+    name: "task_history",
+    title: "Task history",
+    description: "How the last weeks of tasks went: repeating tasks done, left undone or skipped, which day things really happen, what keeps coming back, and patterns that stand out. Use it before suggesting changes to the weekly task list, or when asked how a chore is going. A task done but never ticked shows as not done, so ask rather than assume.",
+    inputSchema: { type: "object", properties: { view: { type: "string", enum: ["personal", "household"], description: "Whose tasks. Default personal." }, weeks: { type: "integer", minimum: 1, maximum: 26, description: "Default 12." } }, additionalProperties: false },
   },
   {
     name: "list_trips",
@@ -476,6 +488,8 @@ const HANDLERS = {
       });
       const lines = dayIds.flatMap((id) => formatDayMeals(mw.slots[id], mw.recipesById, mw.mealNotes?.[id], mw.combined?.[id]));
       const dinnerLine = lines.find((l) => l.startsWith("Dinner:"));
+      // A dinner that isn't a recipe (out, leftovers, typed in) is still worth a word.
+      if (!dinners.length && dinnerLine) reasons.push("how dinner went");
       parts.push(dinners.length ? `TONIGHT'S DINNER:\n${dinners.join("\n")}` : `TONIGHT'S DINNER: ${dinnerLine ? `${dinnerLine.slice(8)} (not a Recipe Box recipe)` : "nothing planned."}`);
       const mwT = mw.week === prepWeekKey(tomorrow) ? mw : await mealWeek(db, ctx, tomorrow);
       const tLines = dayIdsFor(mwT.week, tomorrow).flatMap((id) => formatDayMeals(mwT.slots[id], mwT.recipesById, mwT.mealNotes?.[id], mwT.combined?.[id]));
@@ -488,6 +502,13 @@ const HANDLERS = {
     const open = todays.filter((t) => !t.done);
     const weekOpen = lists.days.filter((d) => d.date < day).flatMap((d) => d.tasks).filter((t) => t && !t.done && String(t.title || "").trim());
     parts.push(`TODAY'S TASKS (${VIEW_LABELS[taskView]}): ${todays.length - open.length} done, ${open.length} open${open.length ? `:\n${open.map((t) => `  - ${String(t.title).trim()}`).join("\n")}` : "."}`);
+    // What past weeks show (assistant-task-history.js), minus what a recent check-in raised.
+    const history = await taskHistoryData(db, ctx, taskView);
+    const patterns = taskPatterns(history, { currentWeek: prepWeekKey(day), today: day, raised: args.raised }).slice(0, 2);
+    if (patterns.length) {
+      parts.push(`TASK PATTERNS (from past weeks; ask, don't assume — a task may be done but never ticked):\n${patterns.map((p) => `  - ${p.text} [pattern ${p.key}]`).join("\n")}`);
+      reasons.push("a task pattern");
+    }
     if (weekOpen.length) {
       parts.push(`STILL OPEN FROM EARLIER THIS WEEK:\n${weekOpen.slice(0, 15).map((t) => `  - ${String(t.title).trim()}`).join("\n")}`);
       reasons.push("tasks left from earlier in the week");
@@ -548,6 +569,15 @@ const HANDLERS = {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return "Invalid date — use YYYY-MM-DD.";
     const scope = ["this_week", "backlog", "all"].includes(args.scope) ? args.scope : "all";
     return `${VIEW_LABELS[view]} tasks\n${formatTaskList(await taskLists(db, ctx, view, day), { scope, includeDone: args.include_done === true })}`;
+  },
+
+  async task_history(db, ctx, args, now) {
+    const mine = viewsFor(ctx);
+    const view = args.view || (mine.includes("personal") ? "personal" : "household");
+    if (!mine.includes(view)) return `View "${view}" isn't available.`;
+    const today = localDateKey(now);
+    const weeks = Math.min(26, Math.max(1, Number(args.weeks) || HISTORY_WEEKS));
+    return `${VIEW_LABELS[view]} tasks\n${formatTaskHistory(await taskHistoryData(db, ctx, view), { currentWeek: prepWeekKey(today), today, weeks })}`;
   },
 
   async get_shopping_list(db, ctx) {

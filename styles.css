@@ -29099,3 +29099,8 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .liv-need { min-width: 0; padding: 8px 10px; border-left: 3px solid var(--accent); border-radius: 8px; background: var(--surface-2, var(--surface)); font-size: 14px; }
 .liv-need-title { font-weight: 600; overflow-wrap: anywhere; }
 .liv-need-body { max-height: 7.5em; overflow-y: auto; overflow-wrap: anywhere; }
+
+/* Liv's mark on a task she added or changed (app.js livTaskMark) */
+.do-task-item .do-task-main:has(.liv-task-mark) { grid-template-columns: 20px minmax(0, 1fr) auto; }
+.liv-task-mark { flex: 0 0 auto; display: inline-grid; place-items: center; width: 32px; height: 32px; margin: -4px 0; padding: 0; border: 0; background: transparent; color: var(--accent); cursor: pointer; }
+.liv-task-mark svg { width: 14px; height: 14px; fill: currentColor; }

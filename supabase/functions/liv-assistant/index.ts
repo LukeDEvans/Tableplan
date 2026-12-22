@@ -28,7 +28,7 @@ import {
   eventJobPrompt, calendarSnapshot, diffSnapshots, diffEmpty, diffText, dateIn, EVENT_CHECK_MS, parsePlanIcs,
   parseShareKey, formatShareKey, sameDigest, shareKeyUsable, shareAccess, shareTurnPrompt, SHARE_RULES, SHARE_MAX_MESSAGES, SHARE_HOURLY_CALLS, NOT_IN_SHARE_SHEET, detectShared, detectMessages, parseDetectReply, shareProposal,
   EVAL_ITEMS, runEvalItem, summarize, passesSwitch, feedbackItems, newerModels, EVAL_STEP_ITEMS, EVAL_STEP_PARALLEL, MODELS,
-  isCheckinJob, checkinPrompt, checkinShouldRun,
+  isCheckinJob, checkinPrompt, checkinShouldRun, nextRaised,
 } from "./gateway.bundle.js";
 
 const ALLOWED_ORIGINS = [
@@ -434,7 +434,9 @@ async function runEventJob(job: any) {
 async function runJob(job: any, { prompt: givenPrompt = "", watch_state = null }: { prompt?: string; watch_state?: unknown } = {}) {
   if (job.kind === "event" && !givenPrompt) return runEventJob(job);
   const userId = String(job.user_id || "");
-  const [access, bstate, owner] = await Promise.all([loadAccess(userId), budgetState(userId), isOwner(userId)]);
+  const [loaded, bstate, owner] = await Promise.all([loadAccess(userId), budgetState(userId), isOwner(userId)]);
+  // In the nightly check-in, task changes are Liv's own ideas: they wait as cards.
+  const access = { ...loaded, ...(isCheckinJob(job) ? { tasks: "ask" } : owner ? { tasks: "free" } : {}) };
   let level = "ok";
   let models = undefined as unknown;
   if (bstate) {
@@ -449,11 +451,16 @@ async function runJob(job: any, { prompt: givenPrompt = "", watch_state = null }
   // The nightly check-in: look first; a quiet night stops here (no model call, no push).
   let prompt = givenPrompt;
   if (!prompt && isCheckinJob(job)) {
-    const look = await runLivTool(service, "checkin_context", {}, userId);
+    const today = dateIn(job.tz);
+    const raised = job.watch_state?.raised && typeof job.watch_state.raised === "object" ? job.watch_state.raised : {};
+    const look = await runLivTool(service, "checkin_context", { raised }, userId);
     if (look.isError) { console.warn("check-in: checkin_context failed:", look.text); return finishJob(job, "skipped", "Couldn't read tonight's plan."); }
     const go = checkinShouldRun(look.text, job.schedule, dateIn(job.tz));
     if (!go.run) return finishJob(job, "skipped", go.reason || "Nothing to ask tonight.");
     prompt = checkinPrompt(job, look.text, Date.now());
+    // The task patterns tonight brings up aren't raised again for two weeks.
+    const keys = [...String(look.text).matchAll(/\[pattern ([^\]\n]{1,200})\]/g)].map((m) => m[1]);
+    if (keys.length) watch_state = { raised: nextRaised(raised, keys, today) };
   }
   prompt = prompt || jobPrompt(job, Date.now());
   const recorder = createAwayRecorder();
@@ -804,7 +811,9 @@ export async function handle(req: Request): Promise<Response> {
   const [loaded, bstate, owner] = await Promise.all([loadAccess(userId), budgetState(userId), isOwner(userId)]);
   // Liv's own browser only from an iPhone app that has it (the app says so per request).
   const device = body.device && typeof body.device === "object" ? body.device as Record<string, unknown> : {};
-  const access = { ...loaded, browser: loaded.browser === true && device.browser === true };
+  // Luke, 2026-12-22: Liv changes his tasks without asking (deleting still asks). His
+  // own chats and jobs only; everyone else keeps decision 18's rule.
+  const access = { ...loaded, browser: loaded.browser === true && device.browser === true, ...(owner ? { tasks: "free" } : {}) };
   const local = localModel({ url: env("LIV_LOCAL_MODEL_URL"), model: env("LIV_LOCAL_MODEL") });
   let level: string;
   let notice: string | null;

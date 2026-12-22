@@ -165,8 +165,8 @@ import { mergeToolResults } from './assistant-agent-loop.js';
 import { resolveSettingChange } from './assistant-settings-tool.js';
 import { inboxQuery, cardHeading, cardNote, questionAnswers, isHouseholdAnswer } from './assistant-inbox.js';
 import { eventsToSse, awayExpected } from './assistant-away.js';
-import { needsYouQuery, liveCheckin, rememberAnswered } from './assistant-home.js';
-import { createLivHome } from './assistant-home-ui.js';
+import { needsYouQuery, liveCheckin, rememberAnswered, changeForTask } from './assistant-home.js';
+import { createLivHome, LIV_SPARK } from './assistant-home-ui.js';
 import { fenceData } from './assistant-fence.js';
 import { PAGES, parseQuickCommand } from './assistant-device-tools.js';
 import { recallBlock } from './assistant-memory-tools.js';
@@ -6859,10 +6859,20 @@ function normalizeDoTasks(tasks) {
         exerciseNotes: String(task?.exerciseNotes || exerciseDetailsToNotes(exerciseDetails) || "").trim(),
         sourceMealDay: task?.sourceMealDay || "",
         sourceMealName: task?.sourceMealName || "",
+        ...(livTaskMark(task?.liv) ? { liv: livTaskMark(task.liv) } : {}),
         createdAt: task?.createdAt || new Date().toISOString()
       };
     })
     .filter((task) => task.title);
+}
+
+// Liv's mark on a task she added or changed (liv-mcp write-tools.js markTask): kept for
+// three days, then dropped. { at, did, by? } — by only on the household's shared list.
+const LIV_MARK_MS = 3 * 864e5;
+function livTaskMark(mark) {
+  const at = Date.parse(mark?.at || "");
+  if (!(at > 0) || Date.now() - at > LIV_MARK_MS || !mark.did) return null;
+  return { at: mark.at, did: String(mark.did).slice(0, 80), ...(mark.by ? { by: String(mark.by).slice(0, 40) } : {}) };
 }
 
 function normalizeDoArchive(entries) {
@@ -16951,9 +16961,37 @@ function doTaskTemplate(task, dayId) {
           ${timeLabel ? `<span class="do-task-time">${escapeHtml(timeLabel)}</span>` : ""}
           ${hasInfo ? `<span class="do-task-info-dot" aria-hidden="true"></span>` : ""}
         </button>
+        ${task.liv ? `<button type="button" class="liv-task-mark" data-liv-task-mark="${escapeHtml(task.id)}" aria-label="Changed by Liv: ${escapeHtml(task.liv.did)}">${LIV_SPARK}</button>` : ""}
       </div>
     </article>
   `;
+}
+
+// Tapping Liv's mark says what she did, with Undo when the change was this person's
+// (the change log only shows a person their own). Looked up on the tap, never ahead.
+document.addEventListener("click", (event) => {
+  const btn = event.target.closest?.("[data-liv-task-mark]");
+  if (!btn) return;
+  event.preventDefault();
+  event.stopPropagation();
+  showLivTaskMark(btn.dataset.livTaskMark).catch((e) => console.error("[liv mark]", e));
+}, true);
+async function showLivTaskMark(taskId) {
+  const task = [...doBacklogTasks(), ...Object.values(state.doPlans || {}).flatMap((w) => Object.values(w || {}).filter(Array.isArray).flat())].find((t) => t?.id === taskId);
+  if (!task?.liv) return;
+  const what = `${task.liv.by ? `${task.liv.by} asked Liv` : "Liv"}: ${task.liv.did}`;
+  const change = await livTaskChange(taskId).catch(() => null);
+  showMailToast(change?.count > 1 ? `${what} (with ${change.count - 1} other change${change.count === 2 ? "" : "s"})` : what, change ? async () => {
+    const out = await callLivMcp("undo_change", { change_id: change.id });
+    showMailToast(out.text);
+    if (!out.isError) { agentServerChanged = true; await refreshAfterAssistantChange(); }
+  } : undefined, { actionLabel: change?.count > 1 ? "Undo all" : "Undo", durationMs: 8000 });
+}
+async function livTaskChange(taskId) {
+  if (!authSession?.access_token || localDevMode) return null;
+  const since = new Date(Date.now() - LIV_MARK_MS).toISOString();
+  const res = await fetch(`${supabaseBaseUrl()}/rest/v1/assistant_changes?tool=in.(add_task,complete_task,update_task,change_tasks)&undone_at=is.null&undo=not.is.null&created_at=gte.${since}&select=id,undo&order=created_at.desc&limit=40`, { headers: supabaseHeaders(), cache: "no-store" });
+  return res.ok ? changeForTask(await res.json(), taskId) : null;
 }
 
 function toggleDoTask(dayId, taskId, done) {
@@ -48470,7 +48508,7 @@ function householdQuestionActions(row, onDone) {
     const out = await callLivMcp("answer_household_question", { question_id: row.id, answer: clean });
     if (out.isError) {
       actions.querySelectorAll("button, input").forEach((b) => { b.disabled = false; });
-      showToast(out.text);
+      showMailToast(out.text);
       return;
     }
     appendChatBubble("tool", `✓ You answered “${row.title}”: ${clean}`);
@@ -48715,7 +48753,7 @@ const loadChatAttachments = () => (chatAttachmentsMod ||= import("./assistant-at
 
 async function addChatAttachment(file) {
   if (!file) return;
-  if (chatAttachments.length >= 4) { showToast("Four attachments at most per message."); return; }
+  if (chatAttachments.length >= 4) { showMailToast("Four attachments at most per message."); return; }
   const item = { id: createId("att"), name: String(file.name || "Photo"), kind: null, status: "reading" };
   chatAttachments.push(item);
   renderChatAttachments();
@@ -48733,7 +48771,7 @@ async function addChatAttachment(file) {
     item.status = "ready";
   } catch (e) {
     chatAttachments = chatAttachments.filter((a) => a !== item);
-    showToast(e?.message || `Couldn't read ${item.name}.`);
+    showMailToast(e?.message || `Couldn't read ${item.name}.`);
   }
   renderChatAttachments();
 }
@@ -48801,10 +48839,10 @@ async function openChatDocumentPicker() {
       attachmentKind,
       esc: escapeHtml,
       onPick: (file) => addChatAttachment(file),
-      toast: showToast,
+      toast: showMailToast,
     });
   } catch (e) {
-    showToast(`Couldn't open Document: ${e?.message || "error"}`);
+    showMailToast(`Couldn't open Document: ${e?.message || "error"}`);
   }
 }
 
@@ -48825,7 +48863,7 @@ async function sendChatMessage(text, { spoken = false } = {}) {
   if (chatIsLoading) return;
   if (!text && !chatAttachments.length) return;
   livTurnSpoken = Boolean(spoken);
-  if (chatAttachments.some((a) => a.status === "reading")) { showToast("Still reading the attachment…"); return; }
+  if (chatAttachments.some((a) => a.status === "reading")) { showMailToast("Still reading the attachment…"); return; }
   trackUsage("claude_chat");
   const input = document.getElementById("aiChatInput");
   if (input) { input.value = ""; input.style.height = "auto"; }

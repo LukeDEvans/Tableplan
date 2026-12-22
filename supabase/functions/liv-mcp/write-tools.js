@@ -202,12 +202,23 @@ async function deleteFrom(db, ctx, { view, section, key, title, extra, label, de
 }
 
 // ── Tasks ───────────────────────────────────────────────────────────────────
+// Liv's mark on a task she added or changed (app.js livTaskMark): when, what, and — on
+// the household's shared list — who asked for it. The Tasks page shows it with Undo.
+export const TASK_MARK_MAX = 80;
+async function askedBy(db, ctx, view) {
+  if (view !== "household") return "";
+  const me = ((await db.householdMembers?.(ctx.groupId).catch(() => null)) || []).find((m) => m.user_id === ctx.userId);
+  return clean(String(me?.display_name || "").split(/\s+/)[0], 40);
+}
+const markTask = (task, did, by, at) => { task.liv = { at, did: clean(did, TASK_MARK_MAX), ...(by ? { by } : {}) }; };
+
 async function addTask(db, ctx, args, { newId, now, today }) {
   const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
   const bad = checkView(ctx, view, ["personal", "household"]); if (bad) return { text: bad };
   const title = clean(args.title, 200); if (!title) return { text: "A task needs a title." };
   const ref = rowRef(ctx, view, "do");
   const task = { id: newId("task"), title, done: false, createdAt: now.toISOString() };
+  markTask(task, "added", await askedBy(db, ctx, view), now.toISOString());
   if (args.date && args.date !== "backlog") {
     if (!DATE_RE.test(args.date)) return { text: "date is YYYY-MM-DD, or \"backlog\"." };
     const { week: wk, dayId: day } = dayIdFor(args.date);
@@ -233,11 +244,12 @@ function allTasks(state) {
   return out;
 }
 
-async function setTaskDone(db, ctx, args) {
+async function setTaskDone(db, ctx, args, { now = new Date() } = {}) {
   const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
   const bad = checkView(ctx, view, ["personal", "household"]); if (bad) return { text: bad };
   const ref = rowRef(ctx, view, "do");
   const done = args.done !== false;
+  const by = await askedBy(db, ctx, view);
   let text = ""; let undo = null;
   await db.update(ref.id, (state) => {
     const entries = allTasks(state).filter((e) => Boolean(e.task?.done) !== done);
@@ -245,6 +257,7 @@ async function setTaskDone(db, ctx, args) {
     if (m.error) { text = m.error; return { changed: false }; }
     m.item.done = done;
     if (done) m.item.completedAt = new Date().toISOString(); else delete m.item.completedAt;
+    markTask(m.item, done ? "ticked off" : "marked not done", by, now.toISOString());
     undo = { kind: "taskDone", row: ref.id, id: m.item.id, done: !done };
     text = `${done ? "Marked done" : "Marked not done"}: "${m.item.title}".`;
     return { changed: true };
@@ -263,9 +276,19 @@ async function deleteTask(db, ctx, args) {
     if (m.error) { text = m.error; return { changed: false }; }
     const entry = entries.find((e) => e.task === m.item);
     if (entry.where === "backlog") state.doBacklog = state.doBacklog.filter((t) => t !== m.item);
-    else { const [wk, day] = entry.where; state.doPlans[wk][day] = state.doPlans[wk][day].filter((t) => t !== m.item); }
+    else {
+      const [wk, day] = entry.where;
+      state.doPlans[wk][day] = state.doPlans[wk][day].filter((t) => t !== m.item);
+      // One week's copy of a repeating task: skip it that day, as the app does, or the
+      // app would put it straight back.
+      if (m.item.recurringTaskId) {
+        const w = state.doPlans[wk];
+        if (!w.__skippedRecurring || typeof w.__skippedRecurring !== "object") w.__skippedRecurring = {};
+        w.__skippedRecurring[day] = [...new Set([...(Array.isArray(w.__skippedRecurring[day]) ? w.__skippedRecurring[day] : []), m.item.recurringTaskId])];
+      }
+    }
     removed = entry;
-    text = `Deleted task "${m.item.title}".`;
+    text = `Deleted task "${m.item.title}"${m.item.recurringTaskId ? " for this week — it still repeats (delete_recurring_task stops it)" : ""}.`;
     return { changed: true };
   });
   if (!removed) return { text };
@@ -648,7 +671,7 @@ async function addPianoSong(db, ctx, args, { newId }) {
 // Rename a task, move it to another day or the backlog, or mark it not done.
 // A move re-ids the task and tombstones the old id (app.js update_task), or a
 // device's sync would bring it back where it was.
-async function updateTask(db, ctx, args, { newId, today }) {
+async function updateTask(db, ctx, args, { newId, today, now = new Date() }) {
   const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
   const bad = checkView(ctx, view, ["personal", "household"]); if (bad) return { text: bad };
   let target = null;
@@ -662,6 +685,7 @@ async function updateTask(db, ctx, args, { newId, today }) {
     else return { text: `day_id is one of ${PREP_DAY_IDS.join(", ")} or backlog.` };
   }
   const ref = rowRef(ctx, view, "do");
+  const by = await askedBy(db, ctx, view);
   let text = ""; let undo = null; let movedFrom = null;
   await db.update(ref.id, (state) => {
     const entries = allTasks(state);
@@ -670,7 +694,9 @@ async function updateTask(db, ctx, args, { newId, today }) {
     const entry = entries.find((e) => e.task === m.item);
     const before = structuredClone(m.item);
     const changes = [];
-    if (args.new_title != null && clean(args.new_title, 200)) { m.item.title = clean(args.new_title, 200); changes.push("renamed"); }
+    if (args.new_title != null && !clean(args.new_title, 200)) { text = "A task needs a title — to remove it, use delete_task."; return { changed: false }; }
+    if (args.new_title != null && m.item.recurringTaskId) { text = `"${m.item.title}" repeats, so its name comes from the repeating task — use update_recurring_task.`; return { changed: false }; }
+    if (args.new_title != null) { m.item.title = clean(args.new_title, 200); changes.push("renamed"); }
     if (typeof args.done === "boolean" && Boolean(m.item.done) !== args.done) {
       m.item.done = args.done; if (args.done) m.item.completedAt = new Date().toISOString(); else delete m.item.completedAt;
       changes.push(args.done ? "marked done" : "marked not done");
@@ -688,11 +714,13 @@ async function updateTask(db, ctx, args, { newId, today }) {
       }
       movedFrom = entry;
       changes.push(target === "backlog" ? "moved to the backlog" : `moved to ${weekdayLabel(addDaysKey(target[0], PREP_DAYS.find(([id]) => id === target[1])[1]))}`);
+      markTask(moved, changes.join(", "), by, now.toISOString());
       undo = { kind: "multi", steps: [
         target === "backlog" ? { kind: "remove", row: ref.id, key: "doBacklog", id: moved.id, owner: ref.owner } : { kind: "removeTask", row: ref.id, id: moved.id, owner: ref.owner },
         { kind: "restoreTask", row: ref.id, task: before, where: entry.where },
       ] };
     } else if (changes.length) {
+      markTask(m.item, changes.join(", "), by, now.toISOString());
       undo = { kind: "taskReplace", row: ref.id, id: m.item.id, before };
     }
     if (!changes.length) { text = `Nothing to change on "${m.item.title}".`; return { changed: false }; }
@@ -701,6 +729,93 @@ async function updateTask(db, ctx, args, { newId, today }) {
   });
   if (movedFrom) await tombstone(db, ctx, movedFrom.where === "backlog" ? "doBacklog" : "doPlanTasks", [movedFrom.task.id], ref.owner);
   return { text, undo };
+}
+
+// ── Repeating tasks (state.recurringTasks: { id, title, notes, time, dayIds }) ──
+const DAYS_P = { type: "array", minItems: 1, maxItems: 7, items: { type: "string", enum: PREP_DAYS.map(([id]) => id) } };
+function cleanDays(days) {
+  const ids = [...new Set((Array.isArray(days) ? days : []).map((d) => norm(d)))].filter((d) => PREP_DAY_IDS.includes(d));
+  return PREP_DAY_IDS.filter((d) => ids.includes(d));
+}
+const daysText = (ids) => ids.map((d) => d[0].toUpperCase() + d.slice(1)).join(", ");
+
+async function addRecurringTask(db, ctx, args, { newId, now }) {
+  const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
+  const bad = checkView(ctx, view, ["personal", "household"]); if (bad) return { text: bad };
+  const title = clean(args.title, 200); if (!title) return { text: "A task needs a title." };
+  const dayIds = cleanDays(args.days); if (!dayIds.length) return { text: `Give the days it repeats on (${PREP_DAY_IDS.join(", ")}).` };
+  if (args.time && !TIME_RE.test(args.time)) return { text: "time is HH:MM, 24-hour." };
+  const ref = rowRef(ctx, view, "do");
+  let dup = null;
+  const rule = { id: newId("recurring-task"), title, notes: clean(args.notes, 500), time: args.time || "", log: [], dayIds, createdAt: now.toISOString() };
+  await db.update(ref.id, (state) => {
+    const list = Array.isArray(state.recurringTasks) ? state.recurringTasks : [];
+    dup = list.find((r) => norm(r?.title) === norm(title));
+    if (dup) return { changed: false };
+    state.recurringTasks = [...list, rule];
+    return { changed: true };
+  });
+  if (dup) return { text: `"${dup.title}" already repeats (${daysText(dup.dayIds || [])}) — use update_recurring_task to change it.` };
+  return { text: `"${title}" now repeats every ${daysText(dayIds)} (${VIEW_LABELS[view]} tasks).`, undo: { kind: "remove", row: ref.id, key: "recurringTasks", id: rule.id, owner: ref.owner } };
+}
+
+async function updateRecurringTask(db, ctx, args) {
+  const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
+  const bad = checkView(ctx, view, ["personal", "household"]); if (bad) return { text: bad };
+  if (args.time && !TIME_RE.test(args.time)) return { text: "time is HH:MM, 24-hour." };
+  const ref = rowRef(ctx, view, "do");
+  let text = ""; let undo = null;
+  await db.update(ref.id, (state) => {
+    const list = Array.isArray(state.recurringTasks) ? state.recurringTasks : [];
+    const m = findOne(list, args.title, () => true, "repeating task");
+    if (m.error) { text = m.error; return { changed: false }; }
+    const next = { ...m.item };
+    const changes = [];
+    if (args.new_title != null) {
+      if (!clean(args.new_title, 200)) { text = "A task needs a title — to stop it repeating, use delete_recurring_task."; return { changed: false }; }
+      next.title = clean(args.new_title, 200); changes.push(`renamed "${next.title}"`);
+    }
+    if (args.days != null) {
+      const dayIds = cleanDays(args.days);
+      if (!dayIds.length) { text = "It needs at least one day — to stop it repeating, use delete_recurring_task."; return { changed: false }; }
+      next.dayIds = dayIds; changes.push(`now every ${daysText(dayIds)}`);
+    }
+    if (args.time != null) { next.time = args.time; changes.push(args.time ? `at ${args.time}` : "no set time"); }
+    if (args.notes != null) { next.notes = clean(args.notes, 500); changes.push("notes changed"); }
+    if (!changes.length) { text = "Say what to change: new_title, days, time or notes."; return { changed: false }; }
+    state.recurringTasks = list.map((r) => (r === m.item ? next : r));
+    undo = { kind: "replace", row: ref.id, key: "recurringTasks", id: m.item.id, before: m.item };
+    text = `Repeating task "${m.item.title}": ${changes.join(", ")}.`;
+    return { changed: true };
+  });
+  return { text, undo };
+}
+
+const deleteRecurringTask = (db, ctx, args) => {
+  const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
+  const bad = checkView(ctx, view, ["personal", "household"]); if (bad) return { text: bad };
+  return deleteFrom(db, ctx, { view, section: "do", key: "recurringTasks", title: args.title, label: "repeating task", describe: (r) => `"${r.title}" no longer repeats. Copies already on the list stay.` });
+};
+
+// Several task changes at once, one Undo for all of them. Deleting isn't here: it asks.
+const BATCH_OPS = Object.freeze({ add: addTask, complete: setTaskDone, update: updateTask, update_recurring: updateRecurringTask });
+export const TASK_BATCH_MAX = 20;
+async function changeTasks(db, ctx, args, env) {
+  const list = Array.isArray(args.changes) ? args.changes.slice(0, TASK_BATCH_MAX) : [];
+  if (!list.length) return { text: "Give the changes to make." };
+  const done = []; const failed = []; const steps = [];
+  for (const c of list) {
+    const run = Object.hasOwn(BATCH_OPS, String(c?.op)) ? BATCH_OPS[c.op] : null;
+    if (!run) { failed.push(`Unknown change "${clean(c?.op, 20)}".`); continue; }
+    const { op: _op, ...rest } = c;
+    const r = await run(db, ctx, { ...rest, view: rest.view || args.view }, env);
+    if (!r.undo) { failed.push(r.text); continue; }
+    done.push(r.text);
+    // The last change is undone first.
+    steps.unshift(...(r.undo.kind === "multi" ? r.undo.steps : [r.undo]));
+  }
+  const text = [done.length ? `Changed ${done.length} task${done.length === 1 ? "" : "s"}.` : "Nothing changed.", ...done.map((t) => `  - ${t}`), ...(failed.length ? ["Not done:", ...failed.map((t) => `  - ${t}`)] : [])].join("\n");
+  return { text, undo: steps.length ? { kind: "multi", steps } : null };
 }
 
 async function removeFromList(db, ctx, args) {
@@ -891,7 +1006,7 @@ export async function applyUndo(db, ctx, undo, { newId }) {
       await db.update(undo.row, (state) => {
         const e = allTasks(state).find((x) => x.task?.id === undo.id);
         if (!e) return { changed: false };
-        found = true; e.task.done = undo.done; if (!undo.done) delete e.task.completedAt;
+        found = true; e.task.done = undo.done; if (!undo.done) delete e.task.completedAt; delete e.task.liv;
         return { changed: true };
       });
       return found ? "Changed the task back." : "The task is gone now.";
@@ -934,7 +1049,7 @@ export async function applyUndo(db, ctx, undo, { newId }) {
     }
     case "multi": {
       const out = [];
-      for (const step of Array.isArray(undo.steps) ? undo.steps.slice(0, 4) : []) if (step?.kind !== "multi") out.push(await applyUndo(db, ctx, step, { newId }));
+      for (const step of Array.isArray(undo.steps) ? undo.steps.slice(0, TASK_BATCH_MAX * 2) : []) if (step?.kind !== "multi") out.push(await applyUndo(db, ctx, step, { newId }));
       return out.join(" ") || "Nothing to undo.";
     }
     default: return "That change can't be undone.";
@@ -973,6 +1088,20 @@ export const WRITE_TOOLS = [
     inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" }, done: { type: "boolean", description: "Default true." }, view: taskView } } },
   { name: "delete_task", title: "Delete task", annotations: DESTRUCTIVE,
     description: "Delete a task found by title. Undo with undo_change.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" }, view: taskView } } },
+  { name: "change_tasks", title: "Change several tasks", annotations: WRITE,
+    description: `Make up to ${TASK_BATCH_MAX} task changes in one go, with one Undo for all of them. Each change is { op, … } with the same fields as the single tool: op "add" (title, date), "complete" (title, done), "update" (title, new_title, date or day_id, done), "update_recurring" (title, new_title, days, time). Use it when the person asks for several task changes at once. Deleting isn't possible here.`,
+    inputSchema: { type: "object", additionalProperties: false, required: ["changes"], properties: { view: taskView, changes: { type: "array", minItems: 1, maxItems: TASK_BATCH_MAX, items: { type: "object", additionalProperties: false, required: ["op", "title"], properties: {
+      op: { type: "string", enum: Object.keys(BATCH_OPS) }, title: { type: "string" }, new_title: { type: "string" }, date: { type: "string", description: "YYYY-MM-DD (or \"backlog\" for add)." },
+      day_id: { type: "string", enum: [...PREP_DAY_IDS, "backlog"] }, done: { type: "boolean" }, days: DAYS_P, time: { type: "string" }, view: taskView } } } } } },
+  { name: "add_recurring_task", title: "Add a repeating task", annotations: WRITE,
+    description: "Add a task that repeats every week on the given days.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title", "days"], properties: { title: { type: "string" }, days: DAYS_P, time: { type: "string", description: "HH:MM, 24-hour (optional)." }, notes: { type: "string" }, view: taskView } } },
+  { name: "update_recurring_task", title: "Change a repeating task", annotations: WRITE,
+    description: "Change a weekly repeating task found by title: its days (the full new list), name, time or notes. Undo with undo_change.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string", description: "The task now (partial is fine)." }, new_title: { type: "string" }, days: DAYS_P, time: { type: "string", description: "HH:MM, or empty for none." }, notes: { type: "string" }, view: taskView } } },
+  { name: "delete_recurring_task", title: "Stop a repeating task", annotations: DESTRUCTIVE,
+    description: "Stop a weekly repeating task for good, found by title. To skip just one week, use delete_task on that day's task.",
     inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" }, view: taskView } } },
   { name: "add_shopping_items", title: "Add to shopping list", annotations: WRITE,
     description: "Add items to the household's hand-added shopping list (Shop).",
@@ -1136,6 +1265,10 @@ const WRITE_HANDLERS = {
   add_task: addTask,
   complete_task: setTaskDone,
   delete_task: deleteTask,
+  change_tasks: changeTasks,
+  add_recurring_task: addRecurringTask,
+  update_recurring_task: updateRecurringTask,
+  delete_recurring_task: deleteRecurringTask,
   add_shopping_items: (db, ctx, a, env) => shopping(db, ctx, a, env, true),
   remove_shopping_items: (db, ctx, a, env) => shopping(db, ctx, a, env, false),
   set_meal: (db, ctx, a, env) => setMeal(db, ctx, a, env, false),
