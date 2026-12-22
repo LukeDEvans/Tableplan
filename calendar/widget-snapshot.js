@@ -108,6 +108,8 @@ export function parseWidgetUrl(url) {
     if (u.hostname === "home") return { home: true, view: "", date: "", event: "" };
     // The Lock Screen weather (2026-12-05): liv-widget://weather → the Weather page.
     if (u.hostname === "weather") return { weather: true, view: "", date: "", event: "" };
+    // Siri: "Write an email with Liv" (SIRI_DESIGN.md): liv-widget://compose → a new message.
+    if (u.hostname === "compose") return { compose: true, view: "", date: "", event: "" };
     // A timer's Live Activity (2026-12-13): liv-widget://clock → Clock's Timers.
     if (u.hostname === "clock") return { clock: true, view: "", date: "", event: "" };
     // Talk to / Chat with Liv (AI_ASSISTANT_DESIGN.md #27): the Control Center and

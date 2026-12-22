@@ -113,7 +113,28 @@ public class LivAmbientPlugin: CAPPlugin, CAPBridgedPlugin {
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
     private var downloads: [String: URLSessionDownloadTask] = [:]
 
+    // One engine for the page and for Siri (SIRI_DESIGN.md), as in LivTtsPlugin.
+    static let shared = LivAmbientPlugin()
+    private var didLoad = false
+
+    /// Siri: play one sound. False for a recording this phone hasn't saved yet.
+    func siriPlay(_ layer: JSObject, label: String) -> Bool {
+        load()
+        guard LivAmbientPlugin.siriCanPlay(layer) else { return false }
+        self.label = label
+        apply([layer])
+        return true
+    }
+
+    static func siriCanPlay(_ layer: JSObject) -> Bool {
+        if (layer["kind"] as? String) == "noise" { return true }
+        guard let name = layer["cacheKey"] as? String, let f = cachedFile(named: name) else { return false }
+        return FileManager.default.fileExists(atPath: f.path)
+    }
+
     override public func load() {
+        guard !didLoad else { return }
+        didLoad = true
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(mainPlaybackChanged(_:)), name: .livMainPlayback, object: nil)
         nc.addObserver(self, selector: #selector(handleInterruption(_:)), name: AVAudioSession.interruptionNotification, object: nil)

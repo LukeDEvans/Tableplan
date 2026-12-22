@@ -39,6 +39,11 @@ public class AppleMusicPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "skipToPrevious", returnType: CAPPluginReturnPromise)
     ]
 
+    // Set while the page takes over songs Siri started (SIRI_DESIGN.md): its pause
+    // is ignored, and queueing the song already playing leaves it alone.
+    static var siriHoldUntil: Date?
+    private static var siriHold: Bool { siriHoldUntil.map { $0 > Date() } ?? false }
+
     private var stateSub: AnyCancellable?
     private var queueSub: AnyCancellable?
     private var ticker: Timer?
@@ -131,6 +136,15 @@ public class AppleMusicPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         Task { @MainActor in
+            // The page taking over the songs Siri started: leave them playing.
+            if Self.siriHold, let entry = self.player.queue.currentEntry, case .song(let now)? = entry.item, now.id.rawValue == ids[0] {
+                Self.siriHoldUntil = nil
+                self.observeQueue()
+                call.resolve(["count": ids.count])
+                self.emitChange()
+                return
+            }
+            Self.siriHoldUntil = nil
             do {
                 // The catalog lookup is a network call; on a flaky connection (the
                 // light rail, a lift) it fails now and then, so it gets a second try.
@@ -196,7 +210,7 @@ public class AppleMusicPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func pause(_ call: CAPPluginCall) {
         Task { @MainActor in
-            self.player.pause()
+            if !Self.siriHold { self.player.pause() }
             call.resolve()
         }
     }
