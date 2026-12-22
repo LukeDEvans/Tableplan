@@ -11,6 +11,7 @@ the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.
 
 ## Where to look
 - No page or area: sheets over the current page. Panel: `bindUtilitiesMenuButton`, `utilityCapabilities`, `openUtilitySheetFor`, `bindLivButton` (app.js); `UTILITY_ITEMS`, `bindUtilitiesMenu`, `bindHoldToTalk`, `openUtilitySheet`, `openScanDestinationSheet` (utilities-ui.js).
+- Siri (SIRI_DESIGN.md): `buildSiriSnapshot` / `normalizeSiriEntry` (siri-link.js); `siriSnapshotInput`, `catchUpWithSiri`, `takeOverSiriPlayback`, `fileSiriEntries` (app.js, `@agent utilities: Siri`); iOS `ios/App/App/LivSiriIntents.swift` (the schemas and set phrases), `ios/App/App/LivSiriPlugin.swift` (snapshot + inbox); QA `npm run qa:siri`.
 - Home: `openHome` / `runHomeTool` (home-ui.js), `createHaConnection` / `needsConfirm` / `demoHomeData` (home-assistant.js).
 - Scan: `routeScan`, `runScanDestination`, `scanPageChoices`, `showScanPageStep`, `showScanDocumentStep`, `fileScanToDocuments`, `fileBusinessReceipt` (app.js); `suggestDestination` (scan-route.js).
 - Clock: `openClock` (clock-ui.js), `reconcileAlarms` / `reconcileTimers` (clock-model.js), `systemClockTimer` (app.js); Calculator `openCalculator` (calculator-ui.js).
@@ -25,11 +26,12 @@ the opposite corner. Design, decisions and build order: **UTILITIES_MENU_DESIGN.
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
-- files: `utilities-ui.js`, `home-assistant.js`, `home-ui.js`, `scan-route.js`, `liv-search.js`, `calculator.js`, `calculator-ui.js`, `clock-model.js`, `clock-ui.js`, `wallet-model.js`, `wallet-ui.js`, `barcode.js`, `song-recognizer.js`, `shazam-ui.js`
+- files: `utilities-ui.js`, `home-assistant.js`, `home-ui.js`, `scan-route.js`, `liv-search.js`, `calculator.js`, `calculator-ui.js`, `clock-model.js`, `clock-ui.js`, `wallet-model.js`, `wallet-ui.js`, `barcode.js`, `song-recognizer.js`, `shazam-ui.js`, `siri-link.js`
 - state: `walletCards`, `walletCardsPersonal`, `songMatches`
 
 
 ## Rules (keep these)
+- **Siri** (Luke, 2026-12-22): a plain "play" resumes, else starts the queue; iOS 27 only, no older-phone fallback. Siri plays natively and the page takes over later — nothing in an intent may need the web view. Household additions are confirmed first (not tasks on the owner's phone: `tasksFree`); Finance, Health, Documents and the Safe are never reachable; email only opens a new message. A changed `idlePlaybackPlan` keeps its `siri` field in step.
 Decision history (moved 2026-12-15) is at the end of **UTILITIES_MENU_DESIGN.md**; Home's design is HOME_DESIGN.md.
 - **Two corner buttons:** the Liv button (tap = Chat with Liv, hold = talk; the speech marks pulse while listening) and the nine-dot tools button (tap only). No gear button.
 - **The tools panel is a grid**, three tiles to a row, icons as the buttons (50px, theme accent), small label under each: Home first, then Browse, Scan, Camera, Shazam, Calculator, Clock, Wallet, Profile, Settings (`UTILITY_ITEMS`). Chat with Liv is not a tile. Items the device can't do are left off (no Camera, Shazam or alarms on a laptop).

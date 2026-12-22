@@ -48,6 +48,8 @@
 		B70A5E1A2F20000100B70A5E /* LivBrowserPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70A5E1B2F20000100B70A5E /* LivBrowserPlugin.swift */; };
 		A0D10B0A2F30000100A0D10B /* LivAudiobooksPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D10B0B2F30000100A0D10B /* LivAudiobooksPlugin.swift */; };
 		A0D10C0A2F30000100A0D10C /* LivAmbientPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D10C0B2F30000100A0D10C /* LivAmbientPlugin.swift */; };
+		51B10C0C2F40000100C0FFEE /* LivSiriIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51B10C0D2F40000100C0FFEE /* LivSiriIntents.swift */; };
+		51B10C0A2F40000100C0FFEE /* LivSiriPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51B10C0B2F40000100C0FFEE /* LivSiriPlugin.swift */; };
 		4D5E6A1B2F10000100C0FFEE /* PhotoLibraryActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5E6A1C2F10000100C0FFEE /* PhotoLibraryActions.swift */; };
 		A1C0FFEE2E90000100A1C0DE /* AppIconPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0FFEF2E90000100A1C0DE /* AppIconPlugin.swift */; };
 		B7A11AC02E90000100A77AC0 /* AttachmentPreviewPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A11AC12E90000100A77AC0 /* AttachmentPreviewPlugin.swift */; };
@@ -144,6 +146,8 @@
 		B70A5E1B2F20000100B70A5E /* LivBrowserPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivBrowserPlugin.swift; sourceTree = "<group>"; };
 		A0D10B0B2F30000100A0D10B /* LivAudiobooksPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivAudiobooksPlugin.swift; sourceTree = "<group>"; };
 		A0D10C0B2F30000100A0D10C /* LivAmbientPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivAmbientPlugin.swift; sourceTree = "<group>"; };
+		51B10C0D2F40000100C0FFEE /* LivSiriIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivSiriIntents.swift; sourceTree = "<group>"; };
+		51B10C0B2F40000100C0FFEE /* LivSiriPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivSiriPlugin.swift; sourceTree = "<group>"; };
 		4D5E6A1C2F10000100C0FFEE /* PhotoLibraryActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLibraryActions.swift; sourceTree = "<group>"; };
 		A1C0FFEF2E90000100A1C0DE /* AppIconPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconPlugin.swift; sourceTree = "<group>"; };
 		B7A11AC12E90000100A77AC0 /* AttachmentPreviewPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentPreviewPlugin.swift; sourceTree = "<group>"; };
@@ -249,6 +253,8 @@
 				B70A5E1B2F20000100B70A5E /* LivBrowserPlugin.swift */,
 				A0D10B0B2F30000100A0D10B /* LivAudiobooksPlugin.swift */,
 				A0D10C0B2F30000100A0D10C /* LivAmbientPlugin.swift */,
+				51B10C0D2F40000100C0FFEE /* LivSiriIntents.swift */,
+				51B10C0B2F40000100C0FFEE /* LivSiriPlugin.swift */,
 				22A8CFE6E5E3D31D91E7EAFD /* LivBrowserAsk.swift */,
 				B70A5E2B2F20000100B70A5E /* LivBrowserAgent.swift */,
 				981FFDBFF067BED39CD7E6F1 /* LivBrowserReader.swift */,
@@ -517,6 +523,8 @@
 				B70A5E1A2F20000100B70A5E /* LivBrowserPlugin.swift in Sources */,
 				A0D10B0A2F30000100A0D10B /* LivAudiobooksPlugin.swift in Sources */,
 				A0D10C0A2F30000100A0D10C /* LivAmbientPlugin.swift in Sources */,
+				51B10C0C2F40000100C0FFEE /* LivSiriIntents.swift in Sources */,
+				51B10C0A2F40000100C0FFEE /* LivSiriPlugin.swift in Sources */,
 				72E0E7C45620B7018F6CFD49 /* LivBrowserAsk.swift in Sources */,
 				B70A5E2A2F20000100B70A5E /* LivBrowserAgent.swift in Sources */,
 				4200F0A31B177F2C334387F8 /* LivBrowserReader.swift in Sources */,

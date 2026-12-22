@@ -54,6 +54,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test Siri's matching (the Swift itself)
+        run: bash scripts/ios-test-siri-match.sh
+
       - name: Build web app + sync into iOS project
         run: npm run ios:sync
 
@@ -75,7 +78,12 @@ jobs:
             AD_HOC_CODE_SIGNING_ALLOWED=YES \
             CODE_SIGNING_REQUIRED=NO \
             PROVISIONING_PROFILE_SPECIFIER= \
-            | tee "$RUNNER_TEMP/build.log" | grep -E "error:|\*\* ARCHIVE" || { tail -80 "$RUNNER_TEMP/build.log"; exit 1; }
+            | tee "$RUNNER_TEMP/build.log" | grep -E "error:|warning: .*(AppSchema|AppIntent|AppShortcut|use-case|schema)|\*\* ARCHIVE" || { tail -80 "$RUNNER_TEMP/build.log"; exit 1; }
 
       - name: Check the archive kept its entitlements
         run: bash scripts/ios-check-entitlements.sh "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
+
+      - name: Check Siri's actions are in the app
+        # The App Intents metadata is what Siri reads; an app without it still
+        # builds and runs, it just can't be asked for anything (SIRI_DESIGN.md).
+        run: bash scripts/ios-check-siri.sh "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"

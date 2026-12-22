@@ -17,6 +17,7 @@ import * as LiveDailyDozen from './daily-dozen.js';
 import * as LiveFoodHealth from './food-health.js';
 import * as LiveFoodHealthChecklists from './food-health-checklists.js';
 import * as LiveMealPlanServings from './meal-plan-servings.js';
+import { buildSiriSnapshot, stationSpec, SIRI_LIMITS, siriSnapshotFingerprint, normalizeSiriEntry, siriEvent, siriTask, taskTarget, trackFromSiriSong } from './siri-link.js';
 import { WEEK_DAYS, weekStartFor, migrateDayIdList, migrateMealPlans, migrateDayPlans, migrateTaskList, migratePublishedWeeks } from './week-shape.js';
 import { categoriesFor, categoryById, resolveGenreId, filterSavedLibrary, filterTracks, textMatches, entityText, greetingFor } from './music-discover.js';
 import { pickBestMusicResult, mergeArtistSongs } from './music-search-best.js';
@@ -82,7 +83,7 @@ import { reviewGestureAxis, reviewGestureAction, REVIEW_GESTURE } from './financ
 import { financeMonthsToSnapshot, financeOffsettingPairIds, normalizeFinanceMonthActuals } from './finance-actuals.js';
 import { createPushDevice } from "./push-device.js";
 import { buildWidgetSnapshot, snapshotFingerprint, parseWidgetUrl } from './calendar/widget-snapshot.js';
-import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeLivPush, nativeLivCall, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, nativeAudiobooks, nativeAmbient, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
+import { isNativeApp, nativeApiPath, nativeTts, nativeAppleMusic, nativeArticleReader, nativeDocumentScanner, scannedPagesToFiles, nativeWebAuth, nativeShareToken, nativeLocalNotifications, nativeAppIcon, nativeStatusBarStyle, nativeAttachmentPreview, nativeLanguage, nativeLinkOut, nativeMessagingKeys, nativeQrScan, nativeDocumentsLock, nativePdfExport, nativePhotoLibrary, nativeLivPush, nativeLivCall, nativeFileSrc, nativeClock, nativeCamera, nativeSongRecognizer, nativeHealth, nativeLivWidget, nativeBrowser, nativeAudiobooks, nativeAmbient, nativeSiri, APP_CALLBACK_SCHEME, parseAppCallback, APP_AUTH_CALLBACK_URL, parseOAuthCallback } from './native-bridge.js';
 import { syncReceiptShareToken } from './receipt-share-token.js';
 import { signInWithAppleNative } from './apple-signin.js';
 import { syncLivShareKey, LIV_SHARE_OFF_KEY, LIV_SHARE_ID_KEY } from './liv-share-key.js';
@@ -119,7 +120,7 @@ import { bindUtilitiesMenu, bindHoldToTalk, openScanDestinationSheet, openUtilit
 import { createBrowseRunner } from './browser-agent.js';
 import { bookHandoff, bookOpenLabel } from './book-links.js';
 import { parseBookLink, titleFromShare, normalizeBookSources, handoffFields, isLibbyTimelineUrl, parseLibbyTimeline, parseAudibleLibraryCsv, upsertBook, bookOnService } from './book-sources.js';
-import { normalizeAudiobook, audiobookEpisode, findAudiobookEpisode, nextAudiobookEpisodes, audiobookResume, audiobookFraction, audiobookEpisodeId, formatHours } from './audiobooks.js';
+import { normalizeAudiobook, audiobookEpisode, findAudiobookEpisode, nextAudiobookEpisodes, audiobookResume, audiobookFraction, audiobookEpisodeId, parseAudiobookEpisodeId, formatHours } from './audiobooks.js';
 import { openInLivBrowser, cleanBrowserAction, watchTitleFromPage, pageReadAllowed, askReplyText } from './browser.js';
 import { createBrowserReaders, WATCH_READERS, pickTmdbMatch } from './browser-readers.js';
 import { createBrowserSync, createSharedSync, openLibrary } from './browser-sync.js';
@@ -160,7 +161,7 @@ import { createAssistantConnectorsPanel } from './assistant-connectors-ui.js';
 import { createAssistantSettings, livPrefs } from './assistant-settings-ui.js';
 import { createAmbientModule } from './ambient-ui.js';
 import { createAmbientPlayer } from './ambient-player.js';
-import { normalizeAmbientPrefs } from './ambient-sounds.js';
+import { normalizeAmbientPrefs, AMBIENT_SOUNDS, soundAvailable, playableLayers } from './ambient-sounds.js';
 import { mergeToolResults } from './assistant-agent-loop.js';
 import { resolveSettingChange } from './assistant-settings-tool.js';
 import { inboxQuery, cardHeading, cardNote, questionAnswers, isHouseholdAnswer } from './assistant-inbox.js';
@@ -3759,6 +3760,7 @@ async function initializeSupabaseAuth() {
   secondStep.startFaceIdLock(() => !!authSession?.access_token);
   if (authSession?.access_token) { warmMailStatus(); warmMailList(); warmPageNotifs(); syncShareTokenForSession(true); refreshNewsTicker(); }
   initWidgetBridge();
+  initSiriLink();
   supabaseClient.auth.onAuthStateChange(async (_event, session) => {
     // Multi-tab account isolation: classify the change against the account whose
     // data this tab holds. A transition can arrive cross-tab (Supabase broadcasts
@@ -3841,6 +3843,7 @@ async function initializeSupabaseAuth() {
       warmPageNotifs();
       syncShareTokenForSession(true);
       initWidgetBridge();
+      initSiriLink();
     } else {
       mailStatusPromise = null;
       mailListPreload = null;
@@ -3954,6 +3957,7 @@ async function openFromWidget(url) {
   for (let i = 0; i < 60 && !(sharedStorageReady || localDevMode); i++) await new Promise((r) => setTimeout(r, 300));
   if (!(sharedStorageReady || localDevMode)) return;
   if (target.home) { showHomeApp(); return; } // the Lock Screen sailboat
+  if (target.compose) { showMailApp(); showMailCompose(); return; } // Siri: "Write an email with Liv"
   if (target.weather) { showWeatherApp(); return; } // the Lock Screen weather
   if (target.clock) { (await import("./clock-ui.js")).openClock({ ...clockDeps(), tab: "timers" }); return; } // a timer's Live Activity
   // #27: Talk to Liv / Chat with Liv from outside the app.
@@ -3973,6 +3977,221 @@ async function openFromWidget(url) {
   }
   showPlanApp();
   if (target.event && target.date) { try { openPlanEventDetail(target.event, target.date); } catch { /* not openable */ } }
+}
+
+// ── Siri (SIRI_DESIGN.md) ────────────────────────────────────────────────────
+// @agent utilities: Siri — the snapshot it answers from, taking over what it started, filing what was added by voice
+// Siri runs Liv's native code (LivSiriIntents.swift), often with the phone locked
+// and this page asleep. The page leaves it a snapshot (siri-link.js), and when it
+// next runs it takes over whatever Siri started playing and files what was added
+// by voice. State lives on the functions (no top-level lets: sign-in can run early).
+function initSiriLink() {
+  const plugin = nativeSiri();
+  if (!plugin || initSiriLink.done) return;
+  initSiriLink.done = true;
+  try { plugin.addListener("siri", () => catchUpWithSiri()); } catch { /* older build */ }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") writeSiriSnapshot().catch(() => {});
+    else catchUpWithSiri();
+  });
+  catchUpWithSiri();
+  setTimeout(() => { writeSiriSnapshot().catch(() => {}); }, 8000);
+}
+
+async function siriSnapshotInput() {
+  await loadAudiobookLibrary();
+  const progress = state.podcastProgress || {};
+  const bookItems = (book, fileIndex, position) => {
+    const first = audiobookEpisode(book, fileIndex);
+    if (!first) return [];
+    const rest = nextAudiobookEpisodes(audiobookLibrary, first.episode.id, 5) || [];
+    return [first, ...rest].map(({ episode, show }, i) => ({ id: episode.id, kind: "audio", url: episode.audioUrl, title: episode.title, subtitle: show.title, startPosition: i === 0 ? position : 0 }));
+  };
+  // What the mini-player's play button would start, and the queue behind it.
+  const plan = idlePlaybackPlan();
+  const loaded = nativePodcastSession()?.currentId || null; // on the player now: it stays the thing to resume
+  const from = loaded || plan?.siri?.id || null;
+  let resume = null;
+  if (from) {
+    const items = [];
+    const inQueue = isInMediaQueue(from);
+    const ids = [from, ...(inQueue ? getAllListenList().filter(mediaItemPlayable).map((i) => i.id).filter((id) => id !== from) : [])];
+    const book = parseAudiobookEpisodeId(from);
+    if (book) {
+      const b = audiobookLibrary.find((x) => x.id === book.bookId);
+      if (b) items.push(...bookItems(b, book.fileIndex, Number(progress[from]?.position) || 0));
+    } else for (const id of ids.slice(0, SIRI_LIMITS.resume)) {
+      const { episode, show } = findPodcastEpisode(id);
+      if (episode) { if (!episode.audioUrl) break; items.push(await nativePodcastItem(episode, show)); continue; }
+      const article = listenArticleById(id);
+      const text = article ? await nativeLookaheadText(article) : null;
+      if (!text) break; // keep the queue's order: nothing after a gap
+      const read = articleNarrationItem(article, text);
+      if (read) { items.push(read.item); continue; }
+      const p = prepareArticleListenText({ ...article, text });
+      if (!p) break;
+      items.push({ id: article.id, kind: "speech", text: p.text, title: article.title || "Article", subtitle: article.author || article.publication || "" });
+    }
+    resume = { title: items[0]?.title || "", items };
+  }
+  const plays = plan?.siri;
+  if (!resume?.items?.length && plays?.station) resume = { title: plays.station.name || "Radio", items: [stationSpec(plays.station)].filter(Boolean) };
+  if (!resume?.items?.length && plays?.songs) resume = { title: plan.title, songs: plays.songs };
+  const favs = favoriteRecordings();
+  return {
+    uid: authSession?.user?.id || "",
+    views: currentViewList().filter((v) => v !== "business" || businessSpace?.id),
+    tasksFree: isAppOwner(), // the owner's task changes don't ask (Luke, 2026-12-22)
+    playback: { voiceId: nativeVoiceIdPref(), rate: mediaPlaybackSpeed || 1, speechSpeed: articleVoiceSpeed() },
+    resume,
+    shows: listenLibrary().podcasts || [],
+    progress,
+    stations: [...(state.radioFavorites || []), ...recentRadioRefs(), ...(radioCatalog || [])],
+    books: audiobookLibrary.map((b) => {
+      const at = audiobookResume(b, progress);
+      return { id: b.id, title: b.title, author: b.author, narrator: b.narrator, items: bookItems(b, at.fileIndex, at.position) };
+    }),
+    ambient: AMBIENT_SOUNDS.filter((s) => soundAvailable(s.id)).map((s) => {
+      const l = playableLayers([{ id: s.id }])[0];
+      return { id: s.id, name: s.name, layer: l.kind === "file" ? { id: l.id, kind: "file", cacheKey: l.file, vol: l.vol } : l };
+    }),
+    playlists: [
+      ...((state.musicLibrary || {}).playlists || []).map((p) => ({ id: p.id, name: p.name, songs: p.items || [] })),
+      ...(favs.length ? [{ id: "favorites", name: "Favorite songs", songs: favs }] : []),
+    ],
+  };
+}
+
+async function writeSiriSnapshot() {
+  const plugin = nativeSiri();
+  if (!plugin || !((sharedStorageReady || localDevMode) && authSession?.user?.id)) return;
+  const uid = authSession.user.id;
+  const snap = buildSiriSnapshot(await siriSnapshotInput());
+  if (authSession?.user?.id !== uid) return; // signed out, or someone else, meanwhile
+  const fp = siriSnapshotFingerprint(snap);
+  if (writeSiriSnapshot.last === fp) return;
+  await plugin.setSnapshot({ json: JSON.stringify(snap) });
+  writeSiriSnapshot.last = fp;
+}
+
+async function clearSiriLink() {
+  writeSiriSnapshot.last = null;
+  try { await nativeSiri()?.clear(); } catch { /* older build */ }
+}
+
+// One run at a time; a call during a run asks for one more after it.
+function catchUpWithSiri() {
+  const run = async () => {
+    const plugin = nativeSiri();
+    if (!plugin) return;
+    for (let i = 0; i < 60 && !(sharedStorageReady || localDevMode); i++) await new Promise((r) => setTimeout(r, 300));
+    if (!((sharedStorageReady || localDevMode) && authSession?.user?.id)) return;
+    const { playback, progress, entries } = await plugin.take();
+    for (const p of progress || []) {
+      if (!p?.id) continue;
+      if (p.kind === "speech" || isSavedArticleId(p.id)) { if (p.played) markArticleRead(p.id); }
+      else if (p.played) setPodcastEpisodePlayed(p.id, true);
+      else saveNativePodcastProgress(p.id, Number(p.position) || 0, Number(p.duration) || 0, true);
+    }
+    if (playback) {
+      try { await takeOverSiriPlayback(playback); } catch (e) { console.warn("[siri] couldn't take over playback:", e?.message); }
+      setTimeout(() => { plugin.adopted().catch(() => {}); }, 4000); // by now it's this page's player again
+    }
+    if (entries?.length) await fileSiriEntries(plugin, entries);
+  };
+  catchUpWithSiri.chain = (catchUpWithSiri.chain || Promise.resolve()).then(run, run).catch((e) => console.warn("[siri]", e?.message));
+  return catchUpWithSiri.chain;
+}
+
+// Siri's item is already playing on the native player. Starting it the usual way
+// puts the mini-player, the queue and history in step; the native side is told
+// (take) to keep the sound going instead of stopping or restarting it.
+async function takeOverSiriPlayback(p) {
+  if (p.kind === "music") {
+    const tracks = (p.songs || []).map(trackFromSiriSong).filter(Boolean);
+    if (tracks.length) await playMusicQueueItem({ kind: "stream", track: tracks[0] }, tracks.slice(1).map((track) => ({ kind: "stream", track })), { interactive: true });
+    return;
+  }
+  if (p.kind === "live") {
+    const station = [...(state.radioFavorites || []), ...recentRadioRefs(), ...((await ensureRadioCatalog().catch(() => [])) || [])].find((s) => s?.id === p.id);
+    if (station) playRadioStation(station);
+    return;
+  }
+  await loadAudiobookLibrary();
+  const saved = isSavedArticleId(p.id) ? readerArticle(p.id) : listenArticleById(p.id);
+  if (saved) {
+    const article = saved.text ? saved : { ...saved, text: await nativeLookaheadText(saved) }; // never put the body back into synced state
+    if (isInMediaQueue(article.id)) setMediaAllQueueCurrent(article.id);
+    stopPodcastAudio(); stopListen(); stopMusicPlayback(); stopRadio();
+    const gen = ++listenGenId;
+    if (p.kind === "speech") await startListenNativeTts(article);
+    else await startListenNativeArticleAudio(article, gen);
+    return;
+  }
+  openPodcastEpisode(p.id, { autoplay: true });
+}
+
+// Things added by voice. Each goes to the row of the view it was meant for,
+// whichever view is on screen; its id comes from the phone, so a repeat is a no-op.
+async function fileSiriEntries(plugin, raw) {
+  const uid = authSession.user.id;
+  const done = [];
+  const added = [];
+  for (const one of raw) {
+    const e = normalizeSiriEntry(one);
+    if (!e) { if (one?.id) done.push(one.id); continue; } // can't ever be filed
+    if (e.uid !== uid) continue; // someone else's sign-in on this phone
+    const section = e.type === "event" ? "plan" : e.type === "task" ? "do" : "grocery";
+    await withSectionScope(section, scopeForView(e.view, section, { hasBusiness: Boolean(businessSpace?.id), hasPersonalFinance }), () => {
+      if (e.type === "grocery") { for (const item of e.items) addSiriGrocery(item); return; }
+      if (e.type === "event") {
+        const event = siriEvent(e);
+        if (!(state.planEvents || []).some((x) => x.id === event.id)) {
+          state.planEvents = [...(state.planEvents || []), { ...event, location: e.location ? { placeId: null, name: e.location, address: "" } : null }];
+        }
+        return;
+      }
+      const task = siriTask(e);
+      const to = taskTarget(e.date);
+      if (to.backlog) { if (!doBacklogTasks().some((t) => t.id === task.id)) doBacklogTasks().push({ ...task, weekKey: to.weekKey }); }
+      else { const list = rawDoTasksForDay(to.dayId, to.weekKey); if (!list.some((t) => t.id === task.id)) list.push(task); }
+    });
+    done.push(e.id);
+    added.push(e.title);
+  }
+  if (done.length) await plugin.ack({ ids: done });
+  if (added.length) {
+    render();
+    if (activeAppArea === "plan") renderPlanPage();
+    showVoiceToast(added.length === 1 ? `Added from Siri: ${added[0]}` : `Added ${added.length} things from Siri`);
+  }
+}
+function addSiriGrocery(item) {
+  if (!Array.isArray(state.persistentManualGroceries)) state.persistentManualGroceries = [];
+  stampGroceryAdd(groceryListStamps(), item, new Date().toISOString());
+  markManualGroceryNeeded(item);
+  if (state.persistentManualGroceries.some((g) => normalize(g) === normalize(item))) return;
+  state.persistentManualGroceries.push(item);
+  state.persistentManualGroceries.sort((a, b) => normalize(a).localeCompare(normalize(b)));
+}
+// Run a change against a section's row in `scope`, then put the view's own row
+// back. In the view switch's chain, so a swipe between views can't interleave.
+function withSectionScope(section, scope, change) {
+  const run = async () => {
+    const had = sectionScope(section);
+    if (had !== scope) await setSectionScope(section, scope, { quick: true });
+    try {
+      if (sectionScope(section) !== scope) throw new Error(`${section} couldn't switch to ${scope}`);
+      change();
+      if (section === "plan") planRangeCache.clear();
+      persist();
+    } finally {
+      if (sectionScope(section) !== had) await setSectionScope(section, had, { quick: true });
+    }
+  };
+  const p = (alignScopesToView.chain || Promise.resolve()).then(run, run);
+  alignScopesToView.chain = p.catch(() => {});
+  return p;
 }
 
 // `message` (optional) is shown on the sign-in gate's status line — used for
@@ -4027,6 +4246,7 @@ async function signInLocalDev() {
   await hydrateStateFromSharedStorage(); // loads data/tableplan-state.json via the local provider
   refreshAvailableViews();
   render();
+  initSiriLink(); // nothing in a browser; scripts/qa-siri.mjs stands in for the iPhone
 }
 
 // ── Profile window ────────────────────────────────────────────────────────────
@@ -4618,6 +4838,7 @@ function setupDiagnostics() {
     listenQueueForQa: () => (localDevMode ? getAllListenList({ hoist: false }).map((i) => i.id) : null),
     listenPlayedForQa: (id) => { if (!localDevMode) return null; setPodcastEpisodePlayed(id, true); return true; },
     listenAddForQa: (id) => (localDevMode ? addEpisodeToMediaQueue(id) : null),
+    siriStateForQa: () => (localDevMode ? JSON.parse(JSON.stringify({ view: currentViewKey(), plan: sectionScope("plan"), do: sectionScope("do"), here: { events: state.planEvents || [], doPlans: state.doPlans || {}, backlog: state.doBacklog || [] }, household: { plan: scopeData("plan", "household"), do: scopeData("do", "household") }, groceries: scopeData("grocery", "household")?.persistentManualGroceries || [] })) : null),
     listenNowPlayingForQa: () => (localDevMode ? { id: nowPlayingQueueId(), playing: nowPlayingIsPlaying() } : null),
     listenProgressForQa: () => (localDevMode ? JSON.parse(JSON.stringify(state.podcastProgress || {})) : null),
     // The queue tab, drawn now, and a paused-mid-play position (scripts/qa-listen-queue-bottom.mjs). Local dev only.
@@ -5256,6 +5477,7 @@ async function toggleAuth() {
     await forgetPushDevice(); // this iPhone stops getting this account's notifications and call rings
     await forgetPhotoSyncDevice(); // background photo sync stops on this iPhone
     await syncShareTokenForSession(false); // the iPhone Share Extension stops sending receipts for this account
+    await clearSiriLink(); // Siri forgets this account's shows, calendars and queue
     await clearWidgetSnapshots(); // the home-screen calendar widget forgets this account's events
     try {
       await supabaseClient.auth.signOut();
@@ -42968,24 +43190,24 @@ function idlePlaybackPlan() {
   const last = recentMediaHistory(state.mediaHistory || [], { limit: 1 })[0];
   if (last) {
     if (last.kind === "radio" && last.ref && (last.ref.streams || []).length) {
-      return { title: last.title, sub: "Radio · resume", art: last.artworkUrl, desc: last.ref.description || "", start: () => playRadioStation(last.ref) };
+      return { title: last.title, sub: "Radio · resume", art: last.artworkUrl, desc: last.ref.description || "", siri: { station: last.ref }, start: () => playRadioStation(last.ref) };
     }
     if (last.kind === "podcast" && !(state.podcastProgress || {})[last.id]?.played) {
       const inQueue = queue.some((i) => i.id === last.id);
       if (inQueue || findPodcastEpisode(last.id).episode) {
-        return { title: last.title, sub: `${last.subtitle ? `${last.subtitle} · ` : ""}resume`, art: last.artworkUrl, episodeId: last.id,
+        return { title: last.title, sub: `${last.subtitle ? `${last.subtitle} · ` : ""}resume`, art: last.artworkUrl, episodeId: last.id, siri: { id: last.id },
           start: () => (inQueue ? playAllQueueFrom(last.id) : openPodcastEpisode(last.id, { autoplay: true })) };
       }
     }
     if (last.kind === "music" && last.ref?.recording && resumePositionFor(state.mediaProgress, last.id) > 0) {
-      return { title: last.title, sub: `${last.subtitle ? `${last.subtitle} · ` : ""}resume`, art: last.artworkUrl,
+      return { title: last.title, sub: `${last.subtitle ? `${last.subtitle} · ` : ""}resume`, art: last.artworkUrl, siri: { songs: [last.ref.recording] },
         start: () => playMusicQueueItem({ kind: "recording", recording: last.ref.recording }, [], { interactive: true }) };
     }
   }
   if (queue[0]) {
     const item = queue[0];
     return { title: item.title || "Up next", sub: "Up next in your queue", art: item.art || item.showArt || "", show: item.showTitle || "",
-      episodeId: item.type === "podcast" ? item.id : undefined, desc: item.type === "article" ? (item.text || item.excerpt || "") : "",
+      episodeId: item.type === "podcast" ? item.id : undefined, desc: item.type === "article" ? (item.text || item.excerpt || "") : "", siri: { id: item.id },
       start: () => playAllQueueFrom(item.id) };
   }
   return queueFallbackPlan();
@@ -43018,19 +43240,19 @@ function queueFallbackPlan(pref = String(state.mediaQueueFallback || "auto")) {
   const playlists = (state.musicLibrary || {}).playlists || [];
   if (pref.startsWith("radio:")) {
     const st = knownRadioStation(pref.slice(6));
-    if (st) return { title: st.name || "Radio", sub: "Radio", art: st.logoUrl || "", start: () => playRadioStation(st) };
+    if (st) return { title: st.name || "Radio", sub: "Radio", art: st.logoUrl || "", siri: { station: st }, start: () => playRadioStation(st) };
   } else if (pref.startsWith("playlist:")) {
     const pl = playlists.find((p) => p.id === pref.slice(9));
-    if (pl && (pl.items || []).length) return { title: pl.name || "Playlist", sub: "Playlist · shuffle", art: "", start: () => playRecordingsShuffled(pl.items) };
+    if (pl && (pl.items || []).length) return { title: pl.name || "Playlist", sub: "Playlist · shuffle", art: "", siri: { songs: shuffledCopy(pl.items) }, start: () => playRecordingsShuffled(pl.items) };
   } else if (pref === "favorites") {
     const favs = favoriteRecordings();
-    if (favs.length) return { title: "Favorite songs", sub: "Shuffle", art: "", start: () => playRecordingsShuffled(favs) };
+    if (favs.length) return { title: "Favorite songs", sub: "Shuffle", art: "", siri: { songs: shuffledCopy(favs) }, start: () => playRecordingsShuffled(favs) };
   }
   // "auto", or the chosen station/playlist is gone: last radio station, else favourites.
   const lastRadio = recentRadioRefs()[0];
-  if (lastRadio && (lastRadio.streams || []).length) return { title: lastRadio.name || "Radio", sub: "Radio", art: lastRadio.logoUrl || "", start: () => playRadioStation(lastRadio) };
+  if (lastRadio && (lastRadio.streams || []).length) return { title: lastRadio.name || "Radio", sub: "Radio", art: lastRadio.logoUrl || "", siri: { station: lastRadio }, start: () => playRadioStation(lastRadio) };
   const favs = favoriteRecordings();
-  if (favs.length) return { title: "Favorite songs", sub: "Shuffle", art: "", start: () => playRecordingsShuffled(favs) };
+  if (favs.length) return { title: "Favorite songs", sub: "Shuffle", art: "", siri: { songs: shuffledCopy(favs) }, start: () => playRecordingsShuffled(favs) };
   return null;
 }
 function queueFallbackOptions() {

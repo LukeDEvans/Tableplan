@@ -3603,8 +3603,8 @@ var GUIDE = Object.freeze([
   },
   {
     id: "listen",
-    keys: ["listen", "podcast", "podcasts", "music", "radio", "audiobook", "books", "queue", "up next"],
-    text: "Listen holds Music, Podcasts, Radio and Books with one search bar at the top that picks the best result from all of them. The mini-player in the dock opens Now Playing; the queue is your own in every view."
+    keys: ["listen", "podcast", "podcasts", "music", "radio", "audiobook", "books", "queue", "up next", "siri"],
+    text: "Listen holds Music, Podcasts, Radio and Books with one search bar at the top that picks the best result from all of them. The mini-player in the dock opens Now Playing; the queue is your own in every view. On an iPhone with iOS 27, Siri can play from Liv: \u201Cplay The Daily in Liv\u201D, or just \u201Cplay Liv\u201D to resume. Siri can also add events, reminders (Tasks) and groceries (\u201CAdd to my Liv shopping list\u201D); they show up when Liv next opens."
   },
   {
     id: "watch",

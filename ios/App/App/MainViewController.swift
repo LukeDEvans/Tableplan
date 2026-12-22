@@ -8,11 +8,11 @@ import AppIntents
 // Registers the app's own Swift plugins in code. `npx cap sync` rewrites the
 // bundled capacitor.config.json's packageClassList with ONLY the plugins it finds
 // in npm packages, so plugins that live in this Xcode project (LivTts,
-// AppleMusic, ArticleReader, DocumentScanner, WebAuth, LivLocation, ShareToken, AppIcon, AttachmentPreview, LivLanguage, LinkOut, MessagingKeys, QrScan, DocumentsLock, PdfExport, PhotoLibrary, LivBrowser, LivAmbient) listed there are dropped on every sync and never load. Registering
+// AppleMusic, ArticleReader, DocumentScanner, WebAuth, LivLocation, ShareToken, AppIcon, AttachmentPreview, LivLanguage, LinkOut, MessagingKeys, QrScan, DocumentsLock, PdfExport, PhotoLibrary, LivBrowser, LivAmbient, LivSiri) listed there are dropped on every sync and never load. Registering
 // them here doesn't depend on that list.
 class MainViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
-        bridge?.registerPluginInstance(LivTtsPlugin())
+        bridge?.registerPluginInstance(LivTtsPlugin.shared) // shared with Siri (SIRI_DESIGN.md)
         bridge?.registerPluginInstance(AppleMusicPlugin())
         bridge?.registerPluginInstance(ArticleReaderPlugin())
         bridge?.registerPluginInstance(DocumentScannerPlugin())
@@ -38,7 +38,8 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(LivWidgetPlugin())
         bridge?.registerPluginInstance(LivBrowserPlugin())
         bridge?.registerPluginInstance(LivAudiobooksPlugin())
-        bridge?.registerPluginInstance(LivAmbientPlugin())
+        bridge?.registerPluginInstance(LivAmbientPlugin.shared) // shared with Siri
+        bridge?.registerPluginInstance(LivSiriPlugin())
 
         // Tap the status bar → scroll to top. iOS only scrolls the web view's own
         // document on that tap, and this app's document never scrolls (each page
@@ -228,6 +229,26 @@ struct LivShortcuts: AppShortcutsProvider {
             phrases: ["Chat with \(.applicationName)", "Open \(.applicationName) chat"],
             shortTitle: "Chat with Liv",
             systemImageName: "bubble.left.and.bubble.right"
+        )
+        // SIRI_DESIGN.md: LivSiriIntents.swift. (Naming a song or a show, and adding
+        // events and tasks, need no phrase here: Siri knows those from the schemas.)
+        AppShortcut(
+            intent: LivResumeIntent(),
+            phrases: ["Resume \(.applicationName)", "Play \(.applicationName)", "Continue \(.applicationName)"],
+            shortTitle: "Resume Listen",
+            systemImageName: "play.circle"
+        )
+        AppShortcut(
+            intent: LivAddGroceriesIntent(),
+            phrases: ["Add to my \(.applicationName) shopping list", "Add to the \(.applicationName) shopping list", "Add groceries to \(.applicationName)", "Add to my \(.applicationName) grocery list"],
+            shortTitle: "Add to Shopping List",
+            systemImageName: "cart.badge.plus"
+        )
+        AppShortcut(
+            intent: LivWriteEmailIntent(),
+            phrases: ["Write an email with \(.applicationName)", "Write an email in \(.applicationName)", "New \(.applicationName) email"],
+            shortTitle: "Write an Email",
+            systemImageName: "square.and.pencil"
         )
     }
 }

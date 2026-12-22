@@ -205,7 +205,22 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
     // never shadow WebKit's own handlers for web-played podcasts / music / Kokoro.
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
 
+    // One player for the page and for Siri (SIRI_DESIGN.md): an app intent can run
+    // with no web view at all, so the player exists on its own and the bridge
+    // registers this same instance when the page loads.
+    static let shared = LivTtsPlugin()
+    private var didLoad = false
+    // Siri started what's playing and the page hasn't taken it over yet.
+    private var siriSession = false
+    // The page is taking over: until this time its stop() is ignored and a play()
+    // of the item already playing leaves the sound alone.
+    private var siriHoldUntil: Date?
+    private var siriHold: Bool { siriHoldUntil.map { $0 > Date() } ?? false }
+    private var lastSpotSaved = Date.distantPast
+
     override public func load() {
+        guard !didLoad else { return }
+        didLoad = true
         synth.delegate = self
         NotificationCenter.default.addObserver(
             self, selector: #selector(handleInterruption(_:)),
@@ -288,15 +303,19 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
             call.reject("text required")
             return
         }
-        voiceId = call.getString("voiceId")
-        rate = Float(call.getDouble("rate") ?? 1.0)
-        if let sp = call.getDouble("speechSpeed") { speechSpeed = Float(sp) }
+        let newVoice = call.getString("voiceId")
+        let newRate = Float(call.getDouble("rate") ?? 1.0)
+        let newSpeed = call.getDouble("speechSpeed").map { Float($0) }
         let item = Item(
             id: call.getString("id") ?? "", kind: .speech, text: text, url: nil,
             title: call.getString("title") ?? "Article",
             subtitle: call.getString("subtitle") ?? "",
             startPosition: 0, skipRanges: [])
         DispatchQueue.main.async {
+            if self.siriHold, self.keepForPage(item.id) { call.resolve(); return }
+            self.voiceId = newVoice
+            self.rate = newRate
+            if let sp = newSpeed { self.speechSpeed = sp }
             self.upcoming = []
             self.start(item)
             call.resolve()
@@ -314,6 +333,7 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
         if let r = call.getDouble("rate") { rate = Float(r) }
         if let sp = call.getDouble("speechSpeed") { speechSpeed = Float(sp) }
         DispatchQueue.main.async {
+            if self.siriHold, self.keepForPage(item.id) { call.resolve(); return }
             self.upcoming = []
             self.prefetchSongs([item])
             self.start(item)
@@ -519,16 +539,115 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
 
     @objc func stop(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            self.current = nil
-            self.upcoming = []
-            self.userPaused = false
-            self.interrupted = false
-            self.stopOutput()
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-            self.unwireRemoteCommands()
-            NotificationCenter.default.post(name: .livMainPlayback, object: nil, userInfo: ["playing": false, "active": false])
+            // The page clearing the decks before it takes over what Siri started.
+            if self.siriHold { call.resolve(); return }
+            self.stopAll()
             call.resolve()
         }
+    }
+
+    private func stopAll() {
+        current = nil
+        upcoming = []
+        userPaused = false
+        interrupted = false
+        siriSession = false
+        stopOutput()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        unwireRemoteCommands()
+        NotificationCenter.default.post(name: .livMainPlayback, object: nil, userInfo: ["playing": false, "active": false])
+    }
+
+    // MARK: - Siri (SIRI_DESIGN.md; called on the main thread by LivSiriIntents)
+
+    private static let lastSpotKey = "liv.siri.last"     // { id, position, played, at }: where playback last was
+    private static let siriLogKey = "liv.siri.progress"  // what was heard before the page took over
+
+    /// Play these now, natively, with no page needed. False when none can play.
+    func siriPlay(_ raw: [JSObject], voiceId: String?, rate: Double, speechSpeed: Double) -> Bool {
+        load()
+        let items = raw.compactMap { LivTtsPlugin.parseItem($0) }
+        guard let first = items.first else { return false }
+        if !LivTtsPlugin.ownsAppleMusicPlayer {
+            Task { @MainActor in ApplicationMusicPlayer.shared.pause() } // Liv's own music gives way
+        }
+        if let v = voiceId, !v.isEmpty { self.voiceId = v }
+        self.rate = Float(rate)
+        self.speechSpeed = Float(speechSpeed)
+        siriHoldUntil = nil
+        siriSession = true
+        upcoming = Array(items.dropFirst())
+        prefetchSongs(items)
+        start(first)
+        prefetchNextEpisode()
+        return true
+    }
+
+    /// Carry on with what's loaded. False when nothing is.
+    func siriResume() -> Bool {
+        guard current != nil else { return false }
+        if userPaused || !isActivelyPlaying() { doResume(notify: true) }
+        return true
+    }
+
+    /// Apple Music is about to play for Siri: let go of everything here.
+    func siriMakeWay() {
+        load()
+        siriHoldUntil = nil
+        // Not a full stop when a show's song is in Apple Music's player: that stop
+        // finishes a moment later and would land on the songs about to play.
+        if musicActive { stopAppleMusic(stopPlayer: false); LivTtsPlugin.ownsAppleMusicPlayer = false }
+        stopAll()
+    }
+
+    /// The page is catching up: what Siri started and is still loaded, once.
+    /// From here until play() (or a few seconds) the page can't stop it by accident.
+    func siriTake() -> [String: Any]? {
+        guard siriSession, let item = current else { siriSession = false; return nil }
+        siriSession = false
+        siriHoldUntil = Date().addingTimeInterval(12)
+        return ["id": item.id, "kind": item.kind.rawValue]
+    }
+
+    func siriAdopted() { siriHoldUntil = nil }
+
+    // The page "starting" the item Siri already has playing: keep the sound and
+    // tell the page where it is. Any other item starts as usual.
+    private func keepForPage(_ id: String) -> Bool {
+        siriHoldUntil = nil
+        guard let item = current, item.id == id else { return false }
+        notifyPosition()
+        if item.kind == .live, !userPaused { notifyListeners("ttsLiveStarted", data: ["id": item.id]) }
+        if userPaused { notifyListeners("ttsState", data: ["playing": false]) }
+        return true
+    }
+
+    static func siriLog() -> [[String: Any]] {
+        let log = (UserDefaults.standard.dictionary(forKey: siriLogKey) as? [String: [String: Any]]) ?? [:]
+        UserDefaults.standard.removeObject(forKey: siriLogKey)
+        return Array(log.values)
+    }
+
+    static func forgetSiri() {
+        UserDefaults.standard.removeObject(forKey: siriLogKey)
+        UserDefaults.standard.removeObject(forKey: lastSpotKey)
+    }
+
+    /// Where playback last was, for resuming after iOS closed the app.
+    static func lastSpot() -> (id: String, position: Double, played: Bool, at: Date)? {
+        guard let d = UserDefaults.standard.dictionary(forKey: lastSpotKey),
+              let id = d["id"] as? String, let at = d["at"] as? Double else { return nil }
+        return (id, (d["position"] as? Double) ?? 0, (d["played"] as? Bool) ?? false, Date(timeIntervalSince1970: at))
+    }
+
+    private func saveSpot(_ item: Item, position: Double, played: Bool = false, force: Bool = false) {
+        guard force || Date().timeIntervalSince(lastSpotSaved) >= 10 else { return }
+        lastSpotSaved = Date()
+        UserDefaults.standard.set(["id": item.id, "position": position, "played": played, "at": Date().timeIntervalSince1970], forKey: LivTtsPlugin.lastSpotKey)
+        guard siriSession, item.kind == .audio || item.kind == .speech else { return }
+        var log = (UserDefaults.standard.dictionary(forKey: LivTtsPlugin.siriLogKey) as? [String: [String: Any]]) ?? [:]
+        log[item.id] = ["id": item.id, "kind": item.kind.rawValue, "position": position, "duration": currentAudioDuration(), "played": played]
+        UserDefaults.standard.set(log, forKey: LivTtsPlugin.siriLogKey)
     }
 
     // MARK: - Staged files (music uploaded into the web app)
@@ -649,6 +768,7 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
     private func start(_ item: Item, speechOffset: Int = 0, audioPosition: Double? = nil) {
         stopOutput(keepMusicPlayer: item.kind == .appleMusic)
         current = item
+        LivSiriStore.musicPlayedLast = false
         activateSession()
         userPaused = false
         speechRateDirty = false
@@ -1368,6 +1488,7 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
         guard let item = current, item.kind == .audio else { return }
         let pos = currentAudioPosition()
         lastPositionNotify = pos
+        saveSpot(item, position: pos, force: userPaused)
         notifyListeners("ttsPosition", data: [
             "id": item.id,
             "position": pos,
@@ -1395,6 +1516,7 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
         let finishedId = current?.id ?? ""
         let nextItem = upcoming.removeFirst()
         start(nextItem)
+        if nextItem.kind != .live { saveSpot(nextItem, position: nextItem.startPosition, force: true) }
         prefetchNextEpisode()
         notifyListeners("ttsItemStart", data: [
             "id": nextItem.id,
@@ -1440,6 +1562,7 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
         let finished = current
         let hasNext = !upcoming.isEmpty
         if let f = finished, f.kind == .audio, !f.isMusic, !failed { removeEpisode(f.id) }
+        if let f = finished, !failed { saveSpot(f, position: 0, played: true, force: true) }
         notifyListeners("ttsFinish", data: [
             "id": finished?.id ?? "",
             "kind": finished?.kind.rawValue ?? "",

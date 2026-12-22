@@ -196,7 +196,7 @@ describe("native contract", () => {
     expect([...called].filter((m) => !registered.has(m))).toEqual([]);
   });
   it("is registered in code and in the Xcode project", () => {
-    expect(read("ios/App/App/MainViewController.swift")).toMatch(/registerPluginInstance\(LivAmbientPlugin\(\)\)/);
+    expect(read("ios/App/App/MainViewController.swift")).toMatch(/registerPluginInstance\(LivAmbientPlugin\.shared\)/);
     expect(read("ios/App/App.xcodeproj/project.pbxproj")).toMatch(/LivAmbientPlugin\.swift in Sources/);
   });
   it("LivTts tells Ambient when it plays and follows Ambient's sleep fade", () => {

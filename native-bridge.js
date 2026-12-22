@@ -534,6 +534,15 @@ export function nativeAmbient() {
   return _ambient;
 }
 
+// Siri (LivSiriPlugin.swift, SIRI_DESIGN.md): setSnapshot({ json }), clear(),
+// take() → { playback, progress, entries }, adopted(), ack({ ids }); event "siri"
+// when Siri started something or added something.
+let _siri;
+export function nativeSiri() {
+  if (_siri === undefined) _siri = _registerIfAvailable("LivSiri");
+  return _siri;
+}
+
 // Alarms and timers through AlarmKit (LivClockPlugin.swift, iOS 26+):
 // authorization(), requestAuthorization(), list(), scheduleAlarm({ hour, minute,
 // label, weekdays }), scheduleTimer({ seconds, label }), cancel({ id }),
