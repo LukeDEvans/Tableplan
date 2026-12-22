@@ -30,6 +30,13 @@ enum LivSiriStore {
         try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
+    /// Which player last made sound, so "play" doesn't bring back an Apple Music
+    /// queue left paused before the podcast that came after it.
+    static var musicPlayedLast: Bool {
+        get { UserDefaults.standard.bool(forKey: "liv.siri.musicPlayedLast") }
+        set { UserDefaults.standard.set(newValue, forKey: "liv.siri.musicPlayedLast") }
+    }
+
     static func saveSnapshot(_ json: String) throws {
         try queue.sync { try write(Data(json.utf8), to: "snapshot.json") }
     }

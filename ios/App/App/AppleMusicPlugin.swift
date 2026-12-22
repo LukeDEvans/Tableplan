@@ -186,6 +186,7 @@ public class AppleMusicPlugin: CAPPlugin, CAPBridgedPlugin {
     // ApplicationMusicPlayer.play() right after a new queue sometimes fails the
     // first time (the player isn't prepared yet). Prepare and try once more.
     @MainActor private func startPlayback() async throws {
+        LivSiriStore.musicPlayedLast = true
         do {
             try await player.play()
         } catch {

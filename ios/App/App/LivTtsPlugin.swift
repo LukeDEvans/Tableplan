@@ -768,6 +768,7 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
     private func start(_ item: Item, speechOffset: Int = 0, audioPosition: Double? = nil) {
         stopOutput(keepMusicPlayer: item.kind == .appleMusic)
         current = item
+        LivSiriStore.musicPlayedLast = false
         activateSession()
         userPaused = false
         speechRateDirty = false

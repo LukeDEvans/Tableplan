@@ -86,7 +86,7 @@ enum LivSiriPlayer {
     // "what the play button would start", from the spot last reached.
     static func resume() async throws {
         if LivTtsPlugin.shared.siriResume() { return }
-        if MusicAuthorization.currentStatus == .authorized {
+        if LivSiriStore.musicPlayedLast, MusicAuthorization.currentStatus == .authorized {
             let player = ApplicationMusicPlayer.shared
             if player.queue.currentEntry != nil {
                 if player.state.playbackStatus != .playing { try await player.play() }
@@ -123,6 +123,7 @@ enum LivSiriPlayer {
             try await player.prepareToPlay()
             try await player.play()
         }
+        LivSiriStore.musicPlayedLast = true
         LivSiriMusic.pending = songs.map { s in
             ["songId": s.id.rawValue, "title": s.title, "artist": s.artistName, "album": s.albumTitle ?? "",
              "artworkUrl": s.artwork?.url(width: 400, height: 400)?.absoluteString ?? ""]
@@ -220,12 +221,13 @@ enum LivSiriMatch {
             return hit
         }
         _ = drop("\\s+(in|on|with|using)\\s+(liv|live)$")
-        let latest = drop("^(the\\s+)?(latest|newest|most recent|new)\\s+(episode\\s+)?((of|from)\\s+)?(?=\\S)")
+        // Names keep their words: "New Order", "The White Album", "Song 2" and "Pet Sounds" stay whole.
+        let latest = drop("^(the\\s+)?(latest|newest|most recent)\\s+((episode\\s+)?(of|from)\\s+)?(?=\\S)")
         var kinds = Set(Kind.allCases)
         if drop("^(the\\s+)?podcasts?\\s+(?=\\S)") || drop("\\s+podcast$") { kinds = [.show, .episode] }
         else if drop("^(the\\s+)?(audio\\s?book)\\s+(?=\\S)") || drop("\\s+(audio\\s?book)$") { kinds = [.book] }
-        else if drop("^(the\\s+)?(song|album|artist|playlist)\\s+(?=\\S)") || drop("\\s+(song|album|playlist)$") { kinds = [.music] }
-        else if drop("\\s+sounds?$") { kinds = [.ambient, .music] }
+        else if drop("^the\\s+(song|album|artist|band)\\s+(?=\\S)") || drop("^((the|my)\\s+)?playlist\\s+(?=\\S)") { kinds = [.music] }
+        else if drop("\\s+playlist$") { _ = drop("^(the|my)\\s+"); kinds = [.music] }
         return Asked(text: t, kinds: kinds, latest: latest)
     }
 
@@ -618,7 +620,12 @@ struct LivAudioQuery: IntentValueQuery {
                 for b in lib.books { add(LivSiriMatch.score(asked.text, text(b, "title"), by: text(b, "author")), 0.88, yours, .audiobook(LivAudiobookEntity(b))) }
             }
             if asked.kinds.contains(.ambient) {
-                for a in lib.ambient { add(LivSiriMatch.score(asked.text, text(a, "name")), 0.85, asked.kinds.count == 2 ? 0.4 : 0.1, .ambientSound(LivAmbientSoundEntity(a))) }
+                // "Rain sounds" means Ambient's Rain; plain "rain" competes with songs of that name.
+                let bare = asked.text.replacingOccurrences(of: "\\s+(sounds?|noises?)$", with: "", options: [.regularExpression, .caseInsensitive])
+                for a in lib.ambient {
+                    let plain = LivSiriMatch.score(asked.text, text(a, "name")), named = bare == asked.text ? 0 : LivSiriMatch.score(bare, text(a, "name"))
+                    add(max(plain, named), 0.85, named == 1 ? 0.5 : 0.1, .ambientSound(LivAmbientSoundEntity(a)))
+                }
             }
             if asked.kinds.contains(.music) {
                 for p in lib.playlists { add(LivSiriMatch.score(asked.text, text(p, "name")), 0.8, yours, .playlist(LivPlaylistEntity(id: "liv:" + text(p, "id"), title: text(p, "name"), mine: true))) }

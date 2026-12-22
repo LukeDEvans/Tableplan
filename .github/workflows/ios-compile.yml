@@ -54,6 +54,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test Siri's matching (the Swift itself)
+        run: bash scripts/ios-test-siri-match.sh
+
       - name: Build web app + sync into iOS project
         run: npm run ios:sync
 
