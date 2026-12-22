@@ -18,3 +18,4 @@ export { detectShared, detectMessages, parseDetectReply, shareProposal } from ".
 export { EVAL_ITEMS, runEvalItem, summarize, passesSwitch, feedbackItems, newerModels, EVAL_STEP_ITEMS, EVAL_STEP_PARALLEL } from "../../../assistant-evals.js";
 // The nightly check-in (NIGHTLY_CHECKIN_DESIGN.md).
 export { isCheckinJob, checkinPrompt, checkinShouldRun } from "../../../assistant-checkin.js";
+export { nextRaised } from "../../../assistant-task-history.js";

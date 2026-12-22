@@ -66,15 +66,26 @@ const VIEW_WRITES = Object.freeze({
   add_event: "personal", update_event: "personal", add_task: "personal", complete_task: "personal",
   add_watch_item: "household", set_watch_status: "household",
   update_task: "personal", add_book: "personal", update_book_status: "personal",
+  change_tasks: "personal", add_recurring_task: "personal", update_recurring_task: "personal",
 });
+
+// Task changes (never deleting — that always asks). Luke, 2026-12-22: Liv may make any
+// of them without asking, on his own and the shared list. `access.tasks` says how:
+//   "free"   no asking (the app owner's own chats and jobs)
+//   "ask"    every one waits as an Approve card (the nightly check-in: Liv's own ideas)
+//   default  decision 18's rule: his own right away, the household's shared list asks
+export const TASK_WRITES = Object.freeze(new Set(["add_task", "complete_task", "update_task", "change_tasks", "add_recurring_task", "update_recurring_task"]));
 
 // Always asked first: a standing job runs on its own later (#28), so the person
 // approves the job itself — what it does and when.
 const ALWAYS_CONFIRM = new Set(["create_job"]);
 
 // Decision 18 for a server tool call.
-export function serverNeedsConfirm(name, input = {}) {
+export function serverNeedsConfirm(name, input = {}, { tasks = "" } = {}) {
   if (ALWAYS_CONFIRM.has(name) || SERVER_DESTRUCTIVE.has(name)) return true;
+  if (TASK_WRITES.has(name) && (tasks === "free" || tasks === "ask")) return tasks === "ask";
+  // One shared task among several is enough to ask.
+  if (name === "change_tasks" && (Array.isArray(input?.changes) ? input.changes : []).some((c) => c?.view === "household")) return true;
   if (HOUSEHOLD_ONLY_WRITES.has(name)) return true;
   if (name in VIEW_WRITES) return (input?.view || VIEW_WRITES[name]) === "household";
   return false;
@@ -121,7 +132,7 @@ export function householdConfirmQuestion(name, input = {}) {
 export function classifyTool(name, input = {}, access = {}) {
   if (SERVER_TOOL_NAMES.has(name)) {
     if (!serverGateOpen(name, access)) return "unknown";
-    return serverNeedsConfirm(name, input) ? "confirm" : "server";
+    return serverNeedsConfirm(name, input, { tasks: access.tasks }) ? "confirm" : "server";
   }
   if (DEVICE_TOOL_NAMES.has(name) && toolAllowed(name, access)) return "device";
   return "unknown";
@@ -173,6 +184,14 @@ export function confirmQuestion(name, input = {}) {
     case "add_task": return `Add the task "${t}"${shared}?`;
     case "complete_task": return `Mark "${t}" ${input.done === false ? "not done" : "done"}${shared}?`;
     case "delete_task": return `Delete the task "${t}"?`;
+    case "change_tasks": {
+      const list = Array.isArray(input.changes) ? input.changes : [];
+      const words = { add: "add", complete: "tick off", update: "change", update_recurring: "change" };
+      return `Make ${list.length === 1 ? "this task change" : `these ${list.length} task changes`}${shared}: ${list.slice(0, 6).map((c) => `${words[c?.op] || "change"} "${String(c?.title || "").trim()}"`).join(", ")}${list.length > 6 ? "…" : ""}?`;
+    }
+    case "add_recurring_task": return `Repeat "${t}" every ${(Array.isArray(input.days) ? input.days : []).join(", ") || "week"}${shared}?`;
+    case "update_recurring_task": return `Change the repeating task "${t}"${Array.isArray(input.days) && input.days.length ? ` to every ${input.days.join(", ")}` : ""}${shared}?`;
+    case "delete_recurring_task": return `Stop "${t}" repeating?`;
     case "add_watch_item": return `Add "${t}" to the Watch list${shared}?`;
     case "set_watch_status": return `Mark "${t}" ${input.status === "want" ? "as want to watch" : "watched"}${shared}?`;
     case "remove_watch_item": return `Remove "${t}" from the Watch list?`;

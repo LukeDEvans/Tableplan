@@ -41,6 +41,13 @@ describe("what Siri answers from", () => {
     expect(snap.playlists).toEqual([{ id: "p", name: "Mix", songs: [{ songId: "", title: "Song", artist: "Band", album: "" }] }]);
   });
 
+  it("lets only the owner's phone skip the household-task question", () => {
+    expect(buildSiriSnapshot({ uid: "u" }).tasksFree).toBe(false);
+    expect(buildSiriSnapshot({ uid: "u", tasksFree: "yes" }).tasksFree).toBe(false);
+    expect(buildSiriSnapshot({ uid: "u", tasksFree: true }).tasksFree).toBe(true);
+    expect(read("ios/App/App/LivSiriIntents.swift")).toMatch(/target\.id == "household", \(lib\.snap\["tasksFree"\] as\? Bool\) != true/);
+  });
+
   it("isn't rewritten when only the time changed", () => {
     expect(siriSnapshotFingerprint(buildSiriSnapshot({ uid: "u" }, new Date(1)))).toBe(siriSnapshotFingerprint(buildSiriSnapshot({ uid: "u" }, new Date(9))));
   });

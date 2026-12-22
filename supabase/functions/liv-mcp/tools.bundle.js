@@ -1632,6 +1632,15 @@ async function deleteFrom(db, ctx, { view, section, key, title, extra, label, de
   await tombstone(db, ctx, key, [removed.id], ref.owner);
   return { text: text3, undo: { kind: "restore", row: ref.id, key, item: removed } };
 }
+var TASK_MARK_MAX = 80;
+async function askedBy(db, ctx, view) {
+  if (view !== "household") return "";
+  const me = (await db.householdMembers?.(ctx.groupId).catch(() => null) || []).find((m) => m.user_id === ctx.userId);
+  return clean3(String(me?.display_name || "").split(/\s+/)[0], 40);
+}
+var markTask = (task, did, by, at) => {
+  task.liv = { at, did: clean3(did, TASK_MARK_MAX), ...by ? { by } : {} };
+};
 async function addTask(db, ctx, args, { newId, now, today }) {
   const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
   const bad = checkView(ctx, view, ["personal", "household"]);
@@ -1640,6 +1649,7 @@ async function addTask(db, ctx, args, { newId, now, today }) {
   if (!title) return { text: "A task needs a title." };
   const ref = rowRef(ctx, view, "do");
   const task = { id: newId("task"), title, done: false, createdAt: now.toISOString() };
+  markTask(task, "added", await askedBy(db, ctx, view), now.toISOString());
   if (args.date && args.date !== "backlog") {
     if (!DATE_RE2.test(args.date)) return { text: 'date is YYYY-MM-DD, or "backlog".' };
     const { week: wk, dayId: day2 } = dayIdFor(args.date);
@@ -1665,12 +1675,13 @@ function allTasks(state) {
   }
   return out;
 }
-async function setTaskDone(db, ctx, args) {
+async function setTaskDone(db, ctx, args, { now = /* @__PURE__ */ new Date() } = {}) {
   const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
   const bad = checkView(ctx, view, ["personal", "household"]);
   if (bad) return { text: bad };
   const ref = rowRef(ctx, view, "do");
   const done = args.done !== false;
+  const by = await askedBy(db, ctx, view);
   let text3 = "";
   let undo = null;
   await db.update(ref.id, (state) => {
@@ -1683,6 +1694,7 @@ async function setTaskDone(db, ctx, args) {
     m.item.done = done;
     if (done) m.item.completedAt = (/* @__PURE__ */ new Date()).toISOString();
     else delete m.item.completedAt;
+    markTask(m.item, done ? "ticked off" : "marked not done", by, now.toISOString());
     undo = { kind: "taskDone", row: ref.id, id: m.item.id, done: !done };
     text3 = `${done ? "Marked done" : "Marked not done"}: "${m.item.title}".`;
     return { changed: true };
@@ -1708,9 +1720,14 @@ async function deleteTask(db, ctx, args) {
     else {
       const [wk, day2] = entry.where;
       state.doPlans[wk][day2] = state.doPlans[wk][day2].filter((t) => t !== m.item);
+      if (m.item.recurringTaskId) {
+        const w = state.doPlans[wk];
+        if (!w.__skippedRecurring || typeof w.__skippedRecurring !== "object") w.__skippedRecurring = {};
+        w.__skippedRecurring[day2] = [.../* @__PURE__ */ new Set([...Array.isArray(w.__skippedRecurring[day2]) ? w.__skippedRecurring[day2] : [], m.item.recurringTaskId])];
+      }
     }
     removed = entry;
-    text3 = `Deleted task "${m.item.title}".`;
+    text3 = `Deleted task "${m.item.title}"${m.item.recurringTaskId ? " for this week \u2014 it still repeats (delete_recurring_task stops it)" : ""}.`;
     return { changed: true };
   });
   if (!removed) return { text: text3 };
@@ -2156,7 +2173,7 @@ async function addPianoSong(db, ctx, args, { newId }) {
   });
   return { text: `Added "${title}" to the piano practice list.`, undo: { kind: "remove", row: ref.id, key: "pianoSongs", id: song.id, owner: null } };
 }
-async function updateTask(db, ctx, args, { newId, today }) {
+async function updateTask(db, ctx, args, { newId, today, now = /* @__PURE__ */ new Date() }) {
   const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
   const bad = checkView(ctx, view, ["personal", "household"]);
   if (bad) return { text: bad };
@@ -2171,6 +2188,7 @@ async function updateTask(db, ctx, args, { newId, today }) {
     else return { text: `day_id is one of ${PREP_DAY_IDS.join(", ")} or backlog.` };
   }
   const ref = rowRef(ctx, view, "do");
+  const by = await askedBy(db, ctx, view);
   let text3 = "";
   let undo = null;
   let movedFrom = null;
@@ -2184,7 +2202,15 @@ async function updateTask(db, ctx, args, { newId, today }) {
     const entry = entries.find((e) => e.task === m.item);
     const before = structuredClone(m.item);
     const changes = [];
-    if (args.new_title != null && clean3(args.new_title, 200)) {
+    if (args.new_title != null && !clean3(args.new_title, 200)) {
+      text3 = "A task needs a title \u2014 to remove it, use delete_task.";
+      return { changed: false };
+    }
+    if (args.new_title != null && m.item.recurringTaskId) {
+      text3 = `"${m.item.title}" repeats, so its name comes from the repeating task \u2014 use update_recurring_task.`;
+      return { changed: false };
+    }
+    if (args.new_title != null) {
       m.item.title = clean3(args.new_title, 200);
       changes.push("renamed");
     }
@@ -2212,11 +2238,13 @@ async function updateTask(db, ctx, args, { newId, today }) {
       }
       movedFrom = entry;
       changes.push(target === "backlog" ? "moved to the backlog" : `moved to ${weekdayLabel(addDaysKey2(target[0], PREP_DAYS.find(([id]) => id === target[1])[1]))}`);
+      markTask(moved, changes.join(", "), by, now.toISOString());
       undo = { kind: "multi", steps: [
         target === "backlog" ? { kind: "remove", row: ref.id, key: "doBacklog", id: moved.id, owner: ref.owner } : { kind: "removeTask", row: ref.id, id: moved.id, owner: ref.owner },
         { kind: "restoreTask", row: ref.id, task: before, where: entry.where }
       ] };
     } else if (changes.length) {
+      markTask(m.item, changes.join(", "), by, now.toISOString());
       undo = { kind: "taskReplace", row: ref.id, id: m.item.id, before };
     }
     if (!changes.length) {
@@ -2228,6 +2256,119 @@ async function updateTask(db, ctx, args, { newId, today }) {
   });
   if (movedFrom) await tombstone(db, ctx, movedFrom.where === "backlog" ? "doBacklog" : "doPlanTasks", [movedFrom.task.id], ref.owner);
   return { text: text3, undo };
+}
+var DAYS_P = { type: "array", minItems: 1, maxItems: 7, items: { type: "string", enum: PREP_DAYS.map(([id]) => id) } };
+function cleanDays(days) {
+  const ids = [...new Set((Array.isArray(days) ? days : []).map((d) => norm(d)))].filter((d) => PREP_DAY_IDS.includes(d));
+  return PREP_DAY_IDS.filter((d) => ids.includes(d));
+}
+var daysText = (ids) => ids.map((d) => d[0].toUpperCase() + d.slice(1)).join(", ");
+async function addRecurringTask(db, ctx, args, { newId, now }) {
+  const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
+  const bad = checkView(ctx, view, ["personal", "household"]);
+  if (bad) return { text: bad };
+  const title = clean3(args.title, 200);
+  if (!title) return { text: "A task needs a title." };
+  const dayIds = cleanDays(args.days);
+  if (!dayIds.length) return { text: `Give the days it repeats on (${PREP_DAY_IDS.join(", ")}).` };
+  if (args.time && !TIME_RE.test(args.time)) return { text: "time is HH:MM, 24-hour." };
+  const ref = rowRef(ctx, view, "do");
+  let dup = null;
+  const rule = { id: newId("recurring-task"), title, notes: clean3(args.notes, 500), time: args.time || "", log: [], dayIds, createdAt: now.toISOString() };
+  await db.update(ref.id, (state) => {
+    const list2 = Array.isArray(state.recurringTasks) ? state.recurringTasks : [];
+    dup = list2.find((r) => norm(r?.title) === norm(title));
+    if (dup) return { changed: false };
+    state.recurringTasks = [...list2, rule];
+    return { changed: true };
+  });
+  if (dup) return { text: `"${dup.title}" already repeats (${daysText(dup.dayIds || [])}) \u2014 use update_recurring_task to change it.` };
+  return { text: `"${title}" now repeats every ${daysText(dayIds)} (${VIEW_LABELS[view]} tasks).`, undo: { kind: "remove", row: ref.id, key: "recurringTasks", id: rule.id, owner: ref.owner } };
+}
+async function updateRecurringTask(db, ctx, args) {
+  const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
+  const bad = checkView(ctx, view, ["personal", "household"]);
+  if (bad) return { text: bad };
+  if (args.time && !TIME_RE.test(args.time)) return { text: "time is HH:MM, 24-hour." };
+  const ref = rowRef(ctx, view, "do");
+  let text3 = "";
+  let undo = null;
+  await db.update(ref.id, (state) => {
+    const list2 = Array.isArray(state.recurringTasks) ? state.recurringTasks : [];
+    const m = findOne(list2, args.title, () => true, "repeating task");
+    if (m.error) {
+      text3 = m.error;
+      return { changed: false };
+    }
+    const next = { ...m.item };
+    const changes = [];
+    if (args.new_title != null) {
+      if (!clean3(args.new_title, 200)) {
+        text3 = "A task needs a title \u2014 to stop it repeating, use delete_recurring_task.";
+        return { changed: false };
+      }
+      next.title = clean3(args.new_title, 200);
+      changes.push(`renamed "${next.title}"`);
+    }
+    if (args.days != null) {
+      const dayIds = cleanDays(args.days);
+      if (!dayIds.length) {
+        text3 = "It needs at least one day \u2014 to stop it repeating, use delete_recurring_task.";
+        return { changed: false };
+      }
+      next.dayIds = dayIds;
+      changes.push(`now every ${daysText(dayIds)}`);
+    }
+    if (args.time != null) {
+      next.time = args.time;
+      changes.push(args.time ? `at ${args.time}` : "no set time");
+    }
+    if (args.notes != null) {
+      next.notes = clean3(args.notes, 500);
+      changes.push("notes changed");
+    }
+    if (!changes.length) {
+      text3 = "Say what to change: new_title, days, time or notes.";
+      return { changed: false };
+    }
+    state.recurringTasks = list2.map((r) => r === m.item ? next : r);
+    undo = { kind: "replace", row: ref.id, key: "recurringTasks", id: m.item.id, before: m.item };
+    text3 = `Repeating task "${m.item.title}": ${changes.join(", ")}.`;
+    return { changed: true };
+  });
+  return { text: text3, undo };
+}
+var deleteRecurringTask = (db, ctx, args) => {
+  const view = args.view || (viewsFor(ctx).includes("personal") ? "personal" : "household");
+  const bad = checkView(ctx, view, ["personal", "household"]);
+  if (bad) return { text: bad };
+  return deleteFrom(db, ctx, { view, section: "do", key: "recurringTasks", title: args.title, label: "repeating task", describe: (r) => `"${r.title}" no longer repeats. Copies already on the list stay.` });
+};
+var BATCH_OPS = Object.freeze({ add: addTask, complete: setTaskDone, update: updateTask, update_recurring: updateRecurringTask });
+var TASK_BATCH_MAX = 20;
+async function changeTasks(db, ctx, args, env) {
+  const list2 = Array.isArray(args.changes) ? args.changes.slice(0, TASK_BATCH_MAX) : [];
+  if (!list2.length) return { text: "Give the changes to make." };
+  const done = [];
+  const failed = [];
+  const steps = [];
+  for (const c of list2) {
+    const run = Object.hasOwn(BATCH_OPS, String(c?.op)) ? BATCH_OPS[c.op] : null;
+    if (!run) {
+      failed.push(`Unknown change "${clean3(c?.op, 20)}".`);
+      continue;
+    }
+    const { op: _op, ...rest } = c;
+    const r = await run(db, ctx, { ...rest, view: rest.view || args.view }, env);
+    if (!r.undo) {
+      failed.push(r.text);
+      continue;
+    }
+    done.push(r.text);
+    steps.unshift(...r.undo.kind === "multi" ? r.undo.steps : [r.undo]);
+  }
+  const text3 = [done.length ? `Changed ${done.length} task${done.length === 1 ? "" : "s"}.` : "Nothing changed.", ...done.map((t) => `  - ${t}`), ...failed.length ? ["Not done:", ...failed.map((t) => `  - ${t}`)] : []].join("\n");
+  return { text: text3, undo: steps.length ? { kind: "multi", steps } : null };
 }
 async function removeFromList(db, ctx, args) {
   const view = args.view || (args.list === "watchlist" ? "household" : viewsFor(ctx).includes("personal") ? "personal" : "household");
@@ -2427,6 +2568,7 @@ async function applyUndo(db, ctx, undo, { newId }) {
         found = true;
         e.task.done = undo.done;
         if (!undo.done) delete e.task.completedAt;
+        delete e.task.liv;
         return { changed: true };
       });
       return found ? "Changed the task back." : "The task is gone now.";
@@ -2468,7 +2610,7 @@ async function applyUndo(db, ctx, undo, { newId }) {
     }
     case "multi": {
       const out = [];
-      for (const step of Array.isArray(undo.steps) ? undo.steps.slice(0, 4) : []) if (step?.kind !== "multi") out.push(await applyUndo(db, ctx, step, { newId }));
+      for (const step of Array.isArray(undo.steps) ? undo.steps.slice(0, TASK_BATCH_MAX * 2) : []) if (step?.kind !== "multi") out.push(await applyUndo(db, ctx, step, { newId }));
       return out.join(" ") || "Nothing to undo.";
     }
     default:
@@ -2544,6 +2686,44 @@ var WRITE_TOOLS = [
     title: "Delete task",
     annotations: DESTRUCTIVE,
     description: "Delete a task found by title. Undo with undo_change.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" }, view: taskView } }
+  },
+  {
+    name: "change_tasks",
+    title: "Change several tasks",
+    annotations: WRITE,
+    description: `Make up to ${TASK_BATCH_MAX} task changes in one go, with one Undo for all of them. Each change is { op, \u2026 } with the same fields as the single tool: op "add" (title, date), "complete" (title, done), "update" (title, new_title, date or day_id, done), "update_recurring" (title, new_title, days, time). Use it when the person asks for several task changes at once. Deleting isn't possible here.`,
+    inputSchema: { type: "object", additionalProperties: false, required: ["changes"], properties: { view: taskView, changes: { type: "array", minItems: 1, maxItems: TASK_BATCH_MAX, items: { type: "object", additionalProperties: false, required: ["op", "title"], properties: {
+      op: { type: "string", enum: Object.keys(BATCH_OPS) },
+      title: { type: "string" },
+      new_title: { type: "string" },
+      date: { type: "string", description: 'YYYY-MM-DD (or "backlog" for add).' },
+      day_id: { type: "string", enum: [...PREP_DAY_IDS, "backlog"] },
+      done: { type: "boolean" },
+      days: DAYS_P,
+      time: { type: "string" },
+      view: taskView
+    } } } } }
+  },
+  {
+    name: "add_recurring_task",
+    title: "Add a repeating task",
+    annotations: WRITE,
+    description: "Add a task that repeats every week on the given days.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title", "days"], properties: { title: { type: "string" }, days: DAYS_P, time: { type: "string", description: "HH:MM, 24-hour (optional)." }, notes: { type: "string" }, view: taskView } }
+  },
+  {
+    name: "update_recurring_task",
+    title: "Change a repeating task",
+    annotations: WRITE,
+    description: "Change a weekly repeating task found by title: its days (the full new list), name, time or notes. Undo with undo_change.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string", description: "The task now (partial is fine)." }, new_title: { type: "string" }, days: DAYS_P, time: { type: "string", description: "HH:MM, or empty for none." }, notes: { type: "string" }, view: taskView } }
+  },
+  {
+    name: "delete_recurring_task",
+    title: "Stop a repeating task",
+    annotations: DESTRUCTIVE,
+    description: "Stop a weekly repeating task for good, found by title. To skip just one week, use delete_task on that day's task.",
     inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" }, view: taskView } }
   },
   {
@@ -2877,6 +3057,10 @@ var WRITE_HANDLERS = {
   add_task: addTask,
   complete_task: setTaskDone,
   delete_task: deleteTask,
+  change_tasks: changeTasks,
+  add_recurring_task: addRecurringTask,
+  update_recurring_task: updateRecurringTask,
+  delete_recurring_task: deleteRecurringTask,
   add_shopping_items: (db, ctx, a, env) => shopping(db, ctx, a, env, true),
   remove_shopping_items: (db, ctx, a, env) => shopping(db, ctx, a, env, false),
   set_meal: (db, ctx, a, env) => setMeal(db, ctx, a, env, false),
@@ -3124,8 +3308,8 @@ var GUIDE = Object.freeze([
   },
   {
     id: "liv-button",
-    keys: ["liv button", "chat", "talk", "voice", "hold"],
-    text: "The Liv button sits in one top corner: tap it to chat with Liv, hold it to talk (she answers aloud when you talked). The opposite corner is the tools button."
+    keys: ["liv button", "chat", "talk", "voice", "hold", "needs you", "count", "badge", "liv line"],
+    text: `The Liv button sits in one top corner: tap it to chat with Liv, hold it to talk (she answers aloud when you talked). The opposite corner is the tools button. A number on the Liv button counts what needs you (household questions, approvals, Duet's cards, an unanswered check-in); they're pinned at the top of the chat under "Needs you" until handled. The landing page shows one line under the view's name when something needs you or is coming up (an event within two hours, a thaw task, dinner); tap it to open the chat.`
   },
   {
     id: "tools",
@@ -3150,7 +3334,7 @@ var GUIDE = Object.freeze([
   {
     id: "checkin",
     keys: ["check-in", "checkin", "nightly", "how did dinner go", "prep day", "thaw", "cook feedback", "make again"],
-    text: "Liv's nightly check-in is a standing job (Settings \u203A Assistant \u203A Jobs: change its time or days, pause it). Each evening (8:30 pm by default) it asks in your Liv chat how dinner went (Make again / It was fine / Not again, and what you'd change \u2014 saved on the recipe's cooking notes, each person separately), suggests task-list changes, asks what Liv could do better, and flags tomorrow. Tuesdays plan next week's meals and the prep-and-freeze list, Thursdays bring thaw reminders and Friday's prep checklist. Nights with nothing to ask send nothing."
+    text: "Liv's nightly check-in is a standing job (Settings \u203A Assistant \u203A Jobs: change its time or days, pause it). Each evening (8:30 pm by default) it asks in your Liv chat how dinner went (Make again / It was fine / Not again, and what you'd change \u2014 saved on the recipe's cooking notes, each person separately), brings up task patterns from past weeks (something left undone three weeks running, a chore that keeps landing on another day, an old backlog) with a suggested change, asks what Liv could do better, and flags tomorrow. Tuesdays plan next week's meals and the prep-and-freeze list, Thursdays bring thaw reminders and Friday's prep checklist. Nights with nothing to ask send nothing."
   },
   {
     id: "calendar",
@@ -3179,8 +3363,8 @@ var GUIDE = Object.freeze([
   },
   {
     id: "listen",
-    keys: ["listen", "podcast", "podcasts", "music", "radio", "audiobook", "books", "queue", "up next"],
-    text: "Listen holds Music, Podcasts, Radio and Books with one search bar at the top that picks the best result from all of them. The mini-player in the dock opens Now Playing; the queue is your own in every view."
+    keys: ["listen", "podcast", "podcasts", "music", "radio", "audiobook", "books", "queue", "up next", "siri"],
+    text: "Listen holds Music, Podcasts, Radio and Books with one search bar at the top that picks the best result from all of them. The mini-player in the dock opens Now Playing; the queue is your own in every view. On an iPhone with iOS 27, Siri can play from Liv: \u201Cplay The Daily in Liv\u201D, or just \u201Cplay Liv\u201D to resume. Siri can also add events, reminders (Tasks) and groceries (\u201CAdd to my Liv shopping list\u201D); they show up when Liv next opens."
   },
   {
     id: "watch",
@@ -3220,7 +3404,7 @@ var GUIDE = Object.freeze([
   {
     id: "undo",
     keys: ["undo", "activity", "what did you do", "changes"],
-    text: "Every change Liv makes shows an Undo under it in the chat. She asks before deleting anything or changing shared Household things (shopping list, meal plan, shared calendar, trips)."
+    text: "Every change Liv makes shows an Undo under it in the chat. She asks before deleting anything or changing shared Household things (shopping list, meal plan, shared calendar, trips); Luke's task changes don't ask, except deleting. A task she added or changed in the last three days shows a small sparkle: tap it to see what she did, with Undo."
   }
 ]);
 var norm2 = (s) => String(s || "").toLowerCase();
@@ -3234,6 +3418,108 @@ function guideFor(topic = "", { limit = 3 } = {}) {
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
   if (!scored.length) return `Nothing in Liv's guide about "${topic}". Topics: ${GUIDE.map((g) => g.id).join(", ")}.`;
   return scored.map((x) => x.g.text).join("\n\n");
+}
+
+// assistant-task-history.js
+var HISTORY_WEEKS = 12;
+var MISSED_WEEKS = 3;
+var RAISE_AGAIN_DAYS = 14;
+var BACKLOG_OLD_DAYS = 60;
+var BACKLOG_OLD_MIN = 5;
+var DAY_ORDER2 = ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday"];
+var DAY_WORD = Object.fromEntries(DAY_ORDER2.map((d) => [d, d[0].toUpperCase() + d.slice(1)]));
+var norm3 = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim();
+var short = (s) => {
+  const t = String(s || "").replace(/\s+/g, " ").trim();
+  return t.length > 80 ? `${t.slice(0, 79)}\u2026` : t;
+};
+var dayList = (ids) => ids.map((d) => DAY_WORD[d] || d).join(", ");
+function taskHistory({ doPlans = {}, recurringTasks = [] } = {}, { currentWeek, weeks = HISTORY_WEEKS } = {}) {
+  const rules = new Map((Array.isArray(recurringTasks) ? recurringTasks : []).filter((r) => r?.id && r.title).map((r) => [r.id, r]));
+  const from = currentWeek ? addDaysKey2(currentWeek, -7 * weeks) : "";
+  const keys = Object.keys(doPlans || {}).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && (!currentWeek || k < currentWeek && k >= from)).sort().reverse();
+  const items = /* @__PURE__ */ new Map();
+  const at = (key, title, rule) => {
+    if (!items.has(key)) items.set(key, { key, title: short(title), recurring: Boolean(rule), usualDays: rule?.dayIds || [], weeks: [] });
+    return items.get(key);
+  };
+  for (const week of keys) {
+    const days = doPlans[week] || {};
+    const seen = /* @__PURE__ */ new Map();
+    for (const day2 of DAY_ORDER2) {
+      for (const t of Array.isArray(days[day2]) ? days[day2] : []) {
+        const title = String(t?.title || "").trim();
+        if (!title) continue;
+        const rule = t.recurringTaskId ? rules.get(t.recurringTaskId) : null;
+        const key = rule ? `r:${rule.id}` : `t:${norm3(title)}`;
+        at(key, rule?.title || title, rule);
+        const s = seen.get(key) || { done: 0, open: 0, days: [] };
+        if (t.done) s.done += 1;
+        else s.open += 1;
+        s.days.push(day2);
+        seen.set(key, s);
+      }
+    }
+    for (const [key, s] of seen) items.get(key).weeks.push({ week, status: s.done && !s.open ? "done" : s.done ? "part" : "open", days: s.days });
+    for (const [day2, ids] of Object.entries(days.__skippedRecurring || {})) {
+      for (const id of Array.isArray(ids) ? ids : []) {
+        const rule = rules.get(id);
+        if (!rule || seen.has(`r:${id}`)) continue;
+        seen.set(`r:${id}`, { done: 0, open: 0, days: [day2] });
+        at(`r:${id}`, rule.title, rule).weeks.push({ week, status: "skipped", days: [day2] });
+      }
+    }
+  }
+  return [...items.values()];
+}
+function streak(weeks, test) {
+  let n = 0;
+  for (let i = 0; i < weeks.length; i++) {
+    if (!test(weeks[i]) || i && weeks[i].week !== addDaysKey2(weeks[i - 1].week, -7)) break;
+    n += 1;
+  }
+  return n;
+}
+function taskPatterns(data = {}, { currentWeek, today, raised = {} } = {}) {
+  const out = [];
+  const history = taskHistory(data, { currentWeek });
+  for (const item of history) {
+    if (currentWeek && item.weeks[0]?.week !== addDaysKey2(currentWeek, -7)) continue;
+    const missed = streak(item.weeks, (w) => w.status === "open");
+    const skipped = streak(item.weeks, (w) => w.status === "skipped");
+    if (missed >= MISSED_WEEKS) out.push({ key: `missed:${item.key}`, weight: missed, text: `"${item.title}"${item.recurring ? ` (repeats: ${dayList(item.usualDays)})` : ""} hasn't been ticked off for ${missed} weeks running.` });
+    else if (skipped >= MISSED_WEEKS) out.push({ key: `skipped:${item.key}`, weight: skipped, text: `"${item.title}" (repeats: ${dayList(item.usualDays)}) has been skipped ${skipped} weeks running.` });
+    else if (item.recurring && item.usualDays.length === 1) {
+      const last = item.weeks.filter((w) => w.status !== "skipped").slice(0, 4);
+      const other = last[0]?.days[0];
+      if (last.length >= 3 && other && other !== item.usualDays[0] && last.filter((w) => w.days[0] === other).length >= 3) {
+        out.push({ key: `moved:${item.key}:${other}`, weight: 2, text: `"${item.title}" is set for ${dayList(item.usualDays)} but keeps ending up on ${DAY_WORD[other]}.` });
+      }
+    }
+  }
+  if (today) {
+    const cut = addDaysKey2(today, -BACKLOG_OLD_DAYS);
+    const old = (Array.isArray(data.doBacklog) ? data.doBacklog : []).filter((t) => t && !t.done && String(t.title || "").trim() && /^\d{4}-\d{2}-\d{2}/.test(String(t.createdAt || "")) && String(t.createdAt).slice(0, 10) <= cut).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    if (old.length >= BACKLOG_OLD_MIN) out.push({ key: "backlog", weight: 1, text: `${old.length} backlog tasks have waited more than two months, the oldest: ${old.slice(0, 3).map((t) => `"${short(t.title)}"`).join(", ")}.` });
+  }
+  const cutoff = today ? addDaysKey2(today, -RAISE_AGAIN_DAYS) : "";
+  return out.filter((p) => !(raised?.[p.key] && raised[p.key] > cutoff)).sort((a, b) => b.weight - a.weight);
+}
+function formatTaskHistory(data, { currentWeek, today, weeks = HISTORY_WEEKS } = {}) {
+  const items = taskHistory(data, { currentWeek, weeks });
+  const lines = [`TASK HISTORY \u2014 the last ${weeks} finished weeks (read from the task list; a task done but never ticked shows as not done)`];
+  const count = (i, s) => i.weeks.filter((w) => w.status === s).length;
+  const line = (i) => `  - ${i.title}${i.recurring ? ` [repeats: ${dayList(i.usualDays)}]` : ""}: done ${count(i, "done")} of ${i.weeks.length} week${i.weeks.length === 1 ? "" : "s"}${count(i, "part") ? `, partly ${count(i, "part")}` : ""}${count(i, "skipped") ? `, skipped ${count(i, "skipped")}` : ""}`;
+  const rec = items.filter((i) => i.recurring);
+  const rest = items.filter((i) => !i.recurring).sort((a, b) => b.weeks.length - a.weeks.length).slice(0, 25);
+  lines.push(rec.length ? `REPEATING:
+${rec.map(line).join("\n")}` : "REPEATING: none.");
+  if (rest.length) lines.push(`OTHERS:
+${rest.map(line).join("\n")}`);
+  const pats = taskPatterns(data, { currentWeek, today });
+  lines.push(pats.length ? `PATTERNS:
+${pats.map((p) => `  - ${p.text}`).join("\n")}` : "PATTERNS: nothing stands out.");
+  return lines.join("\n\n");
 }
 
 // weather-condition.js
@@ -5093,6 +5379,10 @@ async function mealWeek(db, ctx, dateKey) {
 function dayIdsFor(weekKey, dateKey) {
   return PREP_DAYS2.filter((d) => addDaysKey2(weekKey, d.offset) === dateKey).map((d) => d.id);
 }
+async function taskHistoryData(db, ctx, view) {
+  const row = await readRow(db, rowFor(ctx, view, "do"), ["doPlans", "recurringTasks", "doBacklog"]) || {};
+  return { doPlans: migrateDayPlans(row.doPlans || {}).plans, recurringTasks: live(row.recurringTasks, row, "recurringTasks").map((r) => ({ ...r, dayIds: migrateDayIdList(r.dayIds || []) })), doBacklog: live(row.doBacklog, row, "doBacklog") };
+}
 async function taskLists(db, ctx, view, dateKey) {
   const ref = rowFor(ctx, view, "do");
   const week = prepWeekKey2(dateKey);
@@ -5294,7 +5584,13 @@ var TOOLS = [
     name: "checkin_context",
     title: "Tonight's check-in",
     description: "What the nightly check-in can talk about tonight: tonight's dinner (and whether you've already said how it went), tomorrow's meals and events, and today's tasks. Ends with whether a check-in is worth it.",
-    inputSchema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD; default today." } }, additionalProperties: false }
+    inputSchema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD; default today." }, raised: { type: "object", description: "Task patterns already raised lately (set by the check-in's runner)." } }, additionalProperties: false }
+  },
+  {
+    name: "task_history",
+    title: "Task history",
+    description: "How the last weeks of tasks went: repeating tasks done, left undone or skipped, which day things really happen, what keeps coming back, and patterns that stand out. Use it before suggesting changes to the weekly task list, or when asked how a chore is going. A task done but never ticked shows as not done, so ask rather than assume.",
+    inputSchema: { type: "object", properties: { view: { type: "string", enum: ["personal", "household"], description: "Whose tasks. Default personal." }, weeks: { type: "integer", minimum: 1, maximum: 26, description: "Default 12." } }, additionalProperties: false }
   },
   {
     name: "list_trips",
@@ -5382,6 +5678,7 @@ ${trips.map((t) => `  - ${t}`).join("\n")}`);
       });
       const lines = dayIds.flatMap((id) => formatDayMeals(mw.slots[id], mw.recipesById, mw.mealNotes?.[id], mw.combined?.[id]));
       const dinnerLine = lines.find((l) => l.startsWith("Dinner:"));
+      if (!dinners.length && dinnerLine) reasons.push("how dinner went");
       parts.push(dinners.length ? `TONIGHT'S DINNER:
 ${dinners.join("\n")}` : `TONIGHT'S DINNER: ${dinnerLine ? `${dinnerLine.slice(8)} (not a Recipe Box recipe)` : "nothing planned."}`);
       const mwT = mw.week === prepWeekKey2(tomorrow) ? mw : await mealWeek(db, ctx, tomorrow);
@@ -5397,6 +5694,13 @@ ${formatCalendarRange(await calendarEvents(db, ctx, viewsFor2(ctx), tomorrow, to
     const weekOpen = lists.days.filter((d) => d.date < day2).flatMap((d) => d.tasks).filter((t) => t && !t.done && String(t.title || "").trim());
     parts.push(`TODAY'S TASKS (${VIEW_LABELS[taskView2]}): ${todays.length - open.length} done, ${open.length} open${open.length ? `:
 ${open.map((t) => `  - ${String(t.title).trim()}`).join("\n")}` : "."}`);
+    const history = await taskHistoryData(db, ctx, taskView2);
+    const patterns = taskPatterns(history, { currentWeek: prepWeekKey2(day2), today: day2, raised: args.raised }).slice(0, 2);
+    if (patterns.length) {
+      parts.push(`TASK PATTERNS (from past weeks; ask, don't assume \u2014 a task may be done but never ticked):
+${patterns.map((p) => `  - ${p.text} [pattern ${p.key}]`).join("\n")}`);
+      reasons.push("a task pattern");
+    }
     if (weekOpen.length) {
       parts.push(`STILL OPEN FROM EARLIER THIS WEEK:
 ${weekOpen.slice(0, 15).map((t) => `  - ${String(t.title).trim()}`).join("\n")}`);
@@ -5452,6 +5756,15 @@ ${weekdayLabel(date)} (${date}):`, ...meals.length ? meals.map((m) => `  ${m}`) 
     const scope = ["this_week", "backlog", "all"].includes(args.scope) ? args.scope : "all";
     return `${VIEW_LABELS[view]} tasks
 ${formatTaskList(await taskLists(db, ctx, view, day2), { scope, includeDone: args.include_done === true })}`;
+  },
+  async task_history(db, ctx, args, now) {
+    const mine = viewsFor2(ctx);
+    const view = args.view || (mine.includes("personal") ? "personal" : "household");
+    if (!mine.includes(view)) return `View "${view}" isn't available.`;
+    const today = localDateKey(now);
+    const weeks = Math.min(26, Math.max(1, Number(args.weeks) || HISTORY_WEEKS));
+    return `${VIEW_LABELS[view]} tasks
+${formatTaskHistory(await taskHistoryData(db, ctx, view), { currentWeek: prepWeekKey2(today), today, weeks })}`;
   },
   async get_shopping_list(db, ctx) {
     if (!viewsFor2(ctx).includes("household")) return "Shop is a Household page, and Household isn't available.";

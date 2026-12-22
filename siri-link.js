@@ -71,7 +71,7 @@ export function pickShowEpisode(episodes = [], progress = {}) {
   return { next: started || newest.find((e) => !progress[e.id]?.played) || newest[0] || null, latest: newest[0] || null, newest };
 }
 
-// input: { uid, views, playback: { voiceId, rate, speechSpeed }, resume: { title, items } | { title, songs, shuffle },
+// input: { uid, views, tasksFree, playback: { voiceId, rate, speechSpeed }, resume: { title, items } | { title, songs, shuffle },
 //          shows, progress, stations, books: [{ id, title, author, narrator, items }], ambient: [{ id, name, layer }],
 //          playlists: [{ id, name, songs }] }
 export function buildSiriSnapshot(input = {}, now = new Date()) {
@@ -100,6 +100,7 @@ export function buildSiriSnapshot(input = {}, now = new Date()) {
     at: now.getTime(),
     // Personal first for whoever has it: the first is where things go when no calendar is named.
     calendars: Object.keys(SIRI_CALENDARS).filter((v) => (input.views || []).includes(v)).map((id) => ({ id, title: SIRI_CALENDARS[id] })),
+    tasksFree: input.tasksFree === true, // household tasks: added without asking (the app owner's phone only)
     playback: { voiceId: str(input.playback?.voiceId), rate: num(input.playback?.rate) || 1, speechSpeed: num(input.playback?.speechSpeed) || 1 },
     resume: resumeItems.length ? { title: str(input.resume.title), items: resumeItems }
       : resumeSongs.length ? { title: str(input.resume.title), songs: resumeSongs } : null,

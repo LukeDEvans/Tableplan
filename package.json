@@ -32,6 +32,7 @@
     "qa:news-header": "node scripts/qa-news-header.mjs",
     "qa:news-scores": "node scripts/qa-news-scores.mjs",
     "qa:news-blend": "node scripts/qa-news-blend.mjs",
+    "qa:liv-home": "node scripts/qa-liv-home.mjs",
     "qa:page-groups": "node scripts/qa-page-groups.mjs",
     "qa:views": "node scripts/qa-views.mjs",
     "qa:siri": "node scripts/qa-siri.mjs",

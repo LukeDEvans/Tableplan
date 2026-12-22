@@ -12,7 +12,7 @@ Luke, 2026-12-22:
 3. **Build it all:** Listen, Calendar, Tasks, Mail and groceries.
 
 Made while building, for Luke to change if he likes:
-- **Household additions are confirmed by Siri first** (assistant decision 18: shared Household edits always ask). Personal ones aren't.
+- **Household additions are confirmed by Siri first** (assistant decision 18: shared Household edits always ask). Personal ones aren't, and neither are household tasks on Luke's phone: he decided the same day that Liv may change tasks without asking.
 - **Things added by voice wait on the phone until Liv next opens**, then sync. Sending them straight to the server would mean letting the phone's Liv share key write data — a security change, so it needs his OK (§5).
 - **Email only opens a new message.** Siri never writes or sends one.
 - **Finance, Health, Documents and the Safe can't be reached.** Siri also can't read the calendar or task list, only add.
@@ -62,7 +62,7 @@ Today "milk" said to Siri reaches Marijane's phone when Luke's Liv next opens. T
 
 ## 6. Checks
 
-- `test/siri-link.test.js` (13), `npm run qa:siri` (17: the real page and bridge with a stand-in phone), full suite, boot check.
+- `test/siri-link.test.js` (14), `npm run qa:siri` (17: the real page and bridge with a stand-in phone), full suite, boot check.
 - CI on the Mac runner: compile, `scripts/ios-test-siri-match.sh` (the Swift matching itself), `scripts/ios-check-siri.sh` (the actions are in the app's Siri metadata).
 - **Only a phone can show:** that Siri picks these actions and hears "Liv"; playing while locked and with Liv closed; whether Siri uses Liv or Apple Music when no app is named; the confirmation wording.
 

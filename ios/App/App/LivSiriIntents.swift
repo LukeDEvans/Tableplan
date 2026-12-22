@@ -18,7 +18,7 @@ import Capacitor
 // These run in the app's process, often with the phone locked and no web view, so
 // they use only the snapshot, MusicKit and the native players. Adding something
 // goes to the inbox, which the page files the next time it runs. Anything the
-// household shares is confirmed first (assistant decision 18). Finance, Health,
+// household shares is confirmed first (assistant decision 18; not tasks on the owner's phone). Finance, Health,
 // Documents and the Safe are never reachable from here.
 
 struct LivSiriError: Error, CustomLocalizedStringResourceConvertible {
@@ -1112,7 +1112,8 @@ struct LivCreateTaskIntent {
         guard let target = list ?? LivTaskListEntity.all().first else { throw LivSiriError.notReady }
         if recurrence != nil { throw LivSiriError("Liv can't add a repeating task from Siri yet. Add it in Liv's Tasks.") }
         if locationTrigger != nil { throw LivSiriError("Liv's tasks can't remind you at a place.") }
-        if target.id == "household" {
+        // Task changes don't ask on the owner's phone (Luke, 2026-12-22); shared ones do elsewhere.
+        if target.id == "household", (lib.snap["tasksFree"] as? Bool) != true {
             try await requestConfirmation(dialog: "Add the household task \(title)?")
         }
         let id = UUID().uuidString
