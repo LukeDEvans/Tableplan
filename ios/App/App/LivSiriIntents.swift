@@ -250,7 +250,10 @@ struct LivArtistEntity {
     init(id: String, name: String) { self.id = id; self.name = name }
     init(_ a: Artist) { self.init(id: a.id.rawValue, name: a.name) }
 
-    struct LivArtistQuery: EntityQuery {
+    struct LivArtistQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivArtistEntity] {
+            try await LivAudioQuery().search(string).compactMap { if case .artist(let e) = $0 { return e } else { return nil } }
+        }
         func entities(for identifiers: [String]) async throws -> [LivArtistEntity] {
             guard !identifiers.isEmpty else { return [] }
             return try await MusicCatalogResourceRequest<Artist>(matching: \.id, memberOf: identifiers.map { MusicItemID($0) }).response().items.map { LivArtistEntity($0) }
@@ -277,7 +280,10 @@ struct LivAlbumEntity {
         universalProductCode = a.upc
     }
 
-    struct LivAlbumQuery: EntityQuery {
+    struct LivAlbumQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivAlbumEntity] {
+            try await LivAudioQuery().search(string).compactMap { if case .album(let e) = $0 { return e } else { return nil } }
+        }
         func entities(for identifiers: [String]) async throws -> [LivAlbumEntity] {
             guard !identifiers.isEmpty else { return [] }
             return try await MusicCatalogResourceRequest<Album>(matching: \.id, memberOf: identifiers.map { MusicItemID($0) }).response().items.map { LivAlbumEntity($0) }
@@ -312,7 +318,10 @@ struct LivSongEntity {
         internationalStandardRecordingCode = s.isrc
     }
 
-    struct LivSongQuery: EntityQuery {
+    struct LivSongQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivSongEntity] {
+            try await LivAudioQuery().search(string).compactMap { if case .song(let e) = $0 { return e } else { return nil } }
+        }
         func entities(for identifiers: [String]) async throws -> [LivSongEntity] {
             guard !identifiers.isEmpty else { return [] }
             return try await MusicCatalogResourceRequest<Song>(matching: \.id, memberOf: identifiers.map { MusicItemID($0) }).response().items.map { LivSongEntity($0) }
@@ -354,7 +363,10 @@ struct LivPlaylistEntity {
         return LivPlaylistEntity(id: resumeId, title: title.isEmpty ? "Liv" : title, mine: true)
     }
 
-    struct LivPlaylistQuery: EntityQuery {
+    struct LivPlaylistQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivPlaylistEntity] {
+            try await LivAudioQuery().search(string).compactMap { if case .playlist(let e) = $0 { return e } else { return nil } }
+        }
         func entities(for identifiers: [String]) async throws -> [LivPlaylistEntity] {
             var out: [LivPlaylistEntity] = []
             for id in identifiers {
@@ -389,7 +401,10 @@ struct LivPodcastShowEntity {
         showDescription = nil
     }
 
-    struct LivPodcastShowQuery: EntityQuery {
+    struct LivPodcastShowQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivPodcastShowEntity] {
+            try await LivAudioQuery().search(string).compactMap { if case .podcastShow(let e) = $0 { return e } else { return nil } }
+        }
         func entities(for identifiers: [String]) async throws -> [LivPodcastShowEntity] {
             try LivSiriLibrary.load().shows.filter { identifiers.contains(LivSiriLibrary.text($0, "id")) }.map { LivPodcastShowEntity($0) }
         }
@@ -417,7 +432,10 @@ struct LivPodcastEpisodeEntity {
         duration = nil
     }
 
-    struct LivPodcastEpisodeQuery: EntityQuery {
+    struct LivPodcastEpisodeQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivPodcastEpisodeEntity] {
+            try await LivAudioQuery().search(string).compactMap { if case .podcastEpisode(let e) = $0 { return e } else { return nil } }
+        }
         func entities(for identifiers: [String]) async throws -> [LivPodcastEpisodeEntity] {
             let lib = try LivSiriLibrary.load()
             return identifiers.compactMap { lib.episode($0) }.map { LivPodcastEpisodeEntity($0.episode, show: $0.show) }
@@ -440,7 +458,10 @@ struct LivRadioStationEntity {
         providerName = LivSiriLibrary.text(s, "subtitle")
     }
 
-    struct LivRadioStationQuery: EntityQuery {
+    struct LivRadioStationQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivRadioStationEntity] {
+            try await LivAudioQuery().search(string).compactMap { if case .liveRadioStation(let e) = $0 { return e } else { return nil } }
+        }
         func entities(for identifiers: [String]) async throws -> [LivRadioStationEntity] {
             try LivSiriLibrary.load().stations.filter { identifiers.contains(LivSiriLibrary.text($0, "id")) }.map { LivRadioStationEntity($0) }
         }
@@ -474,7 +495,10 @@ struct LivAudiobookEntity {
         purchaseDate = nil
     }
 
-    struct LivAudiobookQuery: EntityQuery {
+    struct LivAudiobookQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivAudiobookEntity] {
+            try await LivAudioQuery().search(string).compactMap { if case .audiobook(let e) = $0 { return e } else { return nil } }
+        }
         func entities(for identifiers: [String]) async throws -> [LivAudiobookEntity] {
             try LivSiriLibrary.load().books.filter { identifiers.contains(LivSiriLibrary.text($0, "id")) }.map { LivAudiobookEntity($0) }
         }
@@ -494,7 +518,10 @@ struct LivAmbientSoundEntity {
         title = LivSiriLibrary.text(a, "name")
     }
 
-    struct LivAmbientSoundQuery: EntityQuery {
+    struct LivAmbientSoundQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivAmbientSoundEntity] {
+            try await LivAudioQuery().search(string).compactMap { if case .ambientSound(let e) = $0 { return e } else { return nil } }
+        }
         func entities(for identifiers: [String]) async throws -> [LivAmbientSoundEntity] {
             try LivSiriLibrary.load().ambient.filter { identifiers.contains(LivSiriLibrary.text($0, "id")) }.map { LivAmbientSoundEntity($0) }
         }
@@ -559,7 +586,7 @@ struct LivAudioQuery: IntentValueQuery {
         }
     }
 
-    private func search(_ raw: String) async throws -> [LivAudioItem] {
+    func search(_ raw: String) async throws -> [LivAudioItem] {
         if LivSiriMatch.isPlainPlay(raw) { return [.playlist(.resume)] }
         let asked = LivSiriMatch.parse(raw)
         var found: [(Double, LivAudioItem)] = []

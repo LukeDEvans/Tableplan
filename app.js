@@ -4059,7 +4059,7 @@ async function siriSnapshotInput() {
 
 async function writeSiriSnapshot() {
   const plugin = nativeSiri();
-  if (!plugin || !(sharedStorageReady && authSession?.user?.id)) return;
+  if (!plugin || !((sharedStorageReady || localDevMode) && authSession?.user?.id)) return;
   const uid = authSession.user.id;
   const snap = buildSiriSnapshot(await siriSnapshotInput());
   if (authSession?.user?.id !== uid) return; // signed out, or someone else, meanwhile
@@ -4079,8 +4079,8 @@ function catchUpWithSiri() {
   const run = async () => {
     const plugin = nativeSiri();
     if (!plugin) return;
-    for (let i = 0; i < 60 && !sharedStorageReady; i++) await new Promise((r) => setTimeout(r, 300));
-    if (!(sharedStorageReady && authSession?.user?.id)) return;
+    for (let i = 0; i < 60 && !(sharedStorageReady || localDevMode); i++) await new Promise((r) => setTimeout(r, 300));
+    if (!((sharedStorageReady || localDevMode) && authSession?.user?.id)) return;
     const { playback, progress, entries } = await plugin.take();
     for (const p of progress || []) {
       if (!p?.id) continue;
@@ -4241,6 +4241,7 @@ async function signInLocalDev() {
   await hydrateStateFromSharedStorage(); // loads data/tableplan-state.json via the local provider
   refreshAvailableViews();
   render();
+  initSiriLink(); // nothing in a browser; scripts/qa-siri.mjs stands in for the iPhone
 }
 
 // ── Profile window ────────────────────────────────────────────────────────────
@@ -4832,6 +4833,7 @@ function setupDiagnostics() {
     listenQueueForQa: () => (localDevMode ? getAllListenList({ hoist: false }).map((i) => i.id) : null),
     listenPlayedForQa: (id) => { if (!localDevMode) return null; setPodcastEpisodePlayed(id, true); return true; },
     listenAddForQa: (id) => (localDevMode ? addEpisodeToMediaQueue(id) : null),
+    siriStateForQa: () => (localDevMode ? JSON.parse(JSON.stringify({ view: currentViewKey(), plan: sectionScope("plan"), do: sectionScope("do"), here: { events: state.planEvents || [], doPlans: state.doPlans || {}, backlog: state.doBacklog || [] }, household: { plan: scopeData("plan", "household"), do: scopeData("do", "household") }, groceries: scopeData("grocery", "household")?.persistentManualGroceries || [] })) : null),
     listenNowPlayingForQa: () => (localDevMode ? { id: nowPlayingQueueId(), playing: nowPlayingIsPlaying() } : null),
     listenProgressForQa: () => (localDevMode ? JSON.parse(JSON.stringify(state.podcastProgress || {})) : null),
     // The queue tab, drawn now, and a paused-mid-play position (scripts/qa-listen-queue-bottom.mjs). Local dev only.
