@@ -3307,6 +3307,11 @@ var GUIDE = Object.freeze([
     text: "The landing page lists the current view's pages. On any page, tap the page title for the page menu; it marks the page you're on, and swiping its view band changes which view's pages it lists."
   },
   {
+    id: "liv-pages",
+    keys: ["suggested", "sparkle", "changed", "strip", "prep this friday", "undo"],
+    text: "Liv on the pages: an open recipe, trip, charge, email, article or Watch title shows one or two things to ask her (a tap opens the chat and sends it). When she or Duet changed something on a page in the last three days, a strip at the top says so: tap it for the list with Undo, \u2715 to hide it. Finance and Mail suggestions need their assistant switches on."
+  },
+  {
     id: "liv-memory",
     keys: ["memory", "remember", "forget", "import", "claude", "past chats", "loose ends", "history"],
     text: `Settings \u203A Assistant \u203A Memory: everything Liv remembers, folded by topic once there's a lot, with Edit and Delete. Bring in memories opens a file (from Claude, or plain notes) and shows every item before saving. Liv also keeps past chats, encrypted, and looks back at them when asked (Delete kept chats clears them). "Use my memory when Liv is closed" lets the nightly check-in and standing jobs use it; off by default, each person's own choice. Tell her about something you mean to do and she keeps it as a loose end.`

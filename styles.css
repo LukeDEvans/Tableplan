@@ -29113,3 +29113,18 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .liv-memory-row > input[type="checkbox"] { flex: 0 0 20px; width: 20px; min-width: 0; height: 20px; margin: 0; }
 .liv-memory-row > select { flex: 0 0 auto; width: auto; max-width: 8rem; }
 .liv-memory-row .liv-memory-text { min-width: 0; overflow-wrap: anywhere; }
+
+/* Liv on the pages (assistant-page.js): suggested actions on the open item, and what she
+   changed on this page */
+.liv-page-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; padding: 0 10px; }
+.liv-page-actions > button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; }
+.liv-page-actions svg, .liv-page-strip svg { flex: 0 0 auto; width: 13px; height: 13px; fill: var(--accent); }
+#recipeViewContent > .liv-page-actions { padding: 0; margin-top: 0; }
+.liv-page-strip { flex: 0 0 auto; margin-bottom: -8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font-size: 0.88rem; }
+.liv-page-strip-head { display: flex; align-items: center; }
+.liv-page-strip-head > button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.liv-page-strip-head > button:first-child { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-weight: 600; text-align: left; }
+.liv-page-strip-close { flex: 0 0 40px; min-height: 36px; color: var(--muted); }
+.liv-page-strip-row { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--border-subtle, var(--line)); }
+.liv-page-strip-row > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.liv-page-strip-undo { flex: 0 0 auto; padding: 4px 10px; border: 1px solid var(--accent); border-radius: 999px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }

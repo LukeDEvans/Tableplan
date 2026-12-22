@@ -55,6 +55,24 @@ try {
     await page.click(".liv-task-mark");
     await page.waitForSelector("#mailToast", { timeout: 4000 }).catch(() => {});
     check(/Luke asked Liv: moved to Friday/.test((await page.textContent("#mailToast").catch(() => "")) || ""), "tapping it says what she did");
+    // What she changed on this page, and suggested actions on an open recipe.
+    await page.evaluate(() => { document.getElementById("mailToast")?.remove(); document.getElementById("tasksPageDialog").close(); window.__liveQA.goHome(); });
+    await page.evaluate(() => document.getElementById("homeWatchBtn").click());
+    await page.waitForTimeout(600);
+    await page.evaluate(() => window.__liveQA.livChanges([
+      { id: "c1", tool: "add_watch_item", source: "Liv", summary: "Added \"The Bear\" to the household Watch list, with a long name that wraps onto a second line.", created_at: new Date().toISOString(), can_undo: true },
+      { id: "c2", tool: "set_watch_status", source: "Liv", summary: "Marked \"Paddington 2\" watched.", created_at: new Date().toISOString(), can_undo: false },
+    ]));
+    check(/Liv changed 2 things here/.test((await page.textContent("#livPageStrip").catch(() => "")) || ""), "the page says what she changed");
+    await page.click("#livPageStrip .liv-page-strip-head > button:first-child");
+    check((await page.locator(".liv-page-strip-undo").count()) === 1, "with Undo where it can be undone");
+    if (SHOT) await page.screenshot({ path: `${SHOT}-strip-${w}.png` });
+    await page.click(".liv-page-strip-close");
+    check(!(await page.isVisible("#livPageStrip")), "and goes away once seen");
+    const recipe = await page.evaluate(() => window.__liveQA.openRecipeForQa());
+    await page.waitForTimeout(700);
+    check(!recipe || (await page.locator("#recipeViewContent .liv-page-actions button").count()) === 2, "an open recipe offers two things", String(recipe));
+    if (SHOT) await page.screenshot({ path: `${SHOT}-recipe-${w}.png` });
     check(!errors.length, "no page errors", errors.join(" | "));
     await page.close();
   }
