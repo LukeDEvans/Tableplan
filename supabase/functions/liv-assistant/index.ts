@@ -458,7 +458,7 @@ async function runJob(job: any, { prompt: givenPrompt = "", watch_state = null }
   prompt = prompt || jobPrompt(job, Date.now());
   const recorder = createAwayRecorder();
   // Recorded first so the app can put the job's own words back into the conversation.
-  recorder.push({ type: "meta", job: { id: job.id, title: job.title, prompt } });
+  recorder.push({ type: "meta", job: { id: job.id, title: job.title, prompt, ...(isCheckinJob(job) ? { kind: "checkin" } : {}) } });
   const send = (e: unknown) => recorder.push(e);
   try {
     await runAgentLoop({
@@ -482,8 +482,11 @@ async function runJob(job: any, { prompt: givenPrompt = "", watch_state = null }
     send({ type: "done" });
   }
   const events = recorder.events();
-  const status = awayStatus(events);
-  await leaveAwayReply(service, userId, events, { title: `${job.title} · ${status === "needs_you" ? "needs your OK" : status === "failed" ? "didn't finish" : "done"}`, notify: "liv_job" });
+  // A check-in is questions for the person, so it always waits on them.
+  const checkin = isCheckinJob(job);
+  const ran = awayStatus(events);
+  const status = checkin && ran === "done" ? "needs_you" : ran;
+  await leaveAwayReply(service, userId, events, { title: checkin && status === "needs_you" ? job.title : `${job.title} · ${status === "needs_you" ? "needs your OK" : status === "failed" ? "didn't finish" : "done"}`, notify: checkin && status === "needs_you" ? "liv_checkin" : "liv_job" });
   await finishJob(job, status, status === "failed" ? "The run hit an error — see the chat." : "", watch_state ? { watch_state } : {});
   console.log(JSON.stringify({ fn: "liv-assistant", job: job.id, status }));
 }
