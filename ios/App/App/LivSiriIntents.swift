@@ -242,7 +242,7 @@ private func shown(_ title: String, _ subtitle: String = "") -> DisplayRepresent
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.artist)
 struct LivArtistEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivArtistQuery()
     let id: String
     var name: String
     var displayRepresentation: DisplayRepresentation { shown(name) }
@@ -250,7 +250,7 @@ struct LivArtistEntity {
     init(id: String, name: String) { self.id = id; self.name = name }
     init(_ a: Artist) { self.init(id: a.id.rawValue, name: a.name) }
 
-    struct Query: EntityQuery {
+    struct LivArtistQuery: EntityQuery {
         func entities(for identifiers: [String]) async throws -> [LivArtistEntity] {
             guard !identifiers.isEmpty else { return [] }
             return try await MusicCatalogResourceRequest<Artist>(matching: \.id, memberOf: identifiers.map { MusicItemID($0) }).response().items.map { LivArtistEntity($0) }
@@ -261,7 +261,7 @@ struct LivArtistEntity {
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.album)
 struct LivAlbumEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivAlbumQuery()
     let id: String
     var title: String
     var artistName: String
@@ -277,7 +277,7 @@ struct LivAlbumEntity {
         universalProductCode = a.upc
     }
 
-    struct Query: EntityQuery {
+    struct LivAlbumQuery: EntityQuery {
         func entities(for identifiers: [String]) async throws -> [LivAlbumEntity] {
             guard !identifiers.isEmpty else { return [] }
             return try await MusicCatalogResourceRequest<Album>(matching: \.id, memberOf: identifiers.map { MusicItemID($0) }).response().items.map { LivAlbumEntity($0) }
@@ -288,7 +288,7 @@ struct LivAlbumEntity {
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.song)
 struct LivSongEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivSongQuery()
     let id: String
     var title: String
     var artistName: String
@@ -312,7 +312,7 @@ struct LivSongEntity {
         internationalStandardRecordingCode = s.isrc
     }
 
-    struct Query: EntityQuery {
+    struct LivSongQuery: EntityQuery {
         func entities(for identifiers: [String]) async throws -> [LivSongEntity] {
             guard !identifiers.isEmpty else { return [] }
             return try await MusicCatalogResourceRequest<Song>(matching: \.id, memberOf: identifiers.map { MusicItemID($0) }).response().items.map { LivSongEntity($0) }
@@ -332,7 +332,7 @@ enum LivPlaylistOwner {
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.playlist)
 struct LivPlaylistEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivPlaylistQuery()
     static let resumeId = "liv-resume"
     let id: String
     var title: String
@@ -354,7 +354,7 @@ struct LivPlaylistEntity {
         return LivPlaylistEntity(id: resumeId, title: title.isEmpty ? "Liv" : title, mine: true)
     }
 
-    struct Query: EntityQuery {
+    struct LivPlaylistQuery: EntityQuery {
         func entities(for identifiers: [String]) async throws -> [LivPlaylistEntity] {
             var out: [LivPlaylistEntity] = []
             for id in identifiers {
@@ -377,7 +377,7 @@ struct LivPlaylistEntity {
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.podcastShow)
 struct LivPodcastShowEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivPodcastShowQuery()
     let id: String
     var title: String
     var showDescription: String?
@@ -389,7 +389,7 @@ struct LivPodcastShowEntity {
         showDescription = nil
     }
 
-    struct Query: EntityQuery {
+    struct LivPodcastShowQuery: EntityQuery {
         func entities(for identifiers: [String]) async throws -> [LivPodcastShowEntity] {
             try LivSiriLibrary.load().shows.filter { identifiers.contains(LivSiriLibrary.text($0, "id")) }.map { LivPodcastShowEntity($0) }
         }
@@ -399,7 +399,7 @@ struct LivPodcastShowEntity {
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.podcastEpisode)
 struct LivPodcastEpisodeEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivPodcastEpisodeQuery()
     let id: String
     var title: String
     var showName: String?
@@ -417,7 +417,7 @@ struct LivPodcastEpisodeEntity {
         duration = nil
     }
 
-    struct Query: EntityQuery {
+    struct LivPodcastEpisodeQuery: EntityQuery {
         func entities(for identifiers: [String]) async throws -> [LivPodcastEpisodeEntity] {
             let lib = try LivSiriLibrary.load()
             return identifiers.compactMap { lib.episode($0) }.map { LivPodcastEpisodeEntity($0.episode, show: $0.show) }
@@ -428,7 +428,7 @@ struct LivPodcastEpisodeEntity {
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.liveRadioStation)
 struct LivRadioStationEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivRadioStationQuery()
     let id: String
     var title: String
     var providerName: String?
@@ -440,7 +440,7 @@ struct LivRadioStationEntity {
         providerName = LivSiriLibrary.text(s, "subtitle")
     }
 
-    struct Query: EntityQuery {
+    struct LivRadioStationQuery: EntityQuery {
         func entities(for identifiers: [String]) async throws -> [LivRadioStationEntity] {
             try LivSiriLibrary.load().stations.filter { identifiers.contains(LivSiriLibrary.text($0, "id")) }.map { LivRadioStationEntity($0) }
         }
@@ -450,7 +450,7 @@ struct LivRadioStationEntity {
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.audiobook)
 struct LivAudiobookEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivAudiobookQuery()
     let id: String
     var title: String?
     var author: String?
@@ -474,7 +474,7 @@ struct LivAudiobookEntity {
         purchaseDate = nil
     }
 
-    struct Query: EntityQuery {
+    struct LivAudiobookQuery: EntityQuery {
         func entities(for identifiers: [String]) async throws -> [LivAudiobookEntity] {
             try LivSiriLibrary.load().books.filter { identifiers.contains(LivSiriLibrary.text($0, "id")) }.map { LivAudiobookEntity($0) }
         }
@@ -484,7 +484,7 @@ struct LivAudiobookEntity {
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.ambientSound)
 struct LivAmbientSoundEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivAmbientSoundQuery()
     let id: String
     var title: String
     var displayRepresentation: DisplayRepresentation { shown(title, "Ambient") }
@@ -494,7 +494,7 @@ struct LivAmbientSoundEntity {
         title = LivSiriLibrary.text(a, "name")
     }
 
-    struct Query: EntityQuery {
+    struct LivAmbientSoundQuery: EntityQuery {
         func entities(for identifiers: [String]) async throws -> [LivAmbientSoundEntity] {
             try LivSiriLibrary.load().ambient.filter { identifiers.contains(LivSiriLibrary.text($0, "id")) }.map { LivAmbientSoundEntity($0) }
         }
@@ -504,13 +504,14 @@ struct LivAmbientSoundEntity {
 @available(iOS 27.0, *)
 @AppEntity(schema: .audio.warmupAudioQueueResult)
 struct LivWarmupResult {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivWarmupResultQuery()
     let id: String
     var displayRepresentation: DisplayRepresentation { shown("Liv") }
 
     init(id: String) { self.id = id }
 
-    struct Query: EntityQuery {
+    struct LivWarmupResultQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivWarmupResult] { [] }
         func entities(for identifiers: [String]) async throws -> [LivWarmupResult] { [] }
     }
 }
@@ -764,7 +765,7 @@ struct LivWriteEmailIntent: AppIntent {
 @available(iOS 27.0, *)
 @AppEntity(schema: .calendar.calendar)
 struct LivCalendarEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivCalendarQuery()
     let id: String // the view: personal | household | business
     var title: String
     var displayRepresentation: DisplayRepresentation { shown(title) }
@@ -775,7 +776,8 @@ struct LivCalendarEntity {
         ((try? LivSiriLibrary.load())?.calendars ?? []).map { LivCalendarEntity(id: LivSiriLibrary.text($0, "id"), title: LivSiriLibrary.text($0, "title")) }
     }
 
-    struct Query: EntityQuery {
+    struct LivCalendarQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivCalendarEntity] { LivCalendarEntity.all().filter { LivSiriMatch.score(string, $0.title) >= 0.5 } }
         func entities(for identifiers: [String]) async throws -> [LivCalendarEntity] { LivCalendarEntity.all().filter { identifiers.contains($0.id) } }
         func suggestedEntities() async throws -> [LivCalendarEntity] { LivCalendarEntity.all() }
         // Personal for someone who has it, else Household.
@@ -807,7 +809,7 @@ enum LivEventStatus: String {
 @available(iOS 27.0, *)
 @AppEntity(schema: .calendar.attendee)
 struct LivAttendeeEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivAttendeeQuery()
     let id: String
     var person: IntentPerson
     var status: LivAttendeeStatus?
@@ -823,7 +825,8 @@ struct LivAttendeeEntity {
         type = nil
     }
 
-    struct Query: EntityQuery {
+    struct LivAttendeeQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivAttendeeEntity] { [] }
         func entities(for identifiers: [String]) async throws -> [LivAttendeeEntity] { [] }
     }
 }
@@ -845,7 +848,7 @@ enum LivEventAlarm {
 @available(iOS 27.0, *)
 @AppEntity(schema: .calendar.event)
 struct LivEventEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivEventQuery()
     let id: String
     var calendar: LivCalendarEntity
     var title: String
@@ -881,7 +884,7 @@ struct LivEventEntity {
         attendees = []
     }
 
-    struct Query: EntityQuery {
+    struct LivEventQuery: EntityQuery {
         // Siri only adds events here; it isn't given the calendar to read.
         func entities(for identifiers: [String]) async throws -> [LivEventEntity] { [] }
     }
@@ -949,7 +952,7 @@ enum LivTaskLocationEvent: String {
 @available(iOS 27.0, *)
 @AppEntity(schema: .reminders.list)
 struct LivTaskListEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivTaskListQuery()
     let id: String // the view: personal | household
     var name: String
     var type: LivTaskListType
@@ -965,7 +968,8 @@ struct LivTaskListEntity {
         LivCalendarEntity.all().filter { $0.id != "business" }.map { LivTaskListEntity(id: $0.id, name: "\($0.title) Tasks") }
     }
 
-    struct Query: EntityQuery {
+    struct LivTaskListQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivTaskListEntity] { LivTaskListEntity.all().filter { LivSiriMatch.score(string, $0.name) >= 0.5 } }
         func entities(for identifiers: [String]) async throws -> [LivTaskListEntity] { LivTaskListEntity.all().filter { identifiers.contains($0.id) } }
         func suggestedEntities() async throws -> [LivTaskListEntity] { LivTaskListEntity.all() }
         func defaultResult() async -> LivTaskListEntity? { LivTaskListEntity.all().first }
@@ -975,7 +979,7 @@ struct LivTaskListEntity {
 @available(iOS 27.0, *)
 @AppEntity(schema: .reminders.section)
 struct LivTaskSectionEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivTaskSectionQuery()
     let id: String
     var name: String
     var list: LivTaskListEntity
@@ -987,7 +991,8 @@ struct LivTaskSectionEntity {
         self.list = list
     }
 
-    struct Query: EntityQuery {
+    struct LivTaskSectionQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivTaskSectionEntity] { [] }
         func entities(for identifiers: [String]) async throws -> [LivTaskSectionEntity] { [] }
     }
 }
@@ -995,7 +1000,7 @@ struct LivTaskSectionEntity {
 @available(iOS 27.0, *)
 @AppEntity(schema: .reminders.locationTrigger)
 struct LivTaskLocationEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivTaskLocationQuery()
     let id: String
     var place: GeoToolbox.PlaceDescriptor
     var event: LivTaskLocationEvent
@@ -1007,7 +1012,8 @@ struct LivTaskLocationEntity {
         self.event = event
     }
 
-    struct Query: EntityQuery {
+    struct LivTaskLocationQuery: EntityStringQuery {
+        func entities(matching string: String) async throws -> [LivTaskLocationEntity] { [] }
         func entities(for identifiers: [String]) async throws -> [LivTaskLocationEntity] { [] }
     }
 }
@@ -1015,7 +1021,7 @@ struct LivTaskLocationEntity {
 @available(iOS 27.0, *)
 @AppEntity(schema: .reminders.reminder)
 struct LivTaskEntity {
-    static let defaultQuery = Query()
+    static let defaultQuery = LivTaskQuery()
     let id: String
     var title: String
     var note: AttributedString?
@@ -1047,7 +1053,7 @@ struct LivTaskEntity {
         locationTrigger = nil
     }
 
-    struct Query: EntityQuery {
+    struct LivTaskQuery: EntityQuery {
         func entities(for identifiers: [String]) async throws -> [LivTaskEntity] { [] }
     }
 }
