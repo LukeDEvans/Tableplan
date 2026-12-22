@@ -53,3 +53,4 @@ Format: `YYYY-MM-DD · symptom · fix · project`
 - 2026-12-04 · Supabase functions workflow failed: "Confirmation required … Re-run with --yes" (CLI `latest` now asks before deploying) · added `--yes` to `supabase functions deploy` · Supabase Edge Functions
 2026-12-05 · qa:taxes 'magnifier opens the search box' fails on the first run right after starting the dev server · rerun (cold Vite compile delays focus); passes · tableplan
 2026-12-06 · architecture-boot-safety 'module-eval' test timed out at vitest's 5 s default on a CI runner (passes in ~3.6 s locally) · gave that one test a 30 s timeout · tableplan
+2026-12-21 · Edge Function → Edge Function call 401 UNAUTHORIZED_API_KEY_CONFLICTS · SUPABASE_ANON_KEY is now a publishable key; send the same sb_secret key as apikey and bearer · liv
