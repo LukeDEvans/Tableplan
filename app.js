@@ -4040,7 +4040,7 @@ async function siriSnapshotInput() {
   return {
     uid: authSession?.user?.id || "",
     views: currentViewList().filter((v) => v !== "business" || businessSpace?.id),
-    tasksFree: userGroup?.role === "admin", // the owner's task changes don't ask (Luke, 2026-12-22)
+    tasksFree: isAppOwner(), // the owner's task changes don't ask (Luke, 2026-12-22)
     playback: { voiceId: nativeVoiceIdPref(), rate: mediaPlaybackSpeed || 1, speechSpeed: articleVoiceSpeed() },
     resume,
     shows: listenLibrary().podcasts || [],
