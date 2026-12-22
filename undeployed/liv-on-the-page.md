@@ -1,0 +1,1 @@
+- **Liv on the pages: suggested actions and what she changed here** · PR (claude/liv-on-the-page) · AI_ASSISTANT_DESIGN.md "Third round". `assistant-page.js`. App only (the guide's text goes live with the merge). Post-deploy: on the web, open a recipe and tap a suggestion; change something through Liv and check the strip and its Undo on that page.
