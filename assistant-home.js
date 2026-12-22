@@ -100,3 +100,15 @@ export function rememberAnswered(map, callId, text) {
   const entries = Object.entries({ ...(map && typeof map === "object" ? map : {}), [callId]: String(text || "").slice(0, 2000) });
   return Object.fromEntries(entries.slice(-ANSWERED_KEEP));
 }
+
+// The newest change-log row whose Undo touches this task. count: how many changes that
+// Undo takes back (several task changes made at once share one).
+export function changeForTask(rows, taskId) {
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const steps = row?.undo?.kind === "multi" ? row.undo.steps || [] : [row?.undo];
+    if (!steps.some((s) => s?.id === taskId)) continue;
+    // A move is two steps (take the copy away, put the old one back) but one change.
+    return { id: row.id, count: steps.filter((s) => s?.kind !== "restoreTask").length };
+  }
+  return null;
+}

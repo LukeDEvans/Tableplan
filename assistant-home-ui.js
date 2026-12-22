@@ -6,6 +6,9 @@
 
 import { needsYouItems, livLine, countWords } from "./assistant-home.js";
 
+// Liv's sparkle, for things she added or changed.
+export const LIV_SPARK = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2Q13.4 10.6 22 12Q13.4 13.4 12 22Q10.6 13.4 2 12Q10.6 10.6 12 2Z"/></svg>`;
+
 export const NEEDS_GAP_MS = 5 * 60 * 1000;
 
 const button = (cls, label, onClick) => {
