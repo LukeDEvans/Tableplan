@@ -648,6 +648,7 @@ const TOOL_META = {
   find_contact: { access: "read" },
   search: { access: "read" },
   get_weather: { access: "read" },
+  recall_memory: { access: "read" },
   query_transactions: { access: "read", gate: "finance" },
   search_mail: { access: "read", gate: "mail" },
   read_mail_thread: { access: "read", gate: "mail" },

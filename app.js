@@ -170,7 +170,7 @@ import { needsYouQuery, liveCheckin, rememberAnswered, changeForTask } from './a
 import { createLivHome, LIV_SPARK } from './assistant-home-ui.js';
 import { fenceData } from './assistant-fence.js';
 import { PAGES, parseQuickCommand } from './assistant-device-tools.js';
-import { recallBlock } from './assistant-memory-tools.js';
+import { memoryBlock } from './assistant-memory-recall.js';
 import { openItemKey, openItemAllowed, openItemBlock, chipLabel, withContext, visibleText, pruneContextBlocks } from './assistant-open-item.js';
 import { typedAnswer, createTrace, stripCards, pruneOldImages, storableTurn } from './assistant-chat-cards.js';
 import { renderAssistantReply, confirmCard, addFeedbackRow, addTraceButton, renderLivTraces } from './assistant-chat-ui.js';
@@ -22643,6 +22643,11 @@ livSettingsExtras.push(async (host) => {
   if (!mem) return;
   import("./assistant-memory-ui.js").then(({ renderMemorySection }) => renderMemorySection(host, {
     memory: mem, escapeHtml: (v) => escapeHtml(v), infoHeading: (o) => infoHeading(o), isHouseholdAdmin: () => userGroup?.role === "admin",
+    // The server's public key (liv-memory). null: this isn't set up on the server yet.
+    serverKey: async () => {
+      const res = await fetch(`${supabaseBaseUrl()}/functions/v1/liv-memory`, { method: "POST", headers: { apikey: supabaseConfig().anonKey, Authorization: `Bearer ${authSession?.access_token || ""}`, "content-type": "application/json" }, body: JSON.stringify({ op: "server_key" }) });
+      return res.ok ? res.json() : null;
+    },
   })).catch((e) => console.error("[liv memory ui]", e));
 });
 // assistant-memory.js pulls in libsodium (~1 MB), so it's loaded on first use —
@@ -48591,7 +48596,7 @@ async function prepareLivMemory() {
   const remoteAt = remote?.updatedAt ? Date.parse(remote.updatedAt) : 0;
   const localAt = Number(localStorage.getItem("live-chat-history-at") || 0);
   if (remote?.messages?.length && remoteAt > localAt + 5000 && !chatIsLoading) {
-    chatMessages = remote.messages.slice(-CHAT_MAX_HISTORY);
+    chatMessages = remote.messages.slice(-CHAT_MAX_HISTORY).map((m) => ({ ...m, kept: true, passed: true })); // the other device kept them
     const container = document.getElementById("aiChatMessages");
     if (container) {
       container.innerHTML = "";
@@ -48835,27 +48840,38 @@ function renderAssistantSuggestions() {
   }));
 }
 
-// The automatic memory pass (#13; supabase/functions/liv-memory): when the chat is
-// closed after at least two new things the person said, the recent turns (text only)
-// and the facts already known go off for Haiku to pick out anything lasting. At most
-// once per closing; the server keeps nothing of the chat and seals what it saves.
-let memoryPassFromIndex = 0;
+// The automatic memory pass (#13; supabase/functions/liv-memory) and the history layer
+// (Luke, 2026-12-22). When the chat closes, or is about to be trimmed or cleared, the
+// turns not kept yet go into the encrypted archive, and — after at least two new things
+// the person said — off for Haiku to pick out anything lasting. The server keeps nothing
+// of the chat and seals what it saves. Each turn carries its own flag (saved with it on
+// the device), so trimming a long chat or closing the app can't lose the place.
+const saidByPerson = (m) => m.role === "user" && typeof m.content === "string" && !m.content.startsWith("(") && !m.content.startsWith("NIGHTLY CHECK-IN");
 function submitMemoryPass() {
   try {
     if (!authSession?.access_token || localDevMode) return;
-    const fresh = chatMessages.slice(memoryPassFromIndex);
-    const said = fresh.filter((m) => m.role === "user" && typeof m.content === "string" && !m.content.startsWith("(")).length;
-    if (said < 2) return;
-    memoryPassFromIndex = chatMessages.length;
     const mem = livMemory();
-    const known = mem?.facts?.loaded ? [...mem.facts.personal, ...mem.facts.household].map((f) => f.text) : [];
+    const unkept = chatMessages.filter((m) => !m.kept);
+    if (mem?.unlocked && unkept.some(saidByPerson)) {
+      unkept.forEach((m) => { m.kept = true; });
+      mem.archiveChat(unkept, { visible: visibleText }).catch((e) => { unkept.forEach((m) => { delete m.kept; }); console.error("[liv archive]", e); });
+    }
+    const fresh = chatMessages.filter((m) => !m.passed);
+    if (fresh.filter(saidByPerson).length < 2) { saveChatHistory(); return; }
+    const known = mem?.facts?.loaded ? [...mem.facts.personal, ...mem.facts.household].map((f) => (f.topic ? `[${f.topic}] ${f.text}` : f.text)) : [];
     const messages = chatMessages.slice(-40).map(({ role, content }) => ({ role, content }));
+    fresh.forEach((m) => { m.passed = true; });
+    saveChatHistory();
     fetch(`${supabaseBaseUrl()}/functions/v1/liv-memory`, {
       method: "POST",
       headers: { apikey: supabaseConfig().anonKey, Authorization: `Bearer ${authSession.access_token}`, "content-type": "application/json" },
-      body: JSON.stringify({ messages, known, name: (() => { try { return profileDisplayName(); } catch { return ""; } })() }),
+      body: JSON.stringify({ messages, known, today: dateKeyFromDate(new Date()), name: (() => { try { return profileDisplayName(); } catch { return ""; } })() }),
       keepalive: true,
-    }).catch(() => {});
+    }).then(async (res) => {
+      // Not taken this time (too soon, the day's limit): these turns go with the next one.
+      const out = await res.json().catch(() => null);
+      if (!res.ok || ["too soon", "daily limit", "budget"].includes(out?.skipped)) { fresh.forEach((m) => { delete m.passed; }); saveChatHistory(); }
+    }).catch(() => { fresh.forEach((m) => { delete m.passed; }); });
   } catch (e) { console.error("[memory pass]", e); }
 }
 
@@ -48915,6 +48931,12 @@ function setChatLoading(loading) {
 
 const CHAT_STORAGE_KEY = "live-chat-history";
 const CHAT_MAX_HISTORY = 30; // messages kept in memory + localStorage
+const CHAT_TRIM_TO = 20;     // kept when it gets longer than that
+// The API wants the conversation to open with the person, never a stray tool result.
+function startOnAPersonsTurn(list) {
+  const i = list.findIndex((m) => m.role === "user" && (typeof m.content === "string" || !m.content.some?.((b) => b?.type === "tool_result")));
+  return i > 0 ? list.slice(i) : list;
+}
 const CHAT_MAX_STORED = 20;  // messages persisted to localStorage
 
 // Chat turns are never written to the server history log (Luke, 2026-12-12): the
@@ -49120,6 +49142,14 @@ async function sendChatMessage(text, { spoken = false } = {}) {
     return;
   }
 
+  // A long chat is trimmed so it doesn't grow without end. What's dropped stays findable
+  // (recall_memory), and this message carries a fresh snapshot.
+  if (chatMessages.length >= CHAT_MAX_HISTORY) {
+    submitMemoryPass();
+    chatMessages = startOnAPersonsTurn(chatMessages.slice(-CHAT_TRIM_TO));
+    chatContextSent = false;
+  }
+
   const section = currentHashPage();
   let userContent = text;
   // Step 5: what's on screen (#24) goes with any message once it changes; the full
@@ -49146,12 +49176,6 @@ async function sendChatMessage(text, { spoken = false } = {}) {
   if (savedLivCheckin()) { setLivCheckin(null); livHome().paint(); } // they're answering it
   chatMessages.push({ role: "user", content: userContent });
   appendChatBubble("user", [text, ...attached.map((a) => `📎 ${a.name}`)].filter(Boolean).join("\n"));
-
-  // Trim conversation to prevent unbounded token growth.
-  // Keep first message (context injection) + most recent messages.
-  if (chatMessages.length > CHAT_MAX_HISTORY) {
-    chatMessages = [chatMessages[0], ...chatMessages.slice(-(CHAT_MAX_HISTORY - 1))];
-  }
 
   await runChatTurn();
 }
@@ -49778,6 +49802,7 @@ function describeAssistantRead(name, input) {
     case "list_jobs": return "Looked at your standing jobs";
     case "search": return `Searched Liv for "${input.query}"`;
     case "get_weather": return "Checked the weather";
+    case "recall_memory": return `Looked back for "${input.about || ""}"`;
     case "home_status": return "Checked the house";
     case "browse_open": return `Opened ${String(input.url || "").replace(/^https?:\/\//, "").slice(0, 60)} in Liv's browser`;
     case "browse_read": case "browse_scroll": return "Read the page";
@@ -50392,8 +50417,13 @@ async function executeChatTool(name, input) {
         if (!mem) return "Liv's memory isn't available here.";
         const fact = String(input.fact || "").trim();
         const area = ["finance", "mail", "health"].includes(input.area) ? input.area : null;
-        const out = input.about === "household" ? await mem.addHousehold(fact) : await mem.addPersonal(fact, { area, source: "told" });
+        const out = input.about === "household" ? await mem.addHousehold(fact) : await mem.addPersonal(fact, { area, source: "told", topic: input.topic, core: input.core === true, kind: input.kind === "loose_end" ? "loose" : null, due: input.due });
         return out.ok ? `Noted — I'll remember: ${fact}` : (out.message || "Couldn't save that.");
+      }
+      case "recall_memory": {
+        const mem = await loadLivMemory();
+        if (!mem) return "Liv's memory isn't available here.";
+        return mem.recall(String(input.about || ""), { access: assistantAccessFlags(), past: input.history !== false });
       }
       case "forget": {
         const mem = await loadLivMemory();
@@ -55696,7 +55726,7 @@ function buildChatContext(section) {
   } catch (e) { console.error("[chat overview]", e); }
   try {
     const mem = livMemory();
-    const block = mem?.facts?.loaded ? recallBlock(mem.facts, assistantAccessFlags()) : "";
+    const block = mem?.facts?.loaded ? memoryBlock(mem.facts, assistantAccessFlags()) : "";
     if (block) ctx += `${block}\n\n`;
   } catch (e) { console.error("[chat memory]", e); }
   if (section && section !== "home") ctx += `DETAIL FOR THE OPEN PAGE (${section}):\n`;
@@ -56361,6 +56391,7 @@ function initAiChatPanel() {
   // a new one is started.
   document.getElementById("aiChatClearBtn")?.addEventListener("click", () => {
     if (chatIsLoading) chatAbortController?.abort();
+    submitMemoryPass(); // what was said goes to memory and history before it's cleared
     chatMessages = [];
     chatContextSent = false;
     chatLastSection = "";

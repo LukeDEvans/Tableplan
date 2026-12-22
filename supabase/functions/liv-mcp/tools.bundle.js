@@ -3307,6 +3307,11 @@ var GUIDE = Object.freeze([
     text: "The landing page lists the current view's pages. On any page, tap the page title for the page menu; it marks the page you're on, and swiping its view band changes which view's pages it lists."
   },
   {
+    id: "liv-memory",
+    keys: ["memory", "remember", "forget", "import", "claude", "past chats", "loose ends", "history"],
+    text: `Settings \u203A Assistant \u203A Memory: everything Liv remembers, folded by topic once there's a lot, with Edit and Delete. Bring in memories opens a file (from Claude, or plain notes) and shows every item before saving. Liv also keeps past chats, encrypted, and looks back at them when asked (Delete kept chats clears them). "Use my memory when Liv is closed" lets the nightly check-in and standing jobs use it; off by default, each person's own choice. Tell her about something you mean to do and she keeps it as a loose end.`
+  },
+  {
     id: "liv-button",
     keys: ["liv button", "chat", "talk", "voice", "hold", "needs you", "count", "badge", "liv line"],
     text: `The Liv button sits in one top corner: tap it to chat with Liv, hold it to talk (she answers aloud when you talked). The opposite corner is the tools button. A number on the Liv button counts what needs you (household questions, approvals, Duet's cards, an unanswered check-in); they're pinned at the top of the chat under "Needs you" until handled. The landing page shows one line under the view's name when something needs you or is coming up (an event within two hours, a thaw task, dinner); tap it to open the chat.`

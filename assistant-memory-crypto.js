@@ -30,7 +30,7 @@
 //   kem seed = BLAKE2b-256(key = vault key, context("LiveDocs/liv-kem-key/v1", vaultId, scope, n))
 
 import { sodium } from "./messaging/crypto/sodium.js";
-import { utf8, fromUtf8 } from "./messaging/crypto/bytes.js";
+import { utf8, fromUtf8, toB64, fromB64 } from "./messaging/crypto/bytes.js";
 import { pad, unpad } from "./messaging/crypto/padding.js";
 import { requireKey } from "./messaging/crypto/keys.js";
 import { contextBytes, seal, open } from "./documents/crypto/wrap.js";
@@ -91,10 +91,20 @@ export function cleanFact(f) {
   if (text.length < 2 || [...text].length > FACT_LIMITS.text) throw new Error("fact: text must be 2–500 characters");
   const area = f.area == null || f.area === "" ? null : String(f.area);
   if (area !== null && !FACT_AREAS.includes(area)) throw new Error("fact: unknown area");
-  const source = ["auto", "told", "edited"].includes(f.source) ? f.source : "auto";
+  const source = ["auto", "told", "edited", "import"].includes(f.source) ? f.source : "auto";
   const at = typeof f.at === "string" && ISO_RE.test(f.at) ? f.at : null;
   if (!at) throw new Error("fact: at must be a UTC time");
-  return { text, area, source, at };
+  // The larger memory (Luke, 2026-12-22): which topic note a fact belongs to, whether
+  // it's core (always in front of Liv), and a loose end with its day. Left out when
+  // empty, so an older app reads the fact as before.
+  const topic = cleanTopic(f.topic);
+  const loose = f.kind === "loose";
+  const due = loose && DAY_RE.test(String(f.due || "")) ? f.due : null;
+  return { text, area, source, at, ...(topic ? { topic } : {}), ...(f.core === true && !loose ? { core: true } : {}), ...(loose ? { kind: "loose" } : {}), ...(due ? { due } : {}) };
+}
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+export function cleanTopic(v) {
+  return String(v || "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 40).trim();
 }
 
 // Server side too (the memory pass): needs only the public key(s) — a box public key,
@@ -136,6 +146,21 @@ export function decryptChat(chatKey, wrapped, ctx) {
     .map((m) => ({ role: m.role, content: typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content : "" }));
 }
 
+// One finished stretch of chat in the archive (assistant-memory-recall.js archiveOf):
+// the chat key again, bound to its own row.
+export function sealArchive(chatKey, ctx, body) {
+  requireKey("Liv chat key", chatKey);
+  const bytes = utf8(JSON.stringify(body));
+  if (bytes.length > FACT_LIMITS.chatBytes) throw new Error("chat: too long");
+  return seal(chatKey, pad(bytes), archiveCtx(ctx));
+}
+export function openArchive(chatKey, wrapped, ctx) {
+  requireKey("Liv chat key", chatKey);
+  return JSON.parse(fromUtf8(unpad(open(chatKey, wrapped, archiveCtx(ctx)))));
+}
+const archiveCtx = ({ userId, chatId, keyVersion }) =>
+  contextBytes("LiveDocs/liv-chat-archive/v1", [["userId", userId], ["chatId", chatId], ["keyVersion", keyVersion]]);
+
 // #29: a reply Liv finished while the app was away — the gateway's recorded events,
 // sealed to the person's Liv key (server writes, only their devices read). Bound to
 // the inbox row's ref, owner and key version, like a fact.
@@ -158,6 +183,35 @@ export function openAway(keys, sealed, { awayId, userId, keyVersion }) {
   // Only plain event objects with a known type come back.
   const TYPES = new Set(["text", "tool_ran", "transcript", "tool_calls", "notice", "error", "done", "usage", "meta"]);
   return (Array.isArray(body.events) ? body.events : []).filter((e) => e && typeof e === "object" && TYPES.has(e.type));
+}
+
+// ── Letting Liv's server open this person's memory (Luke, 2026-12-22: option C) ──
+// Off unless the person turns it on, on their own device after Face ID. The device
+// wraps Liv's derived keys (never the vault key) to the server's public key; the
+// server's half comes from a seed in Supabase Vault that only liv-memory reads.
+// Turning it off deletes the wrapped copy, and the server can open nothing again.
+export function deriveServerKeys(seed) {
+  requireKey("server seed", seed);
+  const s = sodium();
+  const kp = s.crypto_box_seed_keypair(s.crypto_generichash(32, contextBytes("LiveDocs/liv-server-box/v1", []), seed));
+  const kemSeed = s.crypto_generichash(32, contextBytes("LiveDocs/liv-server-kem/v1", []), seed);
+  return { boxPub: kp.publicKey, boxPriv: kp.privateKey, kemSeed, kemPub: kemPubFromSeed(kemSeed) };
+}
+const accessCtx = (userId) => ({ id: "server-access", userId: String(userId), keyVersion: 1 });
+export function wrapServerAccess(serverPub, { userId, versions }) {
+  if (!isKemPub(serverPub?.kemPub)) throw new Error("server access: the server's key isn't usable");
+  const keys = [...versions].map(([kv, k]) => ({ kv, boxPub: toB64(k.boxPub), boxPriv: toB64(k.boxPriv), chatKey: toB64(k.chatKey), kemSeed: toB64(k.kemSeed) }));
+  return sealBody(serverPub, "access", accessCtx(userId), pad(utf8(JSON.stringify({ v: 1, kind: "access", user: String(userId), keys }))));
+}
+export function openServerAccess(serverKeys, wrapped, { userId }) {
+  let body;
+  try { body = JSON.parse(fromUtf8(unpad(openBody(serverKeys, "access", accessCtx(userId), wrapped)))); }
+  catch { throw new Error("server access: doesn't open"); }
+  if (body?.v !== 1 || body.kind !== "access" || body.user !== String(userId) || !Array.isArray(body.keys)) throw new Error("server access: belongs somewhere else");
+  return new Map(body.keys.map((k) => {
+    const kemSeed = fromB64(k.kemSeed);
+    return [Number(k.kv), { boxPub: fromB64(k.boxPub), boxPriv: fromB64(k.boxPriv), chatKey: fromB64(k.chatKey), kemSeed, kemPub: kemPubFromSeed(kemSeed) }];
+  }));
 }
 
 // #22 gating lives with the import-free recall helpers.
