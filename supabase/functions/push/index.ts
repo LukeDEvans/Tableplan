@@ -43,6 +43,7 @@ const NOTIFY_WORDS: Record<string, { title: string; body: string }> = {
   liv_failed: { title: "Liv", body: "Liv couldn't finish that — open the chat to see why." },
   // Standing jobs (#28)
   liv_job_done: { title: "Liv", body: "A standing job finished." },
+  liv_checkin_needs_you: { title: "Liv", body: "Your nightly check-in is ready." },
   liv_job_needs_you: { title: "Liv", body: "A standing job needs your OK." },
   liv_job_failed: { title: "Liv", body: "A standing job didn't finish — open the chat to see why." },
   // Evals (step 11): a model check finished.

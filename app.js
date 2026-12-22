@@ -163,8 +163,10 @@ import { createAmbientPlayer } from './ambient-player.js';
 import { normalizeAmbientPrefs } from './ambient-sounds.js';
 import { mergeToolResults } from './assistant-agent-loop.js';
 import { resolveSettingChange } from './assistant-settings-tool.js';
-import { inboxQuery, cardHeading, cardNote, isOpenQuestion, questionAnswers, isHouseholdAnswer } from './assistant-inbox.js';
+import { inboxQuery, cardHeading, cardNote, questionAnswers, isHouseholdAnswer } from './assistant-inbox.js';
 import { eventsToSse, awayExpected } from './assistant-away.js';
+import { needsYouQuery, liveCheckin, rememberAnswered } from './assistant-home.js';
+import { createLivHome } from './assistant-home-ui.js';
 import { fenceData } from './assistant-fence.js';
 import { PAGES, parseQuickCommand } from './assistant-device-tools.js';
 import { recallBlock } from './assistant-memory-tools.js';
@@ -3483,6 +3485,7 @@ function bindEvents() {
       // Back in the foreground: pull in anything the server or another device
       // saved meanwhile (cheap stamp check, throttled — see the function).
       refreshChangedSectionsOnResume();
+      livHome().refresh();
       // Orders shared from the iPhone share sheet land in the Finance inbox; pick
       // them up when coming back to Finance (throttled in finance-ui.js).
       if (activeAppArea === "finance" && authSession?.access_token) refreshFinanceInboxReceipts();
@@ -4674,6 +4677,7 @@ function setupDiagnostics() {
     tripById: (id) => (localDevMode ? (state.trips || []).find((t) => t.id === id) || null : null),
     activeArea: () => (localDevMode ? activeAppArea : null),
     goHome: () => { if (!localDevMode) return null; showHomeApp(); return true; },
+    livNeeds: (rows) => { if (!localDevMode) return null; livHome.qaRows = rows; return livHome().refresh({ force: true }).then(() => livHome().count); },
     // Recently deleted recipes (scripts/qa-settings.mjs): seed the trash with given
     // deletedAt dates and read back which entries are left.
     trashSeed: (items) => { if (!localDevMode) return null; state.trashedRecipes = items.map(normalizeTrashedRecipe); return true; },
@@ -9802,6 +9806,7 @@ function render() {
   if (activeAppArea === "news") refreshSavedArticlesIfShown(); // News → Saved articles
   if (activeAppArea === "explore") refreshExploreTrips();
   if (activeAppArea === "finance") renderFinancePage();
+  livHome().refresh(); // the Liv line and her button's count (at most every 5 min from the server)
 }
 
 function showEatApp(event) {
@@ -10423,6 +10428,7 @@ function showHomeApp(event) {
   setPageHash("");
   closePageTitleMenu();
   closeAppMenu();
+  livHome().refresh();
 }
 
 // keepView: coming back from the reader (MEDIA_SPLIT_DESIGN.md) — show Media
@@ -48296,6 +48302,7 @@ function openAiPanel(autoListen = false, { focus = true } = {}) {
   if (briefingBtn) briefingBtn.hidden = true;
   renderAssistantSuggestions();
   showAssistantInbox().catch(() => {}); // Duet's status cards (#30): once per opening, never polled
+  refreshLivNeeds().catch((e) => console.error("[liv needs]", e)); // the Needs you tray
   checkLivAway().catch((e) => console.error("[liv away]", e)); // #29: replies finished while away
   prepareLivMemory().catch((e) => console.error("[liv memory]", e)); // Face ID once per app session
   refreshChatOpenItem(); // the open page's item as a chip (#24)
@@ -48348,7 +48355,6 @@ async function showAssistantInbox() {
   const rows = await res.json();
   if (!Array.isArray(rows) || !rows.length) return;
   for (const row of rows) {
-    if (isOpenQuestion(row)) { renderHouseholdQuestion(row); continue; }
     const el = appendChatBubble("tool", "");
     if (!el) continue;
     el.classList.add("ai-inbox-card", `is-${row.status || "update"}`);
@@ -48377,8 +48383,7 @@ async function showAssistantInbox() {
     chatMessages.push({ role: "user", content: cardNote(row) });
   }
   saveChatHistory();
-  // Open questions stay unread until they're answered.
-  const ids = rows.filter((r) => !isOpenQuestion(r)).map((r) => r.id).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  const ids = rows.map((r) => r.id).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   if (ids.length) {
     fetch(`${supabaseBaseUrl()}/rest/v1/assistant_inbox?id=in.(${ids.join(",")})`, {
       method: "PATCH", headers: { ...supabaseHeaders(), "content-type": "application/json", Prefer: "return=minimal" },
@@ -48387,25 +48392,75 @@ async function showAssistantInbox() {
   }
 }
 
-// #31: a household question card — quick answers, or a typed reply. Shown each time
-// the chat opens until answered; Liv is told about it once per app session.
-const householdQuestionsNoted = new Set();
-function renderHouseholdQuestion(row) {
-  const el = appendChatBubble("tool", "");
-  if (!el) return;
-  el.classList.add("ai-inbox-card", "is-needs_you", "ai-household-question");
-  const head = document.createElement("strong");
-  head.textContent = "Household · Question for you";
-  const title = document.createElement("div");
-  title.className = "ai-inbox-title";
-  title.textContent = row.title || "";
-  el.append(head, title);
-  if (row.body) {
-    const body = document.createElement("div");
-    body.className = "ai-inbox-body";
-    body.textContent = row.body;
-    el.append(body);
+// ── Liv as the home base (assistant-home.js; Luke, 2026-12-22) ───────────────
+// The Needs you tray at the top of the chat, the count on the Liv button and the
+// line on the landing page. A function, not a const, so render() can call it at boot.
+const LIV_CHECKIN_KEY = "live-liv-checkin";
+function savedLivCheckin() {
+  try { return liveCheckin(JSON.parse(localStorage.getItem(LIV_CHECKIN_KEY) || "null")); } catch { return null; }
+}
+function setLivCheckin(value) {
+  try { if (value) localStorage.setItem(LIV_CHECKIN_KEY, JSON.stringify(value)); else localStorage.removeItem(LIV_CHECKIN_KEY); } catch { /* storage unavailable */ }
+}
+function livHome() {
+  livHome.base ||= createLivHome({
+    loadRows: async () => {
+      if (localDevMode) return livHome.qaRows || null; // scripts/qa-liv-home.mjs
+      if (!authSession?.access_token) return null;
+      const res = await fetch(`${supabaseBaseUrl()}/rest/v1/${needsYouQuery()}`, { headers: supabaseHeaders(), cache: "no-store" });
+      return res.ok ? res.json() : null;
+    },
+    snapshot: livLineSnapshot,
+    openChat: () => openAiPanel(false, { focus: false }),
+    checkin: savedLivCheckin,
+    clearCheckin: () => setLivCheckin(null),
+    markRead: (id) => markLivInboxRead(id),
+    questionActions: (row, onDone) => householdQuestionActions(row, onDone),
+    openAway: () => { livAwayCheckAt = 0; livMemoryPreparedFor = ""; checkLivAway({ open: true }).catch((e) => console.error("[liv away]", e)); },
+    showConfirm: () => { const rows = document.querySelectorAll("#aiChatMessages .ai-chat-confirm-actions"); rows[rows.length - 1]?.scrollIntoView({ block: "center" }); },
+    answerConfirm: (ok) => pendingChatConfirm?.(ok ? "yes" : "no"),
+    renderMarkdown: (text) => renderMarkdown(text),
+  });
+  return livHome.base;
+}
+
+// What the Liv line reads: today's events, open tasks and dinner, and the top suggestion.
+function livLineSnapshot(now = new Date()) {
+  const todayKey = dateKeyFromDate(now);
+  const ws = startOfPrepWindow(now);
+  const weekId = dateKeyFromDate(ws);
+  const dayId = doPrepDays.find((d) => dateKeyFromDate(addDays(ws, d.offset)) === todayKey)?.id;
+  const tasks = state.doPlans?.[weekId]?.[dayId];
+  const plan = state.plans?.[weekId];
+  const slots = plan?.slots?.[dayId];
+  const dinner = slots ? formatAssistantDayMeals(slots, new Map((state.recipes || []).map((r) => [String(r.id), r])), {}, plan.combinedMealSections?.[dayId]).find((l) => l.startsWith("Dinner: ")) : "";
+  const suggestions = state.aiSettings?.assistantSuggestionsEnabled === false ? [] : computeSuggestions(assistantSuggestionSnapshot(now), state.aiSettings?.dismissedSuggestions || {});
+  return {
+    nowMinutes: now.getHours() * 60 + now.getMinutes(),
+    events: getPlanEventsForRange(todayKey, todayKey),
+    openTasks: (Array.isArray(tasks) ? tasks : []).filter((t) => t && !t.done).map((t) => t.title),
+    dinner: dinner ? dinner.slice(8) : "",
+    suggestion: suggestions[0]?.title || "",
+  };
+}
+
+// Reads what needs the person when the chat opens; Liv is told about each card once
+// per app session. The cards stay in the tray until answered or marked done.
+const livNeedsNoted = new Set();
+async function refreshLivNeeds() {
+  const rows = await livHome().refresh({ force: true });
+  let noted = false;
+  for (const row of rows || []) {
+    if (row.key_version != null || livNeedsNoted.has(row.id)) continue;
+    livNeedsNoted.add(row.id);
+    chatMessages.push({ role: "user", content: cardNote(row) });
+    noted = true;
   }
+  if (noted) saveChatHistory();
+}
+
+// #31: a household question's quick answers, or a typed reply (in the tray's card).
+function householdQuestionActions(row, onDone) {
   const actions = document.createElement("div");
   actions.className = "ai-inbox-actions";
   const answer = async (text) => {
@@ -48413,13 +48468,15 @@ function renderHouseholdQuestion(row) {
     if (!clean) return;
     actions.querySelectorAll("button, input").forEach((b) => { b.disabled = true; });
     const out = await callLivMcp("answer_household_question", { question_id: row.id, answer: clean });
-    actions.remove();
-    const done = document.createElement("div");
-    done.className = "ai-inbox-body";
-    done.textContent = out.isError ? out.text : `You answered: ${clean}`;
-    el.append(done);
-    if (!out.isError) chatMessages.push({ role: "user", content: `(I answered the household question "${row.title}": ${clean})` });
+    if (out.isError) {
+      actions.querySelectorAll("button, input").forEach((b) => { b.disabled = false; });
+      showToast(out.text);
+      return;
+    }
+    appendChatBubble("tool", `✓ You answered “${row.title}”: ${clean}`);
+    chatMessages.push({ role: "user", content: `(I answered the household question "${row.title}": ${clean})` });
     saveChatHistory();
+    onDone?.();
   };
   for (const a of questionAnswers(row)) {
     const b = document.createElement("button");
@@ -48437,11 +48494,7 @@ function renderHouseholdQuestion(row) {
   reply.setAttribute("data-no-clear", "");
   reply.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); answer(reply.value); } });
   actions.append(reply);
-  el.append(actions);
-  if (!householdQuestionsNoted.has(row.id)) {
-    householdQuestionsNoted.add(row.id);
-    chatMessages.push({ role: "user", content: cardNote(row) });
-  }
+  return actions;
 }
 
 // ── Assistant suggestions (assistant-suggestions.js) ─────────────────────────
@@ -48829,6 +48882,7 @@ async function sendChatMessage(text, { spoken = false } = {}) {
   if (attached.length) {
     userContent = (await loadChatAttachments()).messageWithAttachments(userContent, attached.filter((a) => a.kind !== "image"), [...attached.filter((a) => a.image).map((a) => a.image), ...attached.flatMap((a) => a.pageImages || [])]);
   }
+  if (savedLivCheckin()) { setLivCheckin(null); livHome().paint(); } // they're answering it
   chatMessages.push({ role: "user", content: userContent });
   appendChatBubble("user", [text, ...attached.map((a) => `📎 ${a.name}`)].filter(Boolean).join("\n"));
 
@@ -49223,7 +49277,12 @@ async function runChatTurn(depth = 0, { replay = null } = {}) {
                 const turns = pendingTranscript.messages || [];
                 const deviceResults = [];
                 for (const c of pendingToolCall.calls) {
+                  // A finished job replayed again after the app closed part-way: what was
+                  // already answered isn't asked, or done, twice.
+                  const earlier = replay ? livAnswered()[c.tool_use_id] : undefined;
+                  if (earlier !== undefined) { deviceResults.push({ type: "tool_result", tool_use_id: c.tool_use_id, content: earlier }); continue; }
                   const text = c.confirm ? await runConfirmedServerTool(c.name, c.input) : await runAssistantToolCall(c.name, c.input);
+                  if (replay) saveLivAnswered(c.tool_use_id, text);
                   deviceResults.push({ type: "tool_result", tool_use_id: c.tool_use_id, content: text });
                 }
                 chatMessages.push(...turns, mergeToolResults(turns[turns.length - 1], pendingTranscript.partial_results || [], deviceResults));
@@ -49361,10 +49420,22 @@ async function checkLivAway({ open = false } = {}) {
   }
   for (const row of rows) {
     const events = mem.openAwayReply(row);
-    markLivInboxRead(row.id);
+    // Something waiting for an OK stays unread until it's answered, so closing the app
+    // part-way brings it back (and the count) next time.
+    const waits = row.status === "needs_you" && events?.length;
+    if (!waits) markLivInboxRead(row.id);
+    livHome().drop(row.id);
     if (!events?.length) continue;
     await replayLivAway(events, row.status);
+    if (waits) markLivInboxRead(row.id);
   }
+}
+const LIV_ANSWERED_KEY = "live-liv-answered";
+function livAnswered() {
+  try { return JSON.parse(localStorage.getItem(LIV_ANSWERED_KEY) || "{}") || {}; } catch { return {}; }
+}
+function saveLivAnswered(callId, text) {
+  try { localStorage.setItem(LIV_ANSWERED_KEY, JSON.stringify(rememberAnswered(livAnswered(), callId, text))); } catch { /* storage unavailable */ }
 }
 async function replayLivAway(events, status) {
   // A standing job's run (#28) carries the job's own words, so the conversation
@@ -49372,9 +49443,11 @@ async function replayLivAway(events, status) {
   const job = events.find((e) => e?.type === "meta" && e.job)?.job;
   const el = appendChatBubble("tool", "");
   el?.classList.add("ai-inbox-card", `is-${status || "done"}`);
-  const tail = status === "needs_you" ? " · Needs your OK" : status === "failed" ? " · Didn't finish" : "";
+  const checkin = job?.kind === "checkin";
+  const tail = checkin ? "" : status === "needs_you" ? " · Needs your OK" : status === "failed" ? " · Didn't finish" : "";
   if (el) el.textContent = job?.kind === "share" ? `Share sheet${tail}` : job ? `Job · ${job.title}${tail}` : status === "needs_you" ? "Liv · Needs your OK" : "Liv · Finished while you were away";
-  if (job?.prompt) chatMessages.push({ role: "user", content: String(job.prompt) });
+  if (checkin && status !== "failed") { setLivCheckin({ title: `${job.title}: waiting for your answers`, at: Date.now() }); livHome().paint(); }
+  if (job?.prompt) { if (!chatMessages.some((m) => m.content === String(job.prompt))) chatMessages.push({ role: "user", content: String(job.prompt) }); }
   else if (chatMessages.at(-1)?.role !== "user") chatMessages.push({ role: "user", content: "(Picking up a reply Liv finished while the app was closed.)" });
   await runChatTurn(0, { replay: new Response(eventsToSse(events), { headers: { "content-type": "text/event-stream" } }) });
 }
@@ -49477,7 +49550,7 @@ function confirmAssistantAction(message, input = null) {
   return confirmCard({
     message, input, escapeHtml: (v) => escapeHtml(v),
     appendBubble: (role, text) => appendChatBubble(role, text),
-    setPending: (fn) => { pendingChatConfirm = fn; },
+    setPending: (fn) => { pendingChatConfirm = fn; livHome().setConfirm(fn ? message : null); },
   });
 }
 

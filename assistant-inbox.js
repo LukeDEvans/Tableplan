@@ -14,8 +14,9 @@ export const INBOX_LIMIT = 10;
 export const STATUS_WORDS = Object.freeze({ working: "Working on it", needs_you: "Needs you", done: "Done", failed: "Didn't finish" });
 const SOURCE_WORDS = { duet: "Duet", liv: "Liv", household: "Household" };
 
+// What needs the person isn't here: it stays in the Needs you tray (assistant-home.js).
 export function inboxQuery() {
-  return `assistant_inbox?read_at=is.null&sealed=is.null&select=id,source,kind,ref,title,status,body,answers,answered_at,updated_at&order=updated_at.asc&limit=${INBOX_LIMIT}`;
+  return `assistant_inbox?read_at=is.null&sealed=is.null&kind=eq.status&status=neq.needs_you&select=id,source,kind,ref,title,status,body,answers,answered_at,updated_at&order=updated_at.asc&limit=${INBOX_LIMIT}`;
 }
 
 // One line for the card header, e.g. "Duet · Needs you".

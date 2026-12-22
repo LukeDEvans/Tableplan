@@ -3212,8 +3212,8 @@ var GUIDE = Object.freeze([
   },
   {
     id: "liv-button",
-    keys: ["liv button", "chat", "talk", "voice", "hold"],
-    text: "The Liv button sits in one top corner: tap it to chat with Liv, hold it to talk (she answers aloud when you talked). The opposite corner is the tools button."
+    keys: ["liv button", "chat", "talk", "voice", "hold", "needs you", "count", "badge", "liv line"],
+    text: `The Liv button sits in one top corner: tap it to chat with Liv, hold it to talk (she answers aloud when you talked). The opposite corner is the tools button. A number on the Liv button counts what needs you (household questions, approvals, Duet's cards, an unanswered check-in); they're pinned at the top of the chat under "Needs you" until handled. The landing page shows one line under the view's name when something needs you or is coming up (an event within two hours, a thaw task, dinner); tap it to open the chat.`
   },
   {
     id: "tools",
