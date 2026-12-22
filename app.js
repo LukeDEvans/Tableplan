@@ -167,6 +167,7 @@ import { inboxQuery, cardHeading, cardNote, questionAnswers, isHouseholdAnswer }
 import { eventsToSse, awayExpected } from './assistant-away.js';
 import { needsYouQuery, liveCheckin, rememberAnswered, changeForTask } from './assistant-home.js';
 import { createLivHome, LIV_SPARK } from './assistant-home-ui.js';
+import { createLivPage } from './assistant-page.js';
 import { fenceData } from './assistant-fence.js';
 import { PAGES, parseQuickCommand } from './assistant-device-tools.js';
 import { memoryBlock } from './assistant-memory-recall.js';
@@ -4678,6 +4679,8 @@ function setupDiagnostics() {
     tripById: (id) => (localDevMode ? (state.trips || []).find((t) => t.id === id) || null : null),
     activeArea: () => (localDevMode ? activeAppArea : null),
     goHome: () => { if (!localDevMode) return null; showHomeApp(); return true; },
+    livChanges: (rows) => { if (!localDevMode) return null; livPage().setRows(rows); return true; },
+    openRecipeForQa: () => { if (!localDevMode) return null; const r = (state.recipes || [])[0]; if (r) openRecipeView(r.id); scheduleLivPage(); return r?.name || null; },
     livNeeds: (rows) => { if (!localDevMode) return null; livHome.qaRows = rows; return livHome().refresh({ force: true }).then(() => livHome().count); },
     // Recently deleted recipes (scripts/qa-settings.mjs): seed the trash with given
     // deletedAt dates and read back which entries are left.
@@ -48468,6 +48471,49 @@ function livHome() {
   return livHome.base;
 }
 
+// Liv on the pages (assistant-page.js): suggested actions on the open item, and the strip
+// that says what she changed on this page. Checked after a tap or a page change, never on
+// a timer; the changes are read from the server at most every five minutes.
+const LIV_SEEN_KEY = "live-liv-changes-seen";
+function livSeen() { try { return JSON.parse(localStorage.getItem(LIV_SEEN_KEY) || "{}") || {}; } catch { return {}; } }
+function livPage() {
+  livPage.base ||= createLivPage({
+    openItem: () => detectOpenItem({ recent: false }),
+    facts: (item) => {
+      const now = new Date();
+      const trip = item.type === "trip" ? (state.trips || []).find((t) => t.id === item.id) : null;
+      const title = item.type === "watch" ? (state.watchItems || []).find((w) => String(w.id) === String(item.id)) : null;
+      return {
+        access: assistantAccessFlags(), today: dateKeyFromDate(now), weekday: now.toLocaleDateString("en-US", { weekday: "long" }),
+        packed: trip ? (trip.packingList || []).length : null, start: trip?.startDate || "", watched: title?.status === "watched",
+      };
+    },
+    ask: (prompt) => {
+      if (chatIsLoading) { openAiPanel(false, { focus: false }); showMailToast("Liv is still on the last thing."); return; }
+      for (const d of document.querySelectorAll("dialog[open]")) d.close(); // the chat can't sit over a dialog; the item just closed still counts as open
+      setTimeout(() => { openAiPanel(false, { focus: false }); sendChatMessage(prompt); }, 60);
+    },
+    area: () => activeAppArea,
+    loadChanges: async () => {
+      if (!authSession?.access_token || localDevMode) return null;
+      const res = await fetch(`${supabaseBaseUrl()}/rest/v1/rpc/assistant_my_changes`, { method: "POST", headers: { ...supabaseHeaders(), "content-type": "application/json" }, body: JSON.stringify({ p_limit: 40 }) });
+      return res.ok ? res.json() : null;
+    },
+    undo: (id) => callLivMcp("undo_change", { change_id: id }),
+    afterUndo: () => { agentServerChanged = true; refreshAfterAssistantChange(); },
+    seen: (area) => Number(livSeen()[area]) || 0,
+    setSeen: (area, at) => { try { localStorage.setItem(LIV_SEEN_KEY, JSON.stringify({ ...livSeen(), [area]: at })); } catch { /* storage unavailable */ } },
+  });
+  return livPage.base;
+}
+let livPageTimer = 0;
+function scheduleLivPage() {
+  clearTimeout(livPageTimer);
+  livPageTimer = setTimeout(() => { livPage().paintActions(); livPage().refresh(); }, 350);
+}
+document.addEventListener("click", (event) => { if (!event.target.closest?.(".liv-page-actions, .liv-page-strip, #aiChatPanel")) scheduleLivPage(); }, true);
+window.addEventListener("hashchange", scheduleLivPage);
+
 // What the Liv line reads: today's events, open tasks and dinner, and the top suggestion.
 function livLineSnapshot(now = new Date()) {
   const todayKey = dateKeyFromDate(now);
@@ -49037,8 +49083,8 @@ function decorateLivReply(el, text, trace) {
 // then the page's open item (article, email thread, trip, Watch title).
 // The page in Liv's browser while the person is asking about it (step 5).
 let browserPageItem = null;
-function detectOpenItem() {
-  if (browserPageItem && Date.now() - browserPageItem.at < 10 * 60 * 1000) return browserPageItem.item;
+function detectOpenItem({ recent = true } = {}) {
+  if (recent && browserPageItem && Date.now() - browserPageItem.at < 10 * 60 * 1000) return browserPageItem.item;
   const text = (el, max = 1500) => String(el?.innerText || el?.textContent || "").replace(/\s+\n/g, "\n").trim().slice(0, max);
   try {
     const rv = elements.recipeViewDialog;
@@ -49079,7 +49125,7 @@ function detectOpenItem() {
   } catch (e) { console.error("[open item]", e); }
   // The recipe view and event editor cover the Liv button, so the one closed in the
   // last few minutes still counts ("swap something in this recipe").
-  if (recentOpenItem && Date.now() - recentOpenItem.at < RECENT_OPEN_ITEM_MS) return recentOpenItem.item;
+  if (recent && recentOpenItem && Date.now() - recentOpenItem.at < RECENT_OPEN_ITEM_MS) return recentOpenItem.item;
   return null;
 }
 
@@ -49167,6 +49213,7 @@ async function refreshAfterAssistantChange() {
   agentServerChanged = false;
   resumeRefreshAt = 0;
   try { await refreshChangedSectionsOnResume(); } catch (e) { console.error("[assistant refresh]", e); }
+  livPage().refresh({ force: true });
 }
 
 // A liv-mcp tool, run by the app as the signed-in person (confirmed calls, Undo).
