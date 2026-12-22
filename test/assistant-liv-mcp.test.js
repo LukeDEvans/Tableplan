@@ -1259,3 +1259,63 @@ describe("step 3: Documents and Wallet (2026-12-06)", () => {
     expect((await call("wallet_cards", {})).body.error?.message).toMatch(/Unknown tool/);
   });
 });
+
+describe("added by voice (SIRI_DESIGN.md §5)", () => {
+  const eid = (n) => `00000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
+  const siri = async (entry, { as = LUKE, auth = "Bearer svc", headers = {} } = {}) => {
+    const res = await handle(new Request(`${URL_BASE}/functions/v1/liv-mcp`, { method: "POST",
+      headers: { "content-type": "application/json", authorization: auth, ...(as ? { "x-liv-user": as } : {}), ...headers },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "siri_add", arguments: { entry } } }) }));
+    const body = await res.json().catch(() => ({}));
+    return { status: res.status, body, ok: body.result?.isError === false, text: body.result?.content?.[0]?.text ?? "" };
+  };
+
+  it("adds an event, a task and groceries to the right rows, each once", async () => {
+    const event = { id: eid(1), type: "event", title: "School play", view: "household", uid: LUKE, date: "2026-11-20", startTime: "18:00", endTime: "19:00", location: "Gym" };
+    expect((await siri(event)).ok).toBe(true);
+    expect((await siri(event)).ok).toBe(true); // its answer was lost: sent again
+    const events = db[`${G}:plan`].planEvents.filter((e) => e.title === "School play");
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ id: `plan-evt-siri-${eid(1)}`, startTime: "18:00", allDay: false, location: { name: "Gym" } });
+    expect((await siri({ id: eid(2), type: "task", title: "Call the bank", view: "personal", uid: LUKE })).ok).toBe(true);
+    expect(db[`u-${LUKE}:do`].doBacklog.map((t) => t.title)).toContain("Call the bank");
+    expect((await siri({ id: eid(3), type: "task", title: "Swap filters", view: "household", uid: LUKE, date: "2026-11-19" })).ok).toBe(true);
+    expect(JSON.stringify(db[`${G}:do`].doPlans)).toContain("Swap filters");
+    expect((await siri({ id: eid(4), type: "grocery", title: "eggs, milk", uid: LUKE })).ok).toBe(true);
+    expect(db[`${G}:grocery`].persistentManualGroceries).toEqual(["Coffee", "eggs", "Milk"]);
+    expect(changes.filter((c) => c.tool === "siri_add")).toHaveLength(4);
+  });
+
+  it("doesn't bring back something deleted before a repeat arrives", async () => {
+    const e = { id: eid(5), type: "event", title: "Oops", view: "personal", uid: LUKE, date: "2026-11-20" };
+    await siri(e);
+    db[`u-${LUKE}:plan`].planEvents = db[`u-${LUKE}:plan`].planEvents.filter((x) => x.title !== "Oops");
+    expect(await siri(e)).toMatchObject({ ok: true, text: "Already added." });
+    expect(db[`u-${LUKE}:plan`].planEvents.some((x) => x.title === "Oops")).toBe(false);
+  });
+
+  it("is only for liv-assistant's service key, the key's owner and their own views", async () => {
+    const e = { id: eid(6), type: "event", title: "Sneaky", view: "personal", uid: LUKE, date: "2026-11-20" };
+    expect((await siri(e, { as: null, auth: `Bearer ${LUKE_JWT}` })).body.error).toBeTruthy(); // a sign-in
+    expect((await siri(e, { auth: `Bearer ${LUKE_JWT}` })).body.error).toBeTruthy(); // x-liv-user means nothing without the service key
+    expect((await call("siri_add", { entry: e })).body.error).toBeTruthy(); // a connector key
+    expect((await siri(e, { as: MJ })).ok).toBe(false); // added under another account
+    expect((await siri({ ...e, uid: MJ, view: "business" }, { as: MJ })).ok).toBe(false); // not her view
+    expect(writes).toEqual([]);
+    expect(changes).toEqual([]);
+  });
+
+  it("adds only what Siri can add, and not without end", async () => {
+    for (const bad of [null, {}, { id: eid(7), type: "delete", title: "x", uid: LUKE }, { id: eid(7), type: "event", title: "No date", uid: LUKE }]) expect((await siri(bad)).ok).toBe(false);
+    expect(writes).toEqual([]);
+    const at = NOW.toISOString();
+    changes = Array.from({ length: 25 }, (_, i) => ({ id: `c${i}`, user_id: LUKE, tool: "siri_add", created_at: at, undo: { siri: `x${i}` } }));
+    expect((await siri({ id: eid(8), type: "grocery", title: "one more", uid: LUKE })).ok).toBe(false);
+    expect(db[`${G}:grocery`].persistentManualGroceries).not.toContain("one more");
+  });
+
+  it("is in no tool list", async () => {
+    const list = await (await post({ jsonrpc: "2.0", id: 1, method: "tools/list" })).json();
+    expect(JSON.stringify(list)).not.toContain("siri_add");
+  });
+});

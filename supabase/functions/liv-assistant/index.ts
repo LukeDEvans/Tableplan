@@ -552,6 +552,7 @@ async function shareKeyUser(key: string): Promise<string | null> {
   return row.user_id;
 }
 
+const SIRI_MAX_CHARS = 12_000;
 async function shareReply(req: Request, origin: string | null): Promise<Response> {
   const userId = await shareKeyUser(req.headers.get("x-liv-share-key") || "");
   if (!userId) return reply(401, { code: "SHARE_KEY", error: "Open Liv once to set up the share sheet again." }, origin);
@@ -559,6 +560,14 @@ async function shareReply(req: Request, origin: string | null): Promise<Response
   if (raw.length > MAX_BODY_CHARS) return reply(413, { code: "INVALID", error: "That's too much to share at once." }, origin);
   let body: Record<string, unknown>;
   try { body = JSON.parse(raw); } catch { return reply(400, { code: "INVALID", error: "Invalid JSON." }, origin); }
+  // Siri added something (SIRI_DESIGN.md §5; Luke, 2026-12-22): one event, task or
+  // grocery line, add only, confirmed in Siri. No model runs. Anything but 200 leaves
+  // it on the phone for the app to file.
+  if (body.siri !== undefined) {
+    if (raw.length > SIRI_MAX_CHARS) return reply(413, { code: "INVALID", error: "Too long." }, origin);
+    const out = await runLivTool(`Bearer ${env("SUPABASE_SERVICE_ROLE_KEY")}`, "siri_add", { entry: body.siri }, userId);
+    return out.isError ? reply(422, { code: "NOT_ADDED", error: out.text }, origin) : reply(200, { ok: true }, origin);
+  }
   // What was shared (assistant-share-detect.js; Luke, 2026-12-06): clues first; a
   // small model look only when they don't settle it.
   if (body.detect && typeof body.detect === "object") {

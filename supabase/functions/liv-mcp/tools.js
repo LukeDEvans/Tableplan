@@ -26,7 +26,7 @@ import { availableViews, scopeForView, rowIdForScope, VIEW_LABELS } from "../../
 import { tombstoneIdsFor } from "../../../state-sync.js";
 import { deriveStatus } from "../../../travel-model.js";
 import { SOURCES, SOURCE_TYPES, toSearchDocsForViews, buildIndex, search as searchIndex, typePlural } from "../../../search-index.js";
-import { WRITE_TOOLS, WRITE_TOOL_NAMES, runWriteTool } from "./write-tools.js";
+import { WRITE_TOOLS, WRITE_TOOL_NAMES, runWriteTool, siriAdd, SIRI_ADD } from "./write-tools.js";
 import { findContacts, formatContacts } from "../../../assistant-queries.js";
 import { guideFor } from "../../../assistant-app-guide.js";
 import { slotText, formatDayMeals, formatAutoFillRules, autoFillRuleRecipeIds, dinnerRecipeIds } from "../../../assistant-meals.js";
@@ -830,6 +830,10 @@ export async function handleRpc(msg, { db, ctx, now = new Date(), newId = () => 
         const name = msg.params?.name;
         const args = msg.params?.arguments && typeof msg.params.arguments === "object" ? msg.params.arguments : {};
         if (LIV_ONLY_TOOLS.has(name) && !ctx.liv) return { status: 200, body: rpcError(id, -32602, `Unknown tool: ${name}`) };
+        if (name === SIRI_ADD && ctx.siri === true) { // liv-assistant only (ctx.siri: the service key)
+          const r = await siriAdd(db, ctx, args.entry, { newId, now, today: localDateKey(now) });
+          return ok(id, toolResult(r.text, !r.ok));
+        }
         if (WRITE_TOOL_NAMES.has(name)) {
           if (!ctx.scopes?.includes("write")) return ok(id, toolResult("This key can't change Liv (it has no write access).", true));
           const today = localDateKey(now);

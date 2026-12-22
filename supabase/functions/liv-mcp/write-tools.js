@@ -33,6 +33,7 @@ import { mealPeople } from "../../../assistant-meals.js";
 import { closestByName } from "../../../assistant-soundalike.js";
 import * as Review from "../../../recipe-review-queue.js";
 import { addCookFeedback, VERDICTS } from "../../../recipe-cook-feedback.js";
+import { normalizeSiriEntry, siriEvent, siriTask, taskTarget } from "../../../siri-link.js";
 
 // Sections whose rows differ per view; their deletes are recorded per owner.
 const TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
@@ -1436,6 +1437,62 @@ async function deleteJob(db, ctx, args) {
   if (!JOB_ID_RE.test(id)) return "That isn't a job id (see list_jobs).";
   const row = await db.deleteJob(id, ctx.userId);
   return row ? `Deleted the job "${row.title}".` : "No job with that id.";
+}
+
+// ── Added by voice (SIRI_DESIGN.md §5; Luke, 2026-12-22: sync right away) ───────
+// Not a tool: it is in no list, and only liv-assistant can reach it, with the service
+// key, for the owner of a phone's Liv share key. Add only — one event, task or grocery
+// line. The entry's id comes from the phone, so sending it twice (or the app filing the
+// same one) adds it once. The confirmation happened in Siri. → { ok, text }
+export const SIRI_ADD = "siri_add";
+export const SIRI_ADD_LIMIT = Object.freeze({ count: 25, ms: 10 * 60_000 });
+export async function siriAdd(dbIn, ctx, raw, env) {
+  const db = weekSafeDb(dbIn);
+  const e = normalizeSiriEntry(raw);
+  if (!e) return { ok: false, text: "Nothing Liv can add." };
+  if (e.uid !== ctx.userId) return { ok: false, text: "That was added under another account." };
+  const bad = checkView(ctx, e.view, e.type === "event" ? ["personal", "household", "business"] : ["personal", "household"]);
+  if (bad) return { ok: false, text: bad };
+  const recent = (await db.changes(30)) || [];
+  // Filed before (its answer was lost on the way back) — even if it's been deleted since.
+  if (recent.some((c) => c.undo?.siri === e.id)) return { ok: true, text: "Already added." };
+  const since = env.now.getTime() - SIRI_ADD_LIMIT.ms;
+  if (recent.filter((c) => c.tool === SIRI_ADD && Date.parse(c.created_at) > since).length >= SIRI_ADD_LIMIT.count) return { ok: false, text: "Too many at once — the rest wait on the phone." };
+  const iso = env.now.toISOString();
+  let done;
+  if (e.type === "grocery") {
+    done = await shopping(db, ctx, { items: e.items }, env, true);
+  } else if (e.type === "event") {
+    const [event] = normalizePlanEvents([{ ...siriEvent(e, iso), location: e.location ? { placeId: null, name: e.location, address: "" } : null }]);
+    const ref = rowRef(ctx, e.view, "plan");
+    await db.update(ref.id, (state) => {
+      const list = Array.isArray(state.planEvents) ? state.planEvents : [];
+      if (list.some((x) => x?.id === event.id)) return { changed: false };
+      state.planEvents = [...list, event];
+      return { changed: true };
+    });
+    done = { text: `Added to the ${VIEW_LABELS[e.view]} calendar: "${event.title}" on ${weekdayLabel(event.date)}.`, undo: { kind: "remove", row: ref.id, key: "planEvents", id: event.id, owner: ref.owner } };
+  } else {
+    const [y, m, d] = env.today.split("-").map(Number);
+    const to = taskTarget(e.date, new Date(y, m - 1, d, 12)); // the household's day, not the server's
+    const task = { ...siriTask(e, iso), ...(to.backlog ? { weekKey: to.weekKey } : {}) };
+    const ref = rowRef(ctx, e.view, "do");
+    await db.update(ref.id, (state) => {
+      let home = state, key = "doBacklog";
+      if (!to.backlog) {
+        if (!state.doPlans || typeof state.doPlans !== "object") state.doPlans = {};
+        home = state.doPlans[to.weekKey] && typeof state.doPlans[to.weekKey] === "object" ? state.doPlans[to.weekKey] : (state.doPlans[to.weekKey] = {});
+        key = to.dayId;
+      }
+      const list = Array.isArray(home[key]) ? home[key] : [];
+      if (list.some((x) => x?.id === task.id)) return { changed: false };
+      home[key] = [...list, task];
+      return { changed: true };
+    });
+    done = { text: `Task added (${VIEW_LABELS[e.view]}): "${task.title}".`, undo: to.backlog ? { kind: "remove", row: ref.id, key: "doBacklog", id: task.id, owner: ref.owner } : { kind: "removeTask", row: ref.id, id: task.id, owner: ref.owner } };
+  }
+  if (done.undo) await db.log({ tool: SIRI_ADD, summary: `Siri: ${done.text}`.slice(0, 300), undo: { ...done.undo, siri: e.id } });
+  return { ok: true, text: done.text };
 }
 
 export async function runWriteTool(name, dbIn, ctx, args, env) {

@@ -119,8 +119,16 @@ describe("the iPhone side", () => {
       const at = intents.indexOf(`struct ${name}`);
       const body = intents.slice(at, intents.indexOf("\n}\n", at));
       expect(body, name).toMatch(/requestConfirmation/);
-      expect(body.indexOf("requestConfirmation"), name).toBeLessThan(body.indexOf("LivSiriStore.add"));
+      expect(body, name).toMatch(/LivSiriSync\.add/);
+      expect(body.indexOf("requestConfirmation"), name).toBeLessThan(body.indexOf("LivSiriSync.add"));
     }
+  });
+
+  it("sends an addition at once, and keeps it until the server says it's in", () => {
+    const sync = plugin.slice(plugin.indexOf("enum LivSiriSync"), plugin.indexOf("// Songs Siri started on"));
+    expect(sync.indexOf("LivSiriStore.add(entry)")).toBeLessThan(sync.indexOf("send(entry)")); // kept first
+    expect(sync.indexOf("statusCode == 200")).toBeLessThan(sync.indexOf("LivSiriStore.ack([id])"));
+    expect(sync).toMatch(/ShareTokenStore\.livAccount/);
   });
 
   it("opens a new email but never sends one", () => {

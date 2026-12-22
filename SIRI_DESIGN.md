@@ -1,6 +1,6 @@
 # Siri in Liv: design & as built
 
-Status: **Built on branch `claude/siri` (2026-12-22). Asked for by Luke, 2026-12-22.** iPhone only; ships by TestFlight. No Netlify deploy, database change or new permission. Compiled against the iOS 27 SDK; **not yet tried on a phone** (§6).
+Status: **Built (2026-12-22, PR #589; syncing right away, `claude/siri-sync`). Asked for by Luke, 2026-12-22.** iPhone only; ships by TestFlight. No Netlify deploy, database change or new permission; two Supabase functions (liv-assistant, liv-mcp). Compiled against the iOS 27 SDK; **not yet tried on a phone** (§6).
 
 This is not the old Siri voice command (a Shortcut plus a passphrase, removed 2026-10-14). It is built into the app and needs no setup beyond opening Liv once after the update.
 
@@ -10,10 +10,10 @@ Luke, 2026-12-22:
 1. **A plain "play"** resumes what was last playing, or starts the queue if there is nothing to resume. That includes "play music in Liv".
 2. **iOS 27 only.** Both phones qualify; no fallback for older ones.
 3. **Build it all:** Listen, Calendar, Tasks, Mail and groceries.
+4. **Things added by voice sync right away**, using the phone's Liv share key, add only (§5).
 
 Made while building, for Luke to change if he likes:
 - **Household additions are confirmed by Siri first** (assistant decision 18: shared Household edits always ask). Personal ones aren't, and neither are household tasks on Luke's phone: he decided the same day that Liv may change tasks without asking.
-- **Things added by voice wait on the phone until Liv next opens**, then sync. Sending them straight to the server would mean letting the phone's Liv share key write data — a security change, so it needs his OK (§5).
 - **Email only opens a new message.** Siri never writes or sends one.
 - **Finance, Health, Documents and the Safe can't be reached.** Siri also can't read the calendar or task list, only add.
 
@@ -56,13 +56,24 @@ Siri runs Liv's native code, usually with no web view. So nothing in an intent d
 - An article resumed with Liv closed is read by the phone's own voice, not Emily (her audio links expire). Publisher audio plays normally.
 - Ads aren't skipped in an episode Siri picks by name while Liv is closed.
 
-## 5. Open: send additions straight away?
+## 5. Syncing right away (Luke, 2026-12-22)
 
-Today "milk" said to Siri reaches Marijane's phone when Luke's Liv next opens. The alternative lets this phone's Liv share key add groceries, events and tasks through the gateway at once (add only: no reading, changing or deleting). It widens what a stolen key could do, so it waits for Luke's OK.
+| Step | Where |
+|---|---|
+| Keep it in the inbox, then POST `{ siri: entry }` with `x-liv-share-key` | `LivSiriSync` (LivSiriPlugin.swift) |
+| Check the key (hash, revoked, expiry) → its owner | `shareReply` (liv-assistant) |
+| Add it as that person, no model involved | `siriAdd` (liv-mcp `write-tools.js`) |
+
+- **Add only:** one event, task or grocery line per request. The key still can't change or delete anything directly, and `siri_add` is in no tool list: only liv-assistant, with the service key, reaches it. At most 25 in 10 minutes.
+- **Never lost:** it stays on the phone until the server answers 200. Offline, with the key off or refused, the app files it when it opens; an online addition later also sends up to five that were waiting.
+- **Never twice:** the id comes from the phone, and the change log remembers it, so a repeat can't bring back something deleted since.
+- **With Liv on screen**, the app files it itself.
+- **Undo:** logged like Liv's own changes.
+- **Risk accepted:** someone holding a stolen key could add items until it's revoked (Settings › Assistant › Share sheet).
 
 ## 6. Checks
 
-- `test/siri-link.test.js` (14), `npm run qa:siri` (17: the real page and bridge with a stand-in phone), full suite, boot check.
+- `test/siri-link.test.js` (15), the voice cases in `test/assistant-liv-mcp.test.js`, `npm run qa:siri` (17: the real page and bridge with a stand-in phone), full suite, boot check.
 - CI on the Mac runner: compile, `scripts/ios-test-siri-match.sh` (the Swift matching itself), `scripts/ios-check-siri.sh` (the actions are in the app's Siri metadata).
 - **Only a phone can show:** that Siri picks these actions and hears "Liv"; playing while locked and with Liv closed; whether Siri uses Liv or Apple Music when no app is named; the confirmation wording.
 

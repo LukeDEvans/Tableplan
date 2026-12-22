@@ -17,7 +17,7 @@ import Capacitor
 //
 // These run in the app's process, often with the phone locked and no web view, so
 // they use only the snapshot, MusicKit and the native players. Adding something
-// goes to the inbox, which the page files the next time it runs. Anything the
+// is sent to Liv's server at once, or kept for the page to file (LivSiriSync). Anything the
 // household shares is confirmed first (assistant decision 18; not tasks on the owner's phone). Finance, Health,
 // Documents and the Safe are never reachable from here.
 
@@ -761,7 +761,9 @@ private enum LivSiriDates {
 }
 
 struct LivGroceriesDialog {
-    static func added(_ item: String) -> IntentDialog { "Added \(item). It'll be on the list when Liv next opens." }
+    static func added(_ item: String, sent: Bool) -> IntentDialog {
+        sent ? "Added \(item) to the shopping list." : "Added \(item). It'll be on the list when Liv next opens."
+    }
 }
 
 struct LivAddGroceriesIntent: AppIntent {
@@ -776,8 +778,8 @@ struct LivAddGroceriesIntent: AppIntent {
         let what = item.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !what.isEmpty else { throw $item.needsValueError("What should I add?") }
         try await requestConfirmation(dialog: "Add \(what) to the household's shopping list?")
-        try LivSiriStore.add(["id": UUID().uuidString, "type": "grocery", "title": what, "view": "household", "uid": lib.uid])
-        return .result(dialog: LivGroceriesDialog.added(what))
+        let sent = try await LivSiriSync.add(["id": UUID().uuidString, "type": "grocery", "title": what, "view": "household", "uid": lib.uid])
+        return .result(dialog: LivGroceriesDialog.added(what, sent: sent))
     }
 }
 
@@ -962,7 +964,7 @@ struct LivCreateEventIntent {
             entry["startTime"] = LivSiriDates.time(startDate)
             entry["endTime"] = LivSiriDates.time(end)
         }
-        try LivSiriStore.add(entry)
+        _ = try await LivSiriSync.add(entry)
         return .result(value: LivEventEntity(id: id, calendar: calendar, title: title, startDate: startDate, endDate: end, isAllDay: isAllDay))
     }
 }
@@ -1123,7 +1125,7 @@ struct LivCreateTaskIntent {
             entry["date"] = LivSiriDates.day(date)
             if due.hour != nil { entry["startTime"] = LivSiriDates.time(date) }
         }
-        try LivSiriStore.add(entry)
+        _ = try await LivSiriSync.add(entry)
         return .result(value: LivTaskEntity(id: id, title: title, dueDate: dueDate, list: target))
     }
 }
