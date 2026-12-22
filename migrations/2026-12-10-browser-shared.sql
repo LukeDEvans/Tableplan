@@ -1,4 +1,4 @@
--- Liv's browser: bookmark folders shared with the household (Luke 2026-12-10: no
+-- Liv's browser: bookmark folders shared with the household (owner 2026-12-10: no
 -- permanent shared folder; a new folder can be made "shared with household"). One row
 -- per shared folder: the folder and its bookmarks, encrypted on the phone with a key
 -- derived from the Household Safe vault key — Supabase holds ciphertext only. Readable

@@ -3,7 +3,7 @@
 // Before a write tool runs, the shell snapshots the top-level state keys that
 // tool touches; after it runs, it fingerprints them. Undo is offered only while
 // every one of those keys is still exactly as the tool left it — so undo can
-// never clobber an edit Luke (or another device's sync) made afterwards.
+// never clobber an edit the owner (or another device's sync) made afterwards.
 //
 // Sync merges id-keyed arrays by UNION with tombstones (mergeStates), so undo
 // has to speak that language in both directions:

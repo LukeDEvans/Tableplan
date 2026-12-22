@@ -1,5 +1,5 @@
 // taxes/compare.js — PURE: Liv's return beside FreeTaxUSA's, line by line (TAX_DESIGN.md
-// decision 12: Liv's return must match FreeTaxUSA before it's filed; Luke, 2026-12-06:
+// decision 12: Liv's return must match FreeTaxUSA before it's filed; the owner, 2026-12-06:
 // "build the comparison screen").
 //
 // The lines are taxes/forms.js's (returnForms). What FreeTaxUSA shows is typed per line
@@ -58,7 +58,7 @@ export function compareSummaryText(s) {
 }
 
 // While the filing status is undecided, the comparison follows what has been typed:
-// amounts under t_/s_ keys mean Luke is entering separate returns in FreeTaxUSA, other
+// amounts under t_/s_ keys mean the owner is entering separate returns in FreeTaxUSA, other
 // keys a joint one. Before anything is typed it follows the cheaper choice. Without this
 // the rows switched (and typed amounts vanished) whenever the cheaper choice flipped.
 export function compareTarget(result, entered = {}) {

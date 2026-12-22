@@ -1,4 +1,4 @@
-// Scores' tab row and day strip (Luke, 2026-11-20): scores-ui.js scoreTabs /
+// Scores' tab row and day strip (owner, 2026-11-20): scores-ui.js scoreTabs /
 // stepTab / dayRange.
 import { describe, it, expect } from "vitest";
 import { scoreTabs, stepTab, dayRange } from "../scores-ui.js";

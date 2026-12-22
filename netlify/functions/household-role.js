@@ -1,4 +1,4 @@
-// Change a household member's role (Settings › Household; Luke, 2026-10-26).
+// Change a household member's role (Settings › Household; the owner, 2026-10-26).
 //
 // Members can't change roles from the app (VIEWS_DESIGN §2.1: RLS lets each person
 // update only display_name and personal_disabled_pages on their own row), so this
@@ -8,7 +8,7 @@
 //   - the new role is "admin" or "member";
 //   - the change never leaves the household without an admin (you can't change
 //     your own role here, and the last admin can't be demoted);
-//   - the household's creator (live_groups.created_by — Luke's household) can't be
+//   - the household's creator (live_groups.created_by — the owner's household) can't be
 //     changed by anyone, so a member promoted to admin can never demote them.
 // Nothing else on the row is written.
 

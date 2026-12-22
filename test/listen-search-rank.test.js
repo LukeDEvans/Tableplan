@@ -90,7 +90,7 @@ describe("rankListenSearch", () => {
     });
     expect(r.best.group).toBe("books");
   });
-  it("music wins a tie in the section order (Luke's music-first order)", () => {
+  it("music wins a tie in the section order (Alex's music-first order)", () => {
     const r = rankListenSearch("Serial", {
       music: [song("Serial", "X", 0)],
       podcasts: [podcast("Serial", "Y", 0, { type: "song" })], // same weight on purpose

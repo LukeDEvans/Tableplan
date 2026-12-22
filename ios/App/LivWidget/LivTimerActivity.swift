@@ -4,7 +4,7 @@ import AlarmKit
 import ActivityKit
 import AppIntents
 
-// Liv's timers on the Lock Screen and in the Dynamic Island (Luke, 2026-12-13;
+// Liv's timers on the Lock Screen and in the Dynamic Island (owner, 2026-12-13;
 // UTILITIES_MENU_DESIGN.md §13). AlarmKit starts this Live Activity for every timer
 // LivClockPlugin schedules (Clock, the recipe timer, Liv's set_timer) and keeps its
 // state; this only draws it. The Apple Watch Smart Stack shows the same activity.

@@ -120,7 +120,7 @@ function makeDb(s: ReturnType<typeof svc>, who: { keyId: string; userId: string;
     },
     // Gmail through the Mail page's own server function: the person's sign-in, or —
     // for a standing job — the service key + x-liv-user, which that function lets
-    // only search and read (Luke, 2026-12-06).
+    // only search and read (owner, 2026-12-06).
     async gmail(body: Record<string, unknown>) {
       if (!who.auth?.token) return { unavailable: "Mail needs you to be signed in." };
       const res = await fetch(`${SITE_URL()}/.netlify/functions/gmail`, {

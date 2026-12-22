@@ -1,8 +1,8 @@
 # iPhone app notifications — design & plan
 
-Status: **APPROVED DIRECTION** (Luke, 2026-10-13). Build all three phases, retire the briefing entirely, and stay well inside Supabase egress. **Phase 1 merged (PR #95) and deployed 2026-10-13, migration applied; needs a TestFlight build for the iPhone part.** Written against `main` @ `8bb21b9`.
+Status: **APPROVED DIRECTION** (owner, 2026-10-13). Build all three phases, retire the briefing entirely, and stay well inside Supabase egress. **Phase 1 merged (PR #95) and deployed 2026-10-13, migration applied; needs a TestFlight build for the iPhone part.** Written against `main` @ `8bb21b9`.
 
-Goal: the TestFlight app on the iPhone shows real iOS notifications, both for what the phone already knows about (event reminders) and for what happens elsewhere (a dropped connection, a reminder set on another device). **The app becomes the source of reminders**, including for Google-calendar events, so Luke can see exactly what the app sends while working toward dropping Google.
+Goal: the TestFlight app on the iPhone shows real iOS notifications, both for what the phone already knows about (event reminders) and for what happens elsewhere (a dropped connection, a reminder set on another device). **The app becomes the source of reminders**, including for Google-calendar events, so the owner can see exactly what the app sends while working toward dropping Google.
 
 ---
 
@@ -74,7 +74,7 @@ Supabase bills bytes **sent from** the database. Every notification path is desi
 
 ## 3. Retire the briefing entirely (ships with Phase 2)
 
-Luke plans a significantly reworked version later. Nothing here needs preserving for that.
+The owner plans a significantly reworked version later. Nothing here needs preserving for that.
 
 - **Server:**
   - rename `daily-briefing.js` → `daily-maintenance.js`;
@@ -95,7 +95,7 @@ Luke plans a significantly reworked version later. Nothing here needs preserving
 
 ## 4. Per-user reminders (data model, needed by all phases)
 
-**Rule (Luke): a reminder goes only to each user who asked for it.** Nobody is notified because someone else set a reminder.
+**Rule (owner): a reminder goes only to each user who asked for it.** Nobody is notified because someone else set a reminder.
 
 **Where it lives:** in the per-user `live_notification_prefs` row, **not on the shared event**.
 - It's per-user by nature, so there's no clobbering when both spouses edit one event.
@@ -118,14 +118,14 @@ Luke plans a significantly reworked version later. Nothing here needs preserving
    - unless this user has an app-side override in `reminders`.
    - Google reminders are already per-user in Google, so they map naturally to "the user who asked".
    - **To fix in `calendar/google.js` + `gcal-calendars`:** return `defaultReminders`, and honor `useDefault`, every popup override, and cancelled instances.
-3. **Legacy `planEvents[].reminder`** (the old shared field): migrated once to the **group admin's (Luke's)** `reminders`, since he's the only person who has used reminders in the app. Afterwards:
+3. **Legacy `planEvents[].reminder`** (the old shared field): migrated once to the **group admin's (owner)** `reminders`, since he's the only person who has used reminders in the app. Afterwards:
    - new clients ignore the legacy field for scheduling;
    - new clients stop writing it (they clear it on save);
-   - if an old TestFlight build writes one, Luke's next new client folds it into his prefs and clears it.
+   - if an old TestFlight build writes one, the owner's next new client folds it into his prefs and clears it.
 
 **Editor UI:** the existing Reminder control becomes **"Remind me"** and edits only the current user's entry. It works on Google events too, as an app-side override; writing reminders back into Google waits for Google Calendar Phase 2. It's hidden for all-day events, as today.
 
-**Google's own notifications:** to see only what the app sends, Luke turns off notifications in the Google Calendar iOS app (or per calendar in Google settings) once Phase 1 ships. His wife's Google notifications are unaffected; she gets app reminders only for ones she sets in the app.
+**Google's own notifications:** to see only what the app sends, the owner turns off notifications in the Google Calendar iOS app (or per calendar in Google settings) once Phase 1 ships. His partner's Google notifications are unaffected; she gets app reminders only for ones she sets in the app.
 
 ---
 
@@ -148,7 +148,7 @@ Luke plans a significantly reworked version later. Nothing here needs preserving
   - A "Reminders on this iPhone / this browser" row turns notifications on. It's at gear → Settings → **Notifications**, and also in the calendar's Add Calendar window. (PR #95 first put it only in the page-level Settings → General → Calendars dialog, which the phone UI can't reach; PR #99 fixed that.)
 - The legacy fold waits until the device has read the server copy, so a new device that starts offline can't re-add reminders turned off elsewhere.
 - QA: `test/calendar-reminders.test.js` (38 tests), `test/calendar-gcal-server.test.js` (ownership + fields), and `scripts/qa-reminders.mjs` (23 checks through the real editor/detail/prefs/tick paths with mocked Google; the picker fits 360px). `scripts/qa-gcal.mjs` still passes 20/20.
-- **Before it works in production (Luke):**
+- **Before it works in production (owner):**
   1. apply the migration;
   2. merge + deploy (Netlify: `gcal-events`/`_gcal.js` + web app);
   3. `npm run ios:sync` on the Mac and ship a TestFlight build;
@@ -174,15 +174,15 @@ Luke plans a significantly reworked version later. Nothing here needs preserving
 - a "Remind me" on a local event and a Google event with a default reminder both fire on the lock screen with the app killed;
 - they survive a reboot;
 - editing or deleting the event, or turning the reminder off, cancels or moves the notification;
-- Luke's wife gets nothing for reminders Luke set.
+- The owner's wife gets nothing for reminders the owner set.
 
 ---
 
 ## 6. Phase 2: native push (APNs) + connection alerts
 
-> **Built so far (2026-11-30, with calls — CALLS_DESIGN.md §2):** Luke's APNs key is made (Key ID `35K4XVA33U`, team-scoped, sandbox & production) and the four `APNS_*` secrets are in **Supabase Edge Function secrets**, not Netlify env vars. So the sender is the **`push` Supabase Edge Function** (`supabase/functions/push`: register / unregister / test / ring), not `_push.js`: its secrets work without a Netlify deploy. Migration `2026-11-30-push-apns.sql` (applied): `platform` ('web' | 'apns' | 'apns-voip'), `device_id`, `env`, `updated_at`, `tested_at`, `scheduled_through`; unique per (user, device, platform); anon revoked. The iPhone has its own small plugins instead of `@capacitor/push-notifications`: `CallCenter.swift` (alert token via AppDelegate, PushKit VoIP token, CallKit) with `LivPush` / `CallTest`; `push-device.js` uploads tokens only when they change. `aps-environment` = production in App.entitlements (CI checks it). **Still to do for Phase 2:** Settings › Notifications (Allow / categories / test — for now Allow and Send test live in Settings › Beta › Call Test), connection alerts (the Netlify hooks would call the `push` function), sign-out already removes the device's rows.
+> **Built so far (2026-11-30, with calls — CALLS_DESIGN.md §2):** The owner's APNs key is made (Key ID `35K4XVA33U`, team-scoped, sandbox & production) and the four `APNS_*` secrets are in **Supabase Edge Function secrets**, not Netlify env vars. So the sender is the **`push` Supabase Edge Function** (`supabase/functions/push`: register / unregister / test / ring), not `_push.js`: its secrets work without a Netlify deploy. Migration `2026-11-30-push-apns.sql` (applied): `platform` ('web' | 'apns' | 'apns-voip'), `device_id`, `env`, `updated_at`, `tested_at`, `scheduled_through`; unique per (user, device, platform); anon revoked. The iPhone has its own small plugins instead of `@capacitor/push-notifications`: `CallCenter.swift` (alert token via AppDelegate, PushKit VoIP token, CallKit) with `LivPush` / `CallTest`; `push-device.js` uploads tokens only when they change. `aps-environment` = production in App.entitlements (CI checks it). **Still to do for Phase 2:** Settings › Notifications (Allow / categories / test — for now Allow and Send test live in Settings › Beta › Call Test), connection alerts (the Netlify hooks would call the `push` function), sign-out already removes the device's rows.
 
-**Apple / Xcode (Luke, about 15 minutes, one time)**
+**Apple / Xcode (owner, about 15 minutes, one time)**
 1. Identifiers → `com.mrlukedevans.live` → enable **Push Notifications**.
 2. Keys → create an **APNs key** (.p8, downloads once). Note the Key ID and Team ID.
 3. Xcode → Signing & Capabilities → **+ Push Notifications** (creates `App.entitlements`).
@@ -243,7 +243,7 @@ create table if not exists public.live_notification_prefs (
 
 The Phase 2 TestFlight build also reports `scheduled_through` (§7), so Phase 3 needs no further build.
 
-**Done when:** a test push and a forced connection alert reach the locked iPhone from TestFlight, the wife's devices never get Luke's, and uninstalled devices are pruned.
+**Done when:** a test push and a forced connection alert reach the locked iPhone from TestFlight, the partner's devices never get the owner's, and uninstalled devices are pruned.
 
 ---
 
@@ -299,12 +299,12 @@ $$;
 ## 8. Build order & deploy notes
 
 1. **Phase 1:**
-   - prefs-table migration (gated: run via the Supabase MCP after Luke's OK);
+   - prefs-table migration (gated: run via the Supabase MCP after the owner's OK);
    - Google default-reminder fix (Netlify deploy);
    - local scheduling, the "Remind me" UI, and the legacy reminder fold;
    - TestFlight build.
 2. **Phase 2 + briefing removal:**
-   - Luke's Apple steps;
+   - The owner's Apple steps;
    - push-columns migration;
    - Netlify deploy, which also renames `daily-briefing` → `daily-maintenance`;
    - TestFlight build with the push plugin, entitlements and `scheduled_through` reporting.
@@ -317,7 +317,7 @@ Watch the Supabase API logs for 48h after each step against §2. Use `NOTIFICATI
 ## 9. Tests
 
 - Unit (vitest):
-  - `reminderInstances`: per-user filtering (wife's prefs never schedule Luke's); recurrence/exceptions/multi-day/DST; per-occurrence off; Google `useDefault` + `defaultReminders`; app override beating Google's reminder; the 50 cap; `version` stability;
+  - `reminderInstances`: per-user filtering (wife's prefs never schedule the owner's); recurrence/exceptions/multi-day/DST; per-occurrence off; Google `useDefault` + `defaultReminders`; app override beating Google's reminder; the 50 cap; `version` stability;
   - legacy-reminder fold (idempotent, admin only);
   - `notificationId`; `diffSchedule`; upload diffing.
 - Function tests with mocked APNs, Web Push and PostgREST:
@@ -328,7 +328,7 @@ Watch the Supabase API logs for 48h after each step against §2. Use `NOTIFICATI
 - Egress guard test: no notification module or sender references `tableplan_states`.
 - Manual QA (TestFlight):
   - killed-app reminder; reboot; Google default reminder; turning a reminder off;
-  - the wife's account receives nothing from Luke's reminders;
+  - the partner's account receives nothing from the owner's reminders;
   - test push; connection alert; laptop-set reminder; no doubles;
   - sign-out stops delivery; a debug build via sandbox.
 
@@ -336,9 +336,9 @@ Watch the Supabase API logs for 48h after each step against §2. Use `NOTIFICATI
 
 ## 10. Decisions
 
-Resolved (Luke, 2026-10-13):
+Resolved (owner, 2026-10-13):
 1. **Briefing:** remove all of it (scheduled push, Home panel, chat button). A reworked version may come later; it's not planned.
-2. **Google-calendar reminders:** the app sends them, not Google, so Luke can see what the app sends while moving off Google.
+2. **Google-calendar reminders:** the app sends them, not Google, so the owner can see what the app sends while moving off Google.
 3. **Shared events:** a reminder goes only to each user who asked for it.
 
 Open (can wait):

@@ -1,7 +1,7 @@
 -- Permanent personal history log (DATA_EXPORT.md §3).
 --
 -- ✅ APPLIED to production 2026-09-28 (project noyocjcltrenwdovqrql) via the Supabase
--- MCP apply_migration ("live_history" + "live_history_least_privilege"), at Luke's
+-- MCP apply_migration ("live_history" + "live_history_least_privilege"), at the owner's
 -- request. Verified after applying: RLS on, 3 policies (select/insert/delete, own rows),
 -- 3 indexes incl. PK, anon has no grants, authenticated has select/insert/delete only,
 -- 0 rows; security advisor shows no new findings. Idempotent: safe to re-run.

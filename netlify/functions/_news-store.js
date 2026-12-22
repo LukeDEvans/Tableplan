@@ -122,7 +122,7 @@ function feedQuery(userId, { view = {}, before, q, limit = 150, nowMs = Date.now
   // Cursor and search are both OR groups; one and=(…) param holds them so they
   // combine with AND unambiguously.
   const groups = [];
-  // The Front page leaves out The Athletic (Luke, 2026-10-15); it still shows in
+  // The Front page leaves out The Athletic (owner, 2026-10-15); it still shows in
   // Sports and under Papers. A story with no paper stays.
   if ((view.kind || "front") === "front") groups.push(FRONT_PAPER_FILTER);
   // The Athletic: only stories matched to a favourite team at intake (they carry
@@ -425,7 +425,7 @@ async function loadFeedPage(serviceKey, userId, opts = {}) {
   };
 }
 
-// ── The blended Front page (Luke, 2026-11-20; NEWS_FRONT_PAGE_DESIGN.md §12) ──
+// ── The blended Front page (owner, 2026-11-20; NEWS_FRONT_PAGE_DESIGN.md §12) ──
 // Top stories are chosen by importance (_news-front.js rankFrontFor: angle, lift,
 // muted); everything below is ordered by importance + the person's interests +
 // freshness, with For you's variety rules and its occasional "something
@@ -626,7 +626,7 @@ async function pruneArticles(serviceKey, { fetchImpl = fetch, nowMs = Date.now()
   if (!res.ok) throw new Error(`news_articles prune failed (${res.status})`);
 }
 
-// The read record (Luke, 2026-12-13): stories leave news_articles ~5 days after
+// The read record (owner, 2026-12-13): stories leave news_articles ~5 days after
 // they're published, so a read is also kept as one small row in news_reads —
 // first read wins; "unread" removes it. Best effort: a failed write never fails
 // the decisions it rode in with.

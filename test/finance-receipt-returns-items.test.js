@@ -41,8 +41,8 @@ describe("returns traced item by item", () => {
   const buy = {
     id: "buy", storeName: "Costco Wholesale", purchaseDate: "2026-11-02",
     lineItems: [
-      line("b1", "2009186 CK MR JEAN", 22.99, { budgetCategory: "cat:clothes", owedBy: "mj" }),
-      line("b2", "2009186 CK MR JEAN", 22.99, { budgetCategory: "cat:clothes", owedBy: "mj" }),
+      line("b1", "2009186 CK MR JEAN", 22.99, { budgetCategory: "cat:clothes", owedBy: "jamie" }),
+      line("b2", "2009186 CK MR JEAN", 22.99, { budgetCategory: "cat:clothes", owedBy: "jamie" }),
       line("b3", "2007721 DNSKNLEGGING", 12.99, { budgetCategory: "cat:kids" }),
     ],
   };
@@ -72,20 +72,20 @@ describe("returns traced item by item", () => {
   });
   it("takes the purchase's category and owner; a hand correction wins", () => {
     const out = withReturnOrigins(back, [buy, back]);
-    expect(out.lineItems[0]).toMatchObject({ budgetCategory: "cat:clothes", owedBy: "mj", returnOf: { receiptId: "buy", lineId: "b1" } });
+    expect(out.lineItems[0]).toMatchObject({ budgetCategory: "cat:clothes", owedBy: "jamie", returnOf: { receiptId: "buy", lineId: "b1" } });
     expect(out.lineItems[2].budgetCategory).toBe("cat:wants");
   });
   it("a returned personal item comes off what that person owes", () => {
     const receipts = [
-      { id: "buy", items: [{ name: "Jean", price: 22.99, owedBy: "mj" }] },
-      { id: "back", isReturn: true, items: [{ name: "Jean", price: 22.99, owedBy: "mj" }] },
+      { id: "buy", items: [{ name: "Jean", price: 22.99, owedBy: "jamie" }] },
+      { id: "back", isReturn: true, items: [{ name: "Jean", price: 22.99, owedBy: "jamie" }] },
     ];
-    expect(financeOwedLedger({ receipts }).get("mj").net).toBe(0);
+    expect(financeOwedLedger({ receipts }).get("jamie").net).toBe(0);
   });
   it("owe portions on a refund reduce the balance", () => {
-    const txns = [{ id: "t", label: "owe:mj", amount: 22.99 }];
+    const txns = [{ id: "t", label: "owe:jamie", amount: 22.99 }];
     const portionsOf = (t) => [{ label: t.label, amount: -t.amount }];
-    expect(financeOwedLedger({ txns, portionsOf }).get("mj").net).toBe(-22.99);
+    expect(financeOwedLedger({ txns, portionsOf }).get("jamie").net).toBe(-22.99);
   });
   it("a return has no return-by reminder of its own", () => {
     expect(upcomingReturns([{ id: "x", isReturn: true, returnBy: "2026-12-10" }], new Date("2026-12-03")).returns).toHaveLength(0);

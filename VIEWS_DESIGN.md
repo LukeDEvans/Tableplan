@@ -1,13 +1,13 @@
 # Views: Personal, Household, Business — design & plan
 
-Status: **DIRECTION AGREED (Luke, 2026-10-20). Build step 2 (the view shell) merged to `main` in #140 (§13) and deployed 2026-10-20 with the data split (#143). Step 1's migration (`migrations/2026-10-20-views-spaces.sql`, §2.1) applied to prod 2026-10-20. Steps 3–6 and 8 built on `claude/views-data` (§14). Step 7 partly (Google calendars need nothing extra; Finance accounts wait on a decision, §11). Step 9 (TestFlight) is Luke's.** Written from the design docs and the decisions in §10; items marked *check in code* still need confirming on `main` before their step is built.
+Status: **DIRECTION AGREED (owner, 2026-10-20). Build step 2 (the view shell) merged to `main` in #140 (§13) and deployed 2026-10-20 with the data split (#143). Step 1's migration (`migrations/2026-10-20-views-spaces.sql`, §2.1) applied to prod 2026-10-20. Steps 3–6 and 8 built on `claude/views-data` (§14). Step 7 partly (Google calendars need nothing extra; Finance accounts wait on a decision, §11). Step 9 (TestFlight) is the owner's.** Written from the design docs and the decisions in §10; items marked *check in code* still need confirming on `main` before their step is built.
 
 Goal: the app splits into three views, each with its own pages, data and look:
 - **Personal** is the user's own space.
 - **Household** is shared with everyone in the household.
 - **Business** is shared with everyone in the business.
 
-You switch between views by swiping on the view band. For now only Luke (admin) has more than one view; his wife has Household only.
+You switch between views by swiping on the view band. For now only the owner (admin) has more than one view; his partner has Household only.
 
 ---
 
@@ -53,9 +53,9 @@ create table live_space_members (
 
 - **Why Business doesn't reuse `live_groups`:** about eight Netlify functions find "the user's group" with `live_group_members?user_id=eq.X&limit=1` and no ordering. A second membership there could make any of them pick the business group (SimpleFIN writing balances into business rows, for example). Separate tables can't be picked up by them.
 - **Access:** members can read their spaces and member lists; nobody can create a space or change membership from the app. Until the Business roles are decided (decision 24), that goes through the service role only.
-- **State rows:** `tableplan_states` RLS gets one more condition, "member of the space this row belongs to". The existing three (Luke's legacy `personal` row, `u-<uid>` rows, household group rows) are copied unchanged, so Personal and Household access doesn't change. Business rows use the existing section sync, and only Luke loads them, so egress stays small.
+- **State rows:** `tableplan_states` RLS gets one more condition, "member of the space this row belongs to". The existing three (the owner's legacy `personal` row, `u-<uid>` rows, household group rows) are copied unchanged, so Personal and Household access doesn't change. Business rows use the existing section sync, and only the owner loads them, so egress stays small.
 - **Security fix in the same migration:** today any household member can set her own `live_group_members.role` to `admin` (an own-row update policy plus a table-wide UPDATE grant). The views are admin-only and decided by that role, so clients may now update only `display_name` and `personal_disabled_pages` on their own row, which is all the app sends. Anon's leftover privileges on the group tables are revoked.
-- **Seed:** one business space named "Business" (placeholder) with Luke as owner.
+- **Seed:** one business space named "Business" (placeholder) with the owner as owner.
 
 ### 2.2 Where data lives
 
@@ -99,7 +99,7 @@ personalLayers: { "<spaceId>:<calendarId>": { calendar: true } }
   - Existing linked calendars are assigned once during migration, defaulting to Household (that's where they are today).
   - `gcal_links` gains a `space_id` column.
 - **Reminders:** they stay per-user in `live_notification_prefs`, keyed by event id. That already works across views.
-- **Watch & Listen (decision 16):** fully shared in Household. That means one watchlist, one queue and **shared play positions**: whoever played last sets where the other resumes (decision 21). Personal keeps Luke's own lists.
+- **Watch & Listen (decision 16):** fully shared in Household. That means one watchlist, one queue and **shared play positions**: whoever played last sets where the other resumes (decision 21). Personal keeps the owner's own lists.
 - **Tasks (decision 20):** they hang off the Calendar. Household's Calendar holds shared Tasks and Personal holds the user's own. Personal can show Household Tasks as a layer, the same way it shows calendars.
 - **Mail AI recipe toggles (decision 23):** they stay in Settings → Mail AI, and Meal Plan settings links to them. Recipes they bring in land in Household's recipe box.
 
@@ -109,12 +109,12 @@ personalLayers: { "<spaceId>:<calendarId>": { calendar: true } }
 
 | User | Views | Swipe |
 |---|---|---|
-| Luke (admin) | Personal, Household, Business | Yes |
+| The owner (admin) | Personal, Household, Business | Yes |
 | Wife | Household only | No |
 
 - **For now multi-view is admin-only.** It's gated by a server-checked flag, not just hidden UI. Spaces a user isn't a member of are never fetched.
-- The wife's app shows the **"Household" band** in the cursive font, with no chevrons and no swiping (decision 12). Her page list is Household's six pages, which covers everything she uses (decision 13).
-- **Business is visible to Luke from day one** with an empty Calendar (decision 19).
+- The partner's app shows the **"Household" band** in the cursive font, with no chevrons and no swiping (decision 12). Her page list is Household's six pages, which covers everything she uses (decision 13).
+- **Business is visible to the owner from day one** with an empty Calendar (decision 19).
 
 ---
 
@@ -142,7 +142,7 @@ In both places it uses the cursive font of the page-menu tabs and the Meal Plan.
 
 **Starting view (decision 11):**
 - The app reopens in the **last view used**, saved per device in localStorage.
-- First launch and new devices open in Personal. The wife always opens in Household.
+- First launch and new devices open in Personal. The partner always opens in Household.
 
 **Switching:**
 - The new view's display settings apply immediately, including its colour scheme. That's the main cue that you've moved.
@@ -161,7 +161,7 @@ In both places it uses the cursive font of the page-menu tabs and the Meal Plan.
 - **The dock** is the same in every view and its contents don't change.
 - **The ticker** is the same in every view.
   - In Personal, tapping a game opens the Scores page, as today.
-  - In Household and Business, tapping opens a **small game card** (a pop-up with the score and details) and stays in the current view (decision 15). The wife can use it too.
+  - In Household and Business, tapping opens a **small game card** (a pop-up with the score and details) and stays in the current view (decision 15). The partner can use it too.
   - *Check:* the ticker's data source must not depend on Personal's Scores page being loaded.
 
 ---
@@ -197,17 +197,17 @@ display: {
   - **Calendar → "Show in my Personal calendar"**: the list of Household and Business calendars with a switch for each (the layer opt-in).
   - **Finance → Accounts**: a view picker per account.
   - **Google Calendar**: a view picker per linked calendar.
-  - **Admin → Spaces**: the business name and its members/roles (just Luke for now).
+  - **Admin → Spaces**: the business name and its members/roles (just the owner for now).
 
 ---
 
 ## 8. Migration (one time, admin-run)
 
-1. Create Luke's Business space with Luke as owner.
+1. Create the owner's Business space with the owner as owner.
 2. Mark the existing household group as the **Household** space. No shared data moves.
 3. For each data area, decide whether it's Household or Personal, using today's per-user/per-group split and any old section `scope` values.
-   - Show Luke **one confirmation screen** listing what lands where before anything is written.
-4. Assign existing Google calendars and Finance accounts. Both default to Household, and Luke can move any to Personal on the same screen.
+   - Show the owner **one confirmation screen** listing what lands where before anything is written.
+4. Assign existing Google calendars and Finance accounts. Both default to Household, and the owner can move any to Personal on the same screen.
 5. Retire the scope switch.
 
 The migration must be **safe with older clients**. Older TestFlight builds don't know about views. They must keep reading and writing Household data exactly as today, and must never see or overwrite Personal or Business data.
@@ -218,7 +218,7 @@ The migration must be **safe with older clients**. Older TestFlight builds don't
 
 ## 9. Build order
 
-1. **Spaces + access:** `live_spaces` / `live_space_members`, the `tableplan_states` clause, locking `role` against self-promotion, Business space for Luke. Done: `migrations/2026-10-20-views-spaces.sql`, applied in the Supabase SQL editor 2026-10-20 and checked read-only afterwards (one business space with Luke as owner; members can't update `role`; spaces read-only to clients). Checked against a recreated copy of the live schema: `scripts/check-views-spaces-migration.mjs` (27 checks).
+1. **Spaces + access:** `live_spaces` / `live_space_members`, the `tableplan_states` clause, locking `role` against self-promotion, Business space for the owner. Done: `migrations/2026-10-20-views-spaces.sql`, applied in the Supabase SQL editor 2026-10-20 and checked read-only afterwards (one business space with the owner as owner; members can't update `role`; spaces read-only to clients). Checked against a recreated copy of the live schema: `scripts/check-views-spaces-migration.mjs` (27 checks).
 2. **View shell:**
    - the band on the landing page and in the open page menu;
    - swipe on the band, chevrons and arrow keys;
@@ -236,15 +236,15 @@ The migration must be **safe with older clients**. Older TestFlight builds don't
 
 ---
 
-## 10. Decisions (Luke, 2026-10-20)
+## 10. Decisions (owner, 2026-10-20)
 
-1. Today's shared data **becomes Household**. Personal starts with what was only Luke's.
+1. Today's shared data **becomes Household**. Personal starts with what was only the owner's.
 2. Personal is a **window**: Household/Business show there as live layers, not copies.
 3. Flow between views: the **receiver opts in**, per calendar.
 4. **One recipe box**, owned by Household.
 5. Finance: each account is **assigned to a view**.
 6. Google calendars: each is **assigned to a view**.
-7. Business: build the members/roles model now, **Luke only**.
+7. Business: build the members/roles model now, **the owner only**.
 8. Swipe: **finger right → Household** (order Household | Personal | Business).
 9. Swipes count **on the band only**.
 10. Fallbacks: **chevrons** and **arrow keys** (no dots, no tap-to-cycle).
@@ -262,7 +262,7 @@ The migration must be **safe with older clients**. Older TestFlight builds don't
 22. Meal Plan: **one plan, Household's**, shown and edited from Personal.
 23. Mail AI recipe toggles: **stay in Mail AI**, with a link from Meal Plan settings. This closes the SETTINGS_AUDIT open item.
 
-Later the same day (Luke, 2026-10-20, after the first deploy):
+Later the same day (owner, 2026-10-20, after the first deploy):
 
 24. Landing page: **no chevrons**; on the phone a **swipe anywhere on the landing page** switches views (replaces decision 9 there; the page menu keeps band-only swipes and its chevrons).
 25. From an open page, switching views in the menu **doesn't change the screen** until a page in the new view is picked.
@@ -274,7 +274,7 @@ Later the same day (Luke, 2026-10-20, after the first deploy):
 ## 11. Open
 
 - **Business permissions** (decision 24): what a manager vs an employee can do. Decide before anyone else is invited.
-- **Finance accounts per view** (decision 5): Luke chose real privacy with one SimpleFIN connection split on the server (2026-10-20). Plan and open questions: [FINANCE_SPLIT_DESIGN.md](FINANCE_SPLIT_DESIGN.md).
+- **Finance accounts per view** (decision 5): The owner chose real privacy with one SimpleFIN connection split on the server (2026-10-20). Plan and open questions: [FINANCE_SPLIT_DESIGN.md](FINANCE_SPLIT_DESIGN.md).
 - **Wife's Personal view:** she has none for now. If she gets one later, her current per-user items (reminders, display) carry over without migration.
 
 ## 12. Tests
@@ -288,14 +288,14 @@ Later the same day (Luke, 2026-10-20, after the first deploy):
   - display settings resolving per person and view.
 - RLS checks (PGlite with stubbed `auth`, as for the notification prefs):
   - a non-member can't read a space;
-  - the wife can't read Personal or Business rows;
+  - the partner can't read Personal or Business rows;
   - only owners change membership.
 - Old-client safety: a simulated older client's save leaves Personal and Business data untouched.
 - QA (390px and 360px):
   - swipe on the band from the landing page and from the open page menu;
   - chevrons and arrow keys;
   - swipes elsewhere don't switch views;
-  - the wife's account shows only Household;
+  - the partner's account shows only Household;
   - a reminder for a Household event switches views;
   - the ticker card in Household.
 - Egress: no view code reads another space's rows. Check the Supabase API logs for 48h after each deploy.
@@ -323,7 +323,7 @@ Every view still shows the same data. Nothing here touches Supabase tables, `mer
 
 ## 14. As built: data per view, Business calendar, layers, game card (steps 3–8, branch `claude/views-data`, 2026-10-20)
 
-Read from the live database first (read-only): Luke's own Calendar (4 events), Listen (16 podcasts), Watch and Tasks are already in his personal rows; the household rows hold the shared Meal Plan, Shop list, Finance, an older podcast list and an empty calendar; his wife's personal rows are essentially empty. So **no data moves**: each view picks which row a page reads, using the existing household / personal swap.
+Read from the live database first (read-only): The owner's own Calendar (4 events), Listen (16 podcasts), Watch and Tasks are already in his personal rows; the household rows hold the shared Meal Plan, Shop list, Finance, an older podcast list and an empty calendar; his partner's personal rows are essentially empty. So **no data moves**: each view picks which row a page reads, using the existing household / personal swap.
 
 - **Which row each page reads** (`views.js` `scopeForView`):
 
@@ -335,7 +335,7 @@ Read from the live database first (read-only): Luke's own Calendar (4 events), L
   | Explore (trips) | household | household | household |
   | Meal Plan, Finance, Recipes… | household (fixed, as before) | | |
 
-  **Explore moved to Household (Luke, 2026-10-22):** it's listed only in Household (so his wife has it too), and its trips are the household's, shared, in every view, so booking emails and the Calendar's trip bars reach the list Explore shows. Before the switch the household travel row held only an older copy of Türkiye 2026; it was set to Luke's own trips (Türkiye 2026, Grand Rapids — his copies were the newest) with one SQL update. Everyone's own travel rows were left as they were (his wife's holds the same older Türkiye copy). The first switch on a device can also run `applyStoredState`'s trip safety net, which restores that device's trip backup into an empty incoming row; with the household row already holding the same trips (same ids), that only merges what's there.
+  **Explore moved to Household (owner, 2026-10-22):** it's listed only in Household (so his partner has it too), and its trips are the household's, shared, in every view, so booking emails and the Calendar's trip bars reach the list Explore shows. Before the switch the household travel row held only an older copy of Türkiye 2026; it was set to the owner's own trips (Türkiye 2026, Grand Rapids — his copies were the newest) with one SQL update. Everyone's own travel rows were left as they were (his partner's holds the same older Türkiye copy). The first switch on a device can also run `applyStoredState`'s trip safety net, which restores that device's trip backup into an empty incoming row; with the household row already holding the same trips (same ids), that only merges what's there.
 - **How:** `alignScopesToView()` runs after state has loaded and on every view switch, calling the existing `setSectionScope` per section. The swap now has three scopes for the Calendar. Shadows are keyed by scope: `shadowSections[section][scope]`, stored as `live-shadow-sections-v2`, with a one-time upgrade from the old single-copy shape. The rows are the same ones RLS already protects (personal `u-<uid>`, household `<groupId>`, business `<spaceId>` since the step 1 migration).
 - **Egress on a switch:** a section is written only if it has unsaved changes, and the incoming row is re-downloaded only when a ~100-byte stamp check says another device changed it. Before this, the old toggle wrote and re-read every section each time.
 - **Business calendar:** `loadBusinessSpace()` reads the admin's space once at sign-in (`live_space_members` → `live_spaces`) and keeps it on the device (`live-business-space-v1`), so a cold start that left off in Business knows the Calendar's row before the network answers.
@@ -365,7 +365,7 @@ Read from the live database first (read-only): Luke's own Calendar (4 events), L
 
 ## Update 2026-12-06: Overview removed
 
-Luke dropped **Overview** from the landing list and the page menu: Liv is becoming a full assistant and handles the day's rundown. The `#homeOverviewBtn` / `#titleOverviewBtn` entries, `#overviewDialog`, `openOverview` / `renderHomeBriefing` / `renderHomeBriefingPanels` / the briefing stream, and their styles are gone. Decision 26 and §15's Overview notes are historical. `qa:views` now checks that no Overview entry or window exists.
+The owner dropped **Overview** from the landing list and the page menu: Liv is becoming a full assistant and handles the day's rundown. The `#homeOverviewBtn` / `#titleOverviewBtn` entries, `#overviewDialog`, `openOverview` / `renderHomeBriefing` / `renderHomeBriefingPanels` / the briefing stream, and their styles are gone. Decision 26 and §15's Overview notes are historical. `qa:views` now checks that no Overview entry or window exists.
 
 ## Decision history (moved from .claude/agents/views.md 2026-12-15)
 
@@ -383,11 +383,11 @@ Luke dropped **Overview** from the landing list and the page menu: Liv is becomi
 - **Data:** `state.viewLayers` (per person, stamped). The admin's per-view looks
   (`viewDisplayPrefs`) belong to the settings agent.
 
-## Decisions (Luke) — keep these true
+## Decisions (owner) — keep these true
 - Three views: **Personal** (Calendar, News, Finance, Document, Watch, Listen, Photos,
   Mail, Exercise, Leisure; Photos is Personal only until it can share into Household,
-  Luke 2026-11-16), **Household** (Calendar, Meal Plan, Finance, Shop, Watch, Listen, Explore),
-  **Business** (Calendar, Document — Luke 2026-12-05). Only the admin has more than one; everyone else has Household
+  The owner 2026-11-16), **Household** (Calendar, Meal Plan, Finance, Shop, Watch, Listen, Explore),
+  **Business** (Calendar, Document — the owner 2026-12-05). Only the admin has more than one; everyone else has Household
   only, with the band and no chevrons. Multi-view is gated by the server's role, not
   hidden UI.
 - Order Household | Personal | Business, cyclical; finger right steps left. On the
@@ -398,7 +398,7 @@ Luke dropped **Overview** from the landing list and the page menu: Liv is becomi
   Calendar), Weather (the dock) or Scores (a News section). A new page goes in
   `PAGE_GROUPS`, both menus' markup, `pageNavButtons()` and `VIEW_PAGES` for every view
   that should hold it — `test/architecture-page-groups.test.js` checks they agree.
-- **No Overview entry** (Luke, 2026-12-06): the Overview window and its menu entries were removed — Liv (the assistant) gives the day's rundown now. Don't bring back a briefing entry in the menus.
+- **No Overview entry** (owner, 2026-12-06): the Overview window and its menu entries were removed — Liv (the assistant) gives the day's rundown now. Don't bring back a briefing entry in the menus.
 - Meal Plan, Shop and Explore are Household's only; Explore's trips are the household's
   list in every view. The Business calendar shows only its own events
   (`planShowsAppData()`), and business events never feed the meal plan.
@@ -421,7 +421,7 @@ Luke dropped **Overview** from the landing list and the page menu: Liv is becomi
 - A merge or save must only ever touch the row on screen. Never write a household shadow
   wholesale from Personal; the one cross-view write (ticking a household task from
   Personal) is a fresh read plus a conditional PATCH on `updated_at`.
-- **Delete lists are per view** (Luke, 2026-11-11): a key whose section has a row per view
+- **Delete lists are per view** (owner, 2026-11-11): a key whose section has a row per view
   records its deletes for the row they were made in, so removing an id from the household's
   list never removes it from a person's own (`state-sync.js` "Per-view delete lists";
   `tombstoneOwner` / `recordDeletion` / `mergeStates`' `dead` in `app.js`). A delete is

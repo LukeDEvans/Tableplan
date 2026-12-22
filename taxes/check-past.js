@@ -1,5 +1,5 @@
 // taxes/check-past.js — PURE: check a filed past return against its own numbers
-// (TAX_DESIGN.md; Luke 2026-12-04: Liv should be accurate enough to file with — this
+// (TAX_DESIGN.md; the owner 2026-12-04: Liv should be accurate enough to file with — this
 // tests Liv's reading of a real return and the tax math together).
 //
 // From the imported return's taxable income (and its qualified dividends / capital

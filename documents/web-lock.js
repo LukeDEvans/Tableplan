@@ -1,4 +1,4 @@
-// The web lock for Documents (Luke, 2026-11-03: "passkey, real encryption"). The
+// The web lock for Documents (owner, 2026-11-03: "passkey, real encryption"). The
 // browser counterpart of the iPhone's DocumentsLock (Face ID): a passkey on this
 // computer (Touch ID, Windows Hello) whose PRF output, through HKDF, is the key that
 // encrypts Documents' store in this browser. Reading it IS the Touch ID prompt, so

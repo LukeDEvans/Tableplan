@@ -130,11 +130,11 @@ describe("buildExportFiles", () => {
     plans: { "2026-09-25": { mealNotes: { saturday: { dinner: "guests" } }, slots: { saturday: { dinner: { recipeId: "r1", servings: 4 }, lunch: "Leftovers" }, monday: { dinner: ["r1", ""] } } } },
     doPlans: { "2026-09-25": { __active: true, monday: [{ id: "t1", title: "Laundry", done: true }] } },
     workouts: [{ id: "w1", title: "Row", logs: [{ id: "l1", date: "2026-09-01", time: "20:00" }] }],
-    familyMembers: [{ id: "m1", name: "Luke" }],
+    familyMembers: [{ id: "m1", name: "Alex" }],
     dailyDozenCategories: [{ id: "beans", name: "Beans" }],
     dailyDozenEntries: [{ id: "e1", familyMemberId: "m1", categoryId: "beans", date: "2026-09-02", servingsCompleted: 2 }],
     financeBudgetGroups: [{ id: "g", label: "Home", categories: [{ id: "c", name: "Groceries", budget: 500 }] }],
-    financePeople: [{ id: "p1", name: "Luke" }],
+    financePeople: [{ id: "p1", name: "Alex" }],
     financeMonthActuals: { "2026-08": { cats: { "g:c": 412.5 }, income: 5000, incomeBy: { "income:p1": 5000 } } },
     planEvents: [{ id: "ev", title: "Party", date: "2026-10-01", allDay: true, exceptions: [] }],
     articleSync: { nytCookie: "SECRET", lastSyncedAt: null },
@@ -183,10 +183,10 @@ describe("buildExportFiles", () => {
   });
 
   it("resolves ids to names and flattens finance month totals", () => {
-    expect(file("csv/daily_dozen.csv")).toContain("2026-09-02,m1,Luke,beans,Beans,2");
+    expect(file("csv/daily_dozen.csv")).toContain("2026-09-02,m1,Alex,beans,Beans,2");
     const fin = file("csv/finance_month_totals.csv");
     expect(fin).toContain("2026-08,spending,Home,Groceries,g:c,412.5");
-    expect(fin).toContain("2026-08,income,Income,Luke,income:p1,5000");
+    expect(fin).toContain("2026-08,income,Income,Alex,income:p1,5000");
     expect(file("csv/finance_budget.csv")).toContain("g,Home,c,Groceries,500");
   });
 

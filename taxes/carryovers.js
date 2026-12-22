@@ -1,6 +1,6 @@
 // taxes/carryovers.js — PURE: what one year's return carries to the next, and the
 import { midQuarter } from "./depreciation.js";
-// next year picking it up (Luke, 2026-12-05: "tracking carryovers year to year").
+// next year picking it up (owner, 2026-12-05: "tracking carryovers year to year").
 //
 // Each year's federal result has `carryoversOut` (taxes/rules/federal-2026.js): capital
 // losses (short / long), passive losses held back, charity over the AGI limits, a net

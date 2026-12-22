@@ -8,13 +8,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createDocumentsDatabase, asUser, USERS, GROUP } from "./documents-pglite-harness.js";
 
-const { luke, wife } = USERS;
+const { alex, wife } = USERS;
 const ENV = {
   SUPABASE_URL: "https://proj.supabase.co", SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service",
   DOC_S3_ENDPOINT: "https://acct.r2.cloudflarestorage.com", DOC_S3_BUCKET: "liv-documents",
   DOC_S3_ACCESS_KEY_ID: "AK", DOC_S3_SECRET_ACCESS_KEY: "SK",
 };
-const SIGNED_IN = { "Bearer luke.token": luke, "Bearer wife.token": wife, "Bearer enrolled.token": luke };
+const SIGNED_IN = { "Bearer alex.token": alex, "Bearer wife.token": wife, "Bearer enrolled.token": alex };
 const RPC_SQL = {
   photo_sync_register: ["select public.photo_sync_register($1::uuid, $2, $3, $4) as r", (a) => [a.p_user, a.p_device_key, a.p_name, a.p_secret_hash], "scalar"],
   photo_sync_device: ["select * from public.photo_sync_device($1::uuid, $2)", (a) => [a.p_device, a.p_secret_hash], "rows"],
@@ -78,14 +78,14 @@ describe("photo-sync", () => {
     expect((await call({ op: "register", deviceKey: "dev-a" })).status).toBe(401);
     expect((await call({ op: "register", deviceKey: "dev-a" }, { authorization: "Bearer stolen.token" })).status).toBe(401);
     expect((await call({ op: "register", deviceKey: "dev-a" }, { authorization: "Bearer enrolled.token" })).status).toBe(401); // skipped the authenticator code
-    expect((await call({ op: "register", deviceKey: "bad key!" }, { authorization: "Bearer luke.token" })).status).toBe(400);
-    const res = await call({ op: "register", deviceKey: "dev-a", name: "Luke's iPhone" }, { authorization: "Bearer luke.token" });
+    expect((await call({ op: "register", deviceKey: "bad key!" }, { authorization: "Bearer alex.token" })).status).toBe(400);
+    const res = await call({ op: "register", deviceKey: "dev-a", name: "Alex's iPhone" }, { authorization: "Bearer alex.token" });
     expect(res.status).toBe(200);
     const { deviceId, secret } = await res.json();
     expect(deviceId).toMatch(/^[0-9a-f-]{36}$/);
     expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const stored = (await db.query(`select secret_hash, user_id from public.photo_sync_devices where id = $1`, [deviceId])).rows[0];
-    expect(stored.user_id).toBe(luke);
+    expect(stored.user_id).toBe(alex);
     expect(stored.secret_hash).not.toContain(secret);
     cred = { "x-photo-device": `${deviceId}.${secret}` };
   });
@@ -96,8 +96,8 @@ describe("photo-sync", () => {
     expect((await res.json()).ids.sort()).toEqual([id(1), id(2)]);
     const rows = (await db.query(`select id, scope, added_by, has_thumb from public.photo_items where id = any($1) order by id`, [[id(1), id(2)]])).rows;
     expect(rows).toEqual([
-      { id: id(1), scope: `u-${luke}`, added_by: luke, has_thumb: false },
-      { id: id(2), scope: `u-${luke}`, added_by: luke, has_thumb: false },
+      { id: id(1), scope: `u-${alex}`, added_by: alex, has_thumb: false },
+      { id: id(2), scope: `u-${alex}`, added_by: alex, has_thumb: false },
     ]);
   });
 
@@ -125,7 +125,7 @@ describe("photo-sync", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ count: 1 });
     const [r] = (await db.query(`select favorite, scope from public.photo_items where id = $1`, [id(1)])).rows;
-    expect(r).toEqual({ favorite: true, scope: `u-${luke}` });
+    expect(r).toEqual({ favorite: true, scope: `u-${alex}` });
     const [{ favorite_at }] = (await db.query(`select favorite_at from public.photo_items where id = $1`, [id(1)])).rows;
     expect(new Date(favorite_at).toISOString()).toBe("2026-12-13T00:00:00.000Z");
     const gone = await call({ op: "gone", ids: [id(2)] }, cred);
@@ -150,7 +150,7 @@ describe("photo-sync", () => {
     for (const body of [{ op: "nope" }, { op: "add", items: [] }, { op: "add", items: [{ id: "x" }] }, { op: "add", items: [item(4, { local_id: "" })] }, { op: "mine", ids: [] }, { op: "done", ids: [id(1)], bytes: [1, 2] }]) {
       expect((await call(body, cred)).status).toBe(400);
     }
-    await asUser(db, luke, `update public.photo_sync_devices set revoked_at = now() where id = $1`, [deviceId]);
+    await asUser(db, alex, `update public.photo_sync_devices set revoked_at = now() where id = $1`, [deviceId]);
     expect((await call({ op: "mine", ids: [id(1)] }, cred)).status).toBe(401);
     expect((await call({ op: "add", items: [item(5)] }, cred)).status).toBe(401);
     expect((await call({ op: "sign", items: [{ id: id(1), size: 5 }] }, cred)).status).toBe(401);

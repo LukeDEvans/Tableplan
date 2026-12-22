@@ -36,7 +36,7 @@ changes to the Watch page only.
 
 ## Rules (keep these)
 History and reasons: WATCH_AUDIT.md "Decision history".
-- **Two lists:** a shared Household Watch list and Luke's Personal list (the per-view rows).
+- **Two lists:** a shared Household Watch list and the owner's Personal list (the per-view rows).
 - **Adding:** only from the page's search bar — tapping a result adds it once ("Already in your Watch list."), clears the box and returns to the list (`renderDiscoverResults({ pick: true })`). No bookmark buttons, no "+" to add a show (the tab "+" stays), no paste-a-list import, no automatic matching. "Find the right title" (`openWatchSearchDialog({ linkId })`) only links a show to TMDB.
 - **Streaming lists** come in through Liv's browser (`browser-readers.js`, browser agent): exact single TMDB match only (`pickTmdbMatch` → `addWatchItemFromTmdb`); unclear titles wait in Streaming Services › Check these.
 - **Hand-off, no in-app playback** for DRM services: every Open goes through `handOff()` → `openOutLink()` → the iPhone `LinkOut` plugin (exact title when `stream-links` has it, else the app's home, else the website — never the App Store).

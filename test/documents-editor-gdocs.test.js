@@ -70,8 +70,8 @@ describe("Google Docs import", () => {
   it("puts comments back on their quoted text", () => {
     const doc = structuredClone(r.doc);
     const threads = attachComments(doc, [
-      { content: "Did we pay?", quotedFileContent: { value: "hotel deposit" }, author: { displayName: "Marijane" }, createdTime: "2026-10-01T10:00:00Z", replies: [{ content: "Yes", author: { displayName: "Luke" }, createdTime: "2026-10-01T11:00:00Z" }] },
-      { content: "Gone text", quotedFileContent: { value: "not in the doc" }, author: { displayName: "Luke" } },
+      { content: "Did we pay?", quotedFileContent: { value: "hotel deposit" }, author: { displayName: "Jamie" }, createdTime: "2026-10-01T10:00:00Z", replies: [{ content: "Yes", author: { displayName: "Alex" }, createdTime: "2026-10-01T11:00:00Z" }] },
+      { content: "Gone text", quotedFileContent: { value: "not in the doc" }, author: { displayName: "Alex" } },
     ]);
     expect(threads.length).toBe(2);
     expect(threads[0].replies.map((x) => x.text)).toEqual(["Did we pay?", "Yes"]);

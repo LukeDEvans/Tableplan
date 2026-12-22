@@ -5,11 +5,11 @@ const dailyDozen = require("../daily-dozen");
 
 test("daily progress is isolated by family member", () => {
   const entries = dailyDozen.normalizeEntries([
-    { id: "1", familyMemberId: "luke", categoryId: "beans", date: "2026-06-07", servingsCompleted: 2 },
-    { id: "2", familyMemberId: "marijane", categoryId: "beans", date: "2026-06-07", servingsCompleted: 1 }
+    { id: "1", familyMemberId: "alex", categoryId: "beans", date: "2026-06-07", servingsCompleted: 2 },
+    { id: "2", familyMemberId: "jamie", categoryId: "beans", date: "2026-06-07", servingsCompleted: 1 }
   ]);
-  assert.equal(dailyDozen.progressFor(entries, "luke", "2026-06-07").find((item) => item.id === "beans").servingsCompleted, 2);
-  assert.equal(dailyDozen.progressFor(entries, "marijane", "2026-06-07").find((item) => item.id === "beans").servingsCompleted, 1);
+  assert.equal(dailyDozen.progressFor(entries, "alex", "2026-06-07").find((item) => item.id === "beans").servingsCompleted, 2);
+  assert.equal(dailyDozen.progressFor(entries, "jamie", "2026-06-07").find((item) => item.id === "beans").servingsCompleted, 1);
 });
 
 test("one grocery item supports multiple Daily Dozen tags", () => {
@@ -24,10 +24,10 @@ test("one grocery item supports multiple Daily Dozen tags", () => {
 
 test("manual serving adjustments aggregate without replacing prior entries", () => {
   const entries = dailyDozen.normalizeEntries([
-    { id: "1", familyMemberId: "sophia", categoryId: "berries", date: "2026-06-07", servingsCompleted: 0.5 },
-    { id: "2", familyMemberId: "sophia", categoryId: "berries", date: "2026-06-07", servingsCompleted: 0.5 }
+    { id: "1", familyMemberId: "robin", categoryId: "berries", date: "2026-06-07", servingsCompleted: 0.5 },
+    { id: "2", familyMemberId: "robin", categoryId: "berries", date: "2026-06-07", servingsCompleted: 0.5 }
   ]);
-  assert.equal(dailyDozen.progressFor(entries, "sophia", "2026-06-07").find((item) => item.id === "berries").servingsCompleted, 1);
+  assert.equal(dailyDozen.progressFor(entries, "robin", "2026-06-07").find((item) => item.id === "berries").servingsCompleted, 1);
 });
 
 test("date keys reset at local midnight", () => {
@@ -45,7 +45,7 @@ test("recipe suggestions never create progress entries", () => {
   assert.deepEqual(new Set(suggestions.map((item) => item.categoryId)), new Set([
     "beans", "cruciferous-vegetables", "greens", "whole-grains"
   ]));
-  assert.equal(dailyDozen.progressFor([], "luke", "2026-06-07").reduce((sum, item) => sum + item.servingsCompleted, 0), 0);
+  assert.equal(dailyDozen.progressFor([], "alex", "2026-06-07").reduce((sum, item) => sum + item.servingsCompleted, 0), 0);
 });
 
 test("common recipe ingredient forms receive seeded suggestions", () => {

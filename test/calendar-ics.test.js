@@ -59,9 +59,9 @@ describe("Amion feed format (§12 — one parser for ICS + Amion)", () => {
   // Amion's on-call VCal endpoint emits exactly this shape: VALUE=DATE all-day or
   // UTC timed events, repetition as DAILY RRULE with COUNT, and ++-style UIDs.
   const amion = cal(
-    "DTSTART;VALUE=DATE:20260624\r\nDTEND;VALUE=DATE:20260624\r\nRRULE:FREQ=DAILY;COUNT=7;INTERVAL=1\r\nUID:10767++0++426@amion.com\r\nTRANSP:TRANSPARENT\r\nDTSTAMP:20260822T111500Z\r\nSUMMARY:On-call A",
-    "DTSTART:20260625T180000Z\r\nDTEND:20260625T220000Z\r\nRRULE:FREQ=DAILY;COUNT=3;INTERVAL=7\r\nUID:10768++11++458@amion.com\r\nTRANSP:TRANSPARENT\r\nSUMMARY:PM: Continuity Clinic",
-    "DTSTART;VALUE=DATE:20260706\r\nDTEND;VALUE=DATE:20260706\r\nUID:10779++0++425@amion.com\r\nSUMMARY:PTO"
+    "DTSTART;VALUE=DATE:20260624\r\nDTEND;VALUE=DATE:20260624\r\nRRULE:FREQ=DAILY;COUNT=7;INTERVAL=1\r\nUID:10767++0++100@amion.com\r\nTRANSP:TRANSPARENT\r\nDTSTAMP:20260822T111500Z\r\nSUMMARY:On-call A",
+    "DTSTART:20260625T180000Z\r\nDTEND:20260625T220000Z\r\nRRULE:FREQ=DAILY;COUNT=3;INTERVAL=7\r\nUID:10768++11++100@amion.com\r\nTRANSP:TRANSPARENT\r\nSUMMARY:PM: Continuity Clinic",
+    "DTSTART;VALUE=DATE:20260706\r\nDTEND;VALUE=DATE:20260706\r\nUID:10779++0++100@amion.com\r\nSUMMARY:PTO"
   );
 
   it("parses every Amion VEVENT with no malformed events", () => {
@@ -73,7 +73,7 @@ describe("Amion feed format (§12 — one parser for ICS + Amion)", () => {
     const e = parsePlanIcs(amion).find((x) => x.uid.startsWith("10767"));
     expect(e).toMatchObject({ title: "On-call A", date: "2026-06-24", allDay: true });
     expect(e.recurrence).toMatchObject({ freq: "daily", interval: 1, until: "2026-06-30" }); // COUNT=7 → 7 days
-    expect(e.uid).toBe("10767++0++426@amion.com");
+    expect(e.uid).toBe("10767++0++100@amion.com");
   });
   it("a single-day all-day block (DTEND = DTSTART) gets no spurious endDate", () => {
     const e = parsePlanIcs(amion).find((x) => x.uid.startsWith("10779"));

@@ -1,5 +1,5 @@
 // email-receipt-pdf.js — PURE: an emailed receipt or order confirmation as a
-// small text PDF, for Document › Receipts (Send to Finance, Luke 2026-11-22).
+// small text PDF, for Document › Receipts (Send to Finance, the owner 2026-11-22).
 // No DOM, no network. The email's text (as the server read it) is laid out in
 // Courier on US Letter pages under a short header (subject, from, date), so
 // it reads like a paper receipt and opens in any PDF viewer. Pictures and the

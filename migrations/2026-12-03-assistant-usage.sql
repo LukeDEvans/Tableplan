@@ -1,5 +1,5 @@
 -- Liv assistant usage log + monthly spend (AI_ASSISTANT_DESIGN.md, decision 7:
--- $15/month in total, warn at $10; Luke, 2026-12-03).
+-- $15/month in total, warn at $10; the owner, 2026-12-03).
 --
 -- One row per model call made by the liv-assistant Edge Function: who, which
 -- model, token counts and cost. Never message content. The function sums the

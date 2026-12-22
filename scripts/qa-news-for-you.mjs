@@ -59,7 +59,7 @@ async function run(browser, { width, height, forYou }) {
   await page.evaluate(([list, fy, learned]) => window.__liveQA.newsSetFeed(list, { nyt: { status: "signed-in" } }, { forYou: fy, learned }), [STORIES, forYou, LEARNED]);
   await page.waitForTimeout(300);
 
-  // Sections live in the header's menu (Luke, 2026-11-20).
+  // Sections live in the header's menu (owner, 2026-11-20).
   const pickSection = async (kind) => {
     if (!(await page.$(".news-section-menu"))) await page.click("[data-news-section-btn]");
     await page.click(`.news-section-menu [data-news-pick="${kind}"]`);

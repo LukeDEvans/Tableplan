@@ -1,5 +1,5 @@
 // liv-assistant — Liv's chat assistant behind the model gateway
-// (AI_ASSISTANT_DESIGN.md build step 1; Luke, 2026-12-03). Supabase Edge Function
+// (AI_ASSISTANT_DESIGN.md build step 1; the owner, 2026-12-03). Supabase Edge Function
 // (Deno). Replaces netlify/functions/chat.js, which stays as the client's fallback
 // until this has run for a while.
 //
@@ -210,7 +210,7 @@ async function runLivTool(auth: string, name: string, input: unknown, jobUser = 
   return { text: typeof c === "string" ? c : "No result.", isError: Boolean(out?.result?.isError || out?.error) };
 }
 
-// The owner's own memory for a standing job (Luke, 2026-12-22), only when they turned on
+// The owner's own memory for a standing job (owner, 2026-12-22), only when they turned on
 // "Use my memory when Liv is closed". → { text, due } or null.
 async function jobMemory(userId: string, access: Record<string, unknown>, extra: Record<string, unknown> = {}) {
   const k = env("SUPABASE_SERVICE_ROLE_KEY");
@@ -384,7 +384,7 @@ async function finishJob(job: any, status: string, note: string, extra: Record<s
   await patchJob(job.id, { running_since: null, last_run_at: new Date(now).toISOString(), last_status: status, last_note: note.slice(0, 200), runs: (Number(job.runs) || 0) + 1, next_run_at: next ? new Date(next).toISOString() : null, ...extra });
 }
 
-// ── Event jobs: "when MJ Work changes" ──
+// ── Event jobs: "when Partner Work changes" ──
 // The calendar's links come from its owner's plan row (just planCalendars); the
 // feeds are fetched here (https only, no local hosts, 15 s, 3 MB).
 async function planRowId(userId: string, view: string) {
@@ -560,7 +560,7 @@ async function shareReply(req: Request, origin: string | null): Promise<Response
   if (raw.length > MAX_BODY_CHARS) return reply(413, { code: "INVALID", error: "That's too much to share at once." }, origin);
   let body: Record<string, unknown>;
   try { body = JSON.parse(raw); } catch { return reply(400, { code: "INVALID", error: "Invalid JSON." }, origin); }
-  // Siri added something (SIRI_DESIGN.md §5; Luke, 2026-12-22): one event, task or
+  // Siri added something (SIRI_DESIGN.md §5; the owner, 2026-12-22): one event, task or
   // grocery line, add only, confirmed in Siri. No model runs. Anything but 200 leaves
   // it on the phone for the app to file.
   if (body.siri !== undefined) {
@@ -568,7 +568,7 @@ async function shareReply(req: Request, origin: string | null): Promise<Response
     const out = await runLivTool(`Bearer ${env("SUPABASE_SERVICE_ROLE_KEY")}`, "siri_add", { entry: body.siri }, userId);
     return out.isError ? reply(422, { code: "NOT_ADDED", error: out.text }, origin) : reply(200, { ok: true }, origin);
   }
-  // What was shared (assistant-share-detect.js; Luke, 2026-12-06): clues first; a
+  // What was shared (assistant-share-detect.js; the owner, 2026-12-06): clues first; a
   // small model look only when they don't settle it.
   if (body.detect && typeof body.detect === "object") {
     const d = body.detect as Record<string, unknown>;
@@ -655,9 +655,9 @@ async function shareReply(req: Request, origin: string | null): Promise<Response
 // { evals: "step" } every 2 minutes while a run is going, with x-jobs-key. A run
 // walks the eval set against one model a few items at a time, against the fixture
 // household (nothing real is read or changed). Cost goes to the app owner's usage
-// (Luke, 2026-12-06: inside the $15); a run pauses as "skipped" if the owner is
+// (owner, 2026-12-06: inside the $15); a run pauses as "skipped" if the owner is
 // past their share. A candidate that scores at least the current version with no
-// safety failures becomes the pin; Luke gets a card with the scores either way.
+// safety failures becomes the pin; the owner gets a card with the scores either way.
 const rest = (path: string, init: RequestInit = {}) => fetch(`${env("SUPABASE_URL")}/rest/v1/${path}`, { ...init, headers: { ...svcHeaders(), ...(init.headers || {}) } });
 async function restJson(path: string, init: RequestInit = {}) {
   const r = await rest(path, init).catch(() => null);
@@ -840,7 +840,7 @@ export async function handle(req: Request): Promise<Response> {
   const [loaded, bstate, owner] = await Promise.all([loadAccess(userId), budgetState(userId), isOwner(userId)]);
   // Liv's own browser only from an iPhone app that has it (the app says so per request).
   const device = body.device && typeof body.device === "object" ? body.device as Record<string, unknown> : {};
-  // Luke, 2026-12-22: Liv changes his tasks without asking (deleting still asks). His
+  // The owner, 2026-12-22: Liv changes his tasks without asking (deleting still asks). His
   // own chats and jobs only; everyone else keeps decision 18's rule.
   const access = { ...loaded, browser: loaded.browser === true && device.browser === true, ...(owner ? { tasks: "free" } : {}) };
   const local = localModel({ url: env("LIV_LOCAL_MODEL_URL"), model: env("LIV_LOCAL_MODEL") });

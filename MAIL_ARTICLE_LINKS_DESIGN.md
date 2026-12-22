@@ -1,6 +1,6 @@
 # Articles linked in an email → Liv's reader and Listen — design & as built
 
-Status: **Built on branch `claude/mail-article-links` (2026-12-07). Asked for by Luke, 2026-12-07**: "a
+Status: **Built on branch `claude/mail-article-links` (2026-12-07). Asked for by the owner, 2026-12-07**: "a
 fast and clean way to see an article that is embedded inside of an email and send it to the listen page …
 for all emails". He chose both ways in (tap opens in Liv, and an Articles list on the email) and that an
 article added this way is saved like News › Save. He doesn't want articles sent to Listen automatically
@@ -47,7 +47,7 @@ the next batched Netlify deploy. No server change, no migration, no new state.
 
 ## 5. Fix after the first try on the iPhone (2026-12-07)
 
-Luke: Star Tribune links "open the article in a web page, not the Liv app". Two causes:
+The owner: Star Tribune links "open the article in a web page, not the Liv app". Two causes:
 
 1. **WebKit runs no event listener inside the email frame** (its sandbox has scripting off), so the
    click handler never fired on the phone; Chrome runs it, which is why the headless check passed. On the
@@ -63,7 +63,7 @@ Luke: Star Tribune links "open the article in a web page, not the Liv app". Two 
 **Not verified:** that WebKit asks the plugin before opening the popup from the sandboxed frame (it should —
 every navigation goes through `decidePolicyFor`, which asks plugins first). Check on the next build.
 
-## 6. Long-press → straight to Listen (Luke, 2026-12-07)
+## 6. Long-press → straight to Listen (owner, 2026-12-07)
 
 "A long click on a link [should] open a menu to send straight to listen, rather than open the article
 and have to save it." Holding an article link in an email shows Liv's own menu instead of iOS's link
@@ -91,9 +91,9 @@ Listen" if it was), **Open in Liv**, **Open in Safari**. Tapping the card opens 
   adds the second; no page errors.
 - Full suite, `vite build`, browser boot check.
 - **Not verified:** on the iPhone (the tap inside the email frame on iOS WebKit, a real tracker followed by
-  the signed-in reader), and against real newsletters' links — the rules may need tuning once Luke uses it.
+  the signed-in reader), and against real newsletters' links — the rules may need tuning once the owner uses it.
 
-## 7. Already read? Say when, offer Remove (Luke, 2026-12-13)
+## 7. Already read? Say when, offer Remove (owner, 2026-12-13)
 
 "When adding an article to Listen or News from the long click menu, … give the user a notice and an
 opportunity to remove if the article has already been read … with the date of consumption." Adding still
@@ -110,7 +110,7 @@ Remove takes the copy back out (tombstoned, like a delete).
   saved from News; News — `news_articles.read_at`, looked up by story id (the FNV hash of the canonical
   address, computed in the app the same way as `_news-links.js`; a test checks they agree) through
   `gmail.js` **`newsReadAt`** (≤ 50 ids, PK lookup, 4 s cap; no answer = local record only).
-- **A slim read record (Luke's call, 2026-12-13).** `news_articles` rows are pruned ~5 days after
+- **A slim read record (the owner's call, 2026-12-13).** `news_articles` rows are pruned ~5 days after
   publication, read ones included, so News's own `read_at` doesn't last. Rather than keep whole story rows
   (~670 bytes each), each read is also written as one small row in **`news_reads`** (user, story id, date,
   address, headline — first read wins, "unread" removes it), kept for good. `applyDecisions` writes it
@@ -127,7 +127,7 @@ Remove takes the copy back out (tombstoned, like a delete).
   `nl-`, deleted ≠ read, undated), labels and wording, `news_reads` lookup, write and failure, prune unchanged.
 
 
-## 8. Photos in the reader (Luke, 2026-12-13)
+## 8. Photos in the reader (owner, 2026-12-13)
 
 "I just opened a news article from an email and it still displayed without photos." The reader had never
 kept pictures: the phone's signed-in extractor (`article-native-reader.js`) and the server's
@@ -166,12 +166,12 @@ The Mail agent's scope, rules and dated decisions as they stood before the agent
   (`getValidAccessToken`, `runInboxSweep`), `sweep-background.js`, `_mail-jobs.js`
   (durable processing engine), `scheduled-email.js` (15-minute snooze wake only),
   `recipe-digest.js` / `_recipe-digest.js`.
-- **Send to Finance** (Luke, 2026-11-22): `mail-receipt-ui.js` (`createMailReceiptModule`) —
+- **Send to Finance** (owner, 2026-11-22): `mail-receipt-ui.js` (`createMailReceiptModule`) —
   the open email's ⋯ menu → `gmail.js` `readReceipt` (reuses the sweep's `extractReceipt`)
   → a check sheet → Save puts it in the one receipts list through Shop's
   `importFinanceInboxReceipts` (id = Gmail message id, the same as the sweep's, so never
   two receipts) and files the email's text as a PDF (`email-receipt-pdf.js`, finance)
-  in Document › Receipts. **Manual only** (Luke chose the button over auto-filing), so
+  in Document › Receipts. **Manual only** (the owner chose the button over auto-filing), so
   like Send to Explore it has no Automation toggle; the sweep's automatic
   `receiptExtract` is separate and unchanged.
 - **Data:** tables `mail_accounts` and `mail_sweep_state` (service role only — per-user
@@ -188,36 +188,36 @@ The Mail agent's scope, rules and dated decisions as they stood before the agent
 - **Reading frame:** set the frame up when its markup is parsed, never on `load`;
   `loading="lazy"` does nothing in the sandbox (remote images park on `data-lz-src`
   and get their source as they near the screen); remote images **always** load, with
-  1×1 and known tracking URLs stripped — there's no switch (Luke, 2026-10-14: Settings
+  1×1 and known tracking URLs stripped — there's no switch (owner, 2026-10-14: Settings
   › Mail Reading and the "Display images" menu item are gone). Images never touch
   Supabase. Run `npm run check:mail-frame` after
   any frame change.
-- **Pinch to zoom (Luke, 2026-10-16):** an email can be pinched in and out (iPhone
+- **Pinch to zoom (owner, 2026-10-16):** an email can be pinched in and out (iPhone
   two-finger pinch; laptop trackpad pinch = ctrl+wheel / Safari gesture events). The
   app's viewport is `user-scalable=no`, so the frame zooms itself (`pinchZoom` option,
   mail-frame.js "Pinch to zoom"): from the fitted size up to 4×, the spot between the
   fingers held still, the `.mail-msg-zoom` wrapper scrolling sideways. Layout never
   reflows, only scale changes. While zoomed in, a one-finger sideways drag pans the
   email instead of paging to the next one (the pager walks out of the frame).
-  **On the iPhone the pinch is native** (Luke, 2026-12-11 — it never worked there):
+  **On the iPhone the pinch is native** (owner, 2026-12-11 — it never worked there):
   WebKit runs no listener inside the sandboxed frame, so `LinkOutPlugin.swift`'s
   `MailPinchRelay` (a UIPinchGestureRecognizer that recognizes alongside WebKit) sends
   "mailPinch" { phase, scale, x, y }; app.js `wireMailNativePinch` turns on
   `useNativeMailPinch` and passes them to `handleNativeMailPinch`, which finds the
   `.mail-msg-zoom` under the fingers and drives the same zoom (`host.pinchFromOutside`).
 - The Mail suggestions bell follows the notifications-window rules.
-- **Removed (Luke, 2026-10-14):** the weekly review email (Settings › Email, its
+- **Removed (owner, 2026-10-14):** the weekly review email (Settings › Email, its
   functions and dialogs) — don't rebuild it. `scheduled-email.js` keeps only the
   snooze wake.
 - "Save to News" is Mail's name for saving an email's article (News owns Saved).
-- **Attachments open inside the app** (Luke, 2026-10-15): every attachment, not just
+- **Attachments open inside the app** (owner, 2026-10-15): every attachment, not just
   PDFs. iPhone → the `AttachmentPreview` plugin (`ios/App/App/AttachmentPreviewPlugin.swift`,
   Quick Look + Share), which downloads straight from `gmail-attachment.mjs`; web → the
   `#mailAttachmentViewer` dialog, drawn by `mail-attachment-viewers.js` (PDF / bitmap
   images / plain text inline; since 2026-11-13 a CSV as a table, a calendar invite as
   its events with **Add to Calendar** — the event editor opens filled in, nothing is
-  saved until Luke saves it — a contact card with **Add to Contacts** through
-  `importContactsVcf`, audio / video in a player; Download for the rest). Luke wants
+  saved until the owner saves it — a contact card with **Add to Contacts** through
+  `importContactsVcf`, audio / video in a player; Download for the rest). The owner wants
   every attachment to open inside the app (2026-11-13), using the Document page's own
   editors for Office files. **Word (.docx)** opens in the word processor's preview mode
   (`documents/editor/host.js` `openDocxPreview`: view only, from memory, nothing
@@ -246,17 +246,17 @@ The Mail agent's scope, rules and dated decisions as they stood before the agent
   unguarded loop once caused an auth storm). Google Calendar has its own connect flow
   (`_gcal.js`) — don't merge the two.
 - Contacts lives inside the Mail page (contacts mode) but is the **contacts** agent's.
-- **Gmail rate limits** (Luke, 2026-11-05, after "Quota exceeded … Units per minute
+- **Gmail rate limits** (owner, 2026-11-05, after "Quota exceeded … Units per minute
   per user" on fast folder switching): Gmail's per-user quota is enforced over a short
   window, so bursts matter. `gFetch` / `gBatchGet` retry a rate limit (429, or 403
   `rateLimitExceeded`/`userRateLimitExceeded`) **exactly once** after a delay — never a
   loop, and a rate-limited batch **never** falls back to parallel individual calls.
-  Rows still unloaded show as "Couldn't load" (`loadFailed`), not dropped. Luke chose
+  Rows still unloaded show as "Couldn't load" (`loadFailed`), not dropped. The owner chose
   **no client-side auto-retry** (storm risk).
-- **Folder cache is always fresh, never TTL-stale** (Luke, 2026-11-05): the first page
+- **Folder cache is always fresh, never TTL-stale** (owner, 2026-11-05): the first page
   of a plain folder is cached with the mailbox `historyId`; returning to it sends
   `ifUnchangedSince` and the server answers `unchanged` from one `history.list` (2 units)
-  or does a full load. Luke rejected a plain time-based cache and a folder-switch
+  or does a full load. The owner rejected a plain time-based cache and a folder-switch
   debounce as noticeable downgrades — don't add them. Any action that changes a list
   (`move`/`snooze`/`unsnooze`/`send`/non-peek `get`) clears the cache; Refresh always
   does a full load. Read-ahead stops the moment a folder switch starts.
@@ -268,7 +268,7 @@ Fixed windows and popovers size against the bottom dock via `dock-space.js`
 (`usableViewportBottom`, `dockInset`, `notificationsWindowBox`). Every page must fit a
 ~360px phone with no sideways scroll.
 
-**Thread menus (Luke, 2026-10-14):** the move / snooze / more menus close on a tap
+**Thread menus (owner, 2026-10-14):** the move / snooze / more menus close on a tap
 anywhere outside them (listened for on `pointerdown`, since iPhone Safari sends no click
 for a tap on a plain area), on a tap on the email itself (the email frames ignore taps
 while `body.mail-menu-open` is set), on a second tap of the button that opened them,
@@ -280,38 +280,38 @@ LIGHT version of the active theme's tokens (and its own `color`), so everything 
 reads on white. Menus attached to `<body>` use `var(--paper)`, which follows the theme.
 `test/theme-contrast.test.js` checks the panel's tokens.
 
-## Search covers all mail (Luke, 2026-11-17)
+## Search covers all mail (owner, 2026-11-17)
 A Mail search looks through all of the person's mail, as Gmail's does (spam and trash
 excluded), not just the open folder: `loadMailList` sends `labelIds: []` when there's
 a query. Emptying the search box brings the folder back.
 
-## Liv's standing jobs read Mail (Luke, 2026-12-06)
+## Liv's standing jobs read Mail (owner, 2026-12-06)
 `gmail.js` lets liv-mcp run a standing job's Mail search as its owner: the service key
 (compared in constant time, or confirmed with Supabase when the Edge Functions hold it
 in another format) plus `x-liv-user`, and **only** `list` or `get` with `peek: true` —
 anything else is 403. liv-mcp checks the household's Mail switch
 (`mailAiSettings.assistantMailRead`) first; the share sheet never gets Mail. Tests:
-`test/mail-liv-jobs.test.js`. Don't widen the allowed actions without Luke.
+`test/mail-liv-jobs.test.js`. Don't widen the allowed actions without the owner.
 
-## Articles linked in an email open in Liv (Luke, 2026-12-07)
+## Articles linked in an email open in Liv (owner, 2026-12-07)
 
 Tapping an article link in any email opens it in Liv's reader (News's reader, a
 session-only copy; signed in to the papers on the phone) instead of Safari, with
 **+ Add to Listen**; other links (unsubscribe, accounts, shops) still open in the
 browser. An **"N articles"** button above an email lists every article it links to,
 each with + (Add to Listen). Adding saves it like News › Save (News › Saved and
-Listen's queue). No automatic adds to Listen (Luke, same day). Which links count:
+Listen's queue). No automatic adds to Listen (owner, same day). Which links count:
 `mail-articles.js` (`classifyMailLink`, `articleLinksFromAnchors`); wiring: app.js
 "Articles linked in an email". See MAIL_ARTICLE_LINKS_DESIGN.md.
 Holding an article link shows Liv's own menu (Add to Listen · Open in Liv · Open in
-Safari; LinkOutPlugin.swift `LivLinkMenuDelegate`), right-click in a browser (Luke,
+Safari; LinkOutPlugin.swift `LivLinkMenuDelegate`), right-click in a browser (owner,
 2026-12-07). WebKit runs no listener inside the email frame, so on the iPhone/Mac app
 article links go through LinkOut (`mail-article.liv.invalid` + token), never a click handler.
 Holding any other web link (in an email or anywhere in Liv) shows Liv's Open · Copy Link ·
 Share menu from the same delegate — the empty configuration that was meant to fall back to
-WebKit's menu showed nothing (Luke, 2026-12-11: couldn't copy a link from an email).
+WebKit's menu showed nothing (owner, 2026-12-11: couldn't copy a link from an email).
 
-## 9. Short in-text links (Luke, 2026-12-18)
+## 9. Short in-text links (owner, 2026-12-18)
 
 "Some embedded article links don't offer the ability to send to listen." The Economist's climate
 newsletter links a short phrase inside its prose ("Self-interest gets results") through its own
@@ -324,7 +324,7 @@ reader fetches the real headline. Email services' trackers still need a headline
 - **Checks:** `test/mail-articles.test.js` +1 (the phrase is taken and listed; one word, button words,
   the paper's name, another sender, an email service's tracker aren't).
 
-## 10. Closing the reader goes back to the email (Luke, 2026-12-20)
+## 10. Closing the reader goes back to the email (owner, 2026-12-20)
 
 "When I go to push the back button or close the browser, I get moved back to the inbox, rather than the
 email from which I clicked the link." Closing the reader went back to Mail through `showMailApp()`, which
@@ -335,9 +335,9 @@ shown as it was — same folder, list, scroll and email — with no reload. If G
 page was never set up, it enters Mail the usual way. `qa:mail-articles` +1 (fails on the old code, with a
 faked connected Gmail); `test/media-reader-return.test.js` +1.
 
-## Unsubscribe and Block sender (Luke, 2026-12-20)
+## Unsubscribe and Block sender (owner, 2026-12-20)
 
-Luke gets many GitHub emails while developing and couldn't keep up with unsubscribing (GitHub's link only stops one
+The owner gets many GitHub emails while developing and couldn't keep up with unsubscribing (GitHub's link only stops one
 thread). Decided: both an **Unsubscribe** and a **Block sender** in an open email's ⋯ menu; blocked mail is **archived
 under a "Filtered" label** (chosen over Trash or mark-read). Unsubscribe: `_mail-unsubscribe.js` reads List-Unsubscribe
 from the email re-read on the server; one-click (RFC 8058) POST only to a public https host, no redirects; else a mailto
@@ -346,7 +346,7 @@ Filtered, remove INBOX, plus one batch move of what's already in the inbox (≤ 
 Blocked senders) deletes only filters of that exact shape, never one he made in Gmail. `test/mail-unsubscribe.test.js`.
 
 
-## 11. One copy per article (Luke, 2026-12-21)
+## 11. One copy per article (owner, 2026-12-21)
 
 "The same economist article will play back to back." Two newsletters linked one story with
 different tags (`etear=nl_today_2`, `etear=nl_candb_6`). The saved check only ignored a list of

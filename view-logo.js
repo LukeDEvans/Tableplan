@@ -1,4 +1,4 @@
-// A view's own logo (Luke, 2026-11-04) — Settings › Display, per view.
+// A view's own logo (owner, 2026-11-04) — Settings › Display, per view.
 //
 // Replaces the sailboat on the landing page for one view (Household, Personal,
 // Business), like a profile photo replaces the initials, and follows the same

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Headless QA for the Watch page (Luke, 2026-10-22): the Watch list fits four
+// Headless QA for the Watch page (owner, 2026-10-22): the Watch list fits four
 // posters a row on a phone, and its search has no bookmark buttons — tapping a
 // result adds it to the list, empties the search box and shows the list again.
 //

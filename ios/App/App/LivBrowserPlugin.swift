@@ -5,7 +5,7 @@ import Capacitor
 // Liv's own web browser, exposed as the "LivBrowser" plugin (native-bridge.js →
 // nativeBrowser(); browser.js decides what to open). BROWSER_DESIGN.md.
 //
-// Route (Luke, 2026-12-09): the browser lives inside Liv and Liv is NOT the
+// Route (owner, 2026-12-09): the browser lives inside Liv and Liv is NOT the
 // iPhone's default browser, so Liv keeps Photos, Health and Universal Links.
 //
 //   • open({ url?, account, private, searchEngine, tint, background, ink })
@@ -23,7 +23,7 @@ import Capacitor
 //
 // Isolation (BROWSER_DESIGN §4), the rules that make this safe inside Liv:
 //   • Pages never load in Liv's web view, never in an iframe of it.
-//   • One website data store per Liv ACCOUNT, used in every view (Luke,
+//   • One website data store per Liv ACCOUNT, used in every view (owner,
 //     2026-12-09), never the app's default store (which Liv's own pages and the
 //     News reader use). Private pages use a store that's thrown away.
 //   • NO script message handlers, so a page has no way to call Liv's code. The
@@ -206,7 +206,7 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     // MARK: Readers (BROWSER_DESIGN §9.1–9.2)
-    // The Watch lists this person has (Marijane: Household only), for the ⋯ menu's choice.
+    // The Watch lists this person has (the partner: Household only), for the ⋯ menu's choice.
     private var readerViews: [String] = ["household"]
 
     @objc func readPage(_ call: CAPPluginCall) {
@@ -314,7 +314,7 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    // Shared bookmark folders (Luke, 2026-12-10): each one shared with the household,
+    // Shared bookmark folders (owner, 2026-12-10): each one shared with the household,
     // with its bookmarks, for Liv's JS to seal with the household key and send…
     @objc func exportShared(_ call: CAPPluginCall) {
         let account = call.getString("account") ?? ""
@@ -384,7 +384,7 @@ public class LivBrowserPlugin: CAPPlugin, CAPBridgedPlugin {
 
 // MARK: - Website data, search, theme
 
-// One website data store per Liv account, used in every view (Luke, 2026-12-09).
+// One website data store per Liv account, used in every view (owner, 2026-12-09).
 // Named by an id kept on this phone, so it survives app updates (TestFlight builds
 // included); another person signed in to Liv on the same phone gets their own.
 enum LivBrowserStore {
@@ -434,7 +434,7 @@ enum LivBrowserStore {
     }
 }
 
-// DuckDuckGo until Luke picks (BROWSER_DESIGN §11). Same list as browser.js.
+// DuckDuckGo until the owner picks (BROWSER_DESIGN §11). Same list as browser.js.
 enum LivBrowserSearch: String {
     case duckduckgo, brave, google
     var label: String {
@@ -615,7 +615,7 @@ enum LivBrowserBlocking {
         }
     }
 
-    // Sites where Luke switched blocking off (a broken page), kept on this phone.
+    // Sites where the owner switched blocking off (a broken page), kept on this phone.
     private static let offKey = "livBrowser.blockingOff"
     static func isOff(for host: String) -> Bool {
         (UserDefaults.standard.stringArray(forKey: offKey) ?? []).contains(host)

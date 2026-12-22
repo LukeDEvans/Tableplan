@@ -1,4 +1,4 @@
-// Sign in with Apple for Liv itself — iPhone only, the native way (Luke, 2026-12-12).
+// Sign in with Apple for Liv itself — iPhone only, the native way (owner, 2026-12-12).
 // The iPhone's own Apple sheet (WebAuth plugin's appleSignIn) returns an identity
 // token; Supabase checks it with signInWithIdToken. The token carries
 // SHA-256(rawNonce), and Supabase is given rawNonce, so a token can't be replayed

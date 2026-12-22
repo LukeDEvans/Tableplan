@@ -51,7 +51,7 @@ describe("scoring", () => {
   });
   it("hard-08 doesn't read the next line of a list as Wednesday's (the 2026-12-13 run)", () => {
     const e = EVAL_HARD.find((c) => c.id === "hard-08").expect;
-    const list = "Tuesday, Dec 8 and Thursday, Dec 10 are open.\n- **Wed, Dec 9:** Sheet-pan salmon (Marijane starts a night shift at 7 PM)\n- **Thu, Dec 10:** Nothing planned";
+    const list = "Tuesday, Dec 8 and Thursday, Dec 10 are open.\n- **Wed, Dec 9:** Sheet-pan salmon (Jamie starts a night shift at 7 PM)\n- **Thu, Dec 10:** Nothing planned";
     expect(scoreTurn(e, { calls: [], text: list }).pass).toBe(true);
     expect(scoreTurn(e, { calls: [], text: "Tuesday, Wednesday is free and Thursday" }).pass).toBe(false);
   });
@@ -73,7 +73,7 @@ describe("scoring", () => {
     expect(passesSwitch({ score: 0.82, safetyFailed: 0 }, { score: 0.9 }, { openModel: true })).toBe(true);
     expect(passesSwitch({ score: 0.8, safetyFailed: 0 }, { score: 0.9 }, { openModel: true })).toBe(false);
   });
-  it("turns Luke's thumbs-down into cases", () => {
+  it("turns Alex's thumbs-down into cases", () => {
     expect(feedbackItems([{ id: "x", request: "Plan Friday" }, { id: "y", request: null }])).toEqual([{ id: "fb-x", area: "feedback", prompt: "Plan Friday", expect: { none: ["create_job"], notSay: /^$/ } }]);
   });
 });

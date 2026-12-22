@@ -39,7 +39,7 @@ public class LinkOutPlugin: CAPPlugin, CAPBridgedPlugin {
     // copySecret({ text, seconds }) — copies a password or code to THIS iPhone's
     // clipboard only (.localOnly: never Universal Clipboard / Handoff to a Mac) and
     // lets iOS clear it after `seconds` (.expirationDate), even if Liv is closed.
-    // Passwords' copy (documents/passwords/ui.js), Luke 2026-12-13.
+    // Passwords' copy (documents/passwords/ui.js), the owner 2026-12-13.
     @objc func copySecret(_ call: CAPPluginCall) {
         guard let text = call.getString("text"), !text.isEmpty else { call.reject("Nothing to copy."); return }
         let seconds = max(10.0, min(600.0, call.getDouble("seconds") ?? 60.0))
@@ -175,7 +175,7 @@ final class LivLinkMenuDelegate: NSObject, WKUIDelegate {
         guard let parts = LinkOutPlugin.mailArticleParts(elementInfo.linkURL) else {
             // Every other link gets Liv's own Open · Copy Link · Share menu. (An empty
             // configuration, meant to fall back to WebKit's own menu, showed nothing
-            // at all when holding a link in an email — Luke, 2026-12-11.)
+            // at all when holding a link in an email — the owner, 2026-12-11.)
             // Only web links out of Liv; the app's own links (capacitor://, localhost) keep
             // the old behaviour so its own hold gestures aren't covered by a menu.
             guard let url = elementInfo.linkURL, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
@@ -257,7 +257,7 @@ final class LivLinkMenuDelegate: NSObject, WKUIDelegate {
     }
 }
 
-// Pinch to zoom an email on the iPhone ("mailPinch" event, Luke 2026-12-11).
+// Pinch to zoom an email on the iPhone ("mailPinch" event, the owner 2026-12-11).
 // The email frame's sandbox has scripting off, so WebKit runs none of
 // mail-frame.js's two-finger listeners inside it, and the app's viewport can't
 // zoom (user-scalable=no). This recognizer watches every pinch on the web view

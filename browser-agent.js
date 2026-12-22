@@ -1,7 +1,7 @@
 // browser-agent.js — Liv using the browser for the person (BROWSER_DESIGN.md §12,
 // step 6 "Assistant: act"). iPhone app only.
 //
-// Luke, 2026-12-10: Liv sees pages as a text OUTLINE (headings, text and a numbered
+// The owner, 2026-12-10: Liv sees pages as a text OUTLINE (headings, text and a numbered
 // list of the buttons, links and fields) — no screenshots, to stay inside the
 // $15 a month.
 //

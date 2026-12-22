@@ -3,7 +3,7 @@ import { geoKey, geoCacheGet, geoCachePut, shouldGeocode, dayColor, boundsOf, re
 
 describe("cache key + get/put", () => {
   it("normalizes keys", () => {
-    expect(geoKey("  Hagia   Sophia ")).toBe("hagia sophia");
+    expect(geoKey("  Hagia   Robin ")).toBe("hagia robin");
   });
   it("puts and gets coords without mutating input", () => {
     const c0 = {};

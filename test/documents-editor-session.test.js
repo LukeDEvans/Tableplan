@@ -33,7 +33,7 @@ describe("document session", () => {
     const d = new Y.Doc();
     d.getText("t").insert(0, "Hello");
     const store = memStore(docToContent(d));
-    const s = createDocSession({ store, me: { id: "u1", name: "Luke" }, getText: () => ({ text: "Hello", pages: 1 }), win: null });
+    const s = createDocSession({ store, me: { id: "u1", name: "Alex" }, getText: () => ({ text: "Hello", pages: 1 }), win: null });
     await s.ready;
     await s.close();
     expect(store.log.filter((x) => x.startsWith("put") || x === "row")).toEqual([]);
@@ -41,7 +41,7 @@ describe("document session", () => {
 
   it("an edit is saved, snapshotted on close, and the row updated", async () => {
     const store = memStore(null);
-    const s = createDocSession({ store, me: { id: "u1", name: "Luke" }, getText: () => ({ text: "x", pages: 1 }), win: null });
+    const s = createDocSession({ store, me: { id: "u1", name: "Alex" }, getText: () => ({ text: "x", pages: 1 }), win: null });
     await s.ready;
     s.ydoc.getText("t").insert(0, "New");
     await s.close();
@@ -52,7 +52,7 @@ describe("document session", () => {
 
   it("named versions stop at the cap with a message", async () => {
     const store = memStore(null);
-    const s = createDocSession({ store, me: { id: "u1", name: "Luke" }, win: null });
+    const s = createDocSession({ store, me: { id: "u1", name: "Alex" }, win: null });
     await s.ready;
     for (let i = 0; i < MAX_NAMED_VERSIONS; i++) await s.snapshot(`v${i}`);
     await expect(s.snapshot("one more")).rejects.toThrow(/named versions/);
@@ -61,7 +61,7 @@ describe("document session", () => {
 
   it("restoring this hour's version brings it back (the 'before' copy goes in a named slot)", async () => {
     const store = memStore(null);
-    const s = createDocSession({ store, me: { id: "u1", name: "Luke" }, win: null });
+    const s = createDocSession({ store, me: { id: "u1", name: "Alex" }, win: null });
     await s.ready;
     s.ydoc.getText("t").insert(0, "GOOD VERSION");
     await s.save();

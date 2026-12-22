@@ -1,4 +1,4 @@
--- Apple Health in Liv (HEALTH_DESIGN.md; Luke, 2026-11-24).
+-- Apple Health in Liv (HEALTH_DESIGN.md; the owner, 2026-11-24).
 --
 -- Workout summaries and daily activity rings, copied from the phone's Apple Health
 -- into the owner's Liv account so Exercise can fill its logs and the history stays in

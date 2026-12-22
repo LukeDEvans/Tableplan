@@ -5,7 +5,7 @@ import { linesFromItems } from "../taxes/pdf-text.js";
 import { bundleTaxRead } from "../scripts/build-tax-read.mjs";
 import { readFileSync } from "node:fs";
 
-const w2Reply = JSON.stringify({ reading: { employer: "Acme Corp", employeeName: "Marijane Evans", wages: "84,000.00", fedWithheld: 9100, ssWages: 84000, medicareWages: 84000, medicareWithheld: 1218, dependentCareBenefits: 0, state: "mn", stateWages: 84000, stateWithheld: 4400, box12: [{ code: "dd", amount: 9000 }, { code: "??", amount: 1 }] }, confidence: "high", notes: "" });
+const w2Reply = JSON.stringify({ reading: { employer: "Acme Corp", employeeName: "Jamie Rivera", wages: "84,000.00", fedWithheld: 9100, ssWages: 84000, medicareWages: 84000, medicareWithheld: 1218, dependentCareBenefits: 0, state: "mn", stateWages: 84000, stateWithheld: 4400, box12: [{ code: "dd", amount: 9000 }, { code: "??", amount: 1 }] }, confidence: "high", notes: "" });
 
 describe("reading a form", () => {
   it("prompts never ask for ID numbers", () => {
@@ -21,9 +21,9 @@ describe("reading a form", () => {
     expect(parseReading("W-2", JSON.stringify({ reading: { wages: "9e99", employer: "SSN-1 Acme" }, confidence: "sure" }))).toMatchObject({ reading: { wages: 0, employer: "Acme" }, confidence: "low" });
   });
   it("merges into the year's facts, once per document, owner by name", () => {
-    const facts = { taxpayer: { name: "Luke" }, spouse: { name: "Marijane" } };
-    expect(ownerFor("MARIJANE EVANS", facts)).toBe("spouse");
-    expect(ownerFor("Luke Evans", facts)).toBe("taxpayer");
+    const facts = { taxpayer: { name: "Alex" }, spouse: { name: "Jamie" } };
+    expect(ownerFor("JAMIE EVANS", facts)).toBe("spouse");
+    expect(ownerFor("Alex Rivera", facts)).toBe("taxpayer");
     const out = parseReading("W-2", w2Reply);
     let f = readingToFacts(facts, "W-2", out, { docId: "d1" });
     f = readingToFacts(f, "W-2", out, { docId: "d1" });
@@ -31,16 +31,16 @@ describe("reading a form", () => {
     expect(f.w2s[0]).toMatchObject({ owner: "spouse", employer: "Acme Corp", wages: 84000, stateWithheld: 4400, liv: true, doc: "d1", confidence: "high" });
     const g = readingToFacts(f, "1098", { reading: { lender: "U.S. Bank", mortgageInterest: 9123, balance: 300000, realEstateTax: 3500 }, confidence: "high" }, { docId: "d2" });
     expect(g.itemized).toMatchObject({ mortgageInterest: 9123, realEstateTax: 3500 });
-    const i = readingToFacts(g, "1099-INT", { reading: { payer: "SoFi", recipientName: "Luke", amount: 412, usBondInterest: 50, withheld: 0, taxExempt: 0 }, confidence: "medium" }, { docId: "d3" });
+    const i = readingToFacts(g, "1099-INT", { reading: { payer: "SoFi", recipientName: "Alex", amount: 412, usBondInterest: 50, withheld: 0, taxExempt: 0 }, confidence: "medium" }, { docId: "d3" });
     expect(i.interest[0]).toMatchObject({ payer: "SoFi", amount: 412, owner: "taxpayer" });
     expect(i.interest[0].usBondInterest).toBe(50);
   });
   it("a past return teaches next year", () => {
-    const out = parseReading("return", JSON.stringify({ reading: { taxYear: 2025, filingStatus: "mfj", taxpayerFirstName: "Luke", spouseFirstName: "Marijane", dependents: [{ firstName: "Sophia", relationship: "daughter", childTaxCredit: true }], employers: ["Acme Corp", "Hennepin Healthcare"], payers: [{ form: "1099-INT", name: "SoFi" }, { form: "W-9", name: "x" }], lines: { agi: 148000, refund: 1900, itemized: false } }, confidence: "high" }));
+    const out = parseReading("return", JSON.stringify({ reading: { taxYear: 2025, filingStatus: "mfj", taxpayerFirstName: "Alex", spouseFirstName: "Jamie", dependents: [{ firstName: "Robin", relationship: "daughter", childTaxCredit: true }], employers: ["Acme Corp", "Hennepin Healthcare"], payers: [{ form: "1099-INT", name: "SoFi" }, { form: "W-9", name: "x" }], lines: { agi: 148000, refund: 1900, itemized: false } }, confidence: "high" }));
     expect(out.reading.payers).toHaveLength(1);
     const next = pastReturnToFacts({}, out);
-    expect(next.dependents).toEqual([{ name: "Sophia", under17: true, fromReturn: true }]);
-    expect(next.spouse.name).toBe("Marijane");
+    expect(next.dependents).toEqual([{ name: "Robin", under17: true, fromReturn: true }]);
+    expect(next.spouse.name).toBe("Jamie");
     expect(pastReturnSummary(out, { docId: "" }).filedReturn.lines.agi).toBe(148000);
     expect(expectedFromReturn(out.reading).map((e) => e.form)).toEqual(["W-2", "W-2", "1099-INT"]);
   });
@@ -89,7 +89,7 @@ describe("Minnesota rent and property tax papers", () => {
     expect(f).toMatchObject({ form: "MN-PTR", year: 2026 });
   });
   it("reads a CRP and a statement into the home facts", () => {
-    const crp = parseReading("MN-CRP", JSON.stringify({ reading: { landlord: "Uptown Lofts", renterName: "Luke", rentYear: 2026, rentPaid: "18,000", lineA: 0 }, confidence: "high" }));
+    const crp = parseReading("MN-CRP", JSON.stringify({ reading: { landlord: "Uptown Lofts", renterName: "Alex", rentYear: 2026, rentPaid: "18,000", lineA: 0 }, confidence: "high" }));
     let f = readingToFacts({}, "MN-CRP", crp, { docId: "c1" });
     f = readingToFacts(f, "MN-CRP", { ...crp, reading: { ...crp.reading, rentPaid: 2000 } }, { docId: "c2" });
     expect(f.housing).toMatchObject({ type: "rent", rentPaid: 20000 });
@@ -103,7 +103,7 @@ import { capitalGainsFrom, householdInputs as hi } from "../taxes/facts.js";
 import { computeOne as one } from "../taxes/return.js";
 describe("investments", () => {
   const compositeReply = JSON.stringify({ confidence: "high", reading: {
-    payer: "Fidelity", recipientName: "Luke Evans",
+    payer: "Fidelity", recipientName: "Alex Rivera",
     interest: { amount: 120, usBondInterest: 80, withheld: 0, taxExempt: 0, foreignTax: 0 },
     dividends: { ordinary: 2400, qualified: 2000, capGainDist: 300, section199A: 0, withheld: 0, foreignTax: 45, foreignCountry: "Various" },
     sales: [{ category: "a", proceeds: "5,000", basis: 6000, washSale: 200, marketDiscount: 0 }, { category: "D", proceeds: 12000, basis: 7000, washSale: 0 }, { category: "Z", proceeds: 1, basis: 1 }],
@@ -111,7 +111,7 @@ describe("investments", () => {
   it("reads a consolidated 1099 into interest, dividends and sales", () => {
     const out = parseReading("1099-composite", compositeReply);
     expect(out.reading.sales.map((x) => x.category)).toEqual(["A", "D"]);
-    const f = readingToFacts({ taxpayer: { name: "Luke" } }, "1099-composite", out, { docId: "f1" });
+    const f = readingToFacts({ taxpayer: { name: "Alex" } }, "1099-composite", out, { docId: "f1" });
     expect(f.interest[0]).toMatchObject({ payer: "Fidelity", amount: 120, usBondInterest: 80 });
     expect(f.dividends[0]).toMatchObject({ ordinary: 2400, qualified: 2000, capGainDist: 300, foreignTax: 45 });
     // A: 5,000 − 6,000 + 200 wash sale = −800; D: 12,000 − 7,000 = 5,000
@@ -136,7 +136,7 @@ describe("investments", () => {
     const early = one(hi({ ...base, retirement: [{ gross: 10000, taxable: 10000, code: "1", ira: true, withheld: 2000 }] }, { filingStatus: "single" }).inputs).federal.result;
     expect(early.value("iraTaxable")).toBe(10000);
     expect(early.value("earlyDistributionTax")).toBe(1000);
-    const r1 = parseReading("1099-R", JSON.stringify({ confidence: "high", reading: { payer: "Vanguard", recipientName: "Luke", gross: 10000, taxable: 10000, taxableNotDetermined: false, withheld: 2000, distributionCode: "7", iraSepSimple: true, stateWithheld: 500, state: "MN" } }));
+    const r1 = parseReading("1099-R", JSON.stringify({ confidence: "high", reading: { payer: "Vanguard", recipientName: "Alex", gross: 10000, taxable: 10000, taxableNotDetermined: false, withheld: 2000, distributionCode: "7", iraSepSimple: true, stateWithheld: 500, state: "MN" } }));
     const fr = readingToFacts({}, "1099-R", r1, { docId: "r1" });
     expect(fr.retirement[0]).toMatchObject({ payer: "Vanguard", ira: true, code: "7", stateWithheld: 500 });
   });
@@ -152,7 +152,7 @@ describe("investments", () => {
 
 describe("1098-T and 1098-E", () => {
   it("a dependent's tuition statement becomes a student; 1098-Es add up", () => {
-    const t = parseReading("1098-T", JSON.stringify({ reading: { school: "U of M", studentName: "Ann Evans", paymentsReceived: 6000, scholarships: 1000, atLeastHalfTime: true, graduate: false }, confidence: 0.9 }));
+    const t = parseReading("1098-T", JSON.stringify({ reading: { school: "U of M", studentName: "Ann Rivera", paymentsReceived: 6000, scholarships: 1000, atLeastHalfTime: true, graduate: false }, confidence: 0.9 }));
     let f = readingToFacts({ dependents: [{ name: "Ann" }] }, "1098-T", t, { docId: "t1" });
     expect(f.students[0]).toMatchObject({ who: "dep:Ann", expenses: 6000, scholarships: 1000, aotc: true });
     const e1 = parseReading("1098-E", JSON.stringify({ reading: { lender: "A", interest: 800 }, confidence: 0.9 }));
@@ -167,15 +167,15 @@ describe("1098-T and 1098-E", () => {
 describe("SSA-1099, 1099-G, 1099-SA", () => {
   it("each lands in its place", () => {
     const facts = { spouse: { name: "Jo" } };
-    const ss = parseReading("1099-SSA", JSON.stringify({ reading: { beneficiaryName: "Jo Evans", netBenefits: 24000, withheld: 1200 }, confidence: 0.9 }));
+    const ss = parseReading("1099-SSA", JSON.stringify({ reading: { beneficiaryName: "Jo Rivera", netBenefits: 24000, withheld: 1200 }, confidence: 0.9 }));
     let f = readingToFacts(facts, "1099-SSA", ss, { docId: "s1" });
     expect(f.socialSecurity[0]).toMatchObject({ owner: "spouse", benefits: 24000, withheld: 1200 });
-    const g = parseReading("1099-G", JSON.stringify({ reading: { payer: "MN DEED", recipientName: "Luke", unemployment: 4000, stateRefund: 300, refundYear: 2025, withheld: 400 }, confidence: 0.9 }));
+    const g = parseReading("1099-G", JSON.stringify({ reading: { payer: "MN DEED", recipientName: "Alex", unemployment: 4000, stateRefund: 300, refundYear: 2025, withheld: 400 }, confidence: 0.9 }));
     f = readingToFacts(f, "1099-G", g, { docId: "g1" });
     expect(f.unemploymentForms[0]).toMatchObject({ owner: "taxpayer", amount: 4000, withheld: 400 });
     expect(f.stateRefund1099G.amount).toBe(300);
     expect(f.taxableStateRefund).toBeUndefined();
-    const sa = parseReading("1099-SA", JSON.stringify({ reading: { trustee: "HSA Bank", recipientName: "Luke", distribution: 1500, code: "1", accountType: "HSA" }, confidence: 0.9 }));
+    const sa = parseReading("1099-SA", JSON.stringify({ reading: { trustee: "HSA Bank", recipientName: "Alex", distribution: 1500, code: "1", accountType: "HSA" }, confidence: 0.9 }));
     f = readingToFacts(f, "1099-SA", sa, { docId: "h1" });
     expect(f.hsa[0]).toMatchObject({ owner: "taxpayer", distributions: 1500, coverage: "self" });
   });
@@ -183,8 +183,8 @@ describe("SSA-1099, 1099-G, 1099-SA", () => {
 
 describe("1099-NEC and 1099-K", () => {
   it("add up into the person's business unless the income was typed", () => {
-    const a = parseReading("1099-NEC", JSON.stringify({ reading: { payer: "Acme", recipientName: "Luke", amount: 3000 }, confidence: 0.9 }));
-    const b = parseReading("1099-K", JSON.stringify({ reading: { payer: "Stripe", recipientName: "Luke", amount: 2000 }, confidence: 0.9 }));
+    const a = parseReading("1099-NEC", JSON.stringify({ reading: { payer: "Acme", recipientName: "Alex", amount: 3000 }, confidence: 0.9 }));
+    const b = parseReading("1099-K", JSON.stringify({ reading: { payer: "Stripe", recipientName: "Alex", amount: 2000 }, confidence: 0.9 }));
     let f = readingToFacts({}, "1099-NEC", a, { docId: "n1" });
     expect(f.businesses).toEqual([expect.objectContaining({ owner: "taxpayer", name: "Acme", income: 3000 })]);
     f = readingToFacts(f, "1099-K", b, { docId: "k1" });
@@ -202,10 +202,10 @@ describe("1095-A, W-2G, 1099-C", () => {
     expect(f.marketplace).toEqual({ premiums: 6000, slcsp: 7000, advance: 3000 });
     f = readingToFacts(f, "1095-A", a, { docId: "a1" });
     expect(f.marketplace.premiums).toBe(6000);
-    const w = parseReading("W-2G", JSON.stringify({ reading: { payer: "Casino", winnerName: "Luke", winnings: 1500, withheld: 360 }, confidence: 0.9 }));
+    const w = parseReading("W-2G", JSON.stringify({ reading: { payer: "Casino", winnerName: "Alex", winnings: 1500, withheld: 360 }, confidence: 0.9 }));
     f = readingToFacts(f, "W-2G", w, { docId: "w1" });
     expect(f.gambling[0]).toMatchObject({ winnings: 1500, withheld: 360 });
-    const c = parseReading("1099-C", JSON.stringify({ reading: { creditor: "Bank", debtorName: "Luke", amount: 800 }, confidence: 0.9 }));
+    const c = parseReading("1099-C", JSON.stringify({ reading: { creditor: "Bank", debtorName: "Alex", amount: 800 }, confidence: 0.9 }));
     f = readingToFacts(f, "1099-C", c, { docId: "c1" });
     expect(f.cancelledDebt[0]).toMatchObject({ amount: 800 });
   });
@@ -213,11 +213,11 @@ describe("1095-A, W-2G, 1099-C", () => {
 
 describe("1099-DA and K-1", () => {
   it("digital-asset sales count by term; a K-1 lands in the list", () => {
-    const da = parseReading("1099-DA", JSON.stringify({ reading: { broker: "Coinbase", recipientName: "Luke", sales: [{ category: "G", proceeds: 1000, basis: 600 }, { category: "J", proceeds: 3000, basis: 1000 }, { category: "A", proceeds: 1, basis: 0 }] }, confidence: 0.9 }));
+    const da = parseReading("1099-DA", JSON.stringify({ reading: { broker: "Coinbase", recipientName: "Alex", sales: [{ category: "G", proceeds: 1000, basis: 600 }, { category: "J", proceeds: 3000, basis: 1000 }, { category: "A", proceeds: 1, basis: 0 }] }, confidence: 0.9 }));
     expect(da.reading.sales).toHaveLength(2);
     const f = readingToFacts({}, "1099-DA", da, { docId: "d1" });
     expect(f.sales[0]).toMatchObject({ payer: "Coinbase", digital: true });
-    const k = parseReading("K-1", JSON.stringify({ reading: { entity: "Fund LP", partnerName: "Luke", kind: "1065", ordinary: -500, interest: 40, longTerm: 1200, qbi: -500 }, confidence: 0.9 }));
+    const k = parseReading("K-1", JSON.stringify({ reading: { entity: "Fund LP", partnerName: "Alex", kind: "1065", ordinary: -500, interest: 40, longTerm: 1200, qbi: -500 }, confidence: 0.9 }));
     const g = readingToFacts(f, "K-1", k, { docId: "k1" });
     expect(g.k1s[0]).toMatchObject({ entity: "Fund LP", ordinary: -500, longTerm: 1200 });
   });
@@ -230,7 +230,7 @@ describe("digital-asset boxes", () => {
 
 describe("Paid Leave 1099-G", () => {
   it("goes to paid leave, not unemployment", () => {
-    const g = parseReading("1099-G", JSON.stringify({ reading: { payer: "Minnesota Paid Leave", recipientName: "Luke", paidLeave: 9000, paidLeaveKind: "family", withheld: 900, stateWithheld: 400 }, confidence: 0.9 }));
+    const g = parseReading("1099-G", JSON.stringify({ reading: { payer: "Minnesota Paid Leave", recipientName: "Alex", paidLeave: 9000, paidLeaveKind: "family", withheld: 900, stateWithheld: 400 }, confidence: 0.9 }));
     const f = readingToFacts({}, "1099-G", g, { docId: "p1" });
     expect(f.paidLeave[0]).toMatchObject({ amount: 9000, kind: "family", withheld: 900, stateWithheld: 400 });
     expect(f.unemploymentForms).toBeUndefined();

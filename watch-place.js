@@ -1,4 +1,4 @@
-// ── Your place in a show (Luke, 2026-11-01) ──────────────────────────────────
+// ── Your place in a show (owner, 2026-11-01) ──────────────────────────────────
 //
 // Shows like Saturday Night Live or Holiday Baking Championship are watched from
 // "now", not from Season 1, and nobody should have to tick 50 seasons to say so.

@@ -1,5 +1,5 @@
 # Merge Claude's PRs once every check is green, then start a TestFlight build
-# (Luke, 2026-11-30: "I don't want merges to keep being blocked"). Claude only
+# (owner, 2026-11-30: "I don't want merges to keep being blocked"). Claude only
 # pushes a claude/... branch and opens the PR; GitHub does the merge, so it
 # works from any chat or device without a permission prompt.
 #
@@ -7,11 +7,11 @@
 #   - its branch starts with claude/ and it targets main
 #   - it's open, not a draft, and has no "hold" label
 #   - "[deploy]" appears nowhere in its title or commit messages (deploys stay
-#     Luke's call — a [deploy] commit on main spends Netlify credits)
+#     The owner's call — a [deploy] commit on main spends Netlify credits)
 #   - every check on its head commit (Netlify's previews aside) has finished as
 #     success, neutral or skipped
 #   - GitHub reports no merge conflict
-# Claude adds the "hold" label to any PR that needs Luke's OK first (database
+# Claude adds the "hold" label to any PR that needs the owner's OK first (database
 # authority flips, STATE_SCHEMA_VERSION bumps, auth, secrets — CLAUDE.md).
 #
 # After merging, a TestFlight build starts unless the PR only touched files that
@@ -56,12 +56,12 @@ jobs:
             if (pr.head.sha !== sha) { core.info(`PR #${pr.number} has moved on to ${pr.head.sha}; its own checks will decide.`); return; }
             if (pr.draft) { core.info(`PR #${pr.number} is a draft.`); return; }
             const labels = pr.labels.map((l) => l.name);
-            if (labels.includes("hold")) { core.info(`PR #${pr.number} is on hold for Luke.`); return; }
+            if (labels.includes("hold")) { core.info(`PR #${pr.number} is on hold for the owner.`); return; }
 
             // Never merge anything that would deploy.
             const commits = await github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number: pr.number });
             if ([pr.title, ...commits.map((c) => c.commit.message)].some((m) => (m || "").includes("[deploy]"))) {
-              core.info(`PR #${pr.number} carries [deploy]; deploys stay Luke's call.`);
+              core.info(`PR #${pr.number} carries [deploy]; deploys stay the owner's call.`);
               return;
             }
 

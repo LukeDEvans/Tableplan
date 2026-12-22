@@ -2,12 +2,12 @@
 //
 // The same idea as the IRS Fact Graph (github.com/IRS-Public/fact-graph), written in
 // plain JS so it runs in the app and in a function with no JVM: a return is a graph
-// of facts. A fact is either *writable* (something Liv read or Luke answered: a W-2's
+// of facts. A fact is either *writable* (something Liv read or the owner answered: a W-2's
 // box 1, the filing status) or *derived* (computed from other facts: AGI, the tax).
 // A tax year's law is a *dictionary* of facts (taxes/rules/*.js); the engine knows no
 // tax law at all, so a new year is a new dictionary plus its tests.
 //
-// Incomplete information is normal (Liv fills what it knows, Luke the rest). A derived
+// Incomplete information is normal (Liv fills what it knows, the owner the rest). A derived
 // fact whose inputs aren't all known is UNKNOWN, and the engine reports which writable
 // facts it was waiting on, so the review screen can ask exactly those questions.
 //

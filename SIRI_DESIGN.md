@@ -1,19 +1,19 @@
 # Siri in Liv: design & as built
 
-Status: **Built (2026-12-22, PR #589; syncing right away, `claude/siri-sync`). Asked for by Luke, 2026-12-22.** iPhone only; ships by TestFlight. No Netlify deploy, database change or new permission; two Supabase functions (liv-assistant, liv-mcp). Compiled against the iOS 27 SDK; **not yet tried on a phone** (§6).
+Status: **Built (2026-12-22, PR #589; syncing right away, `claude/siri-sync`). Asked for by the owner, 2026-12-22.** iPhone only; ships by TestFlight. No Netlify deploy, database change or new permission; two Supabase functions (liv-assistant, liv-mcp). Compiled against the iOS 27 SDK; **not yet tried on a phone** (§6).
 
 This is not the old Siri voice command (a Shortcut plus a passphrase, removed 2026-10-14). It is built into the app and needs no setup beyond opening Liv once after the update.
 
 ## 1. Decisions
 
-Luke, 2026-12-22:
+The owner, 2026-12-22:
 1. **A plain "play"** resumes what was last playing, or starts the queue if there is nothing to resume. That includes "play music in Liv".
 2. **iOS 27 only.** Both phones qualify; no fallback for older ones.
 3. **Build it all:** Listen, Calendar, Tasks, Mail and groceries.
 4. **Things added by voice sync right away**, using the phone's Liv share key, add only (§5).
 
-Made while building, for Luke to change if he likes:
-- **Household additions are confirmed by Siri first** (assistant decision 18: shared Household edits always ask). Personal ones aren't, and neither are household tasks on Luke's phone: he decided the same day that Liv may change tasks without asking.
+Made while building, for the owner to change if he likes:
+- **Household additions are confirmed by Siri first** (assistant decision 18: shared Household edits always ask). Personal ones aren't, and neither are household tasks on the owner's phone: he decided the same day that Liv may change tasks without asking.
 - **Email only opens a new message.** Siri never writes or sends one.
 - **Finance, Health, Documents and the Safe can't be reached.** Siri also can't read the calendar or task list, only add.
 
@@ -56,7 +56,7 @@ Siri runs Liv's native code, usually with no web view. So nothing in an intent d
 - An article resumed with Liv closed is read by the phone's own voice, not Emily (her audio links expire). Publisher audio plays normally.
 - Ads aren't skipped in an episode Siri picks by name while Liv is closed.
 
-## 5. Syncing right away (Luke, 2026-12-22)
+## 5. Syncing right away (owner, 2026-12-22)
 
 | Step | Where |
 |---|---|

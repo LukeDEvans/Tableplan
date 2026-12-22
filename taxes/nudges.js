@@ -1,6 +1,6 @@
 // taxes/nudges.js — PURE: the few year-round tips (TAX_DESIGN.md §2 #7).
 //
-// Luke, 2026-12-04: a running estimate plus a few timely nudges — a mid-year
+// The owner, 2026-12-04: a running estimate plus a few timely nudges — a mid-year
 // withholding check and December's year-end moves — that can be turned off. Each tip
 // is worked out by running the household's numbers again with one change, so it
 // only appears when it's worth real money.

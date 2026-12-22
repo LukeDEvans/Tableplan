@@ -9,10 +9,10 @@ import Capacitor
 //
 // Why native: the server fetch reads pages anonymously from a cloud IP, so the
 // papers return a teaser or block it. Here the page loads on the phone itself,
-// signed in as Luke, in a real WebKit view:
+// signed in as the owner, in a real WebKit view:
 //   • login({ url, title, hint }) — shows the paper's site in an in-app browser
 //     sheet, with `hint` (optional) as one line over the page.
-//     Luke signs in once; the cookies stay in the app's default website data
+//     The owner signs in once; the cookies stay in the app's default website data
 //     store (on the phone only — nothing is sent to our server). Resolves when the
 //     sheet closes, with `trail`: the pages the sheet went through (host + path
 //     only, never a query, fragment or page content), so a sign-in that stalls
@@ -44,7 +44,7 @@ public class ArticleReaderPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "forgetPaperLogin", returnType: CAPPluginReturnPromise)
     ]
 
-    // News uses the browser's sign-ins (Luke, 2026-12-10; BROWSER_DESIGN open question 5):
+    // News uses the browser's sign-ins (owner, 2026-12-10; BROWSER_DESIGN open question 5):
     // once the app names the signed-in Liv account, the reader, its sign-in sheet and the
     // "is this paper signed in" check all use that account's browser store, so signing in
     // to a paper once — in News or in Liv's browser — works in both. The first time, the
@@ -113,7 +113,7 @@ public class ArticleReaderPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let minChars = call.getInt("minChars") ?? 2500
         let timeout = Double(call.getInt("timeoutMs") ?? 25000) / 1000.0
-        // Early text (Luke, 2026-12-14: articles open like emails — the top first).
+        // Early text (owner, 2026-12-14: articles open like emails — the top first).
         // With a requestId, the job also reads the page while it is still loading and
         // sends what it finds as "extractPartial" { requestId, json }. The final
         // answer is unchanged; older app code never passes an id and gets none.
@@ -236,7 +236,7 @@ public class ArticleReaderPlugin: CAPPlugin, CAPBridgedPlugin {
                     call.resolve(["status": status, "why": why])
                     return
                 }
-                // The site wants Luke (a code, a check): show the page as it is, filled in.
+                // The site wants the owner (a code, a check): show the page as it is, filled in.
                 let sheet = ArticleLoginViewController(adopting: page, titleText: title,
                                                        hintText: "Finish signing in, then tap Done") { _ in
                     call.resolve(["status": "handed-over", "why": why])
@@ -267,7 +267,7 @@ public class ArticleReaderPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
-// The phone's copy of each paper login, for signing back in without Face ID (Luke,
+// The phone's copy of each paper login, for signing back in without Face ID (owner,
 // 2026-12-15, decision 1): this device only, readable after the phone's first unlock,
 // never synced to iCloud, used only by autoSignIn. The master copy is the Personal Safe.
 enum PaperLoginKeychain {

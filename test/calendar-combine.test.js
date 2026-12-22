@@ -3,7 +3,7 @@ import { combineFeedEvents, uncombineEvent, linkState, defaultLinkLabel, hasFutu
 
 const ev = (uid, date, s, e, title = "Peds Hospitalist") => ({ uid, title, date, startTime: s, endTime: e, allDay: false });
 
-describe("combined calendars (Luke, 2026-12-02)", () => {
+describe("combined calendars (Alex, 2026-12-02)", () => {
   it("shows a shift found in two links once", () => {
     const out = combineFeedEvents([
       { linkId: "a", label: "AMiON 7.1500", events: [ev("x1", "2026-12-03", "13:00", "17:00")] },

@@ -1,4 +1,4 @@
-// Apple Health workouts → the Exercise page (HEALTH_DESIGN.md §5; Luke, 2026-11-24).
+// Apple Health workouts → the Exercise page (HEALTH_DESIGN.md §5; the owner, 2026-11-24).
 // Pure: no DOM, no app state, no network. app.js hands in the Health rows
 // (live_health_workouts / live_health_days), the workout library and the planned
 // weeks, and applies what this returns.
@@ -7,8 +7,8 @@
 //   1. a log already carries its healthId          → "already" (another device filed it)
 //   2. a planned task that day is for a workout of this activity → "plan" (tick it, fill its log)
 //   3. a library workout of this activity          → "library" (add a log that day)
-//   4. otherwise                                   → "inbox" ("From Apple Watch", Luke files it once)
-// A workout's activity is what Luke taught it (`healthActivity`, set when he files from
+//   4. otherwise                                   → "inbox" ("From Apple Watch", the owner files it once)
+// A workout's activity is what the owner taught it (`healthActivity`, set when he files from
 // the inbox); a guess from its title counts only when exactly one workout guesses that
 // activity and no workout was taught it — so nothing is filed somewhere surprising.
 
@@ -142,7 +142,7 @@ export function fileHealthWorkout(row, { workouts = [], playPlans = {} } = {}) {
 }
 
 // The log fields a Health workout fills in, for a workout of `kind`. Distance goes in
-// the unit Luke last used for this workout (miles when he hasn't logged one).
+// the unit the owner last used for this workout (miles when he hasn't logged one).
 export function healthLogFields(row, { kind = "timed", distanceUnit = "" } = {}) {
   const start = new Date(row.started_at);
   const end = new Date(row.ended_at);

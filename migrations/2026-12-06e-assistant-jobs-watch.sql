@@ -1,4 +1,4 @@
--- Standing jobs that watch a calendar (AI_ASSISTANT_DESIGN.md #28, "when MJ Work
+-- Standing jobs that watch a calendar (AI_ASSISTANT_DESIGN.md #28, "when Partner Work
 -- changes"): the runner's last look at the calendar's coming weeks, to compare the
 -- next look with. Written by the service only (no update grant to the app).
 -- Applied 2026-12-06 via execute_sql.

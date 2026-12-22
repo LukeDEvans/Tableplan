@@ -6,8 +6,8 @@ import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 
 const URL_BASE = "https://example.supabase.co";
-const MJ = "22222222-2222-4222-8222-222222222222";
-const LUKE = "11111111-1111-4111-8111-111111111111";
+const Jamie = "22222222-2222-4222-8222-222222222222";
+const ALEX = "11111111-1111-4111-8111-111111111111";
 let handle, realFetch, usageQueries, logged;
 
 beforeAll(async () => {
@@ -22,7 +22,7 @@ beforeEach(() => {
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(String(url));
     const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "content-type": "application/json" } });
-    if (u.pathname === "/auth/v1/user") return init.headers.authorization === "Bearer luke-jwt" ? json({ id: LUKE }) : json({}, 401);
+    if (u.pathname === "/auth/v1/user") return init.headers.authorization === "Bearer alex-jwt" ? json({ id: ALEX }) : json({}, 401);
     if (u.pathname === "/rest/v1/assistant_usage" && (init.method || "GET") === "GET") { usageQueries.push(u.searchParams.get("user_id")); return json([]); }
     if (u.pathname === "/rest/v1/assistant_usage") { logged.push(JSON.parse(init.body)); return new Response(null, { status: 201 }); }
     if (u.pathname === "/rest/v1/rpc/assistant_month_spend") return json(1);
@@ -34,20 +34,20 @@ const ask = (headers) => handle(new Request(`${URL_BASE}/functions/v1/liv-web`, 
 
 describe("liv-web callers", () => {
   it("the person's own sign-in", async () => {
-    const r = await ask({ authorization: "Bearer luke-jwt" });
+    const r = await ask({ authorization: "Bearer alex-jwt" });
     expect(r.status).toBe(200);
-    expect(usageQueries).toEqual([`eq.${LUKE}`]);
-    expect(logged[0]).toMatchObject({ user_id: LUKE, tier: "web" });
+    expect(usageQueries).toEqual([`eq.${ALEX}`]);
+    expect(logged[0]).toMatchObject({ user_id: ALEX, tier: "web" });
   });
   it("a standing job: the service key with x-liv-user, counted as that person", async () => {
-    const r = await ask({ authorization: "Bearer svc-key", "x-liv-user": MJ });
+    const r = await ask({ authorization: "Bearer svc-key", "x-liv-user": Jamie });
     expect(r.status).toBe(200);
-    expect(logged[0]).toMatchObject({ user_id: MJ, tier: "web" });
+    expect(logged[0]).toMatchObject({ user_id: Jamie, tier: "web" });
   });
   it("refuses x-liv-user without the service key, and the service key without a person", async () => {
-    expect((await ask({ authorization: "Bearer luke-jwt", "x-liv-user": MJ })).status).toBe(200);
-    expect(logged[0].user_id).toBe(LUKE); // the header is ignored
+    expect((await ask({ authorization: "Bearer alex-jwt", "x-liv-user": Jamie })).status).toBe(200);
+    expect(logged[0].user_id).toBe(ALEX); // the header is ignored
     expect((await ask({ authorization: "Bearer svc-key" })).status).toBe(401);
-    expect((await ask({ authorization: "Bearer nope", "x-liv-user": MJ })).status).toBe(401);
+    expect((await ask({ authorization: "Bearer nope", "x-liv-user": Jamie })).status).toBe(401);
   });
 });

@@ -52,7 +52,7 @@ export async function runDocumentsCryptoSelfTest({ argon = true } = {}) {
     const blob = encryptBlob(fileKey, "f1", "content", big);
     try { decryptBlob(fileKey, "f1", "content", blob.subarray(0, blob.length - 1000)); return false; } catch { return true; }
   });
-  check("metadata round trip", () => decryptMeta(fileKey, "f1", encryptMeta(fileKey, "f1", { v: 1, rev: 1, name: "Passport – Luke", mime: "application/pdf", pages: 2 })).name === "Passport – Luke");
+  check("metadata round trip", () => decryptMeta(fileKey, "f1", encryptMeta(fileKey, "f1", { v: 1, rev: 1, name: "Passport – Alex", mime: "application/pdf", pages: 2 })).name === "Passport – Alex");
   check("folder name round trip", () => decryptFolderName(vaultKey, encryptFolderName(vaultKey, "IDs & Records", { vaultId, scope, folderId: "d1", keyVersion: 1 }), { vaultId, scope, folderId: "d1", keyVersion: 1 }) === "IDs & Records");
 
   check("rotation keeps old version reachable", () => {

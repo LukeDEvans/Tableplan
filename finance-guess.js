@@ -1,7 +1,7 @@
 // finance-guess.js — first guesses for categorizing (FINANCE_JOURNEY_AUDIT.md §5,
-// decisions by Luke 2026-11-23). Pure: no state, no DOM.
+// decisions by the owner 2026-11-23). Pure: no state, no DOM.
 //
-// The rules, in Luke's words:
+// The rules, in the owner's words:
 //   • Categorize item by item. A charge with a receipt is categorized per line;
 //     "All one category" can mark the whole receipt instead.
 //   • Changing one charge never changes another. A choice only shapes future
@@ -142,7 +142,7 @@ export function guessForLine({ name, readCategory, rules, categories }) {
   return null;
 }
 
-// Whether a line's category files on its own (Luke, 2026-12-01): a category set
+// Whether a line's category files on its own (owner, 2026-12-01): a category set
 // by hand on the receipt, or this item's own history when it has only ever gone
 // one way. Built-in and AI guesses wait for a tap.
 export const lineFilesItself = (line) => Boolean(line?.label) && (line.source === "set" || (line.source === "yours" && !line.mixed));
@@ -161,7 +161,7 @@ export function addCount(counts, label) {
 // portions always add up to the charge. Null when any priced line has no label.
 // One category → [{ label, amount: charge }].
 //
-// Sales tax (Luke, 2026-12-01: "an equation to determine how much tax was charged
+// Sales tax (owner, 2026-12-01: "an equation to determine how much tax was charged
 // on an item"). In Minnesota, as in most states, groceries aren't taxed, so on a
 // mixed receipt the tax belongs to the other items. Given the receipt's printed
 // tax and which categories count as untaxed groceries, the tax goes only to the
@@ -182,7 +182,7 @@ export function splitFromLines(lines, charge, { tax = 0, untaxed = null } = {}) 
   for (const l of lines || []) {
     const price = Number(l?.price) || 0;
     // Discounts are absorbed by scaling to the charge. An item handed back in an
-    // exchange (`opposite`, Luke 2026-12-03) is an item, not a discount: it comes
+    // exchange (`opposite`, the owner 2026-12-03) is an item, not a discount: it comes
     // off its own category, which can leave that portion negative.
     if (!(price > 0) && !(price < 0 && l.opposite)) continue;
     if (!l.label) return null;
@@ -248,7 +248,7 @@ const NAME_PREFIX_WORDS = /^(?:(?:pos|debit|credit|card|ach|recurring|checkcard|
 const STATES = "al|ak|az|ar|ca|co|ct|de|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|vt|va|wa|wv|wi|wy";
 const KEEP_UPPER = new Set(["bp", "cvs", "ups", "usps", "ikea", "hbo", "atm", "llc", "us", "tj", "rei", "ymca", "mn", "dmv"]);
 
-// The key the transaction list's merchant filter groups by (Luke, 2026-11-25): the
+// The key the transaction list's merchant filter groups by (owner, 2026-11-25): the
 // cleaned name the card shows, so every Amazon charge filters together even though
 // each carries its own order code ("AMAZON MKTPL*JH3KM5KI3", "Amazon.com*CP4PN3ZB3")
 // and so gets its own financeMerchantKey.

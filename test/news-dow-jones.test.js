@@ -1,4 +1,4 @@
-// The Dow Jones bundle in News (Luke, 2026-12-14): WSJ, Barron's and MarketWatch
+// The Dow Jones bundle in News (owner, 2026-12-14): WSJ, Barron's and MarketWatch
 // as papers — email intake, hourly feeds (WSJ, MarketWatch), sections, sign-ins
 // on the phone, the subscriber reader, links in emails and the paper apps.
 import { describe, it, expect } from "vitest";

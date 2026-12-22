@@ -1,5 +1,5 @@
 // Compact time labels for one-line event rows (the month view's day list in
-// Bottom-up). Luke, 2026-12-02: show the whole range — "1–5p", not just "1p".
+// Bottom-up). The owner, 2026-12-02: show the whole range — "1–5p", not just "1p".
 // Pure: "HH:MM" in, text out.
 
 function parts(time) {

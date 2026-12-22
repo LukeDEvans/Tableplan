@@ -1,4 +1,4 @@
--- View logos (view-logo.js, Luke 2026-11-04).
+-- View logos (view-logo.js, the owner 2026-11-04).
 --
 -- Each person can replace the sailboat on the landing page with their own logo,
 -- per view. The logo is kept like the profile photo (2026-10-13-profile-avatars.sql):

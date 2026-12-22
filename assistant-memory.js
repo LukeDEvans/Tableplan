@@ -1,5 +1,5 @@
 // assistant-memory.js — Liv's memory in the app (AI_ASSISTANT_DESIGN.md step 4:
-// decisions #12–#15, #21, #22; Luke 2026-12-05: keys from the Personal Safe, Duet sees
+// decisions #12–#15, #21, #22; the owner 2026-12-05: keys from the Personal Safe, Duet sees
 // Household memory only, Face ID once per app session).
 //
 //   Personal facts   sealed boxes in assistant_memory_personal; opened here with
@@ -27,7 +27,7 @@ const IMPORT_BATCH = 50;
 const SWAPPED = "The key Liv's memory is saved to doesn't match your Safe. New memories from chats are paused — ask Claude to look into it.";
 
 export function createLivMemory({ rest, userId, groupId = () => null, isHouseholdAdmin = () => false, unlockKeys, newId = () => crypto.randomUUID(), now = () => new Date() }) {
-  let keysPromise = null; // once per app session (Luke, 2026-12-05)
+  let keysPromise = null; // once per app session (owner, 2026-12-05)
   let keys = null;
   let keyWarning = null;
   let cache = { personal: [], household: [], loaded: false };

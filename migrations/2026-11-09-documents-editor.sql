@@ -1,5 +1,5 @@
--- The word processor (WORD_PROCESSOR_DESIGN.md; Luke, 2026-11-08; this migration OK'd
--- by Luke 2026-11-08 23:20).
+-- The word processor (WORD_PROCESSOR_DESIGN.md; the owner, 2026-11-08; this migration OK'd
+-- by the owner 2026-11-08 23:20).
 --
 -- 1. Version history rows. A document keeps a bounded set of snapshots in R2, one per
 --    "slot" (§6): h00–h23 (the hour of the last day), d01–d31 (the day of the last

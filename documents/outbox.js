@@ -1,4 +1,4 @@
-// The receipts outbox (DOCUMENTS_DESIGN.md §7; Luke, 2026-11-03: "file next time I
+// The receipts outbox (DOCUMENTS_DESIGN.md §7; the owner, 2026-11-03: "file next time I
 // open"). Every receipt scanned in the app is also kept in Household Documents ›
 // Receipts. Filing needs the Household vault key, which is behind Face ID, so a
 // scan never prompts: its pages wait here, on this device, and are filed the next
@@ -220,7 +220,7 @@ export async function fileReceipts({
   });
 }
 
-// Personal receipts folder (Luke, 2026-11-12): a receipt marked Personal has its file
+// Personal receipts folder (owner, 2026-11-12): a receipt marked Personal has its file
 // moved from the household's Receipts into the owner's Personal › Receipts. Copy first
 // (the copy's source.movedFrom names the household file, so a second run doesn't copy
 // twice), then the household file is removed (library.dropMovedReceipt; the database

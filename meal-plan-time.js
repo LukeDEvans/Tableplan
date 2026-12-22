@@ -152,7 +152,7 @@ export function spanCoversMealtime(span, mealtime) {
 // Which meal columns an event lands on for one day, given that day's spans
 // (eventDaySpan results). The mealtime rule above decides first. A shared event
 // that takes up no mealtime (a 2–4pm appointment, a 9:30 meeting) still belongs
-// on the meal plan (Luke, 2026-12-08: events shared to the meal plan go into the
+// on the meal plan (owner, 2026-12-08: events shared to the meal plan go into the
 // Events & Notes card), so it falls back to the ONE column whose window
 // (mealTimeWindowForLabel) holds the time it starts — or, for a remainder from
 // last night, the time it ends. Returns the labels in column order.

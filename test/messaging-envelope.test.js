@@ -19,7 +19,7 @@ describe("parseEnvelope", () => {
     expect(parseEnvelope(base("text", { text: "Can you grab milk?" })).body.text).toBe("Can you grab milk?");
     const card = parseEnvelope(base("card", { kind: "recipe", ref: "r_123", snapshot: { title: "Lentil soup", thumb: "https://example.com/x.jpg" } }));
     expect(card.body).toEqual({ kind: "recipe", ref: "r_123", snapshot: { title: "Lentil soup", subtitle: null, date: null, thumb: "https://example.com/x.jpg" } });
-    expect(parseEnvelope(base("control", { op: "group_create", name: "Household", members: ["luke", "marijane"] })).body.members).toEqual(["luke", "marijane"]);
+    expect(parseEnvelope(base("control", { op: "group_create", name: "Household", members: ["alex", "jamie"] })).body.members).toEqual(["alex", "jamie"]);
     expect(parseEnvelope(base("control", { op: "timer_set", secs: null })).body.secs).toBe(null);
     expect(parseEnvelope(base("control", { op: "member_leave" })).body).toEqual({ op: "member_leave" });
     expect(parseEnvelope(base("control", { op: "delete_for_everyone", target: "msg-0" })).body.target).toBe("msg-0");
@@ -68,8 +68,8 @@ describe("sealEnvelope / openEnvelope", () => {
     const ib = generateIdentity();
     const a = generateDevice();
     const b = generateDevice();
-    const da = { userId: "luke", deviceId: "a", identitySignPub: ia.signPub, signPub: a.signPub, dhPub: a.dhPub };
-    const db = { userId: "marijane", deviceId: "b", identitySignPub: ib.signPub, signPub: b.signPub, dhPub: b.dhPub };
+    const da = { userId: "alex", deviceId: "a", identitySignPub: ia.signPub, signPub: a.signPub, dhPub: a.dhPub };
+    const db = { userId: "jamie", deviceId: "b", identitySignPub: ib.signPub, signPub: b.signPub, dhPub: b.dhPub };
     const spk = generateSignedPrekey(b, 1);
     const [opk] = generateOneTimePrekeys(1, 1);
     const rec = startSession(emptyRecord(), { me: { ...da, dhPriv: a.dhPriv }, them: db, bundle: { spk: { id: 1, pub: spk.pub, sig: spk.sig, createdAt: spk.createdAt }, opk: { id: opk.id, pub: opk.pub } } });

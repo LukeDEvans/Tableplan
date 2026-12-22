@@ -1,6 +1,6 @@
 # Watch & Scores: open the right app on the right title — design & plan
 
-Status: **APPROVED (Luke, 2026-10-26). Steps 1–3 built on branch `watch-handoff`**; step 2 stays off until the API key is in Netlify and a deploy goes out. Decisions are in §9.
+Status: **APPROVED (owner, 2026-10-26). Steps 1–3 built on branch `watch-handoff`**; step 2 stays off until the API key is in Netlify and a deploy goes out. Decisions are in §9.
 
 Goal: tapping a show, a movie or a game in the app opens the official app **on that title or game**, ready to play. In-app playback stays limited to what's allowed to play there (YouTube, Jellyfin).
 
@@ -107,7 +107,7 @@ openOutLink({ appUrl, webUrl, label })   // label: "Max", for the toast
   - the dock's game card (Household and Business views);
   - (Not on the team schedule's "Next" line: a game days away has nothing to open yet.)
 - **Order:** networks on your services first (same "Your services" idea as Watch), then the rest.
-- **Live TV: Xfinity (Luke, 2026-10-26).** No separate picker: with **Xfinity Stream** marked in Streaming Services, a TV channel (FOX, NBC, CBS, ESPN, TNT, FanDuel North…) opens in Xfinity Stream first, with the network's own app as the second button; a toast says which channel to pick under Live TV. Streaming-only names (ESPN+, Peacock, Prime Video, Apple TV, Netflix) always open their own app.
+- **Live TV: Xfinity (owner, 2026-10-26).** No separate picker: with **Xfinity Stream** marked in Streaming Services, a TV channel (FOX, NBC, CBS, ESPN, TNT, FanDuel North…) opens in Xfinity Stream first, with the network's own app as the second button; a toast says which channel to pick under Live TV. Streaming-only names (ESPN+, Peacock, Prime Video, Apple TV, Netflix) always open their own app.
 - **No new data source.** Broadcast names already come with every scoreboard.
 
 ### 4.4 Settings
@@ -128,7 +128,7 @@ openOutLink({ appUrl, webUrl, label })   // label: "Max", for the toast
 
 **Step 1 — One way out + phone test page** (TestFlight build; web part needs a deploy)
 - `LinkOutPlugin.swift`, `nativeLinkOut()`, `openOutLink()`; every existing `window.open` hand-off in Watch/Discover goes through it.
-- A hidden admin test page (Settings › Admin › Beta) listing every service and network link, each with its app and web URL, so Luke taps through once on the phone and marks which open the app. Results are written into §4.3's table.
+- A hidden admin test page (Settings › Admin › Beta) listing every service and network link, each with its app and web URL, so the owner taps through once on the phone and marks which open the app. Results are written into §4.3's table.
 - Done when: a Watch card's "Open in Netflix" opens the Netflix app if installed, Safari otherwise.
 
 **Step 2 — Exact title links** (Netlify deploy: new function + env key)
@@ -154,7 +154,7 @@ openOutLink({ appUrl, webUrl, label })   // label: "Max", for the toast
   - `stream-links` trimming of a recorded API answer, 429 and error paths, kill switch;
   - `openOutLink` on web, native-without-plugin, native-with-plugin (mocked).
 - QA script (`qa:watch-links`): Watch card and Scores buttons render, at 390 and 360 px, with mocked function answers.
-- Phone (Luke, from the step 1 test page): each service and network opens its app; uninstalled apps fall back to Safari.
+- Phone (owner, from the step 1 test page): each service and network opens its app; uninstalled apps fall back to Safari.
 
 ---
 
@@ -166,10 +166,10 @@ openOutLink({ appUrl, webUrl, label })   // label: "Max", for the toast
 
 ---
 
-## 9. Decisions (Luke, 2026-10-26)
+## 9. Decisions (owner, 2026-10-26)
 
 1. **Live TV is Xfinity** — games on TV channels open in Xfinity Stream first (§4.3).
-2. **API key:** Luke signs up for the free Streaming Availability plan; the key goes in Netlify env `STREAMING_AVAILABILITY_KEY`. Until then step 2 is off and Watch keeps today's links (now opening the app's home on the iPhone).
+2. **API key:** The owner signs up for the free Streaming Availability plan; the key goes in Netlify env `STREAMING_AVAILABILITY_KEY`. Until then step 2 is off and Watch keeps today's links (now opening the app's home on the iPhone).
 3. **Uninstalled apps fall back to the service's website** in Safari, not the App Store.
 
 ## 10. What's built (branch `watch-handoff`)

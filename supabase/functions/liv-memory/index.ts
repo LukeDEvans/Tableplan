@@ -13,7 +13,7 @@
 //      usage logged (counts toward the person's share, #20) → the job closed.
 //
 //   3. server_key (the signed-in app): the public key a device wraps its Liv keys to when
-//      its owner turns on "Use my memory when Liv is closed" (Luke, 2026-12-22).
+//      its owner turns on "Use my memory when Liv is closed" (owner, 2026-12-22).
 //   4. recall  (liv-assistant only, for a standing job or check-in): opens THAT person's
 //      facts and past chats, only if they turned it on (assistant_server_access).
 //

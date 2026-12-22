@@ -72,7 +72,7 @@ function defaultPersonSettings(members = []) {
     customTargets: {},
     hiddenItems: [],
     nutritionTargets: {},
-    useAdultNutritionTargets: member.id !== "sophia"
+    useAdultNutritionTargets: member.child !== true
   }]));
 }
 
@@ -119,7 +119,7 @@ function normalizePersonSettings(settings, members = [], templates = []) {
       customTargets: normalizeNumberMap(value?.customTargets),
       hiddenItems: [...new Set((Array.isArray(value?.hiddenItems) ? value.hiddenItems : []).map(String).filter(Boolean))],
       nutritionTargets: normalizeNumberMap(value?.nutritionTargets),
-      useAdultNutritionTargets: member.id === "sophia" ? Boolean(value?.useAdultNutritionTargets) : value?.useAdultNutritionTargets !== false
+      useAdultNutritionTargets: member.child === true ? Boolean(value?.useAdultNutritionTargets) : value?.useAdultNutritionTargets !== false
     }];
   }));
 }

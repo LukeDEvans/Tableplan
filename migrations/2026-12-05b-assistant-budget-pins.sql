@@ -1,5 +1,5 @@
 -- Liv assistant: per-person budget shares and pinned model versions
--- (AI_ASSISTANT_DESIGN.md decisions #20 and #23; Luke, 2026-12-05).
+-- (AI_ASSISTANT_DESIGN.md decisions #20 and #23; the owner, 2026-12-05).
 --
 -- #20 The $15 monthly total is divided per person. A person with no row here gets
 --     an even split of what the explicit shares leave over, among everyone with

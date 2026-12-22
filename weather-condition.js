@@ -120,7 +120,7 @@ export function weatherEmphasis({ conditionKey = "clear", alerts = [] } = {}) {
   return "calm";
 }
 
-// The Lock Screen weather widget's data (Luke, 2026-12-05): the place and the
+// The Lock Screen weather widget's data (owner, 2026-12-05): the place and the
 // dock ticker's latest reading, written to the keychain the widget shares
 // (LivWidget plugin → WidgetSnapshotStore). The widget refreshes from NWS on its
 // own with this place; the reading is what it shows until then.

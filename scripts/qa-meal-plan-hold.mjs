@@ -1,4 +1,4 @@
-// Meal Plan "+" chooser and press-and-hold menus (Luke, 2026-12-11).
+// Meal Plan "+" chooser and press-and-hold menus (owner, 2026-12-11).
 //
 //   node scripts/qa-meal-plan-hold.mjs [url] [shotDir]
 //

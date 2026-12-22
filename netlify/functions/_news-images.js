@@ -1,4 +1,4 @@
-// Pictures for News stories whose feed carries none (Luke, 2026-12-12: "News page
+// Pictures for News stories whose feed carries none (owner, 2026-12-12: "News page
 // should include images from news stories"). The Economist's and the Star
 // Tribune's feeds have no images, so the hourly job reads a few of those stories'
 // pages for their og:image and stores it on every copy of the story (one row per

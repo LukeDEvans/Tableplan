@@ -1,5 +1,5 @@
 // Your own words (LANGUAGE_PRACTICE.md §11). Pure: no DOM, no storage, no clock
-// of its own. Luke copies his Rosetta Stone lessons in by pasting lines; this
+// of its own. The owner copies his Rosetta Stone lessons in by pasting lines; this
 // module parses the paste, keeps the two synced maps, merges them, and builds
 // the course every exercise reads (your lessons first, then the starter set).
 //

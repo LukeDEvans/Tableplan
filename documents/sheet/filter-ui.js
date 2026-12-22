@@ -1,7 +1,7 @@
 // The filter on screen (SPREADSHEET_DESIGN.md §5): the toolbar's "Create a filter",
 // the button on each header cell and its panel (sort, by condition, by values, by
 // colour), and filter views — named filters that change only what *you* see, so you
-// can filter while Marijane works. Logic is in filters.js, storage in model.js.
+// can filter while the partner works. Logic is in filters.js, storage in model.js.
 //
 // ui.js creates one per open spreadsheet:
 //   const fx = createFilterUI({ root, model, engine, st, schedule, cellRect, scroller, toast, isPhone });

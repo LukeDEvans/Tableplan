@@ -1,4 +1,4 @@
-// Document page sort and filter (Luke, 2026-12-12): Receipts open newest-first by the
+// Document page sort and filter (owner, 2026-12-12): Receipts open newest-first by the
 // receipt's own date; other folders by when they were added until a sort is picked.
 import { describe, it, expect } from "vitest";
 import { sortFiles, fileMatchesFilter } from "../documents/page.js";

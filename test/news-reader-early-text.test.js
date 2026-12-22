@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 
-// Opening an article like an email (Luke, 2026-12-14): the phone's ArticleReader
+// Opening an article like an email (owner, 2026-12-14): the phone's ArticleReader
 // sends "extractPartial" { requestId, json } while the page loads, and
 // extractWithPartial ties each event to the call that asked for it.
 const SRC = readFileSync(new URL("../app.js", import.meta.url), "utf8");

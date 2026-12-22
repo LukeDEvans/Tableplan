@@ -1,4 +1,4 @@
-// receipt-pantry.js — PURE: a grocery receipt's items into Inventory (Luke,
+// receipt-pantry.js — PURE: a grocery receipt's items into Inventory (owner,
 // 2026-11-12: "receipts into the pantry").
 //
 // Each line becomes (or tops up) an Inventory item in the room its grocery

@@ -1,4 +1,4 @@
-// Undeployed work is listed one file per PR in undeployed/ (Luke, 2026-12-15), so
+// Undeployed work is listed one file per PR in undeployed/ (owner, 2026-12-15), so
 // parallel sessions never conflict over a shared list. UNDEPLOYED.md only explains
 // the folder; an entry added there (the old habit) fails here.
 import { describe, it, expect } from "vitest";

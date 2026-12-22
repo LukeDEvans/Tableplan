@@ -1,8 +1,8 @@
 # News ranking ("For you") — design & plan
 
-Status: **APPROVED (Luke, 2026-10-27). Steps 1–2 and the skip signal built on branch `claude/news-for-you` (§9, §10); not deployed. **The migration was applied 2026-10-28 with Luke's OK.** Follows NEWS_PAGE_DESIGN.md §10, which named a personalized feed as the next step. Read from code on `main` @ `a0c5547` and the live database (read-only counts, 2026-10-27).
+Status: **APPROVED (owner, 2026-10-27). Steps 1–2 and the skip signal built on branch `claude/news-for-you` (§9, §10); not deployed. **The migration was applied 2026-10-28 with the owner's OK.** Follows NEWS_PAGE_DESIGN.md §10, which named a personalized feed as the next step. Read from code on `main` @ `a0c5547` and the live database (read-only counts, 2026-10-27).
 
-Goal: News learns which stories Luke reads and shows those first, in a **For you** view, without hiding the papers' own front pages and without new Supabase egress trouble.
+Goal: News learns which stories the owner reads and shows those first, in a **For you** view, without hiding the papers' own front pages and without new Supabase egress trouble.
 
 ---
 
@@ -22,7 +22,7 @@ Goal: News learns which stories Luke reads and shows those first, in a **For you
 
 | | |
 |---|---|
-| Users with News rows | 1 (Luke) |
+| Users with News rows | 1 (owner) |
 | New stories a day | ~330 (384 in the last 24 h) |
 | By paper, last 3 days | Athletic 483 · NYT 349 · Star Tribune 112 · Economist 39 |
 | Average title / subtitle | 70 / 119 characters |
@@ -30,7 +30,7 @@ Goal: News learns which stories Luke reads and shows those first, in a **For you
 
 **What that means:**
 - **Implicit signal is thin.** Two opens in three days can't train anything. Explicit feedback (§3.1) and seeding from what the app already knows (§3.2) have to carry the first weeks.
-- **The Athletic is half the volume**, and most of it is about teams Luke doesn't follow. Matching his Scores favorites alone would remove much of the noise, with no AI.
+- **The Athletic is half the volume**, and most of it is about teams the owner doesn't follow. Matching his Scores favorites alone would remove much of the noise, with no AI.
 - Stories have only a headline and a one-sentence subtitle, so keyword matching works on ~190 characters per story. That's the case for the optional AI tagging (§4).
 
 ---
@@ -42,7 +42,7 @@ Goal: News learns which stories Luke reads and shows those first, in a **For you
 Rules carried over from the rest of the app:
 - No notification-style polling; nothing new on a timer except what the hourly job already does.
 - No `tableplan_states` reads in the feed job; no `STATE_SCHEMA_VERSION` bump.
-- Interests are **per person**. Marijane's reading never shapes Luke's (she doesn't use News today).
+- Interests are **per person**. The partner's reading never shapes the owner's (she doesn't use News today).
 - The papers' own order stays available: **For you** is a new view, not a replacement for Front page or the sections.
 
 ---
@@ -140,13 +140,13 @@ Haiku 5.5: $0.10 per million input tokens and $0.50 per million output tokens (p
 
 ---
 
-### 3.6 The Athletic: favorite teams only, from team feeds (Luke, 2026-10-27)
+### 3.6 The Athletic: favorite teams only, from team feeds (owner, 2026-10-27)
 
-The Athletic is half of all stories, and most are about teams Luke doesn't follow. Only stories about a favorite team appear, and **no AI is involved**: instead of the league feeds, the job reads The Athletic's **per-team feeds**.
+The Athletic is half of all stories, and most are about teams the owner doesn't follow. Only stories about a favorite team appear, and **no AI is involved**: instead of the league feeds, the job reads The Athletic's **per-team feeds**.
 
 - The Athletic publishes one RSS feed per team at `nytimes.com/athletic/rss/<league>/<team-slug>/` (seen in public feed directories, e.g. `…/rss/mlb/braves/`, `…/rss/football/atlunited/`). Its editors tag each story with its teams, so a feed catches stories that name only a player. Example from the live data: "Anthony Edwards to undergo arthroscopic procedure on right knee" never says "Timberwolves", and headline matching would miss it.
 - **Which feeds:** the union of every News user's Scores favorites. The client sends its favorites (team key, name, scope) to `news_interest.teams` when they change, so the job never reads `tableplan_states`.
-- **Slugs** aren't predictable (`atlunited`, not `atlanta-united`), so `_news-feeds.js` keeps a small table from a sports-model team to its Athletic league + slug. Luke's favorites (Vikings, Timberwolves, Lynx, Wild, Twins, Gophers, Ajax, Minnesota United) are filled in first; the existing `newsfeeds_status` row shows each feed's HTTP status after the first deploy, and a dead slug is fixed there. **Unverified:** the build sandbox can't reach nytimes.com, so none of the slugs has been fetched yet.
+- **Slugs** aren't predictable (`atlunited`, not `atlanta-united`), so `_news-feeds.js` keeps a small table from a sports-model team to its Athletic league + slug. The owner's favorites (Vikings, Timberwolves, Lynx, Wild, Twins, Gophers, Ajax, Minnesota United) are filled in first; the existing `newsfeeds_status` row shows each feed's HTTP status after the first deploy, and a dead slug is fixed there. **Unverified:** the build sandbox can't reach nytimes.com, so none of the slugs has been fetched yet.
 - **A favorite with no known slug:** its league feed is read and stories are kept only if the headline or subtitle names the team (name, short name or nickname). A fallback, less complete than a team feed.
 - **Per person:** a row is inserted for a user only if the story came from one of *their* favorites' feeds or names one of their favorites. Someone with no favorites gets every Athletic story, as before (and while anyone signed in to The Athletic has no favorites, the job keeps reading all league feeds).
 - **League-wide stories** (power rankings, the draft) don't come in unless The Athletic tags them with a favorite team.
@@ -157,7 +157,7 @@ The Athletic is half of all stories, and most are about teams Luke doesn't follo
 
 ## 5. Build order
 
-1. **Features, AI tags, The Athletic team feeds and For you.** Migration (gated): `news_articles.topics`, `news_articles.rank_score`, the index, `news_interest`. Keyword and team features plus Haiku 5.5 tagging in the hourly job and mail sweep (decided with step 1, Luke 2026-10-27); The Athletic team feeds (§3.6); `updateNews` decisions; the For you view; ⋯ menu items; seeding from Scores favorites. Netlify deploy (asks first) + TestFlight for the ⋯ menu.
+1. **Features, AI tags, The Athletic team feeds and For you.** Migration (gated): `news_articles.topics`, `news_articles.rank_score`, the index, `news_interest`. Keyword and team features plus Haiku 5.5 tagging in the hourly job and mail sweep (decided with step 1, the owner 2026-10-27); The Athletic team feeds (§3.6); `updateNews` decisions; the For you view; ⋯ menu items; seeding from Scores favorites. Netlify deploy (asks first) + TestFlight for the ⋯ menu.
 2. **What News has learned** screen, Reset, the "Why" line.
 
 ## 6. Tests
@@ -167,13 +167,13 @@ The Athletic is half of all stories, and most are about teams Luke doesn't follo
 - Egress guard: no ranking code reads `tableplan_states`.
 - QA (390 / 360 px): For you renders; More/Less/Mute reorder at once; the learned-interests screen.
 
-## 7. Open questions for Luke
+## 7. Open questions for the owner
 
 1. Should For you become the **default** view when News opens, or stay one tap away beside Front page? *(Built: beside it; Front page stays the default.)*
 2. Should For you include **The Athletic** (filtered to his teams), given the Front page leaves it out? *(Built: included.)*
 3. The day-one **"What do you like?"** sheet: yes, or learn quietly from use and favorites only? *(Built: no sheet.)*
-4. ~~AI tagging: now or later?~~ **Decided (Luke, 2026-10-27): build it with step 1.**
-5. ~~The Athletic: rank or filter?~~ **Decided (Luke, 2026-10-27): only favorite teams, without AI, from per-team feeds (§3.6).**
+4. ~~AI tagging: now or later?~~ **Decided (owner, 2026-10-27): build it with step 1.**
+5. ~~The Athletic: rank or filter?~~ **Decided (owner, 2026-10-27): only favorite teams, without AI, from per-team feeds (§3.6).**
 
 ## 8. Noted in passing
 
@@ -181,7 +181,7 @@ The Athletic is half of all stories, and most are about teams Luke doesn't follo
 
 ## 9. As built: step 1 (branch `claude/news-for-you`, 2026-10-28)
 
-Defaults taken for the open questions (Luke said to build with what's here; each is easy to change): **For you sits above Front page, which stays the view News opens on**; For you **includes The Athletic** (now favourite teams only); **no "What do you like?" sheet** (favourites seed sports, everything else is learned).
+Defaults taken for the open questions (the owner said to build with what's here; each is easy to change): **For you sits above Front page, which stays the view News opens on**; For you **includes The Athletic** (now favourite teams only); **no "What do you like?" sheet** (favourites seed sports, everything else is learned).
 
 - **Migration** `migrations/2026-10-28-news-for-you.sql` (**not applied**): `news_articles.topics text[]`, `rank_score real`, an index for the For you pool; `news_interest` (`teams`, `teams_sig`, `weights`, `muted`), service role only, RLS on with no policies. Additive, no DROP, safe to re-run. Checked in PGlite: `scripts/check-news-for-you-migration.mjs` (13 checks).
 - **Safe in either order.** `_news-store.js` `forYouReady` probes for `news_interest` once per warm function (re-tried every 10 minutes while missing). Until the migration is in, intake, views and decisions behave exactly as before, the app shows no For you tab and no feedback items, and Listen is reported as a read.
@@ -196,7 +196,7 @@ Defaults taken for the open questions (Luke said to build with what's here; each
 - **Not built in step 1:** the "What News has learned" screen and the skip signal — both added the same night (§10).
 - **Checks:** `test/news-for-you.test.js` (28: features, weights, scoring, arrangement, tags incl. Haiku 5.5 request shape and failures, team feeds, the hourly job before and after the migration, store queries, learning, the schema probe, the email path, app helpers); `npm run qa:news-for-you` (45 checks at 390, 360 and 1280 px, and with a server without For you); `qa:ticker`; boot check; full suite.
 - **Not verified:** a real Haiku 5.5 reply (no API key in the build sandbox) and the Athletic team-feed slugs (ISSUES.md); against the real database.
-- **Deploy steps (Luke):** apply the migration (`execute_sql`, then a `schema_migrations` row); `[deploy]` (Netlify: functions + web app); open News once on each device so the favourites reach the server; after the next hourly run, read `newsfeeds_status` for team feeds that 404 and the tagging token counts. No new env vars. A TestFlight build only matters for the iPhone app's copy of the web code if it isn't served live.
+- **Deploy steps (owner):** apply the migration (`execute_sql`, then a `schema_migrations` row); `[deploy]` (Netlify: functions + web app); open News once on each device so the favourites reach the server; after the next hourly run, read `newsfeeds_status` for team feeds that 404 and the tagging token counts. No new env vars. A TestFlight build only matters for the iPhone app's copy of the web code if it isn't served live.
 
 ## 10. As built: step 2 and the skip signal (same branch, 2026-10-28)
 

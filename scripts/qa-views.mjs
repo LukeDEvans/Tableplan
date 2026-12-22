@@ -85,7 +85,7 @@ try {
   const font = await page.evaluate(() => getComputedStyle(document.querySelector("#homeViewBand .view-band-name")).fontFamily);
   check(/Great Vibes/.test(font), "the band uses the script face", font);
   check((await visibleIn("#homeViewBand .view-band-step")).length === 0, "no chevrons on the landing band (swipe the page instead)");
-  check(!(await page.evaluate(() => document.getElementById("homeOverviewBtn") || document.getElementById("overviewDialog"))), "no Overview entry or window (Liv handles it — Luke, 2026-12-06)");
+  check(!(await page.evaluate(() => document.getElementById("homeOverviewBtn") || document.getElementById("overviewDialog"))), "no Overview entry or window (Liv handles it — Alex, 2026-12-06)");
   check(JSON.stringify(await flatPages("#homePageGroups")) === JSON.stringify(["Calendar", "News", "Finance", "Document", "Watch", "Listen", "Photos", "Message", "Exercise", "Leisure"]) && (await visibleIn("#homePageGroups .page-group-head")).length === 0, "Personal: its pages flat, no Tasks / Weather / Scores / Meal Plan / Shop / Explore", (await flatPages("#homePageGroups")).join(", "));
   await shot("personal");
 
@@ -101,7 +101,7 @@ try {
   await shot("household");
   await swipe("#homeViewBand", 90);
   check(await view() === "business", "finger right again → Business (wraps)");
-  check(JSON.stringify(await flatPages("#homePageGroups")) === JSON.stringify(["Calendar", "Document"]), "Business: Calendar and Document (Luke, 2026-12-05)");
+  check(JSON.stringify(await flatPages("#homePageGroups")) === JSON.stringify(["Calendar", "Document"]), "Business: Calendar and Document (Alex, 2026-12-05)");
   check(await palette() === "urbangreens", "Business wears Urban Greens", await palette());
   await shot("business");
   await swipe("#homeViewBand", 90);

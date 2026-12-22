@@ -3,7 +3,7 @@
 Status: **Built on branch `claude/paper-auto-signin` (2026-12-15).** iPhone only; ships in the
 TestFlight build. No migration, no server change.
 
-Luke, 2026-12-15: "Currently in the news settings, to sign in to a publication, I am not able to sign in
+The owner, 2026-12-15: "Currently in the news settings, to sign in to a publication, I am not able to sign in
 using Apple or Google. Could we have it so the app asks directly for my email address and password and it
 handles sign in for me? Once it has it, saves it to my passwords manager, then automatically keeps me
 signed in."
@@ -16,17 +16,17 @@ would put the cookies in Safari's store, not Liv's, so News would never see the 
 avoid both. A paper account made with "Sign in with Google/Apple" has no password: set one once with the
 paper's "Forgot password".
 
-## 2. Decisions (Luke, 2026-12-15)
+## 2. Decisions (owner, 2026-12-15)
 
 1. **Silent re-sign-in** from a copy in the phone's Keychain: this device only, readable after first
    unlock, never synced, **no Face ID**, used only to sign back in. Saving warns when the same password is
    used on other sites.
-2. **A site that needs a person** (code, check) during a sign-in Luke started: the page slides up at once,
+2. **A site that needs a person** (code, check) during a sign-in the owner started: the page slides up at once,
    filled in. A background re-sign-in can't show a page: the paper gets a red ! in Sync Settings, and News's
    own "sign-in expired" banner covers the rest.
 3. **Saved to Personal** Passwords.
 
-## 3. What Luke sees
+## 3. What the owner sees
 
 - News › Sync Settings › a paper › **Sign in** opens a form under the paper: Email, Password, **Fill from
   Passwords** (Face ID, then signs in), **Sign in**, and "Use the paper's own page instead" (the old sheet).

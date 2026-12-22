@@ -2,7 +2,7 @@
 // Pure (no Deno, no network) so it's unit-tested in Node (test/weather-alerts.test.js).
 // WEATHER.md "Alerts on your phone".
 
-// level "warnings": warnings and anything NWS rates Extreme (the default — Luke asked for
+// level "warnings": warnings and anything NWS rates Extreme (the default — the owner asked for
 //   winter storm and wind chill warnings, not every advisory).
 // level "all": also watches and advisories. Statements never push (they're updates in prose).
 export function shouldPush(p, level) {

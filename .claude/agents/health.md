@@ -29,7 +29,7 @@ changes to the Health / Nutrition / Exercise domain only.
 
 
 ## Rules (keep these)
-- **Health page** (was Exercise): area `"play"`, **Personal view only** (Marijane doesn't get it).
+- **Health page** (was Exercise): area `"play"`, **Personal view only** (the partner doesn't get it).
   Tabs **Exercise** and **Nutrition** (`#healthNutritionPane`; the Daily Dozen data stays the
   household `health` section). `openDailyDozenPage(recipeId)` opens Health › Nutrition (moving to
   Personal) and does nothing without Personal — the recipe view's "Review" is hidden then
@@ -44,7 +44,7 @@ changes to the Health / Nutrition / Exercise domain only.
 - **Lift pictograms** come from the card title (`LIFT_PICTOGRAMS`, `activity-lift-*.png`).
 - **Apple Health is read only — Liv never writes to Health.** Summaries only (no per-second heart
   rate or routes); a workout files to a planned task, a taught activity (`workout.healthActivity`), or
-  the "From Apple Watch" inbox; filed rows get `matched`. **Luke only** (`healthEnabledForUser`). The
+  the "From Apple Watch" inbox; filed rows get `matched`. **the owner only** (`healthEnabledForUser`). The
   assistant sees Watch logs only with `aiSettings.assistantHealthRead` (off; only explicit `true`).
   Health copies are owner-only, never Household. No Watch app.
 

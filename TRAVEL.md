@@ -93,9 +93,9 @@ Rendering, dialogs, and provider wiring live in `app.js` and call these modules.
 
 The Travel agent's scope and dated decisions as they stood before the agent became a code map (verbatim).
 
-**App links (Luke, 2026-10-27; APP_LINKS_DESIGN.md):** the trip's destination chip opens Maps (Apple Maps on the iPhone, Google Maps on the web); a flight, stay or rental's detail offers **Open <airline / hotel / rental company>**, recognised from the flight number prefix or the name (`out-catalog.js` `travelPlaceFor`).
+**App links (owner, 2026-10-27; APP_LINKS_DESIGN.md):** the trip's destination chip opens Maps (Apple Maps on the iPhone, Google Maps on the web); a flight, stay or rental's detail offers **Open <airline / hotel / rental company>**, recognised from the flight number prefix or the name (`out-catalog.js` `travelPlaceFor`).
 
-- **Trip pictures (Luke, 2026-10-27):** a trip may carry `trip.image`, a storage path in
+- **Trip pictures (owner, 2026-10-27):** a trip may carry `trip.image`, a storage path in
   the public `recipe-photos` bucket (`<user>/trips/<trip>/trip-<ts>.png`, PNG so
   transparent pictograms stay transparent; new name per upload, cached forever by the
   service worker). It replaces the row's default picture on that trip's card; trips
@@ -110,17 +110,17 @@ The Travel agent's scope and dated decisions as they stood before the agent beca
 - **`app.js`:** the Travel/Explore sections — `activeAppArea === "explore"`. Search:
   `travel`, `itinerary`, `explore`.
 - **Data:** `state.travel*`; the canonical travel shapes live in `travel-model.js`.
-- **Where it lives:** **Explore** is listed only in the **Household** view (Luke,
+- **Where it lives:** **Explore** is listed only in the **Household** view (owner,
   2026-10-22; `views.js` `VIEW_PAGES`), so everyone in the household has it. Its markup
   still sits in the Recreate group (`page-groups.js`). Its notifications underline its
   menu buttons.
-- **Shared trips (Luke, 2026-10-22):** the trips are the **household's** — `scopeForView`
+- **Shared trips (owner, 2026-10-22):** the trips are the **household's** — `scopeForView`
   returns `household` for the `travel` section in every view, so booking emails, the
   Calendar's trip bars and Explore all use one list. People's own travel rows are left
-  as they were (the household row was set to Luke's newest copies once, by SQL).
-- **Explore sections (Luke, 2026-10-17):** the page opens on four rows of trip cards —
+  as they were (the household row was set to the owner's newest copies once, by SQL).
+- **Explore sections (owner, 2026-10-17):** the page opens on four rows of trip cards —
   **Local, Regional, National, Global** (renamed from Local / State / Country / World,
-  Luke 2026-10-22; keys stay `local` / `state` / `country` / `world` so saved
+  The owner 2026-10-22; keys stay `local` / `state` / `country` / `world` so saved
   `trip.scope` values keep working) (`#exploreLanding`, `renderExploreLanding`) — each
   ending in a **+** that starts a trip in that row. Trips are sorted **automatically** by
   comparing the destination with the Profile's home (`explore-scope.js`, pure: Local =
@@ -132,7 +132,7 @@ The Travel agent's scope and dated decisions as they stood before the agent beca
   Each row's trip cards show that row's picture (`explore-<name>.png`, listed as `icon`
   in `EXPLORE_SCOPES` and copied to `dist` by `vite.config.mjs`); Not sorted yet keeps
   the plain travel icon.
-- **No trips list (Luke, 2026-10-22):** the **rows are the only way between trips**. The
+- **No trips list (owner, 2026-10-22):** the **rows are the only way between trips**. The
   "All trips" button, the trips sidebar, its search and the empty state are gone. A card
   opens that one trip (`#exploreTripsShell`, back arrow + bell only); back returns to the
   rows. **Edit trip** and **Delete trip** live on the card's hold / right-click menu

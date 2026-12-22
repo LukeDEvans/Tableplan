@@ -1,8 +1,8 @@
 -- 2026-12-12 — Storage: everyone can write their own folder in reading-content and
--- recipe-photos (ISSUES: "Only Luke's account can upload receipt photos" and "…a trip
+-- recipe-photos (ISSUES: "Only the owner's account can upload receipt photos" and "…a trip
 -- picture"). Paths already start with the uploader's user id (scan-content.js,
 -- media-content.js, recipes-ui.js, app.js uploadTripPicture). Additive only: the
--- existing email-keyed policies for Luke stay (permissive policies OR together), so
+-- existing email-keyed policies for the owner stay (permissive policies OR together), so
 -- nothing he can do today changes. Reading another member's folder is NOT added:
 -- reading-content also holds personal article bodies.
 

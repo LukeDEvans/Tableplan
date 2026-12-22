@@ -1,5 +1,5 @@
 // npm run qa:reader-fast-open  (dev server running: npm run dev:local)
-// Opening an article like an email (Luke, 2026-12-14), at phone width, against a
+// Opening an article like an email (owner, 2026-12-14), at phone width, against a
 // deliberately slow, faked article fetch (no network, no Supabase):
 //   • at once: the story's picture, subtitle and a "Loading the article…" line;
 //   • early text (the iPhone's ArticleReader "extractPartial", called directly here

@@ -1,8 +1,8 @@
 # Page groups & the Recreate pages — design & as built
 
-Status: **Headings retired 2026-10-20 (Luke: "try going back to not having the tabs"): every view's menu is a flat list (`views.js` `isFlatView` → true); the group markup and `page-groups.js` stay so headings could return in one place. Tasks, Weather and Scores no longer have menu entries; the landing box lost its 240px minimum width. See VIEWS_DESIGN.md decision 28.** Built in PR #134 (2026-10-17). Requested and decided by Luke, 2026-10-17.
+Status: **Headings retired 2026-10-20 (the owner: "try going back to not having the tabs"): every view's menu is a flat list (`views.js` `isFlatView` → true); the group markup and `page-groups.js` stay so headings could return in one place. Tasks, Weather and Scores no longer have menu entries; the landing box lost its 240px minimum width. See VIEWS_DESIGN.md decision 28.** Built in PR #134 (2026-10-17). Requested and decided by the owner, 2026-10-17.
 
-## 1. What Luke asked for
+## 1. What the owner asked for
 
 - The landing page links and the page-title dropdown become **overarching tabs that open like an accordion**, only one open at a time:
   - **Plan**: Calendar, Meal Plan (and Tasks — see §2)
@@ -15,7 +15,7 @@ Status: **Headings retired 2026-10-20 (Luke: "try going back to not having the t
 - Explore's rows are **Local, State, Country, World**; the last card of each row is a **+** that adds an entry to that row.
 - Sports splits: **stories stay in News**; scores, schedules and standings/tables become their own page in Recreate.
 
-## 2. Decisions (Luke, 2026-10-17)
+## 2. Decisions (owner, 2026-10-17)
 
 1. **Tasks** goes under **Plan**. It still opens as the Tasks window over the Calendar (`showDoApp`); it has no page of its own.
 2. **Explore cards are trips, sorted automatically** by comparing each destination with the Profile's home. A trip can be moved to another row; the move is kept.
@@ -30,7 +30,7 @@ Status: **Headings retired 2026-10-20 (Luke: "try going back to not having the t
 - The page menu opens on the current page's group and marks the current page (it isn't removed, so Message never vanishes).
 - A page's notification mark carries up to its group's heading while the group is closed.
 - A group with no visible pages (all switched off) is hidden.
-- Switching groups **slides** (Luke, 2026-10-18): the old group closes while the new one opens, ~0.2s, pages fading with it (`slidePanel` in `page-groups.js`; off under Reduce Motion). The page menu opening on the current group doesn't slide. No arrows beside the headings (removed 2026-10-18).
+- Switching groups **slides** (owner, 2026-10-18): the old group closes while the new one opens, ~0.2s, pages fading with it (`slidePanel` in `page-groups.js`; off under Reduce Motion). The page menu opening on the current group doesn't slide. No arrows beside the headings (removed 2026-10-18).
 
 **Scores**: `#scoresMainPage`, `showScoresApp`, route `#scores`, `activeAppArea === "scores"`. `scores-ui.js` refreshes only while that area is shown. News no longer takes a `scores` dependency; News → Sports is stories only. The dock ticker opens games on the Scores page. Scores shares **Recreate's** page switch (`accessPageKey`).
 
@@ -39,7 +39,7 @@ Status: **Headings retired 2026-10-20 (Luke: "try going back to not having the t
 **Leisure** (the old Recreate page; area `recreate`, routes `#leisure` / `#recreate`): one row per hobby. First card opens the hobby's full view, then sailing entries (tap to edit) or piano scores (tap to open), then a +. The score list comes from synced state, so the score engine loads only when a score is opened.
 
 **Explore** (`explore-scope.js`, pure; landing in `app.js`)
-- Opens on the rows; a card opens that trip, whose back arrow returns. **2026-10-22 (Luke):** the rows are renamed **Local, Regional, National, Global** (keys unchanged), each row's cards show that row's picture, and "All trips" with its trips sidebar is retired: the rows are the only way between trips. Edit and Delete are on a card's hold / right-click menu.
+- Opens on the rows; a card opens that trip, whose back arrow returns. **2026-10-22 (owner):** the rows are renamed **Local, Regional, National, Global** (keys unchanged), each row's cards show that row's picture, and "All trips" with its trips sidebar is retired: the rows are the only way between trips. Edit and Delete are on a card's hold / right-click menu.
 - Sorting: within **100 km** of home is Local; else same state is State; same country is Country; otherwise World. No destination or no match → **Not sorted yet** (shown only when non-empty).
 - A move is saved as `trip.scope` (synced with the trip); "Sort by distance" clears it. A row's + creates the trip with that row's scope.
 - Destinations and home are looked up with OpenStreetMap Nominatim, one request a second, cached **on the device only** (`live-explore-places-v1`, cleared on account change). Nothing about sorting is written to Supabase, apart from a user's own move.
@@ -55,7 +55,7 @@ Status: **Headings retired 2026-10-20 (Luke: "try going back to not having the t
 
 ## 5. Open / later
 
-- Message holds only Mail for now; Luke plans to add more pages.
+- Message holds only Mail for now; the owner plans to add more pages.
 - Exercise's old swipe-to-edit handlers are unused now (ISSUES.md, P3).
 
 ## Decision history (moved from .claude/agents/leisure.md 2026-12-15)
@@ -81,14 +81,14 @@ The Leisure agent's scope notes and decisions, moved here verbatim when the agen
   `sportsPrefs` (news agent), `displayPrefs` / `viewDisplayPrefs` (settings agent),
   `viewLayers` (views agent); `recreateSettingStamps` is shared sync infra.
 
-### Decisions (Luke) — keep these true
+### Decisions (owner) — keep these true
 - Leisure is a **Personal** page (views). It opens on one row per hobby — Sailing, Piano,
   Dutch — headings over sideways-scrolling cards. The first card opens the hobby's full
   view, then the entries (sailing entries open to edit, piano scores open in Cadence), then
   a **+** at the end of the row.
 - **Everyone sees every hobby** (2026-10-14): the Hobbies setting was removed;
   `recreateHobbies` stays only for older states. Don't add a per-person hobby switch back
-  without Luke.
+  without the owner.
 - The score list comes from synced state, so the Cadence engine loads only when a score is
   opened — keep it lazy.
 - Leisure's subpages and Cadence still use some literal colors (ISSUES.md, themes sweep):

@@ -1,4 +1,4 @@
-// Calendar sidebar helpers (Luke, 2026-12-08). Pure: no DOM, no state access.
+// Calendar sidebar helpers (owner, 2026-12-08). Pure: no DOM, no state access.
 //
 // - An event's colour follows its calendar. The colour saved on the event when
 //   it was made is only a fallback, so recolouring a calendar recolours all its

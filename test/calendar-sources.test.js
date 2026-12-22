@@ -28,7 +28,7 @@ describe("provider registry (§10-11)", () => {
 
 describe("detectProvider — Amion reuses the ICS pipeline (§12)", () => {
   it("recognizes the Amion on-call VCal endpoint by host and by the Vcal param", () => {
-    expect(detectProvider("https://www.amion.com/cgi-bin/ocs?Vcal=7.1500&Lo=3umnpeds&Jd=10758")).toBe("amion");
+    expect(detectProvider("https://www.amion.com/cgi-bin/ocs?Vcal=7.1500&Lo=example&Jd=10758")).toBe("amion");
     expect(detectProvider("https://amion.com/cgi-bin/ocs?Jd=1")).toBe("amion");
     expect(detectProvider("https://feeds.example.com/x?Vcal=7.1")).toBe("amion");
   });

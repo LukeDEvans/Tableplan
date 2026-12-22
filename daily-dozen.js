@@ -16,9 +16,8 @@ const categories = [
 ];
 
 const familyMembers = [
-  { id: "luke", name: "Luke" },
-  { id: "marijane", name: "Marijane" },
-  { id: "sophia", name: "Sophia" }
+  // Only for an account with no saved members yet; a household's own come from state.
+  { id: "me", name: "Me" }
 ];
 
 const seededTags = {

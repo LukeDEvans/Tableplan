@@ -70,7 +70,7 @@ describe("openOutLink", () => {
     expect(await openOutLink({ appUrls: ["nflx://"], webUrl: "javascript:alert(1)" }, { windowOpen })).toBe("none");
     expect(windowOpen).not.toHaveBeenCalled();
   });
-  it("Xfinity on the iPhone: if Xfinity Stream doesn't open, its App Store page — not xfinity.com, which the Xfinity account app claims (Luke, 2026-11-20)", async () => {
+  it("Xfinity on the iPhone: if Xfinity Stream doesn't open, its App Store page — not xfinity.com, which the Xfinity account app claims (Alex, 2026-11-20)", async () => {
     const spec = targetHandoff("xfinity");
     expect(spec.phoneWebUrl).toMatch(/^https:\/\/apps\.apple\.com\/.*id731629156/);
     const linkOut = { open: vi.fn(async () => ({ opened: "web" })) };
@@ -153,7 +153,7 @@ describe("watch options for a game", () => {
     expect(gameWatchHtml({ state: "final", broadcasts: ["FOX"] }, esc, [])).toBe("");
     expect(gameWatchHtml({ state: "live", broadcasts: [] }, esc, [])).toBe("");
   });
-  it("an open game in Scores offers where to watch any time before it ends (Luke, 2026-11-20)", () => {
+  it("an open game in Scores offers where to watch any time before it ends (Alex, 2026-11-20)", () => {
     const tonight = { state: "pre", start: new Date(Date.now() + 8 * 3600e3).toISOString(), broadcasts: ["ESPN2"] };
     expect(gameWatchHtml(tonight, esc, ["xfinity"])).toBe(""); // the dock's card: the hour before only
     const html = gameWatchHtml(tonight, esc, ["xfinity"], { always: true });

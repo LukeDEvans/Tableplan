@@ -3,7 +3,7 @@
 // Barron's / MarketWatch becomes
 // one card on the News page, tagged with a newspaper section. Never the same
 // article twice (a compact "seen" record), never stale news (3-day cutoff), and
-// only from papers Luke is signed in to (the sign-in status row, see Storage).
+// only from papers the owner is signed in to (the sign-in status row, see Storage).
 //
 // Storage is two rows of their own (see Storage below), kept apart from
 // mailai_<userId> so the recipe bell's reads never carry news data. Only
@@ -22,7 +22,7 @@ const META_CONCURRENCY = 6;
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17 Safari/605.1.15";
 
 // One entry per paper. `key` is the Mail → Automation toggle (on by default:
-// only an explicit false disables — Luke, 2026-09-29). `paper` is the Media → Publications key.
+// only an explicit false disables — the owner, 2026-09-29). `paper` is the Media → Publications key.
 // Order matters: the first source whose sender matches wins, so The Athletic
 // (whose mail can come from nytimes.com) is listed before the NYT.
 const NEWS_LINK_SOURCES = [
@@ -67,7 +67,7 @@ const NEWS_LINK_SOURCES = [
     trackerRe: /^https?:\/\/(?!www\.)[^/]*startribune\.com\/|^https?:\/\/[^/]*(?:exacttarget|sailthru|cmail\d*|list-manage|sendgrid|braze|newsmemory|bnc\.lt)\.[^/]+\//i,
     titleSuffixRe: /\s*[-–|]\s*(?:Star ?Tribune|startribune\.com)\s*$/i
   },
-  // Dow Jones bundle (Luke, 2026-12-14: subscribed to WSJ + Barron's + MarketWatch).
+  // Dow Jones bundle (owner, 2026-12-14: subscribed to WSJ + Barron's + MarketWatch).
   // One Dow Jones account, but each site keeps its own session, so each is its own
   // sign-in. Article addresses end in "-<8+ hex id>" (wsj.com/<section>/…/<slug>-1a2b3c4d,
   // barrons.com/articles/…, marketwatch.com/story/…), or are live coverage pages.
@@ -466,14 +466,14 @@ function prunePending(list, nowMs = Date.now()) {
 }
 
 // ── Sign-in gate (NEWS_PAGE_DESIGN.md §4) ────────────────────────────────────
-// A paper feeds News only while Luke is signed in to it. Status per paper:
+// A paper feeds News only while the owner is signed in to it. Status per paper:
 //   signed-in   the subscriber page answered as signed in
 //   unverified  a sign-in is saved but it couldn't be (or can't be) checked
 //   expired     the paper answered as signed out
 //   none        no sign-in saved
 // The Athletic is an NYT product and follows the NYT sign-in.
 // The Dow Jones papers (WSJ, Barron's, MarketWatch) are signed in only on the
-// phone, one sheet each (pasted cookies are gone, Luke 2026-10-14), so they have
+// phone, one sheet each (pasted cookies are gone, the owner 2026-10-14), so they have
 // no cookie field and no server check.
 const SIGNIN_PAPERS = ["nyt", "economist", "startribune", "wsj", "barrons", "marketwatch"];
 const SIGNIN_COOKIE_FIELDS = { nyt: "nytCookie", economist: "economistCookie", startribune: "stribCookie" };

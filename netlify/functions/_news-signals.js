@@ -1,7 +1,7 @@
 // Outside signals for the Front page (NEWS_FRONT_PAGE_DESIGN.md §9).
 //
 // The BBC's and the AP's top-story headlines are read as a measure of how big a
-// story is — never shown, never stored as articles (Luke, 2026-11-14: "just for
+// story is — never shown, never stored as articles (owner, 2026-11-14: "just for
 // signaling, not stories"). They live in one small row, `news_signals` in
 // tableplan_states (a sibling of `newsfeeds_status`: a server-only row, not a
 // user's state), rewritten whole by the hourly job and by the check that runs

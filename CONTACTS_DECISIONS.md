@@ -4,7 +4,7 @@ This holds the history moved from the contacts agent (`.claude/agents/contacts.m
 
 ## Decision history (moved from .claude/agents/contacts.md 2026-12-15)
 
-**App links (Luke, 2026-10-27; APP_LINKS_DESIGN.md):** each phone number has **Text** (`sms:`) and **FaceTime** (`facetime:`) links beside it; the number itself still calls (`tel:`). Plain links: iOS hands them to Messages / FaceTime (`out-catalog.js` `phoneLinks`).
+**App links (owner, 2026-10-27; APP_LINKS_DESIGN.md):** each phone number has **Text** (`sms:`) and **FaceTime** (`facetime:`) links beside it; the number itself still calls (`tel:`). Plain links: iOS hands them to Messages / FaceTime (`out-catalog.js` `phoneLinks`).
 
 ### Your scope (edit these)
 - **Module:** `contacts.js` — this is where nearly all Contacts logic lives:

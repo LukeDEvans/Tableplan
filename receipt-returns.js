@@ -57,7 +57,7 @@ export function returnReminderInstances(receipts, now = Date.now()) {
   return out;
 }
 
-// ── Returns, item by item (Luke, 2026-12-03) ────────────────────────────────
+// ── Returns, item by item (owner, 2026-12-03) ────────────────────────────────
 // A returned item is traced back to the line it was bought on, so it comes off
 // the same budget category and the same person it was charged to. Warehouse and
 // big-box receipts print an item number first ("2007721 DNSKNLEGGING"); that is

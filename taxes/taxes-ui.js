@@ -3,7 +3,7 @@
 // Opens from the Taxes button on Finance › Transactions. One window:
 //   • How you're filing — Jointly · Separately · Not sure yet (· Other)
 //   • The estimate — refund or owed, federal and Minnesota, and joint vs separate
-//     side by side (always both; Luke 2026-12-04)
+//     side by side (always both; the owner 2026-12-04)
 //   • What Liv still needs, and what it doesn't work out yet (behind an (i))
 //   • Still waiting on — the tax forms this year should bring (taxes/checklist.js)
 //   • Your numbers — W-2s, dependents, mortgage, property tax, gifts, 529, daycare;
@@ -933,7 +933,7 @@ export function createTaxesModule(deps) {
     return `<div class="tax-carries">${lines.length ? `<div class="tax-needs"><span class="tax-needs-h">Carries to ${year + 1}</span><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>` : `<p class="tax-note">Nothing carries to ${year + 1} so far. When something does, Liv brings it into next year's return.</p>`}</div>`;
   }
 
-  // "This year": what happened decides which sections show (Luke, 2026-12-05 —
+  // "This year": what happened decides which sections show (owner, 2026-12-05 —
   // "prepared to handle anything" without a wall of empty forms). A section shows when
   // its event is checked, or Liv already has something for it (typed, read from a form,
   // or seen on last year's return); "Show every section" shows all of them.
@@ -1036,7 +1036,7 @@ export function createTaxesModule(deps) {
     </section>`;
   }
 
-  // Each person checks their own part (Luke, 2026-12-04: Marijane reviews her W-2s and details).
+  // Each person checks their own part (owner, 2026-12-04).
   function reviewHtml() {
     const who = me?.();
     const people = (members?.() || []).filter((m) => m?.id);

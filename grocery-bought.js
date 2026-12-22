@@ -5,7 +5,7 @@
 // cycle starts clean. That is right for meal-plan needs, which come back with each
 // week's meals. A manually typed item is different: it stays on the manual list
 // until someone removes it, so every new cycle (each Friday, or any change to the
-// date range) showed it again, unchecked (Luke, 2026-10-06).
+// date range) showed it again, unchecked (owner, 2026-10-06).
 //
 // Rule: a manual item that was checked off in some other cycle is still bought.
 //   - that cycle is over (its end date is today or earlier)  → "retire": take the

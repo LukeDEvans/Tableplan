@@ -184,7 +184,7 @@ await page.waitForTimeout(600);
 const toast3 = await page.evaluate(() => document.getElementById("mailToast")?.textContent || "");
 check("an article never read gets the plain toast, no Remove", toast3 === "Added to Listen", toast3);
 
-// One copy per article (Luke, 2026-12-21): the same story from two newsletters.
+// One copy per article (owner, 2026-12-21): the same story from two newsletters.
 const D = "https://www.economist.com/united-states/2026/12/15/seized-tankers-are-costly";
 const dup = await page.evaluate(async (u) => {
   const d = window.__ma.dupes();
@@ -223,7 +223,7 @@ const tracked = await page.evaluate(async () => {
 });
 check("a tracker that leads to a saved story is tidied once followed", tracked.added && tracked.left === 1 && tracked.otherKept, JSON.stringify(tracked));
 
-// Already read (Luke, 2026-12-13): a link read three days ago → the toast names the day, Remove takes it out.
+// Already read (owner, 2026-12-13): a link read three days ago → the toast names the day, Remove takes it out.
 const A4 = "https://www.economist.com/united-states/2026/12/04/a-fourth-story-already-read";
 const readIso = new Date(Date.now() - 3 * 86400000).toISOString();
 const oldId = await page.evaluate(([u, iso]) => window.__ma.markRead(u, iso), [A4, readIso]);
@@ -250,7 +250,7 @@ const r4b = await page.evaluate((u) => ({ saved: window.__ma.saved().some((a) =>
 check("Remove takes it back out", !r4b.saved && r4b.toast === "Removed", JSON.stringify(r4b));
 check("no page errors", errors.length === 0, errors.join(" | "));
 
-// Closing the reader returns to the email it was opened from, not the inbox (Luke, 2026-12-20).
+// Closing the reader returns to the email it was opened from, not the inbox (owner, 2026-12-20).
 const back = await page.evaluate((u) => window.__ma.backToEmail(u), A1);
 check("closing an email's article returns to that email, not the inbox", back.inReader && back.area === "mail" && back.mailShown && back.emailShown && back.thread === "qa-thread" && back.listKept, JSON.stringify(back));
 

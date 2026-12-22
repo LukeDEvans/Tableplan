@@ -1,7 +1,7 @@
 -- Durable finance transaction store (FINANCE_TRANSACTIONS_DESIGN.md).
 --
 -- ✅ APPLIED to production 2026-09-26 (project noyocjcltrenwdovqrql) via the Supabase
--- MCP apply_migration ("finance_transactions"), at Luke's request. Verified after
+-- MCP apply_migration ("finance_transactions"), at the owner's request. Verified after
 -- applying: RLS on, 3 policies (read/insert/update, authenticated), 6 indexes incl. PK,
 -- 1 touch trigger, 0 rows; security advisor shows no new findings. Idempotent: safe
 -- to re-run.

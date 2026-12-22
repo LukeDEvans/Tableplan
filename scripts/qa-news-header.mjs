@@ -1,4 +1,4 @@
-// Browser check for the News section header and Saved sidebar (Luke, 2026-11-20),
+// Browser check for the News section header and Saved sidebar (owner, 2026-11-20),
 // against the local dev server (npm run dev:local) with a seeded feed:
 //   - opens on the Front page; the title is centered on the window; no
 //     "N stories · N unread" line
@@ -9,7 +9,7 @@
 //     foot); picking a section opens it; Escape / a tap outside closes the menu
 //   - the header stays pinned while the stories scroll
 //   - the menu button opens the Saved list over the page; a tap beside it closes it
-//   - one row (Luke, 2026-11-29): ☰ left, the search button right, the title between
+//   - one row (owner, 2026-11-29): ☰ left, the search button right, the title between
 //     them on the same line, the neighbours shown as arrows only; the search button
 //     opens the box over the row, searching works, the button closes and clears it
 //   - (2026-12-01) the order is a cycle — swiping past either end wraps round;
@@ -71,7 +71,7 @@ async function run(browser, { width, height }) {
   check((await title(page)) === "Front page", `opens on the Front page (${await title(page)})`);
   const c = await page.$eval("[data-news-section-btn]", (b) => { const r = b.getBoundingClientRect(); return { mid: r.left + r.width / 2, vw: innerWidth }; });
   check(Math.abs(c.mid - c.vw / 2) <= 3, `title centered on the window (${Math.round(c.mid)} of ${c.vw})`);
-  // The header row sits at the foot of the News window (Luke, 2026-12-01).
+  // The header row sits at the foot of the News window (owner, 2026-12-01).
   const foot = await page.evaluate(() => {
     const win = document.getElementById("newsContent").getBoundingClientRect();
     const bar = document.querySelector("[data-news-section-bar]").getBoundingClientRect();
@@ -156,7 +156,7 @@ async function run(browser, { width, height }) {
   check(scrolled > 300 && Math.abs(top1 - top0) < 1, `header stays put while stories scroll (scrolled ${scrolled}px, header ${Math.round(top0)}→${Math.round(top1)})`);
   if (OUT) await page.screenshot({ path: `${OUT}/header-scrolled-${width}.png` });
 
-  // One header row + search button (Luke, 2026-11-29)
+  // One header row + search button (owner, 2026-11-29)
   const row = await page.evaluate(() => {
     const mid = (el) => { const r = el.getBoundingClientRect(); return { y: r.top + r.height / 2, l: r.left, r: r.right }; };
     const t = mid(document.querySelector("[data-news-section-btn]")), m = mid(document.getElementById("newsSidebarToggle")), s = mid(document.getElementById("newsSearchToggle"));

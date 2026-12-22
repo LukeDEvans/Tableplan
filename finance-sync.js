@@ -132,7 +132,7 @@ export function mergeFinancePersonal(newer, older, tombstones) {
 // (its amount/day/name), acknowledgements are OR-ed / kept so a dismissal on
 // either device sticks, and key-less junk that can never match a charge is dropped.
 // A shared setting where the LATEST explicit choice wins, not the newer device
-// copy (Luke, 2026-09-29 — financeTxnSource). Each side is { value, at } with `at`
+// copy (owner, 2026-09-29 — financeTxnSource). Each side is { value, at } with `at`
 // the ISO time it was set; an unset/invalid stamp counts as never set, so a
 // device still carrying the default can't overwrite a real choice. Ties keep the
 // newer copy. Returns { value, at }.

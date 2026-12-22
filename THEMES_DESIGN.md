@@ -1,6 +1,6 @@
 # THEMES_DESIGN.md — Display mode + themes
 
-Decisions (Luke, 2026-10-14):
+Decisions (owner, 2026-10-14):
 
 - **Two separate choices: Mode and Theme.** Mode is Light / Dark / Auto. Theme is any entry
   in `THEMES` or Seasonal, picked from the grouped rows below. Every theme has both a light and a dark version, so Auto works
@@ -10,7 +10,7 @@ Decisions (Luke, 2026-10-14):
   person's choice never changes what anyone else in the household sees. The old
   household-wide `config.themeMode` is only the fallback mode until a person picks one.
 - **Seasonal is opt-in.** The default theme is Classic. Seasonal means Halloween for all of
-  October, Thanksgiving for all of November (Luke, 2026-11-03) and Classic the rest of the
+  October, Thanksgiving for all of November (owner, 2026-11-03) and Classic the rest of the
   year (`SEASONS` in `theme.js`; add more seasons there). Its line on the Display screen comes
   from `seasonalSummary()` — what it is now and what comes next ("Halloween now, Thanksgiving
   from Nov 1") — so a new season needs no copy change.
@@ -23,10 +23,10 @@ Decisions (Luke, 2026-10-14):
   evergreen (`AppIconChristmas`, 2026-11-29). The icon follows the active theme unless the person turns off
   "Change the app icon too". iOS always shows its own short notice when the icon changes,
   so the app only asks when the icon really differs.
-- **Halloween is orange, black and purple** (Luke, 2026-10-14). Orange stays the accent
+- **Halloween is orange, black and purple** (owner, 2026-10-14). Orange stays the accent
   (fills, links, highlights, today). Purple (`--purple`, also `--window-border`) outlines
   windows and buttons and tints the dock: `#6a35a0` in light, `#a77bff` in dark.
-- **Household and Urban Greens** (Luke, 2026-10-20). Both are pickable; **Classic stays
+- **Household and Urban Greens** (owner, 2026-10-20). Both are pickable; **Classic stays
   the default.** Their names may change in a follow-up.
   - **Household:** navy accent (`#24395e`; dusty blue `#9fbad6` in dark), dusty blue
     window outlines, blush page backdrop and dark-mode outlines, sage soft highlights
@@ -36,21 +36,21 @@ Decisions (Luke, 2026-10-14):
     and fills so it reaches 4.5:1 on white; dark mode uses the logo green itself. Window
     outlines are black (light) / gray (dark). Dock: black with a logo-green edge.
   - No alternate iPhone icon or favicon for either yet.
-- **Thanksgiving** (Luke, 2026-11-03), in the Holiday row, from the "Feast" palette: brown
+- **Thanksgiving** (owner, 2026-11-03), in the Holiday row, from the "Feast" palette: brown
   `#4e2d0a`, pumpkin `#dd5705`, gold `#ecb206`, olive `#5b540e`, cranberry `#ac2411`.
-  **Recolored 2026-11-24** (Luke: light was too heavy on browns, with no reds, oranges, yellows
+  **Recolored 2026-11-24** (the owner: light was too heavy on browns, with no reds, oranges, yellows
   or greens). Light: burnt-pumpkin buttons, tabs and links (`#b4470a`, the readable shade of
   pumpkin), harvest-green window and button outlines (`#3f6b21`), gold highlights, cranberry
   warnings (`#b01c2e`), harvest-cream backdrop; brown stays for text. Dock: pumpkin → cranberry
   with a gold edge. Dark: gold accent, pumpkin outlines, sage-green secondary (`#a8bf5a`), dock
   cranberry → near-black with a gold edge. No app icon.
-- **Display rows** (Luke, 2026-10-25). Settings › Display lists themes like the Leisure
+- **Display rows** (owner, 2026-10-25). Settings › Display lists themes like the Leisure
   page: a heading over a sideways-scrolling row of cards for each group in `THEME_GROUPS`
   (`theme.js`) — **General** (Classic, Household), **Holiday** (Halloween, Thanksgiving,
   Seasonal — more holidays coming), **Business** (Urban Greens), **Sports**. Every theme is in exactly one
   group (`test/theme.test.js`). A new theme goes in `THEMES` and in one group. Picking a card
   keeps every row where it was; on opening, each row shows its chosen card.
-- **Sports** (Luke, 2026-10-25): his favorite teams, in their official colors — Vikings
+- **Sports** (owner, 2026-10-25): his favorite teams, in their official colors — Vikings
   (`vikings`), Timberwolves & Lynx (`wolves`; the two teams use the same four colors),
   Wild (`wild`), Twins (`twins`), Golden Gophers (`gophers`), Ajax (`ajax`) and Minnesota
   United (`mnufc`). Each light set leads with the team's darker color; dark sets lead with
@@ -83,7 +83,7 @@ Decisions (Luke, 2026-10-14):
   read on white. The contrast test checks it.
 - Theme extras that aren't tokens (the dock) sit right under the theme's blocks in
   `styles.css`.
-- **The landing sailboat takes the theme's colours** (Luke, 2026-12-03). Classic shows
+- **The landing sailboat takes the theme's colours** (owner, 2026-12-03). Classic shows
   `home-logo.png` as drawn; every other theme lays three masks over it
   (`home-logo-sail.png`, `-waves.png`, `-cloud.png`) filled with `--logo-sail` /
   `--logo-waves` / `--logo-cloud`, set per theme and mode in styles.css "Landing logo in

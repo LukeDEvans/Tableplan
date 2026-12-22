@@ -1,9 +1,9 @@
 // recipe-cook-feedback.js — how a dinner went, per person, kept on the recipe's cook
-// log (NIGHTLY_CHECKIN_DESIGN.md; Luke, 2026-12-20: "both of us, each with our own"
+// log (NIGHTLY_CHECKIN_DESIGN.md; the owner, 2026-12-20: "both of us, each with our own"
 // check-in, and each person's answer kept separately on the recipe).
 //
 // A cook-log entry (recipes-ui.js normalizeCookLog) gains `feedback`:
-//   [{ person: "Luke", verdict: "make_again" | "fine" | "not_again", note, at }]
+//   [{ person: "the owner", verdict: "make_again" | "fine" | "not_again", note, at }]
 // One entry per cooked date; a second person's answer joins the same entry, and a
 // person answering again replaces their own line.
 //
@@ -69,7 +69,7 @@ export function feedbackFor(cookLog, date, person) {
   return null;
 }
 
-// "Luke: Make again — needed more salt" for one feedback line.
+// "The owner: Make again — needed more salt" for one feedback line.
 export function feedbackText(f) {
   const verdict = VERDICTS[f?.verdict] || "";
   return `${clean(f?.person, LIMITS.person)}: ${[verdict, clean(f?.note, LIMITS.note)].filter(Boolean).join(" — ")}`;

@@ -1,4 +1,4 @@
-// Nightly receipt linking (FINANCE_JOURNEY_AUDIT.md R1, Luke 2026-11-23): links
+// Nightly receipt linking (FINANCE_JOURNEY_AUDIT.md R1, the owner 2026-11-23): links
 // receipts that surely fit a bank charge, for every household and each person's
 // Personal receipts, so linking no longer waits for Finance to be opened.
 //

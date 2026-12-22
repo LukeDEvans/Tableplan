@@ -1,4 +1,4 @@
--- Document in the Business view (Luke, 2026-12-05): a business space's members may
+-- Document in the Business view (owner, 2026-12-05): a business space's members may
 -- use Document with the space's id as the scope, the way a household's members use
 -- the household's id. Nothing else changes: a household scope still needs household
 -- membership, Personal still needs to be the person, and a business member who isn't

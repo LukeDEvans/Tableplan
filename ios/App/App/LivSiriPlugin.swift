@@ -85,7 +85,7 @@ enum LivSiriStore {
     }
 }
 
-// Sends what was added by voice straight to Liv's server (SIRI_DESIGN.md §5; Luke,
+// Sends what was added by voice straight to Liv's server (SIRI_DESIGN.md §5; the owner,
 // 2026-12-22), with this phone's Liv share key — the one the share sheet uses, kept in
 // the keychain and revocable in Settings › Assistant. The server only lets the key add
 // one event, task or grocery line at a time. Whatever isn't sent (offline, no key,

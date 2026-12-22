@@ -1,4 +1,4 @@
-// One copy of each saved article (Luke, 2026-12-21).
+// One copy of each saved article (owner, 2026-12-21).
 import { describe, it, expect } from "vitest";
 import { createRequire } from "node:module";
 import { savedArticleKey, findSavedByUrl, savedDuplicates, missingFromCopies, oneRowPerArticle } from "../news-saved-dupes.js";

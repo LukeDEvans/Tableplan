@@ -6,7 +6,7 @@ create table if not exists public.tableplan_states (
 
 alter table public.tableplan_states enable row level security;
 
-create policy "Only Luke can read tableplan state"
+create policy "Only the owner can read tableplan state"
 on public.tableplan_states
 for select
 to authenticated
@@ -15,7 +15,7 @@ using (
   and lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com'
 );
 
-create policy "Only Luke can create tableplan state"
+create policy "Only the owner can create tableplan state"
 on public.tableplan_states
 for insert
 to authenticated
@@ -24,7 +24,7 @@ with check (
   and lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com'
 );
 
-create policy "Only Luke can update tableplan state"
+create policy "Only the owner can update tableplan state"
 on public.tableplan_states
 for update
 to authenticated

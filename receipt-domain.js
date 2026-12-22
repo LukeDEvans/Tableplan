@@ -80,7 +80,7 @@ return {
       fees: number(receipt?.fees),
       discounts: number(receipt?.discounts),
       total: number(receipt?.total),
-      // A return or refund receipt (Luke, 2026-12-03): money coming back. Amounts
+      // A return or refund receipt (owner, 2026-12-03): money coming back. Amounts
       // stay as printed magnitudes (positive); Finance treats the whole receipt as
       // a credit that fits the bank's refund and nets against its items' categories.
       // Only present when true, so other receipts' saved shape doesn't change.
@@ -91,7 +91,7 @@ return {
       // ("" = household; "personal" = that person's own purchase).
       tip: Math.max(0, number(receipt?.tip)),
       paymentLast4: /^\d{4}$/.test(text(receipt?.paymentLast4)) ? text(receipt.paymentLast4) : "",
-      // The Finance account that paid, picked in the receipt editor (Luke,
+      // The Finance account that paid, picked in the receipt editor (owner,
       // 2026-12-01) — in place of typing the card's last 4. Once the receipt is
       // matched to its bank charge, the charge's account is the one that counts.
       accountId: text(receipt?.accountId).slice(0, 200),
@@ -158,7 +158,7 @@ return {
       // pays the household back for it (finance-settle.js), or "".
       owedBy: text(line?.owedBy),
       // A bought item marked as returned by hand: the bank refund (transaction id)
-      // it came back in, for a refund with no return receipt (Luke, 2026-12-03;
+      // it came back in, for a refund with no return receipt (owner, 2026-12-03;
       // receipt-returns.js). Only present when set, so older receipts don't change.
       ...(text(line?.returnedIn) ? { returnedIn: text(line.returnedIn).slice(0, 200) } : {})
     };

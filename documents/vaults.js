@@ -30,7 +30,7 @@
 // What needs the person's IDENTITY (the phone): creating a vault, rotating it, the
 // recovery code. Any trusted device holding a vault can grant it.
 //
-// POST-QUANTUM (PQ_MIGRATION_DESIGN.md, Luke 2026-12-09). Every device also has a
+// POST-QUANTUM (PQ_MIGRATION_DESIGN.md, the owner 2026-12-09). Every device also has a
 // hybrid X-Wing key (ML-KEM-768 + X25519), published next to its box key and signed
 // by the device. A device with a valid hybrid key is given vault keys only by hybrid
 // grants (doc_vault_pq_grants); once it has opened one at its version it deletes its
@@ -428,7 +428,7 @@ export function createDocumentsVaults({ server, store, account, userId, scopeMem
 
   // Trusted members' certified devices without a VALID grant at `version`: verified
   // box key, not removed. Returns how many were granted.
-  // RESETS NEED A YES (Luke, 2026-11-03). This device remembers the box key of every
+  // RESETS NEED A YES (owner, 2026-11-03). This device remembers the box key of every
   // device it has seen holding a valid grant ("boxesSeen"). A device that comes back
   // with a DIFFERENT box key had its Documents storage reset: someone at an unlocked
   // laptop could do that to skip its passkey lock. It isn't granted automatically;

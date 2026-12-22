@@ -5,7 +5,7 @@ const R = (name, ingredients = [], tags = []) => ({ name, ingredients, tags });
 const fieldsOf = (r) => ({ name: r.name, tags: r.tags, ingredients: r.ingredients, other: "" });
 const names = (list) => list.map((r) => r.name);
 
-// Shaped on Luke's own Recipe Box (2026-12-11).
+// Shaped on the owner's own Recipe Box (2026-12-11).
 const box = [
   R("Baked Feta Dip w/ Spicy Tomatoes & Honey", ["baguette", "crusty bread"]),
   R("Banana Bread (NYT)", ["flour", "bananas"]),

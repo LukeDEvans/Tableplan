@@ -45,7 +45,7 @@ describe("task history from past weeks", () => {
   });
 });
 
-describe("task changes without asking (Luke, 2026-12-22)", () => {
+describe("task changes without asking (Alex, 2026-12-22)", () => {
   it("free: any change runs, deleting still asks", () => {
     for (const n of TASK_WRITES) expect(classifyTool(n, { view: "household" }, { tasks: "free" }), n).toBe("server");
     expect(classifyTool("delete_task", {}, { tasks: "free" })).toBe("confirm");
@@ -68,8 +68,8 @@ describe("task changes without asking (Luke, 2026-12-22)", () => {
   });
 });
 
-const LUKE = "11111111-1111-4111-8111-111111111111";
-const G = "7aa1feaf-4c11-4b20-a1b4-234082e90c97";
+const ALEX = "11111111-1111-4111-8111-111111111111";
+const G = "77777777-4c11-4b20-a1b4-777777777777";
 function fakeDb(rows) {
   const changes = [];
   const pick = (st, keys) => (st ? Object.fromEntries(keys.map((k) => [k, k.split(".").reduce((v, p) => (v == null ? undefined : v[p]), st) ?? null])) : null);
@@ -78,17 +78,17 @@ function fakeDb(rows) {
     row: async (id, keys) => pick(rows[id], keys),
     update: async (id, mutate) => { const st = structuredClone(rows[id] || {}); const r = mutate(st); if (r?.changed) rows[id] = st; return r; },
     recipes: async () => [], recipeCookLogs: async () => [],
-    householdMembers: async () => [{ user_id: LUKE, display_name: "Luke Evans" }],
+    householdMembers: async () => [{ user_id: ALEX, display_name: "Alex Rivera" }],
     log: async (row) => { changes.push(row); return { id: `c${changes.length}` }; },
     change: async (id) => { const c = changes[Number(id.slice(1)) - 1]; return c ? { ...c, id } : null; },
     changes: async () => changes.map((c, i) => ({ ...c, id: `c${i + 1}`, created_at: "2026-12-22T02:00:00Z" })).reverse(),
     markUndone: async () => true,
   };
 }
-const ctx = { userId: LUKE, groupId: G, role: "admin", spaceId: "", scopes: ["read", "write"], liv: true };
+const ctx = { userId: ALEX, groupId: G, role: "admin", spaceId: "", scopes: ["read", "write"], liv: true };
 let n = 0;
 const call = async (db, name, args) => (await handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, { db, ctx, now: new Date("2026-12-22T18:00:00Z"), newId: (p) => `${p}-${++n}` })).body.result.content[0].text;
-const DO = `u-${LUKE}:do`;
+const DO = `u-${ALEX}:do`;
 const HDO = `${G}:do`;
 const base = () => ({
   [`${G}:config`]: {},
@@ -142,7 +142,7 @@ describe("the task tools", () => {
   it("names who asked on the household's list", async () => {
     const db = fakeDb(base());
     await call(db, "add_task", { title: "Furnace filter", view: "household" });
-    expect(db.rows[HDO].doBacklog[0].liv).toMatchObject({ did: "added", by: "Luke" });
+    expect(db.rows[HDO].doBacklog[0].liv).toMatchObject({ did: "added", by: "Alex" });
   });
   it("adds and stops a repeating task", async () => {
     const db = fakeDb(base());

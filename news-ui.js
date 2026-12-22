@@ -2,7 +2,7 @@
 // newspapers' emails (collected server-side by the mail sweep, _news-links.js),
 // sorted into newspaper sections, in the same shell as Mail and Media: a top bar,
 // a section header pinned above the stories (centered; swipe it to change
-// section, tap it for the list of sections and papers — Luke, 2026-11-20), the
+// section, tap it for the list of sections and papers — the owner, 2026-11-20), the
 // stories, and a sidebar that holds the Saved list. Each story's ⋯ menu: Save,
 // Open, Listen, Share, Hide. Only Save
 // adds a story to Saved; Open / Listen read it without saving. Saved is the
@@ -14,10 +14,10 @@
 // sidebar counts. A view is re-read when shown if over a minute old, on Refresh,
 // or on "Load more". No polling. Read / send / hide are batched into one
 // `updateNews` call. Newsletter briefings (savedArticles "news-*") are not shown
-// in News at all — they live only in Listen (Luke, 2026-10-16).
+// in News at all — they live only in Listen (owner, 2026-10-16).
 //
 // Scores (scores-ui.js, mounted here through the injected `scores` interface) is a
-// section of its own, one swipe right of the Front page (Luke, 2026-11-20); Sports
+// section of its own, one swipe right of the Front page (owner, 2026-11-20); Sports
 // holds only the sports stories, in its place among the sections. While Scores
 // has a page to go back to (a table, a team), the top-left button is ‹ Back in
 // place of the Saved list's ☰.
@@ -59,11 +59,11 @@ export const NEWS_PAPERS = [
   { key: "nyt", label: "New York Times", mark: "T" },
   { key: "economist", label: "The Economist", mark: "E" },
   { key: "startribune", label: "Star Tribune", mark: "S" },
-  // Dow Jones bundle (Luke, 2026-12-14).
+  // Dow Jones bundle (owner, 2026-12-14).
   { key: "wsj", label: "Wall Street Journal", mark: "W" },
   { key: "barrons", label: "Barron's", mark: "B" },
   { key: "marketwatch", label: "MarketWatch", mark: "M" },
-  // Free to read: no sign-in, so no "Not signed in" note (Luke, 2026-11-14).
+  // Free to read: no sign-in, so no "Not signed in" note (owner, 2026-11-14).
   { key: "npr", label: "NPR", mark: "N", free: true },
   { key: "athletic", label: "The Athletic", mark: "A" }
 ];
@@ -82,7 +82,7 @@ const sectionOf = (c) => (SECTION_LABEL[c?.section] ? c.section : "more");
 // The articles a sidebar view shows, newest first. `view`: { kind, key }.
 export function articlesForView(articles, view, query = "") {
   let list = (articles || []).filter((a) => a && a.id && a.url);
-  // Front page: no Athletic stories (Luke, 2026-10-15; the server leaves them out
+  // Front page: no Athletic stories (owner, 2026-10-15; the server leaves them out
   // too). They still show in Sports and under Papers.
   // For you: the server's order is the point; only search narrows it.
   if (view?.kind === "foryou") {
@@ -98,7 +98,7 @@ export function articlesForView(articles, view, query = "") {
   return list.sort((a, b) => cardTime(b) - cardTime(a));
 }
 
-// The section header (Luke, 2026-11-20): one centered title pinned at the top of
+// The section header (owner, 2026-11-20): one centered title pinned at the top of
 // News. A swipe on it (or a sideways trackpad swipe, or ←/→) steps through these
 // views in order; a tap opens them as a menu. The Front page opens by default;
 // Scores sits just left of it (a swipe right), and the sections, Sports among
@@ -113,7 +113,7 @@ export function headerViews({ forYou = false, scores = false } = {}) {
 }
 const sameView = (a, b) => !!a && !!b && a.kind === b.kind && (a.key || "") === (b.key || "");
 // The view one step from `current` (+1 = the next one, a swipe left). The order
-// is a cycle (Luke, 2026-12-01): past the last section comes the first again, so
+// is a cycle (owner, 2026-12-01): past the last section comes the first again, so
 // swiping one way never hits a stop. Null only when there's nothing else to go to.
 // A view that isn't in the list (a paper) steps from the Front page.
 export function stepView(views, current, dir) {
@@ -138,7 +138,7 @@ export function viewLabel(v) {
   return "Front page";
 }
 
-// Pull-to-refresh (Luke, 2026-10-15): pulling down past the top of News refreshes
+// Pull-to-refresh (owner, 2026-10-15): pulling down past the top of News refreshes
 // it. Touch: drag down from the top past PULL_TRIGGER_PX and let go. Trackpad /
 // wheel: keep scrolling up at the top until WHEEL_TRIGGER of upward scroll builds
 // up within WHEEL_WINDOW_MS. A small label at the top shows the state. Listeners
@@ -243,7 +243,7 @@ export function unreadCounts(articles) {
 
 // A newsletter briefing (The Morning, The world in brief…): a saved article the
 // mail sweep converted from a paper's newsletter, id "news-<gmail id>". Briefings
-// live only in Listen (Luke, 2026-10-16), so News's Saved list leaves them out —
+// live only in Listen (owner, 2026-10-16), so News's Saved list leaves them out —
 // and so are music shows (id "show-<gmail id>"), which live under the Listen bell.
 export function isNewsletterBriefing(a) {
   return !!a && /^(news|show)-/.test(String(a.id || ""));
@@ -401,7 +401,7 @@ export function createNewsModule(deps) {
     callGmailApi, escapeHtml: esc, showToast, isSignedIn, getState, onSentToMedia,
     // Takes a just-saved article back out (the already-read notice's Remove).
     removeSavedArticle,
-    // Open / Listen without saving (Luke, 2026-10-21): hands the reader a copy of
+    // Open / Listen without saving (owner, 2026-10-21): hands the reader a copy of
     // the story for this session only. Only ⋯ → Save puts a story in Saved.
     onOpenUnsaved,
     openInMedia, listenInMedia, openSignInSettings, getActiveAppArea, setDotCount,
@@ -440,7 +440,7 @@ export function createNewsModule(deps) {
   let wired = false;
   let verifying = false;
   let forYouAvailable = false;  // the server has the For you migration (newsFeed `forYou`)
-  // The server blends For you into the Front page (newsFeed `blend`; Luke,
+  // The server blends For you into the Front page (newsFeed `blend`; the owner,
   // 2026-11-20). Until it says so the For you section stays in the header, so a
   // TestFlight build that arrives before the deploy loses nothing.
   let blendAvailable = false;
@@ -458,7 +458,7 @@ export function createNewsModule(deps) {
   let slideDir = 0;             // the header title's slide on the next render (+1 / -1)
   let suppressTapUntil = 0;     // a swipe on the header isn't also a tap on it
   let suppressStoryTapUntil = 0; // the lift after a long-press isn't also a tap on the story
-  // The sidebar is the Saved list (Luke, 2026-11-20); it opens over the page.
+  // The sidebar is the Saved list (owner, 2026-11-20); it opens over the page.
   const sidebarOpen = () => !!$("newsSidebar")?.classList.contains("is-expanded");
 
   const $ = (id) => document.getElementById(id);
@@ -621,7 +621,7 @@ export function createNewsModule(deps) {
     for (const el of $("newsContent")?.querySelectorAll("[data-news-id]") || []) seenObserver.observe(el);
   }
   // Stories that sat on screen unopened count as seen: in For you, and on the
-  // blended Front page, where seen stories sink on the next visit (Luke, 2026-11-20).
+  // blended Front page, where seen stories sink on the next visit (owner, 2026-11-20).
   function tracksSeen(v = view) {
     if (!forYouAvailable || query) return false;
     if (v.kind === "foryou") return true;
@@ -744,7 +744,7 @@ export function createNewsModule(deps) {
       enqueue(id, "send");
       onSentToMedia?.(record);
       if (!quiet) {
-        // Already read? (Luke, 2026-12-13) Say when, and offer to take it back out.
+        // Already read? (owner, 2026-12-13) Say when, and offer to take it back out.
         const st = getState?.() || {};
         const local = localReadDate(a.url, st, { ids: record ? [record.id] : [] });
         const readAt = latestDate(a.readAt, local) || local;
@@ -786,7 +786,7 @@ export function createNewsModule(deps) {
     try { await navigator.clipboard.writeText(a.url); showToast?.("Link copied."); }
     catch { showToast?.(a.url); }
   }
-  // Opening or listening to a story does NOT save it (Luke, 2026-10-21): the
+  // Opening or listening to a story does NOT save it (owner, 2026-10-21): the
   // reader gets a session-only copy and the story is only marked read. Saved holds
   // just what ⋯ → Save put there.
   function readerRecord(id) {
@@ -822,7 +822,7 @@ export function createNewsModule(deps) {
   // ── Rendering ──
   function hue(section) { return `--c1:var(--news-${sectionOf({ section })}1);--c2:var(--news-${sectionOf({ section })}2)`; }
 
-  // The sidebar is the Saved list (Luke, 2026-11-20) — the one list of saved
+  // The sidebar is the Saved list (owner, 2026-11-20) — the one list of saved
   // articles (stories saved here, newsletters, extension, URL, scans, PDFs) that
   // app.js owns (MEDIA_SPLIT_DESIGN.md). Sections moved to the header; the papers
   // are at the foot of the header's menu. Built once, so re-renders keep the list
@@ -834,7 +834,7 @@ export function createNewsModule(deps) {
         <button type="button" class="news-side-close" data-news-side-close aria-label="Close saved articles">×</button></div>
       ${saved ? `<div class="news-saved-mount" id="newsSavedMount"></div>` : `<p class="news-empty news-side-empty">Saved articles aren't available here.</p>`}`;
   }
-  // The top-left button (Luke, 2026-11-20): ☰ opens the Saved list; while there's
+  // The top-left button (owner, 2026-11-20): ☰ opens the Saved list; while there's
   // somewhere to go back to — a Scores table or team page, What News has learned —
   // it's a square ‹ that goes back. Once there's nowhere left, ☰ returns.
   const MENU_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
@@ -1007,7 +1007,7 @@ export function createNewsModule(deps) {
     const list = headerList();
     const prev = stepView(list, view, -1), next = stepView(list, view, 1);
     const peek = (v, dir) => v
-      // Just a small gray arrow beside the title (Luke, 2026-11-29) — the cue that
+      // Just a small gray arrow beside the title (owner, 2026-11-29) — the cue that
       // the header swipes; the neighbour's name stays in the button's label.
       ? `<button type="button" class="news-section-peek is-${dir < 0 ? "prev" : "next"}" data-news-step="${dir}" tabindex="-1" aria-label="${esc(viewLabel(v))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${dir < 0 ? "m15 5-7 7 7 7" : "m9 5 7 7-7 7"}"/></svg></button>`
       : `<span class="news-section-peek" aria-hidden="true"></span>`;
@@ -1060,14 +1060,14 @@ export function createNewsModule(deps) {
     const list = blendedFront ? page.articles.filter((a) => a && a.id && a.url) : articlesForView(page.articles, view);
     const forYouView = view.kind === "foryou";
     const shown = `${list.length}${page.nextBefore ? "+" : ""} ${list.length === 1 && !page.nextBefore ? "story" : "stories"}`;
-    // No "N stories · N unread" line under the header (Luke, 2026-11-20); a search
+    // No "N stories · N unread" line under the header (owner, 2026-11-20); a search
     // still says what matched, and For you keeps its way to "What News has learned".
     if (query) body += `<div class="news-head-sub">${shown} matching “${esc(query)}”</div>`;
     else if (forYouView) body += `<div class="news-head-sub">Ranked by what you read. Use ⋯ to tune it. <button class="news-link-btn" type="button" data-news-learned>What News has learned</button></div>`;
     if (!list.length) {
       body += `<p class="news-empty">${query ? "No stories match your search." : forYouView ? "You're all caught up. New stories arrive every hour." : `No stories here in the last ${KEEP_DAYS} days.`}</p>`;
     } else if (blendedFront) {
-      // The blended Front page (Luke, 2026-11-20): Top stories chosen by importance
+      // The blended Front page (owner, 2026-11-20): Top stories chosen by importance
       // (with a couple lifted for you), then For you — everything else, ordered by
       // importance, interests and freshness, seen stories last. The server's order.
       const top = list.filter((a) => a.top), rest = list.filter((a) => !a.top);
@@ -1124,7 +1124,7 @@ export function createNewsModule(deps) {
     if (bar) bar.outerHTML = sectionBarHtml(); else renderContent();
     fitSectionMenu();
   }
-  // The header sits at the foot of the window (Luke, 2026-12-01), so the section
+  // The header sits at the foot of the window (owner, 2026-12-01), so the section
   // list opens upward: keep it inside the window (News's content area clips it);
   // past that it scrolls.
   function fitSectionMenu() {
@@ -1144,7 +1144,7 @@ export function createNewsModule(deps) {
   }
 
   function setView(next) {
-    // Saved is the sidebar now (Luke, 2026-11-20): the old Saved / Sent views open it.
+    // Saved is the sidebar now (owner, 2026-11-20): the old Saved / Sent views open it.
     if (next?.kind === "saved" || next?.kind === "sent") { openSidebar(); return; }
     if (tracksSeen() && (next?.kind !== view.kind || next?.key !== view.key)) { reportSkips(); flush(); }
     // The old Briefings view is gone (briefings live in Listen), so a stale link
@@ -1183,7 +1183,7 @@ export function createNewsModule(deps) {
     wirePullToRefresh($("newsContent"), refreshAll);
     // Search runs on the server (titles across the whole window), debounced.
     // The Saved list, once it has been opened, filters on the device as well.
-    // The search button (Luke, 2026-11-29) opens the box over the header row; it
+    // The search button (owner, 2026-11-29) opens the box over the header row; it
     // closes again from the button (which also clears the search), Escape, or
     // leaving the box empty.
     $("newsSearchToggle")?.addEventListener("click", (e) => {
@@ -1237,7 +1237,7 @@ export function createNewsModule(deps) {
     content?.addEventListener("touchend", touchEnd, { passive: true });
     content?.addEventListener("touchcancel", () => { touch = null; const b = content.querySelector("[data-news-section-btn]"); if (b) b.style.transform = ""; }, { passive: true });
     // Long-press (touch) or right-click on a story opens its ⋯ menu — Save, Open,
-    // Listen… (Luke, 2026-12-12). The tap that ends a long-press doesn't also open it.
+    // Listen… (owner, 2026-12-12). The tap that ends a long-press doesn't also open it.
     let press = null, pressFired = false;
     const openStoryMenu = (id) => { openMenuId = id; suppressStoryTapUntil = Date.now() + 600; renderContent(); };
     content?.addEventListener("touchstart", (e) => {

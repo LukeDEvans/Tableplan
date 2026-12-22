@@ -2,7 +2,7 @@ import UIKit
 import WebKit
 
 // Liv using her own browser for the person (BROWSER_DESIGN.md §12, step 6; the app
-// side is browser-agent.js). Luke, 2026-12-10: she sees pages as a text outline.
+// side is browser-agent.js). The owner, 2026-12-10: she sees pages as a text outline.
 //
 // Rules this file keeps, whatever the app asks:
 //   • Her OWN website data store ("liv-<account>"), never the person's, never

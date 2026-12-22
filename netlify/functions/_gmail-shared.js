@@ -458,7 +458,7 @@ function parseReceiptReply(text, categories = []) {
   let parsed;
   try { parsed = JSON.parse(m[0]); } catch { return null; }
   const r = parsed && parsed.receipt;
-  // A $0 total is a real receipt (a membership free with a promotion, Luke
+  // A $0 total is a real receipt (a membership free with a promotion, the owner
   // 2026-11-24); only a missing or unreadable total means there's no receipt.
   if (!r || r.total === null || r.total === undefined || r.total === "" || !Number.isFinite(Number(r.total)) || Number(r.total) < 0) return null;
   const money = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -595,7 +595,7 @@ async function runInboxSweep(tokens, serviceKey, userId, { anthropicKey, preClai
     // Mail AI → "Tax forms to Document" (default ON; no AI involved).
     const taxDocsOn = TaxInbox.taxDocumentsEnabled(mailAi);
     const newsEnabled = NewsLinks.enabledNewsLinkSources(mailAi).length > 0;
-    // News mail is ALWAYS filed to Apps/AI trash (Luke, 2026-09-27), regardless
+    // News mail is ALWAYS filed to Apps/AI trash (owner, 2026-09-27), regardless
     // of test mode, so the label is needed whenever a news paper is enabled.
     const aiTrashLabelId = (((enabledRecipeSources(mailAi).length || autoDeleteSimplefin) && testMode) || newsEnabled)
       ? await findAiTrashLabelId(gFetch, gToken)
@@ -603,7 +603,7 @@ async function runInboxSweep(tokens, serviceKey, userId, { anthropicKey, preClai
     // The news seen record, read once per sweep (not per message). A failed
     // read just means cross-sweep dedup happens at merge time instead.
     let newsSeenAtStart = {};
-    // Which papers Luke is signed in to (NEWS_PAGE_DESIGN.md §4) — a paper's links
+    // Which papers the owner is signed in to (NEWS_PAGE_DESIGN.md §4) — a paper's links
     // are collected only while it is. A failed read leaves news mail pending for
     // the next sweep (below) rather than triaging it, which would lose it for good.
     let newsSignIns = {};

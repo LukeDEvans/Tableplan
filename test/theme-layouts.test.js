@@ -1,6 +1,6 @@
-// Two layouts, both permanent (Luke, 2026-11-30): Settings › Display › Layout
+// Two layouts, both permanent (owner, 2026-11-30): Settings › Display › Layout
 // offers Top-down (the original: page header at the top, dock at the bottom)
-// and Bottom-up (header along the bottom, dock at the top). Luke keeps improving
+// and Bottom-up (header along the bottom, dock at the top). The owner keeps improving
 // Bottom-up and wants to be able to go back to Top-down at any time, so
 // Bottom-up must never be built by changing the base styles. These checks keep
 // it that way:

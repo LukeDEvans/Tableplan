@@ -37,7 +37,7 @@ const keyOf = (form, issuer) => `${form}|${norm(issuer)}`;
 
 // What to expect this year: last year's filed papers plus what the return names.
 // lastYearDocs: [{ form, issuer }]; fromReturn: [{ form, issuer }] (e.g. a W-2 per
-// employer on last year's return); dismissed: keys Luke marked "not this year".
+// employer on last year's return); dismissed: keys the owner marked "not this year".
 export function expectedDocuments({ lastYearDocs = [], fromReturn = [], dismissed = [] } = {}) {
   const out = new Map();
   const add = (d, why) => {

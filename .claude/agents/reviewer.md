@@ -47,7 +47,7 @@ fix them and you do **not** halt the main line of work.
    cheaper/more faithful check that was skipped? Is a new test meaningful or vacuous?
 6. **House rules** — the ones CLAUDE.md records because they broke before: a new synced
    key without a merge rule / `MERGE_NEWER_WINS_KEYS` entry; a synced setting missing
-   from `TRACKED_SETTINGS`; a `STATE_SCHEMA_VERSION` bump nobody asked Luke about; a
+   from `TRACKED_SETTINGS`; a `STATE_SCHEMA_VERSION` bump nobody asked the owner about; a
    notifications window that can open empty or doesn't close on its last item; a new
    toggle that isn't `live-toggle`; a fixed window that ignores `dock-space.js`; a page
    that scrolls sideways at ~360px; a Mail AI feature without its Settings toggle; a
@@ -58,13 +58,13 @@ fix them and you do **not** halt the main line of work.
    contrast test.
 7. **Shipping claims** — does the PR's `undeployed/` entry match what changed, and does it
    say correctly whether the change needs a Netlify deploy (anything under `netlify/`),
-   a TestFlight build (client or native `ios/` changes Luke needs on his phone), or
-   both? Are its post-deploy steps things Luke can actually do?
+   a TestFlight build (client or native `ios/` changes the owner needs on his phone), or
+   both? Are its post-deploy steps things the owner can actually do?
 8. **Agents kept current** — if the change touched a domain, did its agent in
    `.claude/agents/` change with it? Mechanical drift fails
    `test/architecture-agent-coverage.test.js` and `test/architecture-agent-map.test.js`;
    you check what the tests can't: a Where to look that no longer points at the code a
-   change usually touches, a new rule by Luke (short in the agent, dated detail in the
+   change usually touches, a new rule by the owner (short in the agent, dated detail in the
    design doc's Decision history), a removed or moved feature, or a `description:` line that no longer
    matches the domain. A missing agent update is a **P2**. The views, settings and
    leisure agents count too: a change to the view rules, the settings structure or

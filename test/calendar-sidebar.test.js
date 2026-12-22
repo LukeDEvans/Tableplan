@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { eventDisplayColor, eventsWithoutCalendar, noCalendarSummary, moveEventsWithoutCalendar, showOnlyPatch, showAllPatch, anyRowOff } from "../calendar/sidebar.js";
 
-const sources = [{ id: "ug", color: "#0b8043" }, { id: "mj", color: "#4285f4" }];
+const sources = [{ id: "ug", color: "#0b8043" }, { id: "jamie", color: "#4285f4" }];
 
-describe("calendar sidebar (Luke, 2026-12-08)", () => {
+describe("calendar sidebar (Alex, 2026-12-08)", () => {
   it("colours an event by its calendar, not the colour it was saved with", () => {
     expect(eventDisplayColor({ color: "#e91e63", calendarId: "ug" }, sources[0], "#000")).toBe("#0b8043");
     expect(eventDisplayColor({ color: "#e91e63" }, undefined, "#000")).toBe("#e91e63");
@@ -19,13 +19,13 @@ describe("calendar sidebar (Luke, 2026-12-08)", () => {
 
   it("moves calendar-less events into a calendar, leaving the rest alone", () => {
     const events = [{ id: "a", calendarId: "ug", color: "#0b8043" }, { id: "b", calendarId: "gone", color: "#e91e63" }];
-    const out = moveEventsWithoutCalendar(events, sources, { id: "mj", color: "#4285f4" });
+    const out = moveEventsWithoutCalendar(events, sources, { id: "jamie", color: "#4285f4" });
     expect(out[0]).toBe(events[0]);
-    expect(out[1]).toMatchObject({ calendarId: "mj", color: "#4285f4" });
+    expect(out[1]).toMatchObject({ calendarId: "jamie", color: "#4285f4" });
   });
 
   it("show only one calendar turns every other row off", () => {
-    const p = showOnlyPatch({ calendars: [{ id: "g", enabled: true }], planCalendars: [{ id: "ug", enabled: false }, { id: "mj", enabled: true }], layers: ["household"] }, { kind: "calendar", id: "ug" });
+    const p = showOnlyPatch({ calendars: [{ id: "g", enabled: true }], planCalendars: [{ id: "ug", enabled: false }, { id: "jamie", enabled: true }], layers: ["household"] }, { kind: "calendar", id: "ug" });
     expect(p.calendars.map((c) => c.enabled)).toEqual([false]);
     expect(p.planCalendars.map((c) => c.enabled)).toEqual([true, false]);
     expect(Object.values(p.planHiddenSources).every(Boolean)).toBe(true);

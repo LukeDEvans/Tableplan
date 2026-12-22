@@ -57,26 +57,26 @@ const oldWeek = (fill) => ({
   publishedCombinedMealSections: {},
   mealNotes: {},
   slots: {
-    "friday-start": blankDay(["Luke Dinner", "Combined Dinner"]),
-    saturday: blankDay(["Luke Breakfast", "Luke Lunch", "Luke Dinner", "Combined Dinner"]),
-    sunday: blankDay(["Luke Breakfast", "Luke Dinner"]),
-    monday: blankDay(["Luke Dinner"]), tuesday: blankDay(["Luke Dinner"]), wednesday: blankDay(["Luke Dinner"]), thursday: blankDay(["Luke Dinner"]),
-    "friday-finish": blankDay(["Luke Breakfast", "Luke Lunch"]),
+    "friday-start": blankDay(["Alex Dinner", "Combined Dinner"]),
+    saturday: blankDay(["Alex Breakfast", "Alex Lunch", "Alex Dinner", "Combined Dinner"]),
+    sunday: blankDay(["Alex Breakfast", "Alex Dinner"]),
+    monday: blankDay(["Alex Dinner"]), tuesday: blankDay(["Alex Dinner"]), wednesday: blankDay(["Alex Dinner"]), thursday: blankDay(["Alex Dinner"]),
+    "friday-finish": blankDay(["Alex Breakfast", "Alex Lunch"]),
     ...fill,
   },
 });
 
 describe("migrateMealPlans", () => {
   const plans = {
-    "2026-12-04": oldWeek({ "friday-finish": { "Luke Breakfast": "recipe-oats", "Luke Lunch": "" } }),
+    "2026-12-04": oldWeek({ "friday-finish": { "Alex Breakfast": "recipe-oats", "Alex Lunch": "" } }),
     "2026-12-11": {
       ...oldWeek({
-        "friday-start": { "Luke Dinner": "", "Combined Dinner": "recipe-pizza" },
-        saturday: { "Luke Breakfast": "recipe-eggs", "Luke Lunch": "", "Luke Dinner": "", "Combined Dinner": "recipe-tacos" },
-        "friday-finish": { "Luke Breakfast": "", "Luke Lunch": "grocery-item::Soup::1" },
+        "friday-start": { "Alex Dinner": "", "Combined Dinner": "recipe-pizza" },
+        saturday: { "Alex Breakfast": "recipe-eggs", "Alex Lunch": "", "Alex Dinner": "", "Combined Dinner": "recipe-tacos" },
+        "friday-finish": { "Alex Breakfast": "", "Alex Lunch": "grocery-item::Soup::1" },
       }),
-      combinedMealSections: { "friday-start": { "Combined Dinner": ["m-luke", "m-mj"] }, saturday: { "Combined Dinner": ["m-luke", "m-mj"] } },
-      mealNotes: { sunday: { "Luke Dinner": "at Mom's" } },
+      combinedMealSections: { "friday-start": { "Combined Dinner": ["m-alex", "m-jamie"] }, saturday: { "Combined Dinner": ["m-alex", "m-jamie"] } },
+      mealNotes: { sunday: { "Alex Dinner": "at Mom's" } },
       notes: "Costco run",
       skippedGroceryKeys: ["milk"],
       defaultMealEntriesApplied: true,
@@ -88,15 +88,15 @@ describe("migrateMealPlans", () => {
     const { plans: out, moved } = migrateMealPlans(plans);
     expect(Object.keys(out).sort()).toEqual(["2026-11-28", "2026-12-05", "2026-12-12", "2026-12-19"]);
     // Friday Dec 11: breakfast from the 12-04 week, dinner from the 12-11 week — one Friday.
-    expect(out["2026-12-05"].slots.friday["Luke Breakfast"]).toBe("recipe-oats");
+    expect(out["2026-12-05"].slots.friday["Alex Breakfast"]).toBe("recipe-oats");
     expect(out["2026-12-05"].slots.friday["Combined Dinner"]).toBe("recipe-pizza");
-    expect(out["2026-12-05"].combinedMealSections.friday["Combined Dinner"]).toEqual(["m-luke", "m-mj"]);
+    expect(out["2026-12-05"].combinedMealSections.friday["Combined Dinner"]).toEqual(["m-alex", "m-jamie"]);
     // Saturday Dec 12 and Friday Dec 18 lunch: the 12-12 week.
-    expect(out["2026-12-12"].slots.saturday["Luke Breakfast"]).toBe("recipe-eggs");
+    expect(out["2026-12-12"].slots.saturday["Alex Breakfast"]).toBe("recipe-eggs");
     expect(out["2026-12-12"].slots.saturday["Combined Dinner"]).toBe("recipe-tacos");
-    expect(out["2026-12-12"].combinedMealSections.saturday["Combined Dinner"]).toEqual(["m-luke", "m-mj"]);
-    expect(out["2026-12-12"].slots.friday["Luke Lunch"]).toBe("grocery-item::Soup::1");
-    expect(out["2026-12-12"].mealNotes.sunday["Luke Dinner"]).toBe("at Mom's");
+    expect(out["2026-12-12"].combinedMealSections.saturday["Combined Dinner"]).toEqual(["m-alex", "m-jamie"]);
+    expect(out["2026-12-12"].slots.friday["Alex Lunch"]).toBe("grocery-item::Soup::1");
+    expect(out["2026-12-12"].mealNotes.sunday["Alex Dinner"]).toBe("at Mom's");
     // Week-wide bits follow the bulk of the week.
     expect(out["2026-12-12"].notes).toBe("Costco run");
     expect(out["2026-12-12"].skippedGroceryKeys).toEqual(["milk"]);
@@ -106,10 +106,10 @@ describe("migrateMealPlans", () => {
 
   it("never overwrites, and running it again changes nothing", () => {
     const first = migrateMealPlans(plans).plans;
-    first["2026-12-12"].slots.saturday["Luke Breakfast"] = "recipe-pancakes"; // edited in the new week
+    first["2026-12-12"].slots.saturday["Alex Breakfast"] = "recipe-pancakes"; // edited in the new week
     // A stale device still holding the old week syncs it back in:
     const again = migrateMealPlans({ ...first, "2026-12-11": plans["2026-12-11"] });
-    expect(again.plans["2026-12-12"].slots.saturday["Luke Breakfast"]).toBe("recipe-pancakes");
+    expect(again.plans["2026-12-12"].slots.saturday["Alex Breakfast"]).toBe("recipe-pancakes");
     expect(again.plans["2026-12-11"]).toBeUndefined();
     expect(migrateMealPlans(again.plans)).toEqual({ plans: again.plans, moved: 0 });
   });
@@ -126,7 +126,7 @@ describe("migrateDayPlans (Tasks, Exercise)", () => {
     "2026-12-11": {
       "friday-start": [{ id: "t-groceries", title: "Groceries" }],
       tuesday: [{ id: "t-plumber", title: "Call plumber" }, { id: "t-dead", title: "Deleted" }],
-      saturday: [{ id: "t-make", title: "Make Ahead: Chili", weekKey: "2026-12-11", sourceMealDay: "friday-finish", sourceMealName: "Luke Lunch" }],
+      saturday: [{ id: "t-make", title: "Make Ahead: Chili", weekKey: "2026-12-11", sourceMealDay: "friday-finish", sourceMealName: "Alex Lunch" }],
       __skippedRecurring: { "friday-start": ["r-trash"], monday: ["r-gym"] },
       __active: true,
     },
@@ -154,9 +154,9 @@ describe("migrateDayPlans (Tasks, Exercise)", () => {
 describe("migratePublishedWeeks", () => {
   it("re-keys an old snapshot to the Saturday week holding most of it", () => {
     const out = migratePublishedWeeks({
-      "2026-12-04": { weekKey: "2026-12-04", startDate: "2026-12-04", endDate: "2026-12-11", rangeLabel: "Dec 4 - Dec 11, 2026", slots: { "friday-start": { "Luke Dinner": "a" }, saturday: { "Luke Dinner": "b" }, "friday-finish": { "Luke Lunch": "c" } }, combinedMealSections: {} },
+      "2026-12-04": { weekKey: "2026-12-04", startDate: "2026-12-04", endDate: "2026-12-11", rangeLabel: "Dec 4 - Dec 11, 2026", slots: { "friday-start": { "Alex Dinner": "a" }, saturday: { "Alex Dinner": "b" }, "friday-finish": { "Alex Lunch": "c" } }, combinedMealSections: {} },
     });
     expect(Object.keys(out)).toEqual(["2026-12-05"]);
-    expect(out["2026-12-05"]).toMatchObject({ weekKey: "2026-12-05", startDate: "2026-12-05", endDate: "2026-12-11", slots: { saturday: { "Luke Dinner": "b" }, friday: { "Luke Lunch": "c" } } });
+    expect(out["2026-12-05"]).toMatchObject({ weekKey: "2026-12-05", startDate: "2026-12-05", endDate: "2026-12-11", slots: { saturday: { "Alex Dinner": "b" }, friday: { "Alex Lunch": "c" } } });
   });
 });

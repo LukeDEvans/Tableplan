@@ -22,7 +22,7 @@ try {
       host.id = "qaMem";
       host.style.cssText = "position:fixed;inset:0;z-index:99999;overflow:auto;background:var(--surface);color:var(--ink);padding:14px";
       document.body.append(host);
-      const personal = [{ id: "l", text: "Call the vet about Biscuit's shots", kind: "loose", due: "2026-12-28" }, { id: "c", text: "Luke lives in Minneapolis", core: true }];
+      const personal = [{ id: "l", text: "Call the vet about Biscuit's shots", kind: "loose", due: "2026-12-28" }, { id: "c", text: "Alex lives in Minneapolis", core: true }];
       for (const [t, n] of [["food", 12], ["travel", 9], ["work", 4]]) for (let i = 0; i < n; i++) personal.push({ id: `${t}${i}`, text: `A ${t} note, number ${i}`, topic: t, area: t === "work" && !i ? "finance" : null });
       window.__mem = { facts: { personal, household: [{ id: "h", text: "Prep day is Friday" }] }, unlocked: true, load: async () => {}, saved: [], access: null,
         addMany: async (x) => { window.__mem.saved.push(...x); return { ok: true, saved: x.length }; },

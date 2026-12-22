@@ -147,7 +147,7 @@ export function openGrant({ grant, ctx, box, granterSignPub, removedDeviceIds })
   return inner.slice(expected.length);
 }
 
-// ---- post-quantum hybrid grants (PQ_MIGRATION_DESIGN.md, Luke 2026-12-09) ------------------
+// ---- post-quantum hybrid grants (PQ_MIGRATION_DESIGN.md, the owner 2026-12-09) ------------------
 //
 // KEM KEY — each device also has an X-Wing key (pq.js: ML-KEM-768 + X25519) for
 // receiving vault keys. The device signs it with its Ed25519 key, bound to its box

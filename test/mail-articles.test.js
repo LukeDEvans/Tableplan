@@ -16,7 +16,7 @@ describe("classifyMailLink", () => {
     expect(c).toMatchObject({ kind: "maybe", paper: "economist", open: true });
     expect(classifyMailLink("https://nl.nytimes.com/f/newsletter/abc", "Read more", { from: NYT }).kind).toBe("maybe");
   });
-  it("a short phrase linked in a paper's own prose, on its own tracker, is a probable article (Luke, 2026-12-18)", () => {
+  it("a short phrase linked in a paper's own prose, on its own tracker, is a probable article (Alex, 2026-12-18)", () => {
     const href = "https://click.e.economist.com/?qs=ABl7ImQiOjUwOTQsInQiOjkw";
     expect(classifyMailLink(href, "Self-interest gets results", { from: ECON })).toMatchObject({ kind: "maybe", paper: "economist", open: true, phrase: true });
     expect(articleLinksFromAnchors([{ href, text: "Self-interest gets results" }], { from: ECON }))
@@ -47,7 +47,7 @@ describe("classifyMailLink", () => {
   it("other sites: a slugged page with a headline is listed; a tap opens Liv only for news senders or dated pages", () => {
     const news = classifyMailLink("https://www.minnpost.com/metro/2026/12/light-rail-extension-delayed-again/", "Light rail extension delayed again", { from: "MinnPost <news@minnpost.com>" });
     expect(news).toMatchObject({ kind: "article", open: true });
-    const blog = classifyMailLink("https://example.com/blog/how-we-built-our-new-kitchen", "How we built our new kitchen", { from: "Friend <a@gmail.com>" });
+    const blog = classifyMailLink("https://example.com/blog/how-we-built-our-new-kitchen", "How we built our new kitchen", { from: "Friend <a@example.com>" });
     expect(blog).toMatchObject({ kind: "article", open: false });
     expect(classifyMailLink("https://example.com/about", "Learn about our company and team", { from: "x@y.com" }).kind).toBe("");
   });

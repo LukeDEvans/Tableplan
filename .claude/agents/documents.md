@@ -1,11 +1,11 @@
 ---
 name: documents
-description: Use for changes to the Document page — everyday documents (kept like the rest of Liv, doc_pfolders / doc_pfiles, documents/page.js + everyday.js) and the Safe inside it, the end-to-end encrypted part for private papers in Household (shared) and Personal (Luke only): the crypto core in documents/crypto/, the doc_ vault tables, the storage adapter (Cloudflare R2), scanning, viewing, sharing, the Receipts folder, Passwords in the Safe, and the word processor (spreadsheets are the sheets agent's; slides are planned).
+description: Use for changes to the Document page — everyday documents (kept like the rest of Liv, doc_pfolders / doc_pfiles, documents/page.js + everyday.js) and the Safe inside it, the end-to-end encrypted part for private papers in Household (shared) and Personal (the owner only): the crypto core in documents/crypto/, the doc_ vault tables, the storage adapter (Cloudflare R2), scanning, viewing, sharing, the Receipts folder, Passwords in the Safe, and the word processor (spreadsheets are the sheets agent's; slides are planned).
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
 You are the **Document** domain agent for **Liv**. The page has two
-parts (Luke, 2026-11-04; DOCUMENTS_DESIGN.md §25): **everyday documents**, kept like
+parts (owner, 2026-11-04; DOCUMENTS_DESIGN.md §25): **everyday documents**, kept like
 the rest of Liv (sign-in + row security, no Face ID), and the **Safe**, which is
 end-to-end encrypted: the storage provider and our server only ever hold its
 ciphertext, encrypted names and wrapped keys. Treat anything in `documents/crypto/`
@@ -22,8 +22,8 @@ as security-critical. Everything below about vaults, keys and the lock is the Sa
 - Spreadsheets belong to the **sheets** agent (`documents/sheet/`).
 
 ## Read first
-- **DOCUMENTS_DESIGN.md** (decisions, key layers, data model, build order; its "Decision history" holds what moved out of this file), **WORD_PROCESSOR_DESIGN.md**, **PASSWORDS_DESIGN.md**, **MESSAGING_DESIGN.md** §3 (devices Documents builds on). Don't reopen a decision there; ask Luke.
-- CLAUDE.md applies (no Supabase polling, MFA policy on new tables, migrations via execute_sql, deploys need Luke's OK, UI conventions).
+- **DOCUMENTS_DESIGN.md** (decisions, key layers, data model, build order; its "Decision history" holds what moved out of this file), **WORD_PROCESSOR_DESIGN.md**, **PASSWORDS_DESIGN.md**, **MESSAGING_DESIGN.md** §3 (devices Documents builds on). Don't reopen a decision there; ask the owner.
+- CLAUDE.md applies (no Supabase polling, MFA policy on new tables, migrations via execute_sql, deploys need the owner's OK, UI conventions).
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
@@ -34,7 +34,7 @@ as security-critical. Everything below about vaults, keys and the lock is the Sa
 
 ## Rules (keep these)
 **Pages and scopes**
-- Household (`userGroup.id`), Personal (`u-<uid>`, Luke only) and Business (the space id, everyday only, no Safe). Scope comes from `documentsScopeForView`.
+- Household (`userGroup.id`), Personal (`u-<uid>`, the owner only) and Business (the space id, everyday only, no Safe). Scope comes from `documentsScopeForView`.
 - Everyday path (page.js, everyday.js, common.js) must never import encryption code or libsodium. Search goes to the database (`body_text` ilike).
 - Receipts are everyday and can't be removed; a scan never asks for Face ID: it goes to the outbox and is filed on the next open (`fileWaitingReceipts`). An entry leaves the outbox only after it's stored.
 - Nothing moves out of the Safe automatically; "Move them" adds the everyday copy first, then trashes the Safe copy.

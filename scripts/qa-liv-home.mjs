@@ -10,7 +10,7 @@ const SHOT = process.env.QA_SHOT || "";
 let failed = 0;
 const check = (cond, name, detail = "") => { if (!cond) failed++; console.log(cond ? `  ✓ ${name}` : `  ✗ ${name} ${detail}`); };
 const ROWS = [
-  { id: "11111111-1111-4111-8111-111111111111", source: "household", kind: "question", ref: "q", title: "Marijane: Tacos on Wednesday instead of the curry we planned?", answers: ["Yes", "No"], answered_at: null, key_version: null },
+  { id: "11111111-1111-4111-8111-111111111111", source: "household", kind: "question", ref: "q", title: "Jamie: Tacos on Wednesday instead of the curry we planned?", answers: ["Yes", "No"], answered_at: null, key_version: null },
   { id: "22222222-2222-4222-8222-222222222222", source: "duet", kind: "status", ref: "d", status: "needs_you", title: "Shipt cart is ready to check out", body: "14 items from Target.", key_version: null },
 ];
 
@@ -48,13 +48,13 @@ try {
     // Liv's mark on a task she changed: it's there, and a tap says what she did.
     await page.click("#aiChatCloseBtn");
     await page.waitForTimeout(400);
-    await page.evaluate(() => { window.__liveQA.openTasksForQa(); window.__liveQA.livTaskMarkSeed("Take the winter coats to the dry cleaner before the holiday", "Luke"); });
+    await page.evaluate(() => { window.__liveQA.openTasksForQa(); window.__liveQA.livTaskMarkSeed("Take the winter coats to the dry cleaner before the holiday", "Alex"); });
     await page.waitForTimeout(300);
     check(await page.isVisible(".liv-task-mark"), "a changed task shows her mark");
     if (SHOT) await page.screenshot({ path: `${SHOT}-task-${w}.png` });
     await page.click(".liv-task-mark");
     await page.waitForSelector("#mailToast", { timeout: 4000 }).catch(() => {});
-    check(/Luke asked Liv: moved to Friday/.test((await page.textContent("#mailToast").catch(() => "")) || ""), "tapping it says what she did");
+    check(/Alex asked Liv: moved to Friday/.test((await page.textContent("#mailToast").catch(() => "")) || ""), "tapping it says what she did");
     // What she changed on this page, and suggested actions on an open recipe.
     await page.evaluate(() => { document.getElementById("mailToast")?.remove(); document.getElementById("tasksPageDialog").close(); window.__liveQA.goHome(); });
     await page.evaluate(() => document.getElementById("homeWatchBtn").click());

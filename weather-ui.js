@@ -546,7 +546,7 @@ function wxDailyCard(s, tz) {
     </section>`;
 }
 
-// One forecast day, opened in place: the amounts first (what Luke asked for),
+// One forecast day, opened in place: the amounts first (what the owner asked for),
 // then NWS's own words for day and night, a 24-hour chart, and the rest.
 function wxDayDetail(det, d, tz) {
   const tiles = [];

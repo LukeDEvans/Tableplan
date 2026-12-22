@@ -152,7 +152,7 @@ try {
   rec("no-js-errors", pageErrs.length === 0 ? "PASS" : "FAIL", `uncaught page errors during the whole run: ${pageErrs.length}${pageErrs.length ? " → " + pageErrs.slice(0,3).join(" | ") : ""}`);
   if (consoleErrs.length) console.log(`  (note: ${consoleErrs.length} non-benign console.error — ${consoleErrs.slice(0,3).join(" | ")})`);
 } finally {
-  copyFileSync(BACKUP, FILE); // restore Luke's fixture
+  copyFileSync(BACKUP, FILE); // restore the owner's fixture
   console.log("\n(local fixture restored from backup)");
   await browser.close();
 }

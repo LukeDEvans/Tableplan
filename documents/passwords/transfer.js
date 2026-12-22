@@ -5,10 +5,10 @@
 // (name,url,username,password,note), told apart by their header row. Everything runs
 // on the device; the file never leaves it.
 //
-// MERGING (Luke, 2026-11-21): the same site and username is one login. When two
+// MERGING (owner, 2026-11-21): the same site and username is one login. When two
 // sources disagree on the password, the newer one wins — neither export carries a
 // date, so iCloud's wins — and the other goes into the login's history with the tag
-// CHECK_TAG, so Needs attention lists it for Luke to confirm. A login already in Liv
+// CHECK_TAG, so Needs attention lists it for the owner to confirm. A login already in Liv
 // keeps its password the same way (the import's goes into history, tagged).
 //
 // EXPORT writes the iCloud layout, so the file can go back into Apple's Passwords app

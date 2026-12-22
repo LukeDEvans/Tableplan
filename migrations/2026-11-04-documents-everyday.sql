@@ -1,4 +1,4 @@
--- Everyday documents (DOCUMENTS_DESIGN.md §25; Luke, 2026-11-04).
+-- Everyday documents (DOCUMENTS_DESIGN.md §25; the owner, 2026-11-04).
 --
 -- The Document page has two parts: everyday documents, kept like the rest of Live
 -- (protected by sign-in and row security, readable by the server, no Face ID), and

@@ -26,7 +26,7 @@ export function deriveMediaTierCount(storedCount, showTiers, publicationTiers) {
   return Math.min(TIER_CAP, Math.max(stored, maxAssigned, 1));
 }
 
-// One "Publications" tile (NEWS_PAGE_DESIGN.md §7, Luke 2026-10-06): every
+// One "Publications" tile (NEWS_PAGE_DESIGN.md §7, the owner 2026-10-06): every
 // paper's articles share a single tier, stored as publicationTiers.all. Old
 // per-paper keys can linger (the map union-merges across devices), so `all`
 // always wins when present.

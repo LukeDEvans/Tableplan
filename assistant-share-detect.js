@@ -1,5 +1,5 @@
 // assistant-share-detect.js — PURE: what was shared to Liv's share sheet, and what
-// to offer (Luke, 2026-12-06: "Couldn't the AI determine what it is and if it is
+// to offer (owner, 2026-12-06: "Couldn't the AI determine what it is and if it is
 // unclear, ask how to handle it?"). Cheap clues first — a page's own structured data,
 // a receipt's total and tax, a recipe's ingredients — and a small model look only
 // when those don't settle it. Liv proposes ONE action; the person taps it (decision

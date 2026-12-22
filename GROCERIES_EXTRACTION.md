@@ -258,12 +258,12 @@ one commit (nothing deferred).
 
 The groceries agent's decisions and notes as they stood before it became a short code map. Lines are verbatim; the current rules live in the agent.
 
-**App links (Luke, 2026-10-27; APP_LINKS_DESIGN.md):** a known store's heading has an open-app button, and an item's long-press menu has **Find at <store>** (the store's product search) for up to four of the household's stores. Stores are recognised by name in `out-catalog.js`; `handOff` is injected from app.js.
+**App links (owner, 2026-10-27; APP_LINKS_DESIGN.md):** a known store's heading has an open-app button, and an item's long-press menu has **Find at <store>** (the store's product search) for up to four of the household's stores. Stores are recognised by name in `out-catalog.js`; `handOff` is injected from app.js.
 
 **Next Stop merges by union with add/remove stamps** (2026-11-17, `stamped-lists.js`, stamps in `groceryNextStopStamps`): stamps are made in `persist()` against a baseline, so a Next Stop add/remove/buy only needs its usual `persist()`.
 
 ### Your scope (edit these)
-- **Receipts: scan and go, code does the math (Luke, 2026-10-26).** The AI only *transcribes*
+- **Receipts: scan and go, code does the math (owner, 2026-10-26).** The AI only *transcribes*
   (items, coupons/fees as their own lines, the summary numbers as printed); `receipt-reconcile.js`
   decides whether it adds up by trying where savings and fees sit (before/after the subtotal), with
   per-store profiles as tie-breaks. A read that doesn't add up gets one second look with a stronger
@@ -273,7 +273,7 @@ The groceries agent's decisions and notes as they stood before it became a short
   imports them (`receipt-scan-queue.js` + "Scan and go" in groceries-ui.js). Receipts that add up are
   ready as they are; others show "Needs a look". The iPhone's own text recognition (DocumentScanner
   plugin, `ocr`) cross-checks prices when available. See RECEIPTS.md.
-- **Store search near Home (Luke, 2026-10-13):** when location sharing is off or the device's
+- **Store search near Home (owner, 2026-10-13):** when location sharing is off or the device's
   position can't be had, store autocomplete biases to Home from the Profile (injected
   `getHomeLocation`, the Weather "home" place) instead of searching nowhere in particular.
 - **`groceries-ui.js`** — the whole grocery UI as `createGroceriesModule(deps)` (290
@@ -307,20 +307,20 @@ The groceries agent's decisions and notes as they stood before it became a short
   for items no longer listed are pruned after 120 days; a device away longer can bring an
   old item back (accepted, same bound as the grocery-list stamps).
 
-- **The receipt editor (Luke, 2026-12-01).** One field per line, the label to its left, every
+- **The receipt editor (owner, 2026-12-01).** One field per line, the label to its left, every
   box starting at the same point (`.rcpt-edit-row`, a fixed label column). **Store is one text
   box** with a chain link at its right: linked to a Shop store (`receipt.storeId`) or red and
   broken when not; tapping it opens the store picker (`#receiptStoreLinkDialog`). The link
   follows the name (`matchReceiptStoreId`) until picked by hand. **Total** has an (i) beside
   its label that opens Subtotal / Discounts / Tax / Fees / Tip (`#receiptTotalDialog`) with
   the add-up verdict; those boxes aren't on the page. **No Return by, Warranty or receipt-wide
-  Personal rows** (Luke, 2026-12-01; saved values are kept, just not shown). **Whose is per
+  Personal rows** (owner, 2026-12-01; saved values are kept, just not shown). **Whose is per
   item**: the item window's Whose select is Household or anyone in the household
-  (`householdMemberList`), saved as the line's `owedBy`; the list tags it ("Mine", "Marijane's").
+  (`householdMemberList`), saved as the line's `owedBy`; the list tags it ("Mine", "the partner's").
   An item tapped on a Finance card opens **on its own** (`openReceiptItemOnly`): the editor's
   fields are filled but its window stays closed, and closing the item window saves the receipt
   (no Inventory step). `#receiptItemDialog` therefore lives outside the form, after
-  `#shopReceiptsDialog`. **One Category** in the item window (Luke, 2026-12-01): the budget's
+  `#shopReceiptsDialog`. **One Category** in the item window (owner, 2026-12-01): the budget's
   dropdown; the grocery category text box is gone (the read value is kept for Inventory rooms).
   **View receipt** (`viewReceiptSource`, `#receiptViewerDialog`): the email in Mail
   (`openReceiptEmail`), else the photos (scan-content, then Document via
@@ -331,13 +331,13 @@ The groceries agent's decisions and notes as they stood before it became a short
   in `editReceiptLines` while the editor is open. The "adds up" box is gone: the banner shows
   **only when something doesn't add up**. The windows live inside `#receiptEditForm`, so their
   boxes count as the form's; Enter in one closes the window instead of saving.
-  **Pinned bars (Luke, 2026-12-01):** ‹ Edit receipt ✕ sticks to the top; Delete receipt (left)
+  **Pinned bars (owner, 2026-12-01):** ‹ Edit receipt ✕ sticks to the top; Delete receipt (left)
   and Save changes (right) stick to the bottom, even on a short receipt; Add item is a "+".
   Saving remembers each item's new Budget category for Finance (`rememberItemCategories`).
   `npm run qa:receipts` checks it at 390 and 360 px.
-- **Returns in the receipt editor (Luke, 2026-12-03; RETURNS_DESIGN.md).** A **Return** switch (`isReturn`, saved only when true). Item rows show the return trace from `receipt-returns.js` (`tracedReceipts()` → `traceReturns` / `applyReturnTrace`): "Bought Nov 2 · Costco ›" on a returned item, "Returned Nov 21 ›" on a bought item that came back (each opens the other receipt), "Returned · refunded" for a line marked from a bank refund (`returnedIn`, set through `setReceiptLineReturnedIn` / `clearReceiptReturnedIn`). Returns never go into Inventory or price history. `receiptsForFinance()` hands Finance the traced list.
+- **Returns in the receipt editor (owner, 2026-12-03; RETURNS_DESIGN.md).** A **Return** switch (`isReturn`, saved only when true). Item rows show the return trace from `receipt-returns.js` (`tracedReceipts()` → `traceReturns` / `applyReturnTrace`): "Bought Nov 2 · Costco ›" on a returned item, "Returned Nov 21 ›" on a bought item that came back (each opens the other receipt), "Returned · refunded" for a line marked from a bank refund (`returnedIn`, set through `setReceiptLineReturnedIn` / `clearReceiptReturnedIn`). Returns never go into Inventory or price history. `receiptsForFinance()` hands Finance the traced list.
 
-- **Possible duplicate receipts (Luke, 2026-11-22): the app always asks.** `receipt-duplicates.js`
+- **Possible duplicate receipts (owner, 2026-11-22): the app always asks.** `receipt-duplicates.js`
   (finance-owned, pure) finds the same purchase saved twice: same order number, or same total
   (±2¢) within 2 days at a store whose name starts with the same word. A new arrival (scan
   result, email, shared order, a reviewed scan) that has a twin gets a "looks like one you
@@ -372,8 +372,8 @@ The groceries agent's decisions and notes as they stood before it became a short
   also read by Travel packing (`inventoryItemList` is inventory's, not ours). Don't rename
   the returned-interface functions without updating callers.
 
-### Luke's Shop decisions (keep them)
-- **Shop is a Household page only** (Luke, 2026-10-20): it isn't in the Personal view's menu; opening it from Personal moves to Household (`views.js` `VIEW_PAGES`).
+### The owner's Shop decisions (keep them)
+- **Shop is a Household page only** (owner, 2026-10-20): it isn't in the Personal view's menu; opening it from Personal moves to Household (`views.js` `VIEW_PAGES`).
 - **List rows (2026-10-15):** a row is just checkbox · name · quantity · (i). Where the
   item came from (Manual / Meal Plan / Checklist), the recipes that call for it, prep
   ("chopped") and price estimate live behind the (i) panel (`groceryRowInfoLines`), never as
@@ -393,12 +393,12 @@ The groceries agent's decisions and notes as they stood before it became a short
   twice); Instacart-capable stores are data (`instacartEnabled` on the store), not
   hardcoded; per-store send button after checking off what's on hand; two distinct
   order states — `sent_to_instacart` (handed off, not bought) and `delivered`
-  (Luke confirms by hand). No feature flag.
+  (the owner confirms by hand). No feature flag.
 - **Checked items are hidden by default** ("Show bought" reveals them, same as the
   broom cleanup).
 - **The Checklist merges additively** (union by key, deletes via
   `mergeChecklistConfig` tombstones in `grocery-sources.js` — not newest-wins) — an under-loaded
-  device once wiped Luke's 22-item checklist. Don't regress to newest-wins.
+  device once wiped the owner's 22-item checklist. Don't regress to newest-wins.
 - **Inventory is a child of Shop** (Checklist · Shop · Inventory tabs, one page, one
   page-access setting).
 
@@ -454,7 +454,7 @@ The Inventory agent's scope notes and decisions, moved here verbatim when the ag
 - **Cross-domain IN (injected — Inventory reaches into Shop/Groceries; preserve):**
   - `renderShopSpaceNav()` — re-render the shared Shop tab nav.
   - `renderGroceries()` — refresh the grocery view.
-- **Inventory is a child of Shop, not its own page** (Luke, 2026-10-07): no separate
+- **Inventory is a child of Shop, not its own page** (owner, 2026-10-07): no separate
   title, date header or window border; page access follows Shop's setting. The old
   inventory "weekly checklist" dialog was **removed 2026-10-13** — the Shop
   **Checklist** tab (groceries-owned) replaced it, so Inventory no longer writes the

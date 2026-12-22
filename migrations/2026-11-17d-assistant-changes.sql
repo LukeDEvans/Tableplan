@@ -28,5 +28,5 @@ create policy require_mfa_when_enrolled on public.assistant_changes
   as restrictive for all to authenticated
   using ((select public.session_meets_mfa())) with check ((select public.session_meets_mfa()));
 
--- Luke's connector key gets write access (Luke, 2026-11-17: "All of the above").
+-- The owner's connector key gets write access (owner, 2026-11-17: "All of the above").
 -- update public.assistant_connector_keys set scopes = array['read','write'] where …  (run separately, by key)

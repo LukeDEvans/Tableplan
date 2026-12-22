@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Headless QA for the Listen queue in the Bottom-up layout (Luke, 2026-12-01):
+// Headless QA for the Listen queue in the Bottom-up layout (owner, 2026-12-01):
 // the queue starts at the bottom, by the bar, and goes up, like Mail — Now
 // Playing lowest, Up Next stacked above it in play order; each section head
 // sits above its rows; a short queue sits at the bottom; a long one opens on

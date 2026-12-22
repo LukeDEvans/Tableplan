@@ -1,8 +1,8 @@
-// Combined calendars (CALENDAR_COMBINE_DESIGN.md, Luke 2026-12-02): one calendar
-// fed by several outside links (e.g. every AMiON schedule Marijane gets). Pure:
+// Combined calendars (CALENDAR_COMBINE_DESIGN.md, the owner 2026-12-02): one calendar
+// fed by several outside links (e.g. every AMiON schedule the partner gets). Pure:
 // parsed feeds in, one merged event list out.
 //
-// Rules (Luke's decisions):
+// Rules (the owner's decisions):
 //   • A shift that appears in more than one link shows once (same date, start,
 //     end and title, ignoring case and spacing).
 //   • When links disagree about the same shift — same day and title, times that

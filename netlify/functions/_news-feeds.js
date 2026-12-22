@@ -28,7 +28,7 @@ const ITEMS_PER_FEED = 60;
 
 // `label` feeds sectionFor() when the URL alone can't place an article (the Star
 // Tribune's URLs carry no section). NYT and Economist URLs carry their own.
-// NPR (Luke, 2026-11-14): free to read, no sign-in, so every News user gets it.
+// NPR (owner, 2026-11-14): free to read, no sign-in, so every News user gets it.
 // Feed-only: it is not a newsletter sender, so it isn't in _news-links.js
 // NEWS_LINK_SOURCES (which also drives the Mail AI toggles).
 const NPR_SOURCE = {
@@ -78,13 +78,13 @@ function stribSection(categories) {
   }
   return null;
 }
-// Dow Jones (Luke's bundle, 2026-12-14). WSJ's feeds moved to
+// Dow Jones (the owner's bundle, 2026-12-14). WSJ's feeds moved to
 // feeds.content.dowjones.io in January 2025 (the old feeds.a.dj.com ones stopped);
 // these section feeds were listed as working on 2026-10-03 (feeder.co). The label
 // places a story whose address carries no section (old /articles/ addresses).
 // MarketWatch has a top-stories and a bulletins feed. Barron's has no working
 // feed (barrons.com/xml/rss stopped in 2018–19): its stories come only from its
-// emails and from articles Luke opens or saves.
+// emails and from articles the owner opens or saves.
 const wsj = (name, label) => ({ paper: "wsj", url: `https://feeds.content.dowjones.io/public/rss/${name}`, label });
 const DOW_JONES_FEEDS = [
   wsj("RSSWorldNews", "World"), wsj("RSSUSnews", "U.S."), wsj("socialpoliticsfeed", "Politics"),

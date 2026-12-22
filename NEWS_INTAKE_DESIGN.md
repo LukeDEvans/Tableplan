@@ -36,7 +36,7 @@ notifications.
 | Paper keys | `defaultReadPublications()` → `nyt`, `economist`, `startribune` | `publication` field on saves |
 | Standalone Publications page + RSS pipeline | `showPublicationsApp`, `homePublicationsBtn`, `publications*.js`, `feed-*.js`, `fetch-feed.js` | **Removed** (§5) |
 
-**Recipes intentionally allow repeats (Luke, 2026-09-27):** recipes have no "seen"
+**Recipes intentionally allow repeats (owner, 2026-09-27):** recipes have no "seen"
 record, so a dismissed recipe can come back if a later email links it again. **That is
 desired** (recipes age well; a recipe skipped this year may be wanted next year).
 Do not add a seen record to recipes. News is the opposite: never repeat, never stale.
@@ -64,7 +64,7 @@ Match on sender (`nytimes.com`, `economist.com`, `startribune.com`), gated by a
      host, and remove the trailing slash. The canonical URL is the identity.
 3. **Dedupe against `newsSeen`** (in the `mailai_<user>` row). Only unseen URLs go
    on.
-3a. **Freshness cutoff: drop anything published more than 7 days ago.** Luke: "I will
+3a. **Freshness cutoff: drop anything published more than 7 days ago.** The owner: "I will
    never want 1 year old news." The publish date comes from the URL (NYT/Economist
    carry `/YYYY/MM/DD/`), else `article:published_time`, else the email's date. An
    article with no knowable date uses the email date. Old articles are still recorded
@@ -139,12 +139,12 @@ newsSeen:    { "<canonicalUrl>": "<firstSeenISO>" }
 - **Fetch cadence:** `pendingNews` is read once when the Media page opens (for the
   badge) and again when the bell opens. **No polling.**
 - **Accepted articles** show in Media → Publications under their paper. Tapping one
-  **opens the original URL**, in the browser or publisher app where Luke is logged
+  **opens the original URL**, in the browser or publisher app where the owner is logged
   in. There is no in-app body extraction (paywalls).
 
 ### 3.5 Settings → Mail AI
 
-Three new `MAIL_AI_FEATURES` entries, **on by default** since 2026-09-29 (Luke; originally off):
+Three new `MAIL_AI_FEATURES` entries, **on by default** since 2026-09-29 (the owner; originally off):
 `nytNewsLinks`, `economistNewsLinks`, `startribuneNewsLinks` — "Articles from
 <paper> emails → Media notifications". The server checks each flag (only an
 explicit `false` disables). The existing `nytMorningToArticle` / `economistBriefToArticle`
@@ -186,7 +186,7 @@ deploy (confirm fixture patterns match live mail).
 
 ## 5. Removal — standalone Publications page — **DONE**
 
-The page turned out to be the only entry point for **article scanning**. Luke decided
+The page turned out to be the only entry point for **article scanning**. The owner decided
 (2026-09-27) to **move scanning into Media → Publications**:
 
 - A Scan button sits in the Publications toolbar, next to search and archive. A scanned
@@ -217,7 +217,7 @@ The page turned out to be the only entry point for **article scanning**. Luke de
 
 ## 6. Decided — Q-A: which emails get newsletter → article conversion
 
-**Luke (2026-09-27): conversion runs on every real newsletter from the three papers.**
+**The owner (2026-09-27): conversion runs on every real newsletter from the three papers.**
 "If it becomes a problem, we can address it then."
 
 - **Link extraction runs on all mail** from the three papers (per toggle).
@@ -243,7 +243,7 @@ The page turned out to be the only entry point for **article scanning**. Luke de
 6. Media bell panel + badge; accepted articles open their URL.
 7. Remove the standalone Publications page and the dead RSS code (§5).
 8. `npm test`, `npm run check:boot`, 360 px pass, adversarial review, then a real-email
-   check after deploy (deploy gated on Luke).
+   check after deploy (deploy gated on the owner).
 
 ## 8. As built — deviations from the first draft (and why)
 
@@ -271,7 +271,7 @@ The page turned out to be the only entry point for **article scanning**. Luke de
   fetches the body on open and falls back to "Open in browser". *Correction
   (2026-10-01):* the server fetch (`fetch-article`) never used the subscriber cookies, so
   paywalled papers returned a teaser or nothing. In the iPhone app the body is now read on
-  the phone, signed in as Luke (`ArticleReaderPlugin.swift` + `article-native-reader.js`;
+  the phone, signed in as the owner (`ArticleReaderPlugin.swift` + `article-native-reader.js`;
   see CAPACITOR.md "Full subscriber articles"). The browser/PWA still gets the server
   fetch only.
 - **Shared redirect cache.** `_recipe-digest.followRedirects` delegates to

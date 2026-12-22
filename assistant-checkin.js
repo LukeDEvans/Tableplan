@@ -1,5 +1,5 @@
 // assistant-checkin.js — Liv's nightly check-in (NIGHTLY_CHECKIN_DESIGN.md in the
-// Liv Project; Luke, 2026-12-20).
+// Liv Project; the owner, 2026-12-20).
 //
 // A check-in is a standing job (assistant-jobs.js, decision #28) whose schedule
 // carries `checkin` settings. Every night at its time (default 8:30 pm) the runner

@@ -6,7 +6,7 @@
 // (applied to the number being typed, like the iPhone's). The expression is kept
 // as text; "=" evaluates it with normal precedence and adds a line to the history.
 //
-// Display (iPhone style, Luke 2026-11-20): the big line shows the whole expression
+// Display (iPhone style, the owner 2026-11-20): the big line shows the whole expression
 // as it's typed ("12+3×2"); after "=" the expression moves to the small line above
 // (`shown`) and the big line shows the result.
 

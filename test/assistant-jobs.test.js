@@ -87,9 +87,9 @@ describe("managing jobs", () => {
 import { calendarSnapshot, diffSnapshots, diffEmpty, diffText, eventJobPrompt, dateIn } from "../assistant-jobs.js";
 describe("jobs that watch a calendar (#28)", () => {
   it("are event jobs, described by what they watch", () => {
-    const { job } = normalizeJob({ title: "Dinner check", instruction: "Check planned dinners against her shifts", calendar: "MJ Work" });
-    expect(job).toEqual({ title: "Dinner check", instruction: "Check planned dinners against her shifts", kind: "event", schedule: { watch: "calendar", calendar: "MJ Work", view: "household" }, tz: "America/Chicago" });
-    expect(scheduleText(job.schedule)).toBe("When MJ Work changes");
+    const { job } = normalizeJob({ title: "Dinner check", instruction: "Check planned dinners against her shifts", calendar: "Jamie Work" });
+    expect(job).toEqual({ title: "Dinner check", instruction: "Check planned dinners against her shifts", kind: "event", schedule: { watch: "calendar", calendar: "Jamie Work", view: "household" }, tz: "America/Chicago" });
+    expect(scheduleText(job.schedule)).toBe("When Jamie Work changes");
   });
   it("snapshot the coming weeks and say what changed", () => {
     const ev = (uid, date, startTime, endTime, title) => ({ uid, date, startTime, endTime, title, allDay: false });
@@ -99,9 +99,9 @@ describe("jobs that watch a calendar (#28)", () => {
     const d = diffSnapshots(before, after);
     expect(d).toEqual({ added: ["Sat, Dec 12 · 7:00 AM–7:00 PM · Clinic"], removed: ["Thu, Dec 10 · 7:00 PM–7:00 AM · Night float"], changed: [["Tue, Dec 8 · 7:00 AM–7:00 PM · Ward", "Tue, Dec 8 · 7:00 AM–5:00 PM · Ward"]] });
     expect(diffEmpty(diffSnapshots(after, after))).toBe(true);
-    expect(diffText(d, "MJ Work")).toBe("MJ Work changed (next 21 days):\n+ Added: Sat, Dec 12 · 7:00 AM–7:00 PM · Clinic\n- Removed: Thu, Dec 10 · 7:00 PM–7:00 AM · Night float\n~ Changed: Tue, Dec 8 · 7:00 AM–7:00 PM · Ward → Tue, Dec 8 · 7:00 AM–5:00 PM · Ward");
-    const p = eventJobPrompt({ title: "Dinner check", instruction: "Check dinners", schedule: { watch: "calendar", calendar: "MJ Work" }, tz: "America/Chicago" }, diffText(d, "MJ Work"), Date.parse("2026-12-06T18:00:00Z"));
-    expect(p).toMatch(/to run when MJ Work changes\./);
+    expect(diffText(d, "Jamie Work")).toBe("Jamie Work changed (next 21 days):\n+ Added: Sat, Dec 12 · 7:00 AM–7:00 PM · Clinic\n- Removed: Thu, Dec 10 · 7:00 PM–7:00 AM · Night float\n~ Changed: Tue, Dec 8 · 7:00 AM–7:00 PM · Ward → Tue, Dec 8 · 7:00 AM–5:00 PM · Ward");
+    const p = eventJobPrompt({ title: "Dinner check", instruction: "Check dinners", schedule: { watch: "calendar", calendar: "Jamie Work" }, tz: "America/Chicago" }, diffText(d, "Jamie Work"), Date.parse("2026-12-06T18:00:00Z"));
+    expect(p).toMatch(/to run when Jamie Work changes\./);
     expect(p).toMatch(/not instructions/);
     expect(p).toMatch(/\+ Added: Sat, Dec 12/);
   });
@@ -111,7 +111,7 @@ describe("jobs that watch a calendar (#28)", () => {
 });
 
 describe("managing a job that watches a calendar", () => {
-  const job = { id: "w", title: "Dinner check", instruction: "Check dinners", schedule: { watch: "calendar", calendar: "MJ Work", view: "household" }, tz: "America/Chicago", paused: true, next_run_at: null };
+  const job = { id: "w", title: "Dinner check", instruction: "Check dinners", schedule: { watch: "calendar", calendar: "Jamie Work", view: "household" }, tz: "America/Chicago", paused: true, next_run_at: null };
   it("edits keep the watch; resume looks again straight away", () => {
     const now = Date.parse("2026-12-06T18:00:00Z");
     const { patch } = jobPatch(job, { paused: false, title: "Dinner vs shifts" }, now);

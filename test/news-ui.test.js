@@ -128,7 +128,7 @@ describe("mergeArticles", () => {
   });
 });
 
-// Luke, 2026-10-21: opening or listening to a story must not save it; only Save does.
+// The owner, 2026-10-21: opening or listening to a story must not save it; only Save does.
 describe("open / listen don't save", () => {
   async function setup() {
     // load() repaints at the end; no DOM in node, so give it nothing to paint into.

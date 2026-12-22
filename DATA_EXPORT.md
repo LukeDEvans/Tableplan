@@ -1,7 +1,7 @@
 # Export my data + permanent history — Design & status
 
 > **Status (2026-09-27):** implemented on branch `claude/optimistic-heisenberg-i77pwn`.
-> Decisions (Luke, 2026-09-27): **manual** export only (no scheduled job) · **fix the
+> Decisions (owner, 2026-09-27): **manual** export only (no scheduled job) · **fix the
 > history caps now** · attachments as **links only**.
 > **Migration applied to production 2026-09-28** (`live_history`, least-privilege grants,
 > advisor clean). History starts saving to the table once this branch is deployed.

@@ -1,4 +1,4 @@
-// The share sheet works out what was shared (Luke, 2026-12-06).
+// The share sheet works out what was shared (owner, 2026-12-06).
 import { describe, it, expect } from "vitest";
 import { detectShared, receiptTotal, parseDetectReply, shareProposal, detectMessages } from "../assistant-share-detect.js";
 
@@ -26,7 +26,7 @@ describe("cheap clues", () => {
     expect(detectShared({ text: "Ingredients\n2 cups chickpeas\n1 tbsp garam masala\nInstructions\nSimmer." })).toMatchObject({ kind: "recipe", sure: true });
   });
   it("an invitation", () => {
-    expect(detectShared({ text: "You're invited! Sophia's party, Saturday Dec 12 at 2:00 pm. RSVP to Anna." })).toMatchObject({ kind: "event", sure: true });
+    expect(detectShared({ text: "You're invited! Robin's party, Saturday Dec 12 at 2:00 pm. RSVP to Anna." })).toMatchObject({ kind: "event", sure: true });
   });
   it("a long article from a link", () => {
     expect(detectShared({ url: "https://news.example/story", title: "Story", text: "word ".repeat(400) })).toMatchObject({ kind: "article", sure: false });

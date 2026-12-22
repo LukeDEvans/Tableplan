@@ -17,14 +17,14 @@ describe("calendar widget snapshot", () => {
     const snap = buildWidgetSnapshot({
       view: "household", label: "Household", now,
       eventsForRange: () => [
-        { id: "b", title: "MJ shift", date: "2026-12-03", startTime: "13:00", endTime: "17:00", color: "#4285F4", source: "ical", calendarName: "MJ Work" },
-        { id: "a", title: "Sophia swim", date: "2026-12-03", startTime: "09:30", endTime: "10:00", source: "personal" },
+        { id: "b", title: "Jamie shift", date: "2026-12-03", startTime: "13:00", endTime: "17:00", color: "#4285F4", source: "ical", calendarName: "Jamie Work" },
+        { id: "a", title: "Robin swim", date: "2026-12-03", startTime: "09:30", endTime: "10:00", source: "personal" },
         { id: "c", title: "Holiday", date: "2026-12-03", allDay: true, source: "ical" },
       ],
     });
     const items = snap.days[0].items;
-    expect(items.map((i) => i.t)).toEqual(["Holiday", "Sophia swim", "MJ shift"]);
-    expect(items[2]).toMatchObject({ s: "13:00", e: "17:00", r: "1–5p", c: "#4285f4", k: "MJ Work", a: false });
+    expect(items.map((i) => i.t)).toEqual(["Holiday", "Robin swim", "Jamie shift"]);
+    expect(items[2]).toMatchObject({ s: "13:00", e: "17:00", r: "1–5p", c: "#4285f4", k: "Jamie Work", a: false });
     expect(items[1].open).toBe(true);
     expect(items[2].open).toBeUndefined();
   });

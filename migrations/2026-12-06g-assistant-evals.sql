@@ -2,7 +2,7 @@
 -- set (assistant-evals.js) against one model, a few items per step: pg_cron calls
 -- liv-assistant every 2 minutes only while a run is going, and once a week to
 -- check Anthropic's model list for newer versions. Their cost is logged in
--- assistant_usage against the app owner (Luke, 2026-12-06: inside the $15). Rows
+-- assistant_usage against the app owner (owner, 2026-12-06: inside the $15). Rows
 -- are service-only; the owner reads them through liv-assistant.
 -- Applied 2026-12-06 via execute_sql.
 

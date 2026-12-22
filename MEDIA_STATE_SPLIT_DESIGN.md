@@ -23,7 +23,7 @@
 
 6. **Reusable foundation.** This local-cache + durable-bucket content store is deliberately general: it also becomes the home for podcast **episode notes** (already lazy today) and future **TTS/Kokoro audio** (large generated binaries wanting exactly this local-fast / durable-copy pattern). Build it once, reuse across media.
 
-**Net effect on the plan:** the §21 phases re-order to *content-out first (IndexedDB + bucket)*, section-split later; the "If This Were My Codebase" "Do First" becomes Phase 1 as defined here. Bucket setup (create private `reading-content` bucket + owner-scoped RLS) is a Luke-owned infra step I will provide exact instructions for, not perform.
+**Net effect on the plan:** the §21 phases re-order to *content-out first (IndexedDB + bucket)*, section-split later; the "If This Were My Codebase" "Do First" becomes Phase 1 as defined here. Bucket setup (create private `reading-content` bucket + owner-scoped RLS) is a the owner-owned infra step I will provide exact instructions for, not perform.
 
 ---
 
@@ -378,7 +378,7 @@ Each phase is shippable and reversible on its own.
 
 *(Re-ordered per §0: content-out first with IndexedDB **and** bucket together; section-split demoted. The write-echo emergency is already handled by `f545ca9`.)*
 
-- **Phase 0 (infra, Luke) — create the `reading-content` bucket.** A private Supabase Storage bucket with owner/household-scoped RLS (mirror `cadence-blobs`). I provide exact SQL/dashboard steps; Luke creates it. *Gate for Phase 1's durable copy.*
+- **Phase 0 (infra, the owner) — create the `reading-content` bucket.** A private Supabase Storage bucket with owner/household-scoped RLS (mirror `cadence-blobs`). I provide exact SQL/dashboard steps; the owner creates it. *Gate for Phase 1's durable copy.*
 
 - **Phase 1a — Content store module + tests (no behavior change).** Add a shared content-store abstraction over the existing IndexedDB primitive (reuse `music-library.js` `createIdbMusicStore` shape) + a memory store for tests + a bucket adapter (reuse `music/cloud-blob.js`). Pure/unit tested. *Verify: tests green, build clean, app unchanged.*
 

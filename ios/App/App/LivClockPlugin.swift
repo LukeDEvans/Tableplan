@@ -21,7 +21,7 @@ import SwiftUI
 // time, days; a timer's end or what's left) is kept beside it in UserDefaults
 // (LivTimerStore, Shared/LivClockShared.swift) and pruned to the alarms that exist.
 //
-// Timers are AlarmKit countdowns (Luke, 2026-12-13): while one runs it shows on the
+// Timers are AlarmKit countdowns (owner, 2026-12-13): while one runs it shows on the
 // Lock Screen, in the Dynamic Island and on the Apple Watch, with Pause / Resume and
 // Cancel (the widget extension's LivTimerActivity.swift draws it).
 

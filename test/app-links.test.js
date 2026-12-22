@@ -33,7 +33,7 @@ describe("catalog", () => {
 });
 
 describe("Finance", () => {
-  // The institutions and account names on Luke's Finance page (2026-10-27).
+  // The institutions and account names on the owner's Finance page (2026-10-27).
   const accounts = [
     { org: "Fidelity Investments", name: "Fidelity — HSA" },
     { org: "Citibank", name: "Costco/Citi Credit Card" },
@@ -168,7 +168,7 @@ describe("Google events carry their place, page and meeting", () => {
 
 describe("wired into the pages", () => {
   it("each page renders its links", () => {
-    // Finance (Luke, 2026-11-23): an account's name opens its bank (the old
+    // Finance (owner, 2026-11-23): an account's name opens its bank (the old
     // "Your banks" row is gone); upcoming bills no longer carry a Pay button.
     expect(read("finance-ui.js")).toContain('matchPlace([live?.org || "", a.name || ""], "bank")');
     expect(read("groceries-ui.js")).toContain("storeAppBtn(store, name)");

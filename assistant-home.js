@@ -1,11 +1,11 @@
 // assistant-home.js — Liv as the app's home base (AI_ASSISTANT_DESIGN.md "Third
-// round"; Luke, 2026-12-22). Pure: what needs the person, and the Liv line.
+// round"; the owner, 2026-12-22). Pure: what needs the person, and the Liv line.
 //
 //   Needs you   everything waiting on the person, pinned at the top of the chat with a
 //               count on the Liv button: a household question, a Duet card that needs
 //               them, an Approve card, a check-in or job Liv finished that waits.
 //   Liv line    one line on the landing page, only when something needs them or is
-//               timely; otherwise nothing (Luke: not a return of Overview).
+//               timely; otherwise nothing (the owner: not a return of Overview).
 //
 // The DOM is in assistant-home-ui.js; fetches are in app.js. Nothing here polls.
 

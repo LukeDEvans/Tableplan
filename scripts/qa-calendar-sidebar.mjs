@@ -1,4 +1,4 @@
-// QA: the Calendar sidebar (Luke, 2026-12-08) — tap a calendar's name for its
+// QA: the Calendar sidebar (owner, 2026-12-08) — tap a calendar's name for its
 // settings, long-press a row for its menu (Show only this calendar / Show all /
 // Edit / Delete), events coloured by their calendar, and a "No calendar" row for
 // events whose calendar is gone. Against the dev server (npm run dev:local).

@@ -35,7 +35,7 @@ export const SETTING_STAMP_KEYS = Object.freeze({
 //   "fields" — a settings object whose top-level fields are independent choices
 //              (toggling Mail AI feature A on one device and B on another must
 //              keep both). Each field is stamped as "<stateKey>.<field>".
-// Finance scalars joined with STATE_SCHEMA_VERSION 9 (2026-12-13, Luke: "do all"),
+// Finance scalars joined with STATE_SCHEMA_VERSION 9 (2026-12-13, the owner: "do all"),
 // so a device on older code can't overwrite the finance row with them afterwards
 // (server-side finance-protection trigger).
 export const TRACKED_SETTINGS = Object.freeze({

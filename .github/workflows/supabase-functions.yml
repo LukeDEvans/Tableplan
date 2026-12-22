@@ -1,4 +1,4 @@
-# Deploys Supabase Edge Functions from the repo (Luke, 2026-12-04), so no function
+# Deploys Supabase Edge Functions from the repo (owner, 2026-12-04), so no function
 # is ever deployed by pasting its code through a chat.
 #
 # Runs when:

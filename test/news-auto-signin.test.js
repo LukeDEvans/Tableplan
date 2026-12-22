@@ -97,7 +97,7 @@ function harness({ results = {}, found = {}, has = true, safeSave = { saved: "ad
     markSignedIn: (k) => calls.marked.push(k),
     checkPapers: async (keys) => Object.fromEntries(keys.map((k) => [k, found[k] ?? null])),
     report: async () => { calls.reports++; },
-    safe: { find: async () => [{ username: "luke@example.com", password: "pw1" }], save: async (x) => { calls.save.push(x); return safeSave; } },
+    safe: { find: async () => [{ username: "alex@example.com", password: "pw1" }], save: async (x) => { calls.save.push(x); return safeSave; } },
     now: () => t,
   });
   return { api, calls, mem, advance: (ms) => { t += ms; } };
@@ -106,14 +106,14 @@ function harness({ results = {}, found = {}, has = true, safeSave = { saved: "ad
 describe("signing in from the form", () => {
   it("signs in, keeps the Keychain copy, saves to Passwords and signs in the rest of Dow Jones", async () => {
     const h = harness({ safeSave: { saved: "added", reusedOn: ["example.org"] } });
-    const r = await h.api.signInWithForm("wsj", { email: " luke@example.com ", password: "pw1" });
+    const r = await h.api.signInWithForm("wsj", { email: " alex@example.com ", password: "pw1" });
     expect(r).toMatchObject({ ok: true, saved: "added", reusedOn: ["example.org"] });
     expect(r.also.sort()).toEqual(["barrons", "marketwatch"]);
-    expect(h.calls.auto[0]).toMatchObject({ email: "luke@example.com", password: "pw1", interactive: true });
+    expect(h.calls.auto[0]).toMatchObject({ email: "alex@example.com", password: "pw1", interactive: true });
     // the siblings use the Keychain copy, quietly
     expect(h.calls.auto.slice(1).every((a) => !("password" in a) && a.interactive === false)).toBe(true);
-    expect(h.calls.store).toEqual([{ account: "u1", group: "dowjones", email: "luke@example.com", password: "pw1" }]);
-    expect(h.calls.save[0]).toMatchObject({ username: "luke@example.com", password: "pw1" });
+    expect(h.calls.store).toEqual([{ account: "u1", group: "dowjones", email: "alex@example.com", password: "pw1" }]);
+    expect(h.calls.save[0]).toMatchObject({ username: "alex@example.com", password: "pw1" });
     expect(h.calls.save[0].sites).toContain("https://www.barrons.com");
     expect(h.calls.reports).toBe(1);
   });
@@ -134,7 +134,7 @@ describe("signing in from the form", () => {
     expect(h.calls.auto).toEqual([]);
   });
   it("fills from the Personal Safe", async () => {
-    expect(await harness().api.savedLogin("economist")).toEqual({ email: "luke@example.com", password: "pw1" });
+    expect(await harness().api.savedLogin("economist")).toEqual({ email: "alex@example.com", password: "pw1" });
   });
 });
 

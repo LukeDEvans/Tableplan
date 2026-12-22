@@ -1,5 +1,5 @@
 // documents/liv-keys.js — Liv's memory keys, taken from the person's Personal Safe
-// (AI_ASSISTANT_DESIGN.md step 4; Luke, 2026-12-05: "From their Personal Safe",
+// (AI_ASSISTANT_DESIGN.md step 4; the owner, 2026-12-05: "From their Personal Safe",
 // "Face ID once per app session").
 //
 // Opens Documents' own store the same way the Safe does (Face ID / the passcode on

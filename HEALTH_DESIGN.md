@@ -2,7 +2,7 @@
 
 Status: **BUILT** (2026-11-24, branch `claude/apple-health`; see §11 *As built*). Decisions in §10. Written against `main` @ `11b4938`.
 
-Goal: workouts recorded on Luke's Apple Watch appear in Liv's **Exercise** page on their own. They check off the matching planned workout, fill its log (time, distance, heart rate) and show on the Calendar, with no manual entry. Liv keeps its own copy of the summaries, so the history survives a later move away from Apple.
+Goal: workouts recorded on the owner's Apple Watch appear in Liv's **Exercise** page on their own. They check off the matching planned workout, fill its log (time, distance, heart rate) and show on the Calendar, with no manual entry. Liv keeps its own copy of the summaries, so the history survives a later move away from Apple.
 
 **No Watch app is planned.** The Watch already saves every workout to Apple Health on the iPhone, and the iPhone app reads it from there. A watch face complication or a Liv Watch app is a separate, later decision (§9).
 
@@ -25,7 +25,7 @@ Goal: workouts recorded on Luke's Apple Watch appear in Liv's **Exercise** page 
 **Constraints:**
 - Apple only exposes Health on the device. Neither the web app nor the laptop can read it; they see whatever the phone has copied into Liv.
 - Health data must not be used for ads or sold. A privacy policy is required for App Store review; internal TestFlight doesn't need one, but write it anyway.
-- Health rows never go into `tableplan_states`. The one exception is the filed log itself: a filled log carries the workout's summary fields (`healthId`, start/end, avg/max HR, kcal) in Luke's personal `play` section, like any log. None of it goes into AI prompts unless Luke switches that on (§7).
+- Health rows never go into `tableplan_states`. The one exception is the filed log itself: a filled log carries the workout's summary fields (`healthId`, start/end, avg/max HR, kcal) in the owner's personal `play` section, like any log. None of it goes into AI prompts unless the owner switches that on (§7).
 - Keep the Apple-specific part thin, as Photos does: only reading HealthKit is Apple code, and the rest is a portable protocol.
 
 ---
@@ -97,7 +97,7 @@ When a Health workout arrives (on the phone, or the next time any device opens E
 2. **In the library but not planned?** Add a log to that workout, dated that day.
 3. **Neither?** It goes to a small **"From Apple Watch"** list at the top of Exercise, where one tap files it to a workout (and teaches the mapping) or dismisses it.
 
-- `reps` workouts (strength) get duration and heart rate only, because Apple has no sets or weights. Luke's set ticks and weights stay manual and are merged into the same log.
+- `reps` workouts (strength) get duration and heart rate only, because Apple has no sets or weights. The owner's set ticks and weights stay manual and are merged into the same log.
 - Filing is idempotent twice over: each filled log carries the row's `healthId` (a second device sees it and only marks the row), and filed rows get `matched` so they're never read again.
 
 ## 6. What it looks like
@@ -110,7 +110,7 @@ When a Health workout arrives (on the phone, or the next time any device opens E
 
 ## 7. Privacy
 
-- Personal view only, for each person. Nothing is shown in Household. Marijane can connect her own phone, and her data is visible only to her.
+- Personal view only, for each person. Nothing is shown in Household. The partner can connect her own phone, and her data is visible only to her.
 - Owner-only RLS, device keys that are hashed at rest and can be revoked, and "Delete all Health data from Liv" as a single action.
 - **Not sent to AI by default.** Duet and Liv's future assistant get Exercise Health data only through a new assistant switch (next to Finance and Mail), off by default.
 - No receipts, finance or other data is joined to health data on the server.
@@ -119,7 +119,7 @@ When a Health workout arrives (on the phone, or the next time any device opens E
 
 1. **Migration** (tables, RLS, device-key table/RPC, the same pattern as Photos). Applied via the Supabase MCP.
 2. **`health-sync` edge function**, deployed to Supabase (not a Netlify deploy).
-3. **Swift plugin + engine, entitlements, usage strings.** TestFlight build. Luke enables HealthKit on the App ID in the Developer portal (about 2 minutes).
+3. **Swift plugin + engine, entitlements, usage strings.** TestFlight build. The owner enables HealthKit on the App ID in the Developer portal (about 2 minutes).
 4. **Web:** Settings connect flow, matching (§5), Exercise header and log glyph. These ship in the same TestFlight build for the phone. The laptop web app picks them up in the **next batched Netlify deploy**.
 5. **Backfill** of past workouts (see Q4) on first connect.
 
@@ -138,11 +138,11 @@ When a Health workout arrives (on the phone, or the next time any device opens E
 
 1. ~~What to read in v1~~ **Decided (2026-11-24): workouts plus daily activity rings**, as in §2.
 2. ~~Unmatched Watch workouts~~ **Decided (2026-11-24): the "From Apple Watch" inbox**, as in §5 step 3. Filing one teaches the mapping, so later workouts of that type file themselves.
-3. ~~Where the copy lives~~ **Decided (2026-11-24): summaries in Luke's Liv account (Supabase)**, as in §4. No raw samples or routes; the laptop sees the history, and it survives a move away from Apple.
+3. ~~Where the copy lives~~ **Decided (2026-11-24): summaries in the owner's Liv account (Supabase)**, as in §4. No raw samples or routes; the laptop sees the history, and it survives a move away from Apple.
 4. ~~Backfill~~ **Decided (2026-11-24): import all past workouts and rings on first connect**, filed by the same §5 rules. Past unmatched workouts land in the inbox grouped by activity type, so one tap files every past workout of that type. The import runs in batches through `health-sync` and can stop and resume, like the Photos first sync.
-5. ~~Write back to Health~~ **Decided (2026-11-24): no, read-only, probably never.** Luke doesn't really use the Apple Health app itself; Liv is where he looks. Liv-only workouts stay in Liv. No `NSHealthUpdateUsageDescription`.
+5. ~~Write back to Health~~ **Decided (2026-11-24): no, read-only, probably never.** The owner doesn't really use the Apple Health app itself; Liv is where he looks. Liv-only workouts stay in Liv. No `NSHealthUpdateUsageDescription`.
 6. ~~Assistant access~~ **Decided (2026-11-24): an "Exercise health data" assistant switch, off by default**, next to the Finance and Mail switches (§7). While it's off, Duet and Liv's assistant see planned workouts and hand-entered logs, but no Watch-sourced fields (HR, calories, rings, `live_health_*` rows).
-7. ~~Who gets it~~ **Decided (2026-11-24): Luke only for now.** "Connect Apple Health" shows only for Luke's account until it has run well for a few weeks. Opening it to Marijane or other family members later is a single switch, since the data is already private to each person.
+7. ~~Who gets it~~ **Decided (2026-11-24): The owner only for now.** "Connect Apple Health" shows only for the owner's account until it has run well for a few weeks. Opening it to the partner or other family members later is a single switch, since the data is already private to each person.
 
 
 ---
@@ -174,7 +174,7 @@ When a Health workout arrives (on the phone, or the next time any device opens E
 - History shows a ⌚ line on Watch logs and offers Avg HR and Calories sorts when any log has them. Calendar shows Watch logs at their real times.
 - Settings › Beta › Assistant has "Assistant can read Exercise health data" (`aiSettings.assistantHealthRead`, off; only an explicit true counts). While it's off, the assistant's workout context leaves out Watch-filled logs.
 - The data export adds `health_workouts.csv` and `health_rings.csv`. "Delete All Health Data from Liv" turns off the phone, revokes keys and deletes both tables' rows; filled logs stay.
-- **Luke only:** `healthEnabledForUser()` requires the admin.
+- **The owner only:** `healthEnabledForUser()` requires the admin.
 
 **Verified:** `test/exercise-health.test.js` (17), new history-sort tests and the full suite (4397) all pass. The boot check passes. `scripts/qa-health.mjs` runs the real Exercise page at 360px with fake rows and passes 18/18. It covers the planned run ticked and filled in km with heart rate and start time, an older run filed to the library, the inbox with 3 entries grouped newest first, filing swims into a new "Swim", dismissing yoga closing the window, rows marked, and the history ⌚ lines and sorts.
 
@@ -188,9 +188,9 @@ When a Health workout arrives (on the phone, or the next time any device opens E
 
 The Health agent's scope and dated decisions as they stood before the agent became a code map (verbatim).
 
-## The Health page (Luke, 2026-12-11; was Exercise)
+## The Health page (owner, 2026-12-11; was Exercise)
 - The **Exercise** page is now **Health** (still `activeAppArea` "play", Personal view
-  only, Luke chose; Marijane doesn't get it). Two tabs pinned at the top: **Exercise**
+  only, the owner chose; the partner doesn't get it). Two tabs pinned at the top: **Exercise**
   (the workout rows, unchanged) and **Nutrition** — the Daily Dozen / food log page that
   used to be the Meal Plan's Nutrition window (`#dailyDozenPageDialog` is gone; its
   contents live in `#healthNutritionPane`; `renderDailyDozen` and its data are unchanged,
@@ -202,7 +202,7 @@ The Health agent's scope and dated decisions as they stood before the agent beca
   The disclaimer sits behind an (i). QA: `node scripts/qa-health-page.mjs`.
 
 
-- **The week runs Saturday–Friday (Luke, 2026-12-11)** — Meal Plan, Tasks and Exercise alike:
+- **The week runs Saturday–Friday (owner, 2026-12-11)** — Meal Plan, Tasks and Exercise alike:
   seven days, every one with breakfast, lunch and dinner, keyed by the Saturday; day ids are
   weekday names (`saturday` … `friday`). `week-shape.js` (pure, tested) holds the days, the
   week start (`weekStartFor` behind app.js `startOfPrepWindow`) and the **move from the old
@@ -223,24 +223,24 @@ The Health agent's scope and dated decisions as they stood before the agent beca
   `dailyDozen`, `sweat`, `exercise`.
 - **Data:** health/nutrition/exercise state sections.
 - **Where it lives:** **Exercise** in the **Recreate** menu group (routes `#sweat`,
-  `#exercise`). Since 2026-10-17 (Luke) it has the Recreate look: a row per kind —
+  `#exercise`). Since 2026-10-17 (owner) it has the Recreate look: a row per kind —
   **Strength** (reps), **Cardio** (timed), **Games** — of sideways-scrolling workout cards,
   each row ending in a **+** that starts a workout of that kind
   (`openNewWorkoutDialog(type)`). Hold a card (or right-click) for Edit / Delete
   (`wireWorkoutPoolCards` with `longPress`); the old swipe-to-edit was removed
-  2026-10-26 (Luke) — don't bring it back, a sideways swipe scrolls the row.
-- **Workout history is editable** (Luke, 2026-11-19): the recording window's **History**
+  2026-10-26 (owner) — don't bring it back, a sideways swipe scrolls the row.
+- **Workout history is editable** (owner, 2026-11-19): the recording window's **History**
   replaces the recording controls (never stacked under the full-height wheels — that drew
   the wheels over the list). Tapping an entry reopens the recording screen filled with it
   ("Edit entry": date field, ‹ History, **Save Changes**, **Delete**); saving rewrites the
   log in place (same id/createdAt). History sorts by Date (default, newest first) or the
   kind's own measures — Cardio: Time / Distance / Speed; Strength: Sets done / Heaviest;
   Games: Rating / Event — tap again to flip; pure logic in `exercise-history.js`.
-- **Lift pictograms by muscle group** (Luke, 2026-10-27): a Strength card's picture comes
+- **Lift pictograms by muscle group** (owner, 2026-10-27): a Strength card's picture comes
   from its title (`LIFT_PICTOGRAMS` in app.js) — legs, arms/shoulders, chest/back each have
   their own `activity-lift-*.png`; any other Strength card keeps `activity-weightlifting.png`.
 
-- **Apple Health** (Luke, 2026-11-24; HEALTH_DESIGN.md): the iPhone reads workout
+- **Apple Health** (owner, 2026-11-24; HEALTH_DESIGN.md): the iPhone reads workout
   summaries and daily rings from Health (`LivHealthPlugin.swift` +
   `HealthSyncEngine.swift`, background delivery, a health-only device key) into
   `live_health_workouts` / `live_health_days` through `supabase/functions/health-sync`
@@ -251,7 +251,7 @@ The Health agent's scope and dated decisions as they stood before the agent beca
   workout (decision 2). Filled logs carry `healthId`, `startTime`/`endTime`, `hrAvg`,
   `hrMax`, `kcal`; filed rows get `matched` and aren't read again. **All past workouts
   come in on first connect** (decision 4). Summaries only — no per-second heart rate or
-  routes. **Luke only for now** (`healthEnabledForUser`, admin; decision 7). The assistant
+  routes. **the owner only for now** (`healthEnabledForUser`, admin; decision 7). The assistant
   sees Watch-filled logs only with `aiSettings.assistantHealthRead` (off by default,
   only explicit `true` is on; decision 6). No Watch app.
 

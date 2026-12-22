@@ -141,7 +141,7 @@ Keep the two distinct:
 Durable, recurring knowledge lives in two canonical places — memory **supplements**, never
 replaces, project docs:
 - **`ARCHITECTURE.md`** — conventions, boundaries, anti-patterns, known debt.
-- **File-based memory** (`~/.claude/projects/-Users-luke/memory/`, indexed by `MEMORY.md`) —
+- **File-based memory** (`~/.claude/projects/-Users-alex/memory/`, indexed by `MEMORY.md`) —
   recurring traps, lessons, review criteria, preferences. **Never** store secrets, credentials,
   transient task detail, or anything that belongs in canonical docs.
 

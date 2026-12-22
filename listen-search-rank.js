@@ -64,7 +64,7 @@ export function scoreCandidate(query, c) {
     + (c.yours ? 0.1 : 0);
 }
 
-// The order sections fall in when they score the same: music first (Luke's
+// The order sections fall in when they score the same: music first (the owner's
 // 2026-11-20 order), then podcasts, radio, books, your own matches.
 export const GROUP_ORDER = ["music", "podcasts", "episodes", "radio", "books", "library"];
 

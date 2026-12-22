@@ -1,5 +1,5 @@
 // news-ticker.js — the headlines-and-scores strip along the top of the bottom
-// dock (Luke, 2026-10-14). A third of the dock's height; one item at a time.
+// dock (owner, 2026-10-14). A third of the dock's height; one item at a time.
 //
 // What it shows, in order:
 //   1. News: the Front page's lead stories (news-ui.js tickerLeads — the

@@ -5,7 +5,7 @@ import { prepareArticleListenText } from "../tts-article-text.mjs";
 const require = createRequire(import.meta.url);
 const { extractArticleFromHtml, photoFromImgTag } = require("../netlify/functions/_article-extract.js");
 
-// Articles in Liv's reader keep their photos (Luke, 2026-12-13).
+// Articles in Liv's reader keep their photos (owner, 2026-12-13).
 const para = (n) => `<p>A paragraph of real article text, comfortably long enough to count as body ${n}.</p>`;
 
 describe("server extractor: article photos", () => {

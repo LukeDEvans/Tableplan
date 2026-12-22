@@ -1,7 +1,7 @@
 -- News articles (NEWS_PAGE_DESIGN.md §10 — the expanded intake).
 --
 -- ✅ APPLIED to production 2026-10-06 (project noyocjcltrenwdovqrql) via the Supabase
--- MCP apply_migration ("news_articles"), at Luke's request. Verified after applying:
+-- MCP apply_migration ("news_articles"), at the owner's request. Verified after applying:
 -- RLS on, 0 policies, only service_role granted (anon/authenticated none), news_counts
 -- executable by service_role only; 496 rows, all hidden placeholders from the email
 -- seen record (the old newsPending list was empty); security advisor shows only the

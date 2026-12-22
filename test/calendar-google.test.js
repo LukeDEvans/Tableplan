@@ -15,37 +15,37 @@ const CAL = { id: "cal-1", name: "Family", color: "#3366ff" };
 
 describe("linking", () => {
   it("extracts the calendar id from secret and public iCal URLs", () => {
-    expect(googleCalendarIdFromIcalUrl("https://calendar.google.com/calendar/ical/luke%40gmail.com/private-abc123/basic.ics")).toBe("luke@gmail.com");
+    expect(googleCalendarIdFromIcalUrl("https://calendar.google.com/calendar/ical/alex%40example.com/private-abc123/basic.ics")).toBe("alex@example.com");
     expect(googleCalendarIdFromIcalUrl("https://calendar.google.com/calendar/ical/abc%40group.calendar.google.com/public/basic.ics")).toBe("abc@group.calendar.google.com");
     expect(googleCalendarIdFromIcalUrl("https://example.com/calendar/ical/x/basic.ics")).toBe("");
     expect(googleCalendarIdFromIcalUrl("not a url")).toBe("");
   });
 
   it("mints a deterministic, salt-sensitive app id", () => {
-    const a = appCalendarIdForGoogle("luke@gmail.com");
+    const a = appCalendarIdForGoogle("alex@example.com");
     expect(a).toMatch(/^gcal-[0-9a-f]{16}$/);
-    expect(appCalendarIdForGoogle("luke@gmail.com")).toBe(a);
-    expect(appCalendarIdForGoogle("wife@gmail.com")).not.toBe(a);
-    expect(appCalendarIdForGoogle("luke@gmail.com", "re-add-1")).not.toBe(a);
+    expect(appCalendarIdForGoogle("alex@example.com")).toBe(a);
+    expect(appCalendarIdForGoogle("partner@example.com")).not.toBe(a);
+    expect(appCalendarIdForGoogle("alex@example.com", "re-add-1")).not.toBe(a);
   });
 
   it("keeps legacy iCal app ids, auto-links owned/writable calendars, skips read-only and known ones", () => {
     const google = [
-      { id: "luke@gmail.com", accessRole: "owner" },
-      { id: "wife@gmail.com", accessRole: "writer" },
+      { id: "alex@example.com", accessRole: "owner" },
+      { id: "partner@example.com", accessRole: "writer" },
       { id: "holidays@group.v.calendar.google.com", accessRole: "reader" },
       { id: "birthdays@group", accessRole: "reader" },
       { id: "declined@group", accessRole: "owner" }
     ];
     const links = [{ googleCalendarId: "declined@group", appCalendarId: "gcal-x", enabled: false }];
     const state = [
-      { id: "cal-legacy", url: "https://calendar.google.com/calendar/ical/luke%40gmail.com/private-1/basic.ics" },
+      { id: "cal-legacy", url: "https://calendar.google.com/calendar/ical/alex%40example.com/private-1/basic.ics" },
       { id: "cal-bday", url: "https://calendar.google.com/calendar/ical/birthdays%40group/private-2/basic.ics" }
     ];
     const proposed = proposeGoogleLinks(google, links, state);
     expect(proposed).toEqual([
-      { googleCalendarId: "luke@gmail.com", appCalendarId: "cal-legacy", reason: "ical-match" },
-      { googleCalendarId: "wife@gmail.com", appCalendarId: appCalendarIdForGoogle("wife@gmail.com"), reason: "auto" },
+      { googleCalendarId: "alex@example.com", appCalendarId: "cal-legacy", reason: "ical-match" },
+      { googleCalendarId: "partner@example.com", appCalendarId: appCalendarIdForGoogle("partner@example.com"), reason: "auto" },
       { googleCalendarId: "birthdays@group", appCalendarId: "cal-bday", reason: "ical-match" }
     ]);
   });
@@ -185,7 +185,7 @@ describe("Google calendars on the meal plan (Show on Meal Plan)", () => {
     trip: { id: "trip", summary: "Trip", start: { date: "2026-10-16" }, end: { date: "2026-10-19" } },
     gone: { id: "gone", status: "cancelled" }
   } } };
-  const cal = { id: "gcal-1", name: "Luke", color: "#9fe1e7", enabled: true, googleCalendarId: "luke@gmail.com", url: "" };
+  const cal = { id: "gcal-1", name: "Alex", color: "#9fe1e7", enabled: true, googleCalendarId: "alex@example.com", url: "" };
 
   it("keeps multi-day events whole with an inclusive end date", () => {
     expect(googleEventToFeedEvent(cache["gcal-1"].events.trip)).toEqual({ uid: "trip", title: "Trip", date: "2026-10-16", allDay: true, startTime: null, endTime: null, endDate: "2026-10-18" });

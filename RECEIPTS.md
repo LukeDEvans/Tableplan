@@ -1,6 +1,6 @@
 # Receipts — one list for Shop and Finance
 
-**Decision (Luke, 2026-10-01):** Shop and Finance share one receipts list. Shop's
+**Decision (owner, 2026-10-01):** Shop and Finance share one receipts list. Shop's
 receipt model is the canonical one: scan → review every line → save. Each receipt
 also carries what Finance needs.
 
@@ -31,7 +31,7 @@ extraction. Added for Finance:
 | `orderNumber` | the store's order number when an emailed order printed one (Send to Finance) |
 | `notDuplicateOf` | receipts the user said are separate purchases ("Keep both") |
 
-**Possible duplicates (Luke, 2026-11-22: the app always asks).** `receipt-duplicates.js`
+**Possible duplicates (owner, 2026-11-22: the app always asks).** `receipt-duplicates.js`
 treats two receipts as the same purchase when they print the same order number, or when the
 totals agree (±2¢), the dates are at most 2 days apart and the store names start with the
 same word. Receipts linked to two different charges, or marked Keep both, never are. A new
@@ -41,7 +41,7 @@ one** (the more detailed read, the charge link and categories kept; Document kee
 the dropped receipt's is relinked, or goes to Recently deleted when the kept one has its own)
 or **Keep both**. Send to Finance asks before saving.
 
-**Send to Finance (Luke, 2026-11-22).** In Mail, an open email's ⋯ menu → *Send to
+**Send to Finance (owner, 2026-11-22).** In Mail, an open email's ⋯ menu → *Send to
 Finance* reads that one email (`gmail.js` `readReceipt`, the sweep's `extractReceipt`),
 shows it for a check (with a Personal purchase switch), and on Save adds it through
 `importFinanceInboxReceipts` as `source: "email"` with the Gmail message id — the same id
@@ -56,7 +56,7 @@ grocery catalog (`feedsPriceHistory`). Amazon-style email orders do not.
 
 ## Reading a receipt (2026-10-26)
 
-**Decision (Luke, 2026-10-26):** the AI reads, code does the math. Scans of correct Costco
+**Decision (owner, 2026-10-26):** the AI reads, code does the math. Scans of correct Costco
 and Target receipts (2026-10-23) had been marked "doesn't add up" because the check used one
 fixed formula: Costco takes coupons off *before* the subtotal and Target's RedCard 5% comes off
 *after* it, with the bag fee inside the subtotal.
@@ -96,7 +96,7 @@ history is built then). `extraction.status` lives inside `extraction`, which old
 
 ## Scan and go (2026-10-26)
 
-**Decision (Luke, 2026-10-26):** scan, send, close the app.
+**Decision (owner, 2026-10-26):** scan, send, close the app.
 
 - **Phone:** the header Camera / Photo (and the Receipts dialog's **Send receipt**) prepare the
   photos, upload them to the person's own folder of the `reading-content` bucket (the same
@@ -143,11 +143,11 @@ fills a split directly and stores nothing.
 
 ## Share sheet (iPhone)
 
-**Decision (Luke, 2026-10-13):** order screenshots (Amazon order details, "Your Orders",
+**Decision (owner, 2026-10-13):** order screenshots (Amazon order details, "Your Orders",
 other stores' order history) shared from the iPhone share sheet go to Finance. Amazon's
 emails don't carry enough detail, so a screenshot is the source.
 
-**Decision (Luke, 2026-10-13, later):** Amazon's detailed **Order Summary** (Save → share
+**Decision (owner, 2026-10-13, later):** Amazon's detailed **Order Summary** (Save → share
 sheet, a PDF) goes to Finance the same way; it's the most detailed source.
 
 - **Order-summary PDFs:** the extension also appears for PDFs. It reads the PDF on the

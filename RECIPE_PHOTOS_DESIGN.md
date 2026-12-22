@@ -1,8 +1,8 @@
 # Recipe photos — design & plan
 
-Status: **APPROVED DIRECTION (Luke, 2026-10-16). Steps 1–4 built on branch `claude/recipe-photos` (§9); not merged or deployed.** Decisions are in §8. Read from code on `main` @ `246993b` and the live database (read-only queries, 2026-10-16).
+Status: **APPROVED DIRECTION (owner, 2026-10-16). Steps 1–4 built on branch `claude/recipe-photos` (§9); not merged or deployed.** Decisions are in §8. Read from code on `main` @ `246993b` and the live database (read-only queries, 2026-10-16).
 
-Goal: every recipe can show a photo. **Luke's own photo wins.** A recipe imported from a website shows that site's photo until he replaces it. None of this may cause Supabase egress or storage trouble.
+Goal: every recipe can show a photo. **the owner's own photo wins.** A recipe imported from a website shows that site's photo until he replaces it. None of this may cause Supabase egress or storage trouble.
 
 ---
 
@@ -11,16 +11,16 @@ Goal: every recipe can show a photo. **Luke's own photo wins.** A recipe importe
 **Recipe photos already work end to end.** The problem isn't missing features; it's how photos are served.
 
 - **Storage:** bucket `recipe-photos` (`supabase-photo-storage.sql`).
-  - **Public** (`public: true`; the "Anyone can view" policy is open to `anon`). Only Luke's email can upload, update or delete.
+  - **Public** (`public: true`; the "Anyone can view" policy is open to `anon`). Only the owner's email can upload, update or delete.
   - Live: **7 objects, 3.3 MB total, ~466 KB average.**
 - **Upload:** `uploadRecipePhoto` (recipes-ui.js ~3149).
   - Resizes to 1200 px wide, JPEG 0.82.
   - Path is `<userId>/<recipeId>/<kind>-<timestamp>.jpg`, so every upload gets a new file name. Good: a URL never changes content.
   - Sends `cacheControl: 31536000`.
 - **Data:** a single field, `recipe.photoUrl`, stored in the `eat_recipes.photo_url` column and mirrored into the `eat` section of state. It holds either:
-  - a **storage path** (Luke's own photo), or
+  - a **storage path** (the owner's own photo), or
   - an **external `https://` URL**, which is hotlinked: never copied, never stored by us.
-- **Live data:** 256 recipes; 35 with a photo. **29 are external website images** (from the Gmail recipe digest, whose og:image becomes `photoUrl`, mealplan-ui.js ~268). **6 are Luke's own uploads** (all cook-session photos; 5 stored as paths, 1 as an older full public URL). 224 have a `sourceUrl`.
+- **Live data:** 256 recipes; 35 with a photo. **29 are external website images** (from the Gmail recipe digest, whose og:image becomes `photoUrl`, mealplan-ui.js ~268). **6 are the owner's own uploads** (all cook-session photos; 5 stored as paths, 1 as an older full public URL). 224 have a `sourceUrl`.
 - **Cook log photos** use the same bucket. "Use as recipe photo" copies a cook-log path into `photoUrl`, so **one file can be referenced twice**.
 
 **The website-photo fallback already half exists.** External URLs pass straight through `recipePhotoProxyUrl`, and uploading your own photo overwrites `photoUrl`. Two gaps:
@@ -74,7 +74,7 @@ Question: would older clients (e.g. a TestFlight build in the wild) drop a new p
 
 | Value | Meaning | Shown as |
 |---|---|---|
-| storage path (`<user>/<recipe>/…jpg`) | Luke's own photo | public Storage URL (§4.2) |
+| storage path (`<user>/<recipe>/…jpg`) | The owner's own photo | public Storage URL (§4.2) |
 | `https://…` (not supabase.co) | website photo | the URL directly (hotlinked) |
 | `""` | none | placeholder |
 
@@ -187,7 +187,7 @@ Nothing here needs a migration. The profile photo (USER_PROFILE redesign) can re
   - a blocked website image shows the placeholder;
   - backfill report counts look right, and a re-run changes nothing.
 
-## 8. Decisions (Luke, 2026-10-16)
+## 8. Decisions (owner, 2026-10-16)
 
 1. **Privacy:** photos stay **public-by-path** (unguessable paths in a public bucket), as today.
 2. **One photo field:** no second column. Removing your own photo re-reads the website photo from the recipe's source link (§4.1).

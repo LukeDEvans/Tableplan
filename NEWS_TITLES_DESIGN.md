@@ -1,6 +1,6 @@
 # News story titles — design & as built
 
-Status: **Built on branch `claude/news-titles` (2026-10-28). Asked for by Luke, 2026-10-28** ("the titles … are not coherent"). Server only: needs a Netlify deploy, no TestFlight build, no migration.
+Status: **Built on branch `claude/news-titles` (2026-10-28). Asked for by the owner, 2026-10-28** ("the titles … are not coherent"). Server only: needs a Netlify deploy, no TestFlight build, no migration.
 
 ## 1. What was wrong (live data, 2026-10-21 → 28)
 

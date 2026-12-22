@@ -1,4 +1,4 @@
-// assistant-page.js — Liv on the pages (AI_ASSISTANT_DESIGN.md "Third round"; Luke,
+// assistant-page.js — Liv on the pages (AI_ASSISTANT_DESIGN.md "Third round"; the owner,
 // 2026-12-22):
 //   suggested actions   one or two on the open item (a recipe, trip, charge, email,
 //                       article, Watch title). A tap opens her chat with the request sent;

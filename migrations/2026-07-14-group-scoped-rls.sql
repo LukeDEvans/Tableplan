@@ -10,7 +10,7 @@
 -- Rows with no group prefix (gmail_*, mailsugg_*, mailai_*, backups,
 -- email_schedule_log, "personal") match no membership and stay inaccessible
 -- to clients — only service-role functions touch them (they bypass RLS).
--- The legacy "Only Luke…personal" policies are left untouched.
+-- The legacy "Only the owner…personal" policies are left untouched.
 
 drop policy if exists "Signed-in users can read tableplan state" on public.tableplan_states;
 drop policy if exists "Signed-in users can create tableplan state" on public.tableplan_states;

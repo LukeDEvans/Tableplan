@@ -1,5 +1,5 @@
 // taxes/foreign.js — PURE: money outside the U.S. — what has to be filed besides the
-// return (Luke, 2026-12-05: "foreign accounts and assets").
+// return (owner, 2026-12-05: "foreign accounts and assets").
 //
 // - FBAR (FinCEN Form 114): anyone whose foreign financial accounts added up to more
 //   than $10,000 at any time in the year. Filed with FinCEN on the BSA E-Filing site, not

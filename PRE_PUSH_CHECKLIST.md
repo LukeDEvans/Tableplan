@@ -2,7 +2,7 @@
 
 Run through this every time before deploying. A production deploy happens only when a
 commit on `main` has `[deploy]` in its message; plain merges to `main` don't deploy
-(scripts/netlify-ignore.sh). Claude: do this pass whenever Luke says he's about to
+(scripts/netlify-ignore.sh). Claude: do this pass whenever the owner says he's about to
 deploy, and report anything that fails.
 
 ## 1. Mobile horizontal fit (the recurring one)
@@ -34,12 +34,12 @@ screen, nothing important clipped at the right edge:
 - [ ] Service worker `CACHE` bumped if shipping client changes that must invalidate cache.
 
 ## 4. Deploy hygiene
-- [ ] Confirm with Luke before deploying (deploy credit).
+- [ ] Confirm with the owner before deploying (deploy credit).
 - [ ] Read every file in [`undeployed/`](undeployed/) (see [UNDEPLOYED.md](UNDEPLOYED.md)):
       everything listed ships with this deploy. After the deploy, move each entry's
       post-deploy steps into [POST_DEPLOY_CHECKS.md](POST_DEPLOY_CHECKS.md) (under a heading
       for this deploy), do the ones you can, then delete the `undeployed/` files.
-- [ ] **Every migration is on the live database first** (Luke, 2026-11-16: "ensure everything
+- [ ] **Every migration is on the live database first** (owner, 2026-11-16: "ensure everything
       … is migrated before using the deploy"). Check what each file in `migrations/` and the
       root `supabase-*.sql` creates (tables, columns, functions, policies, indexes, triggers)
       against the live schema with read-only queries — the migration history alone isn't

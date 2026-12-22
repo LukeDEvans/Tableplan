@@ -1,5 +1,5 @@
 // Which cloud backups (tableplan_state_history rows) to keep — pure, so it can
-// be tested. Luke (2026-11-30) wanted backups to reach back further than the
+// be tested. The owner (2026-11-30) wanted backups to reach back further than the
 // ~4 days "30 newest + 72 hourly" gave, without straining Supabase: each
 // backup is ~0.7 MB, so the tiers are sized to keep about the same number of
 // rows as before (~100) while spanning about 3 months:

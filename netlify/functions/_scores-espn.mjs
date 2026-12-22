@@ -149,7 +149,7 @@ function parseSide(c) {
 }
 
 // What's happening now, from the scoreboard we already fetch (no per-game calls —
-// Luke, 2026-11-21: richer live games must not cost more requests). The canonical
+// The owner, 2026-11-21: richer live games must not cost more requests). The canonical
 // cleaner (sports-model.js cleanLive) validates every field.
 //   football  down, distance, the spot ("MIN 34"), red zone, last play
 //   baseball  balls, strikes, outs, runners, batter, pitcher, last play

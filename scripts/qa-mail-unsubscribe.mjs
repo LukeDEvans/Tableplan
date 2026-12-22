@@ -1,5 +1,5 @@
 // npm run qa:mail-unsubscribe  (dev server running: npm run dev:local)
-// Mail › Unsubscribe / Block sender (Luke, 2026-12-20): runs the REAL email ⋯
+// Mail › Unsubscribe / Block sender (owner, 2026-12-20): runs the REAL email ⋯
 // menu and the Automation panel at 390px against a faked gmail function, and
 // checks what each tap sends and shows.
 import { chromium } from "playwright";

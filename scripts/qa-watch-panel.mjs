@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Headless QA for the Watch page (Luke, 2026-10-29): the show panel opens under
+// Headless QA for the Watch page (owner, 2026-10-29): the show panel opens under
 // the whole row (the row stays put), a pointer marks the open poster and slides
 // within a row, Watched · Tabs · Remove (the ⋯ menu) work by tapping, Remove has Undo, the
 // Next-episode line ticks an episode, episodes are crossed off by tapping (no check boxes), a
@@ -112,7 +112,7 @@ try {
     check(geo.ptrX != null && Math.abs(geo.ptrX - geo.posterX) <= 2, "the pointer points at the open poster", geo);
     check(await page.locator(".watch-avail--stream").count() === 0, "no streaming-service bubble on the posters");
     check(await page.locator(".watch-badge").count() === 0, "no TV / M badge on the posters");
-    // Year and season count only in the open panel (Luke, 2026-10-30).
+    // Year and season count only in the open panel (owner, 2026-10-30).
     const subs = await page.evaluate((id) => ({ cards: document.querySelectorAll(".watch-card .watch-card-sub").length, panel: document.querySelector(`[data-watch-detail="${id}"] .watch-detail-sub`)?.textContent.trim() || "" }), `qa-m2-${globalThis.__qaR ?? R}`);
     check(subs.cards === 0, "no year or season count under the posters", subs);
     check(/\d{4}/.test(subs.panel), "…but the open panel still shows them", subs);
@@ -140,7 +140,7 @@ try {
     if (SHOT) await page.screenshot({ path: `${SHOT}-panel-${width}.png` });
 
     // Services: no "Your services" / "Other services" headings; services outside
-    // yours fold into one "Other services" button that opens a window (Luke, 2026-10-29).
+    // yours fold into one "Other services" button that opens a window (owner, 2026-10-29).
     const m2 = `qa-m2-${globalThis.__qaR ?? R}`;
     await page.waitForSelector(`[data-watch-detail="${m2}"] [data-watch-other-services]`, { timeout: 8000 }).catch(() => {});
     check(await page.locator(`[data-watch-detail="${m2}"] .discover-svc-label`).count() === 0, "the panel has no services headings");
@@ -148,7 +148,7 @@ try {
     check(await otherBtn.count() === 1, "services outside yours fold into an 'Other services' button");
     if (await otherBtn.count()) {
       // Services are plain links in the link colour — no bubbles — left-aligned,
-      // "Other services" first, right under the year line (Luke, 2026-10-31).
+      // "Other services" first, right under the year line (owner, 2026-10-31).
       const svc = await page.evaluate((id) => {
         const d = document.querySelector(`[data-watch-detail="${id}"]`);
         const head = d.querySelector(".watch-detail-head");
@@ -287,7 +287,7 @@ try {
     await page.locator(`[data-watch-item="qa-t1-${globalThis.__qaR ?? R}"]`).scrollIntoViewIfNeeded();
     await page.locator(`[data-watch-item="qa-t1-${globalThis.__qaR ?? R}"]`).tap();
     await page.waitForTimeout(350);
-    // No NEXT box in the panel (Luke, 2026-10-31; the code stays behind
+    // No NEXT box in the panel (owner, 2026-10-31; the code stays behind
     // WATCH_SHOW_NEXT_BOX). The panel still opens on the next episode's season.
     check(await page.locator(`[data-watch-detail="qa-t1-${globalThis.__qaR ?? R}"] .watch-next`).count() === 0, "no NEXT box in the panel");
     if (SHOT) await page.screenshot({ path: `${SHOT}-tv-${width}.png` });
@@ -324,7 +324,7 @@ try {
     check(Math.abs(w1.top - w0.top) <= 1, "picking a season doesn't move the screen", { w0, w1 });
     const s1 = await page.evaluate((sel) => ({ value: document.querySelector(sel).value, eps: [...document.querySelectorAll(".watch-episode")].map((c) => c.dataset.season) }), pick);
     check(s1.value === "1" && s1.eps.length === 8 && s1.eps.every((x) => x === "1"), "picking Season 1 loads and shows its episodes", s1);
-    // A season that fails to load says so and offers Try again (Luke, 2026-10-31).
+    // A season that fails to load says so and offers Try again (owner, 2026-10-31).
     failSeasons = true;
     await page.selectOption(pick, "2");
     await page.waitForTimeout(400);
@@ -350,7 +350,7 @@ try {
     const w2 = await where();
     check(w1b.list + w1b.win > 0 && Math.abs(w2.top - w1b.top) <= 1, "ticking an episode doesn't move the screen", { w1b, w2 });
     check(await page.evaluate(() => window.__liveQA.watchItemsForQa().find((i) => i.id === `qa-t1-${globalThis.__qaR ?? R}`).seasonProgress[3].episodes[8] === true), "…and the tick is saved");
-    // Per-tick merge + device episode lists (Luke, 2026-10-31): the tick carries
+    // Per-tick merge + device episode lists (owner, 2026-10-31): the tick carries
     // its own time; the synced show carries no episode lists — they're in this
     // device's store, keyed by TMDB id.
     const synced = await page.evaluate(() => {
@@ -380,7 +380,7 @@ try {
     });
     check(sizes.head <= 34, "the season menu is compact", sizes);
     // The panel is the light surface; the season menu and episodes are one box
-    // (Luke, 2026-10-31).
+    // (owner, 2026-10-31).
     const box = await page.evaluate(() => {
       const probe = document.createElement("span"); probe.style.background = "var(--surface)"; document.body.append(probe);
       const surface = getComputedStyle(probe).backgroundColor; probe.remove();
@@ -393,7 +393,7 @@ try {
     check(box.panel === box.surface, "the panel is the light surface", box);
     check(box.boxBorder >= 1 && box.selBorder === 0 && box.epsBorder === 0 && box.divider >= 1, "the season menu heads one box with its episodes", box);
     // ~30px rows, one line each (a long title ends in "…"), no gaps; the whole
-    // season shows — no scroll box inside the list (Luke, 2026-10-31).
+    // season shows — no scroll box inside the list (owner, 2026-10-31).
     check(sizes.row >= 28 && sizes.row <= 34 && sizes.name <= 20 && sizes.gap <= 1, "episode rows are ~30px, one line each", sizes);
     const epBox = await page.evaluate(() => {
       const e = document.querySelector(".watch-episodes");
@@ -407,7 +407,7 @@ try {
       return [...document.querySelectorAll(".watch-episode-len")].every((l) => l.getBoundingClientRect().right <= box.right + 0.5);
     });
     check(lenFit, "episode lengths sit inside the box");
-    // Your place is the episode crossed off most recently (Luke, 2026-11-01): S3 E8
+    // Your place is the episode crossed off most recently (owner, 2026-11-01): S3 E8
     // was just ticked after E6, so E7 counts as skipped and nothing is next.
     const nextMark = await page.evaluate(() => [...document.querySelectorAll(".watch-episode.is-next")].map((b) => `${b.dataset.season}:${b.dataset.episode}`));
     check(nextMark.length === 0, "after the last episode, the skipped one isn't 'next'", nextMark);
@@ -458,11 +458,11 @@ try {
     const linked = await page.evaluate(() => window.__liveQA.watchItemsForQa().find((i) => i.id === `qa-m5-${globalThis.__qaR ?? R}`));
     check(linked?.tmdbId === 111 && linked?.title === "Some Title From Notes", "the tapped result links that show (same entry)", linked && { tmdbId: linked.tmdbId, title: linked.title });
 
-    // No "+" to add a show: the search bar does that (Luke, 2026-10-29). The tab "+" stays.
+    // No "+" to add a show: the search bar does that (owner, 2026-10-29). The tab "+" stays.
     check(await page.locator("[data-open-watch-search], .watch-corner-btn").count() === 0, "no '+' to add a show");
 
     // The tabs live in the three-bar menu, nested under Watch list like Mail's
-    // subfolders (Luke, 2026-11-20) — no tab strip above the list.
+    // subfolders (owner, 2026-11-20) — no tab strip above the list.
     check(await page.locator("#watchPlannerGrid .watch-category-tabs, #watchPlannerGrid .watch-category-bar").count() === 0, "no tab strip above the list");
     await page.locator("#watchSidebarToggle").tap();
     await page.waitForTimeout(300);
@@ -494,7 +494,7 @@ try {
     await page.locator('#watchSideChildren [data-watch-category="all"]').tap();
     await page.waitForTimeout(300);
 
-    // A short list starts at the top of the list area, not the middle (Luke, 2026-10-29).
+    // A short list starts at the top of the list area, not the middle (owner, 2026-10-29).
     for (const [label, kinds] of [["TV only", ["tv", "tv", "tv"]], ["movies and TV", ["movie", "tv", "movie", "tv"]]]) {
       await page.evaluate((items) => window.__liveQA.watchSeedForQa(items), kinds.map((type, i) => ({ id: `qa-s${i}-${R}-${label.length}`, type, title: `Short ${i}`, tmdbId: 8000 + i })));
       await page.waitForTimeout(300);
@@ -520,7 +520,7 @@ try {
     }));
     check(sizes2.watch === sizes2.listen, "the Watch menu's text matches Listen's", sizes2);
 
-    // YouTube: only on its own page (Luke, 2026-10-29).
+    // YouTube: only on its own page (owner, 2026-10-29).
     const ytCalls = [];
     await page.route(/(functions|api)\/youtube-search/, (r) => {
       ytCalls.push(r.request().url());
@@ -580,7 +580,7 @@ try {
     check(back.grid && back.filter && /movies, shows/.test(back.placeholder), "Watch list brings the list back", back);
 
     // A talk / reality show you haven't started opens on its latest aired season,
-    // not Season 1 (Luke, 2026-11-01).
+    // not Season 1 (owner, 2026-11-01).
     await page.evaluate((r) => {
       const items = window.__liveQA.watchItemsForQa();
       items.push({ id: `qa-snl-${r}`, type: "tv", title: "Late Night Sketch", tmdbId: 1667, year: "1975", totalSeasons: 51, showType: "Talk Show", genreIds: [35, 10767], lastAiredSeason: 51, providersUpdatedAt: new Date().toISOString(), createdAt: "2026-10-07T00:00:00Z" });
@@ -599,7 +599,7 @@ try {
     await page.waitForTimeout(200);
 
     // Archive on a phone: tapping a show (no right-click) opens Edit · Back to
-    // Watch list · Delete; Back to Watch list returns it (Luke, 2026-11-01).
+    // Watch list · Delete; Back to Watch list returns it (owner, 2026-11-01).
     await page.evaluate((r) => {
       const items = window.__liveQA.watchItemsForQa();
       items.push({ id: `qa-a1-${r}`, type: "movie", title: "Watched By Mistake", tmdbId: 4242, year: "2020", status: "watched", createdAt: "2026-10-06T00:00:00Z" });
@@ -630,7 +630,7 @@ try {
 
     check(errors.length === 0, "no page errors", errors.slice(0, 3));
     // Week-old where-to-watch refreshes on view, a few at a time, once each per
-    // session (Luke, 2026-10-31). The seeds have no providersUpdatedAt.
+    // session (owner, 2026-10-31). The seeds have no providersUpdatedAt.
     const provCalls = [];
     page.on("request", (req) => { if (/tmdb-watch-providers/.test(req.url())) provCalls.push(req.url()); });
     await page.evaluate((items) => { window.__liveQA.watchSeedForQa(items); window.__liveQA.watchRefreshInDev = true; }, seedFor(R));

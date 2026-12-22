@@ -9,7 +9,7 @@ const dec1 = new Date(2026, 11, 1);
 const sep30 = new Date(2026, 8, 30, 23, 59);
 
 describe("seasonalTheme", () => {
-  it("is Halloween for all of October, Thanksgiving for all of November (Luke, 2026-11-03)", () => {
+  it("is Halloween for all of October, Thanksgiving for all of November (Alex, 2026-11-03)", () => {
     expect(seasonalTheme(new Date(2026, 9, 1))).toBe("halloween");
     expect(seasonalTheme(oct)).toBe("halloween");
     expect(seasonalTheme(new Date(2026, 9, 31, 23, 59))).toBe("halloween");
@@ -47,7 +47,7 @@ describe("display prefs", () => {
     expect(normalizeDisplayPrefs({}, "dark")).toEqual({ mode: "dark", theme: "classic", icon: true, controls: "top", name: "", holidays: false, gameday: false, gamedayTeams: [] });
     expect(normalizeDisplayPrefs({}, undefined).mode).toBe("light");
   });
-  it("controls: top by default, bottom only when chosen (Luke, 2026-11-29)", () => {
+  it("controls: top by default, bottom only when chosen (Alex, 2026-11-29)", () => {
     expect(cleanDisplayPrefs({ controls: "bottom" })).toEqual({ controls: "bottom" });
     expect(cleanDisplayPrefs({ controls: "left" })).toEqual({});
     expect(normalizeDisplayPrefs({ controls: "bottom" }).controls).toBe("bottom");
@@ -64,7 +64,7 @@ describe("resolveTheme", () => {
     expect(resolveTheme({ mode: "auto" }, { systemDark: false }).scheme).toBe("light");
     expect(resolveTheme({ mode: "dark" }, { systemDark: false }).scheme).toBe("dark");
   });
-  it("seasonal picks Halloween in October, Thanksgiving in November, Christmas in December and Classic after (Luke, 2026-11-29)", () => {
+  it("seasonal picks Halloween in October, Thanksgiving in November, Christmas in December and Classic after (Alex, 2026-11-29)", () => {
     expect(resolveTheme({ theme: "seasonal" }, { now: oct }).palette).toBe("halloween");
     expect(resolveTheme({ theme: "seasonal" }, { now: nov1 }).palette).toBe("thanksgiving");
     expect(resolveTheme({ theme: "seasonal" }, { now: dec1 }).palette).toBe("christmas");
@@ -87,7 +87,7 @@ describe("resolveTheme", () => {
       expect(t.themeColor.dark).toMatch(/^#[0-9a-f]{6}$/i);
     }
   });
-  it("Household and Urban Greens are pickable; Classic stays the default (Luke, 2026-10-20)", () => {
+  it("Household and Urban Greens are pickable; Classic stays the default (Alex, 2026-10-20)", () => {
     for (const t of ["household", "urbangreens"]) {
       expect(cleanDisplayPrefs({ theme: t })).toEqual({ theme: t });
       expect(resolveTheme({ theme: t }, { now: oct }).palette).toBe(t);
@@ -97,7 +97,7 @@ describe("resolveTheme", () => {
     expect(normalizeDisplayPrefs({}).theme).toBe("classic");
     expect(resolveTheme({}, { now: nov1 }).palette).toBe("classic");
   });
-  it("Display rows: General, Holiday, Business, Sports; every theme in exactly one (Luke, 2026-10-25)", () => {
+  it("Display rows: General, Holiday, Business, Sports; every theme in exactly one (Alex, 2026-10-25)", () => {
     expect(THEME_GROUPS.map((g) => g.label)).toEqual(["General", "Holiday", "Business", "Sports"]);
     const listed = THEME_GROUPS.flatMap((g) => g.themes);
     expect(new Set(listed).size).toBe(listed.length);

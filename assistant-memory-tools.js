@@ -7,12 +7,12 @@
 export const MEMORY_TOOLS = Object.freeze([
   {
     name: "remember",
-    description: "Save a lasting fact for future chats when the person asks you to remember something (\"remember that MJ is allergic to shellfish\", \"remember I'm off on Fridays\"). about: \"me\" for a fact about the person (private to them), \"household\" for a fact the whole household shares (only the household's admin can save those). area: finance, mail or health when the fact comes from one of those (it's then only recalled while that switch is on). One short sentence in the third person. For something they mean to do and could forget (\"I need to call the vet\"), use kind \"loose_end\" (with due when they give a day) instead of a task, unless they ask for a task.",
+    description: "Save a lasting fact for future chats when the person asks you to remember something (\"remember that Jamie is allergic to shellfish\", \"remember I'm off on Fridays\"). about: \"me\" for a fact about the person (private to them), \"household\" for a fact the whole household shares (only the household's admin can save those). area: finance, mail or health when the fact comes from one of those (it's then only recalled while that switch is on). One short sentence in the third person. For something they mean to do and could forget (\"I need to call the vet\"), use kind \"loose_end\" (with due when they give a day) instead of a task, unless they ask for a task.",
     input_schema: { type: "object", properties: {
-      fact: { type: "string", description: "e.g. \"Luke prefers weeknight dinners under 40 minutes.\"" },
+      fact: { type: "string", description: "e.g. \"The person prefers weeknight dinners under 40 minutes.\"" },
       about: { type: "string", enum: ["me", "household"] },
       area: { type: "string", enum: ["finance", "mail", "health"] },
-      topic: { type: "string", description: "One or two words to file it under, e.g. food, work, sophia, travel, home. Reuse a topic already listed when it fits." },
+      topic: { type: "string", description: "One or two words to file it under, e.g. food, work, kids, travel, home. Reuse a topic already listed when it fits." },
       core: { type: "boolean", description: "True only for the few facts that matter in almost any chat (who they are, family, work, a hard dietary limit)." },
       kind: { type: "string", enum: ["fact", "loose_end"] },
       due: { type: "string", description: "For a loose end: the day it's for, YYYY-MM-DD." } }, required: ["fact", "about"] },

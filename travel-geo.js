@@ -1,5 +1,5 @@
 // Travel geo — the spatial layer's pure core. Itinerary items store locations as
-// human text ("Hagia Sophia, Istanbul"), not coordinates. This module manages a
+// human text ("Hagia the child, Istanbul"), not coordinates. This module manages a
 // per-trip geocode CACHE (so each place is resolved at most once), ranks places
 // onto the map, and does the small geometry (bounds, day colors) the Leaflet
 // renderer needs. The actual geocoding request is INJECTED — a provider function

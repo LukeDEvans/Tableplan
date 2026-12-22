@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { createDocumentsDatabase, asUser, USERS } from "./documents-pglite-harness.js";
 
-const { luke, wife } = USERS;
+const { alex, wife } = USERS;
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const isErr = (r) => typeof r === "string";
 const id = (n) => `d0000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
@@ -31,7 +31,7 @@ beforeAll(async () => {
   await db.exec(read("2026-11-16-photos.sql"));
   await db.exec(read("2026-11-16b-photo-sync-devices.sql"));
   await db.exec(read("2026-11-16c-photo-sync-changes.sql"));
-  const [{ r: a }] = await asServer(`select public.photo_sync_register($1, 'dev-luke', 'Luke', $2) as r`, [luke, sha("s1")]);
+  const [{ r: a }] = await asServer(`select public.photo_sync_register($1, 'dev-alex', 'Alex', $2) as r`, [alex, sha("s1")]);
   const [{ r: b }] = await asServer(`select public.photo_sync_register($1, 'dev-wife', 'Wife', $2) as r`, [wife, sha("s2")]);
   phone = { id: a, hash: sha("s1") };
   wifePhone = { id: b, hash: sha("s2") };
@@ -44,7 +44,7 @@ const gone = (dev, ids) => asServer(`select public.photo_sync_gone($1, $2, $3::u
 
 describe("who can call them", () => {
   it("only the server, and only with the device's secret", async () => {
-    for (const who of [luke, wife, null]) {
+    for (const who of [alex, wife, null]) {
       expect(isErr(await asUser(db, who, `select public.photo_sync_update($1, $2, '[]'::jsonb)`, [phone.id, phone.hash]))).toBe(true);
       expect(isErr(await asUser(db, who, `select public.photo_sync_gone($1, $2, '{}'::uuid[])`, [phone.id, phone.hash]))).toBe(true);
     }
@@ -60,8 +60,8 @@ describe("photo_sync_update", () => {
     expect(r.favorite).toBe(true);
     expect(new Date(r.taken_at).toISOString()).toBe("2025-06-01T08:00:00.000Z");
     expect(r.lat).toBeNull();
-    expect(r.scope).toBe(`u-${luke}`);
-    expect(r.added_by).toBe(luke);
+    expect(r.scope).toBe(`u-${alex}`);
+    expect(r.added_by).toBe(alex);
   });
 
   it("never reaches another person's photo or one this phone didn't add", async () => {
@@ -96,7 +96,7 @@ describe("photo_sync_gone", () => {
   });
 
   it("leaves a photo another source still holds", async () => {
-    await db.query(`insert into public.photo_sources (photo_id, kind, device_key, local_id, added_by) values ($1, 'upload', 'web', 'u-4', $2)`, [id(4), luke]);
+    await db.query(`insert into public.photo_sources (photo_id, kind, device_key, local_id, added_by) values ($1, 'upload', 'web', 'u-4', $2)`, [id(4), alex]);
     expect(await gone(phone, [id(4)])).toEqual([{ r: 0 }]);
     expect((await row(4)).deleted_at).toBeNull();
     expect((await source(4)).missing_at).not.toBeNull();
@@ -116,11 +116,11 @@ describe("photo_sync_gone", () => {
 describe("favourites: Liv's newer choice wins", () => {
   const fav = async (n) => (await db.query(`select favorite, favorite_at from public.photo_items where id = $1`, [id(n)])).rows[0];
   it("a person's change is stamped; they can't set the stamp themselves", async () => {
-    expect(isErr(await asUser(db, luke, `update public.photo_items set favorite = true where id = $1`, [id(5)]))).toBe(false);
+    expect(isErr(await asUser(db, alex, `update public.photo_items set favorite = true where id = $1`, [id(5)]))).toBe(false);
     const r = await fav(5);
     expect(r.favorite).toBe(true);
     expect(r.favorite_at).not.toBeNull();
-    expect(isErr(await asUser(db, luke, `update public.photo_items set favorite_at = now() - interval '1 year' where id = $1`, [id(5)]))).toBe(true);
+    expect(isErr(await asUser(db, alex, `update public.photo_items set favorite_at = now() - interval '1 year' where id = $1`, [id(5)]))).toBe(true);
   });
 
   it("an older change from the phone doesn't undo it", async () => {
@@ -153,9 +153,9 @@ describe("favourites: Liv's newer choice wins", () => {
 
 describe("the person, in Liv", () => {
   it("can put a deleted photo back and favourite one, but not reach the sync functions' rules", async () => {
-    expect(isErr(await asUser(db, luke, `update public.photo_items set deleted_at = null where id = $1`, [id(3)]))).toBe(false);
+    expect(isErr(await asUser(db, alex, `update public.photo_items set deleted_at = null where id = $1`, [id(3)]))).toBe(false);
     expect((await row(3)).deleted_at).toBeNull();
     expect(isErr(await asUser(db, wife, `update public.photo_items set deleted_at = now() where id = $1`, [id(5)]))).toBe(false);
-    expect((await row(5)).deleted_at).toBeNull(); // her update matched nothing: Luke's Personal photo isn't hers
+    expect((await row(5)).deleted_at).toBeNull(); // her update matched nothing: The owner's Personal photo isn't hers
   });
 });

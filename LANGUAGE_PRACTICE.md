@@ -1,8 +1,8 @@
 # Dutch practice — design & as built
 
-Status: **Matching game built 2026-10-20 (§1–7). The full learning build (§8–17: your Rosetta Stone words, spaced-repetition flashcards, de/het, listening, sentence building, speaking) designed and built 2026-10-26 on `claude/dutch-learning`.** Requested by Luke, 2026-10-20 and 2026-10-26.
+Status: **Matching game built 2026-10-20 (§1–7). The full learning build (§8–17: your Rosetta Stone words, spaced-repetition flashcards, de/het, listening, sentence building, speaking) designed and built 2026-10-26 on `claude/dutch-learning`.** Requested by the owner, 2026-10-20 and 2026-10-26.
 
-Goal: a calm, low-pressure way to refresh and slowly build Dutch vocabulary around Luke's Rosetta Stone course. Strong flashcards and matching first; sentence building, listening and speaking as additions.
+Goal: a calm, low-pressure way to refresh and slowly build Dutch vocabulary around the owner's Rosetta Stone course. Strong flashcards and matching first; sentence building, listening and speaking as additions.
 
 ## 1. Where it lives
 
@@ -38,7 +38,7 @@ Correctness lives entirely in `language-match.js`: every call takes `now` and th
 
 ## 4. Curriculum source (important)
 
-**The intended list wasn't available.** Luke's course is the Rosetta Stone Dutch "November 2026" list, which can't exist yet on 2026-10-20. Checked: the repo, Google Drive and Gmail (no Rosetta Stone or Dutch material), and Rosetta Stone's public **Course Contents** page. That page links per-level PDFs for Dutch (Units 1–4, 5–8, 9–12), but they are the **2011 Classic edition** (document CCB-NED-L1-2.0) and list unit and lesson titles only, with the course content itself proprietary.
+**The intended list wasn't available.** The owner's course is the Rosetta Stone Dutch "November 2026" list, which can't exist yet on 2026-10-20. Checked: the repo, Google Drive and Gmail (no Rosetta Stone or Dutch material), and Rosetta Stone's public **Course Contents** page. That page links per-level PDFs for Dutch (Units 1–4, 5–8, 9–12), but they are the **2011 Classic edition** (document CCB-NED-L1-2.0) and list unit and lesson titles only, with the course content itself proprietary.
 
 So the app ships a **provisional starter set**:
 - **Level "Starter (provisional)"**, 6 units, 17 lessons, 174 original entries of common beginner Dutch, grouped by everyday topic (first words, greetings, work and school, shopping, getting around, time).
@@ -53,7 +53,7 @@ So the app ships a **provisional starter set**:
 5. Entry ids are permanent: never renumber or reuse; retire by removing an entry (its stored progress just stops showing).
 
 ### Missing inputs
-- The Rosetta Stone Dutch list Luke means by "November 2026": which edition (app's current course, or Classic), and the lesson-by-lesson word list, as a file or export he has access to.
+- The Rosetta Stone Dutch list the owner means by "November 2026": which edition (app's current course, or Classic), and the lesson-by-lesson word list, as a file or export he has access to.
 - Whether lessons should follow Rosetta Stone's structure exactly (unit → 4 core lessons + milestone) or be grouped differently.
 
 ## 5. Progress and sync
@@ -83,7 +83,7 @@ Streaks, achievements, XP, hearts, multi-language UI, a setting for the goal or 
 
 # Part 2 — the full learning build (2026-10-26)
 
-## 8. What Luke asked for (2026-10-26)
+## 8. What the owner asked for (2026-10-26)
 
 - He liked Duolingo but **not hearts** (losing lives for wrong answers limits learning) and is **not interested in XP or gamification**. He likes Rosetta Stone.
 - Mostly he refreshes and slowly builds vocabulary with **flashcards and the matching game**, so those must be strong. **Sentence building, speaking and listening** are welcome additions.
@@ -92,9 +92,9 @@ Streaks, achievements, XP, hearts, multi-language UI, a setting for the goal or 
 ## 9. Principles
 
 - **No hearts, XP, streaks, leagues or badges.** A wrong answer never ends or limits practice. Progress is shown plainly: words due, words known per lesson.
-- **One word bank feeds everything.** Flashcards, matching, de/het, listening, sentences and speaking all draw from the same course (the starter set plus Luke's own Rosetta Stone words), so a word added once shows up everywhere.
+- **One word bank feeds everything.** Flashcards, matching, de/het, listening, sentences and speaking all draw from the same course (the starter set plus the owner's own Rosetta Stone words), so a word added once shows up everywhere.
 - **The schedule decides what to review.** Spaced repetition (FSRS) brings a word back just before it would be forgotten. Misses in the other exercises pull a word forward; they never cost anything.
-- **Everything stays on the device or in Luke's own `recreate` row.** No new tables, functions, buckets or polling. Audio is synthesized on the device; speech is recognized on the device where iOS supports it; recordings are never saved or uploaded.
+- **Everything stays on the device or in the owner's own `recreate` row.** No new tables, functions, buckets or polling. Audio is synthesized on the device; speech is recognized on the device where iOS supports it; recordings are never saved or uploaded.
 
 ## 10. Where it lives
 
@@ -102,19 +102,19 @@ Leisure › **Dutch** (Personal view), as today. The Dutch view becomes a hub:
 
 - **Today**: "N to review · M new" and a **Start** button (flashcards over everything due).
 - **Practice**: Flashcards · Match · de / het · Listen · Sentences · Speak. Each runs over "everything" or, from a lesson, over that lesson or unit.
-- **Your course** (Luke's Rosetta Stone lessons) then the **Starter set** (can be hidden in the hub's settings).
+- **Your course** (the owner's Rosetta Stone lessons) then the **Starter set** (can be hidden in the hub's settings).
 - **Add words** (paste from Rosetta Stone) and **Word list** (browse, edit, delete).
 
 The Leisure row: the Dutch card (shows what's due), **Review due**, then lessons, then a **+ Add words** card.
 
 ## 11. Your Rosetta Stone words (word bank)
 
-Rosetta Stone's content isn't available to the app (LANGUAGE_PRACTICE §4), so Luke copies it in.
+Rosetta Stone's content isn't available to the app (LANGUAGE_PRACTICE §4), so the owner copies it in.
 
 - **Paste import:** choose Unit and Lesson numbers (titles optional), paste lines, review a preview, save. Accepted line shapes: `Dutch = English`, `Dutch — English`, `Dutch - English`, `Dutch<TAB>English`, `Dutch : English`. Extra English meanings after `;` or `/` become alternatives. A line starting with `de ` / `het ` records the noun's gender. A line that reads like a sentence (3+ words, or ending in `.`, `?`, `!`) is filed as a **sentence** (editable in the preview). Duplicates of a word already in that lesson are skipped and listed.
 - **Storage:** `languageUserLessons` `{ <lessonId>: { unit, lesson, unitTitle, title, at, del? } }` and `languageUserWords` `{ <id>: { kind: "word"|"sentence", text, en, alsoEn?, lesson, note?, at, del? } }`. Ids are random and permanent (progress is keyed by them). Deleting marks `del` with a new `at` (a tombstone), so a copy that still has the word can't bring it back.
 - **Merge:** per id, the copy with the later `at` wins; absence is never a deletion (an older app build that drops the keys can't erase them — the device that has them writes them back).
-- **In the course:** user lessons form a level **"Your course"** (verified source `rosetta-stone`, curriculumVersion `copied`), listed first. Because Luke copies these from his course, they count as verified.
+- **In the course:** user lessons form a level **"Your course"** (verified source `rosetta-stone`, curriculumVersion `copied`), listed first. Because the owner copies these from his course, they count as verified.
 
 ## 12. Flashcards (spaced repetition)
 
@@ -155,7 +155,7 @@ Rosetta Stone's content isn't available to the app (LANGUAGE_PRACTICE §4), so L
 
 - No new Supabase tables, functions, buckets or polling; nothing new is read on a timer.
 - All new keys are in the personal `recreate` row (`u-<uid>:recreate`), written with the normal `persist()` once per finished session or edit.
-- Sizes: cards ~40 B each (2,000 words ≈ 160 KB worst case with both directions — Luke's course is far smaller), user words ~120 B each. Recreate row stays well under 250 KB even for a full course.
+- Sizes: cards ~40 B each (2,000 words ≈ 160 KB worst case with both directions — the owner's course is far smaller), user words ~120 B each. Recreate row stays well under 250 KB even for a full course.
 - Speech: TTS and recognition run on the device (Chrome's recognizer is Google's, not Supabase's).
 
 ## 18. Build order (as done)
@@ -191,7 +191,7 @@ Rosetta Stone's content isn't available to the app (LANGUAGE_PRACTICE §4), so L
 
 # Part 3 — verbs, word order, fill in, problem words, reading (2026-10-26)
 
-Asked by Luke, 2026-10-26: "build the rest" of Claude's next-step list — conjugation, word order, fill in the blank, problem words — plus the **easy Dutch news** reader ("I really like the easy Dutch news idea"). **No daily reminder** (Luke declined it). Dutch podcasts: Luke will look into them himself (no code). Photo cards weren't requested; not built.
+Asked by the owner, 2026-10-26: "build the rest" of Claude's next-step list — conjugation, word order, fill in the blank, problem words — plus the **easy Dutch news** reader ("I really like the easy Dutch news idea"). **No daily reminder** (the owner declined it). Dutch podcasts: The owner will look into them himself (no code). Photo cards weren't requested; not built.
 
 ## 20. Verbs (`language-verbs.js`)
 - Present, past and perfect for ik / jij / hij·zij / wij / jullie / zij. Type the form; the pronoun may be typed or not. Feedback shows the form, any accepted alternative (kunt / kan, heb / ben gelopen) and the rule behind it ('t kofschip, strong verb, hebben or zijn).
@@ -229,11 +229,11 @@ Moved verbatim from the agent file when it became a code map; the agent keeps on
 Also yours (not checked by CI): `ios/App/App/LivLanguagePlugin.swift` (registered in
 `MainViewController.swift`), `nativeLanguage()` in `native-bridge.js`, the Dutch block in
 `styles.css`, and the `mic` / `flashcards` / `wordTiles` / `pairs` icons in `live-icons.js`.
-The Leisure row's Dutch hobby card shows `activity-dutch.png` (windmill scene, Luke 2026-10-28;
+The Leisure row's Dutch hobby card shows `activity-dutch.png` (windmill scene, the owner 2026-10-28;
 copied to `dist` in `vite.config.mjs`, listed in `RECREATE_HOBBY_ICONS` in app.js).
 
 ## Your scope (Part 2, 2026-10-26 — LANGUAGE_PRACTICE.md §8–19)
-- **`language-words.js`** — paste parser, Luke's lessons/words (`languageUserLessons`,
+- **`language-words.js`** — paste parser, the owner's lessons/words (`languageUserLessons`,
   `languageUserWords`; per id later `at` wins; deletes are tombstones), `buildCourse`.
 - **`language-srs.js`** — FSRS-4.5 scheduler and `languageCards` (compact tuples; per card the
   later review wins; ties keep the earlier due day so a pull-forward survives).
@@ -256,10 +256,10 @@ copied to `dist` in `vite.config.mjs`, listed in `RECREATE_HOBBY_ICONS` in app.j
 - app.js: the `dutch` entry in `RECREATE_HOBBIES`, its row in `renderLeisureRows`, the
   detail mount in `renderRecreatePage`, and the two `merged.language*` lines in `mergeStates`.
 
-## Decisions and rules (Luke, 2026-10-20)
+## Decisions and rules (owner, 2026-10-20)
 - Defaults: 5 pairs a side, 120 s, goal 30 matches. Wrong pairs cost nothing. Replacements
   arrive after a random 500–1500 ms. Accuracy = correct ÷ completed attempts; "—" with none.
-- **Curriculum truth:** every shipped entry is `provisional` until checked against Luke's
+- **Curriculum truth:** every shipped entry is `provisional` until checked against the owner's
   Rosetta Stone list (the "November 2026" list, not yet available). `validateCourse` refuses a
   `verified` entry without a `rosetta-stone` source carrying a `curriculumVersion`. Never mark a
   word verified by guesswork. Don't copy Rosetta Stone course content wholesale.
@@ -273,12 +273,12 @@ copied to `dist` in `vite.config.mjs`, listed in `RECREATE_HOBBY_ICONS` in app.j
   app pauses it. A game only saves to the account it started in.
 - Review draws only from lessons the person has already practiced.
 
-## Decisions and rules (Luke, 2026-10-26)
+## Decisions and rules (owner, 2026-10-26)
 - **No hearts, XP, streaks or other gamification.** Wrong answers never end or limit practice.
   Progress is plain: due today, known per lesson.
 - **Flashcards and matching are the core; make them strong.** Sentence building, listening and
   speaking are additions.
-- **Luke copies his Rosetta Stone words in** (Add words: paste `Dutch = English`, by Unit /
+- **The owner copies his Rosetta Stone words in** (Add words: paste `Dutch = English`, by Unit /
   Lesson). They count as verified (source `rosetta-user`). Don't scrape or bundle Rosetta
   Stone content.
 - **Microphone use is approved.** Recognition is "did it understand you", never a pronunciation
@@ -287,10 +287,10 @@ copied to `dist` in `vite.config.mjs`, listed in `RECREATE_HOBBY_ICONS` in app.j
   plays automatically, "Relaxed" speed (0.85), starter set shown until hidden.
 - Answers persist once per round (end, leave, app hidden, pagehide) — never per tap.
 
-## Decisions and rules (Luke, 2026-10-26, part 3)
+## Decisions and rules (owner, 2026-10-26, part 3)
 - Built: verb conjugation, word order, fill in the blank, problem words (with notes), and the easy-Dutch
-  news reader (LANGUAGE_PRACTICE.md §20–25). **No daily reminder** — Luke declined it; don't add one.
-  Dutch podcasts: Luke subscribes himself in Listen; no code.
+  news reader (LANGUAGE_PRACTICE.md §20–25). **No daily reminder** — the owner declined it; don't add one.
+  Dutch podcasts: The owner subscribes himself in Listen; no code.
 - Verbs: never teach a guessed form. Past/perfect only for verbs in the table or the known-regular list
   (`language-verbs.js`); add a verb there (with its real forms) rather than loosening the rules.
 - Reader: lives in the Dutch hub (it feeds the flashcards), sources are NOS Jeugdjournaal (Easy) and NOS

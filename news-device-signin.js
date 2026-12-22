@@ -44,7 +44,7 @@ export const DEVICE_SIGNIN_PAPERS = [
     checkUrl: "",
     signedOut: null
   },
-  // Dow Jones (Luke, 2026-12-14): one account for all three, but each site keeps
+  // Dow Jones (owner, 2026-12-14): one account for all three, but each site keeps
   // its own session, so each has its own sheet. Like the Star Tribune, no session
   // cookie or subscriber page is confirmed yet, so each counts as "unverified" once
   // its sign-in sheet has been completed on this phone.
@@ -94,7 +94,7 @@ export function pageLooksSignedOut(page) {
 // learned (the server then keeps what it had).
 //
 // The subscriber page decides when it gives an answer: a session cookie can
-// outlive the session (Luke, 2026-10-28: Economist showed "Signed in" while its
+// outlive the session (owner, 2026-10-28: Economist showed "Signed in" while its
 // articles came back cut off). The cookie counts only when the page can't tell.
 export function statusFromSignals(paper, { cookieNames = null, page = null, marked = false } = {}) {
   if (!paper) return undefined;

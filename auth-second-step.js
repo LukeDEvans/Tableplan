@@ -1,4 +1,4 @@
-// Second sign-in step (Luke, 2026-11-08): an authenticator code after signing in,
+// Second sign-in step (owner, 2026-11-08): an authenticator code after signing in,
 // and Face ID to open the iPhone app.
 //
 // • Authenticator code — Supabase's free TOTP factor. Turned on per person in
@@ -7,7 +7,7 @@
 //   6-digit code. Once someone has a verified factor, a new sign-in on any device
 //   stops at "One more step" until the code is entered (session aal1 → aal2).
 //   Data access is not yet tied to aal2 on the server (that needs row-level
-//   policies — a migration, held for Luke's OK; see ISSUES.md).
+//   policies — a migration, held for the owner's OK; see ISSUES.md).
 // • Face ID — iPhone app only, per device, on by default where the phone has Face
 //   ID/Touch ID/passcode. Asks when the app opens and when it comes back after
 //   FACE_ID_GRACE_MS away. Reuses the Documents lock plugin: reading its Keychain

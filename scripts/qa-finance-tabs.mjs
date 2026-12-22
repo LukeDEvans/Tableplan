@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Browser check for the Finance page cleanup (Luke, 2026-11-23):
+// Browser check for the Finance page cleanup (owner, 2026-11-23):
 //   - three tabs (no Insights) in an opaque bar pinned to the window top, with a
 //     sliding underline; nothing shows through above the bar while scrolling
 //   - Transactions: no title, no box; search + Add + Filter + bell the same
@@ -99,7 +99,7 @@ async function run(browser, { width, height, dark }) {
       financeTxnRules: {}, // each width starts with no item memory
       financeTxnLabels: { T1: "cat:fin-group-needs:groc", T6: "cat:fin-group-needs:groc", T8: "cat:fin-group-needs:util", T3: "cat:fin-group-wants:dine" },
       financeRecurring: [{ id: "b1", merchantKey: "verizon wireless", name: "Verizon Wireless", lineItemKey: "", expectedDay: 28, lastAmount: 80, lastSeen: "2026-01-28", active: true }],
-      // A receipt is its own row only in its own books (Luke, 2026-12-03); the QA runs in Personal.
+      // A receipt is its own row only in its own books (owner, 2026-12-03); the QA runs in Personal.
       receipts: [{ id: "r-new", storeName: "Kowalski's Market", purchaseDate: todayKey, total: 41.25, source: "scan", view: "personal", lineItems: [{ id: "l1", rawText: "Bread", normalizedName: "Bread", totalPrice: 6.5 }, { id: "l2", rawText: "Coffee", normalizedName: "Coffee", totalPrice: 34.75 }] }],
     });
   }, { todayKey });
@@ -242,7 +242,7 @@ async function run(browser, { width, height, dark }) {
   check(rcCard.mark && !rcCard.link, `a receipt row's card opens the receipt from the mark at its top right, no View Receipt link (${JSON.stringify(rcCard)})`);
   check(!rcCard.note, "no 'Counted in your budget' note");
   check(!rcCard.rowMark && !rcCard.waiting, "list rows have no receipt mark and no 'waiting' bubble");
-  // Sorted by items, not as a whole (Luke, 2026-12-01): no category dropdown on a
+  // Sorted by items, not as a whole (owner, 2026-12-01): no category dropdown on a
   // receipt's card; each item says where it's sorted.
   const sortedBefore = await page.evaluate(() => {
     const c = document.querySelector(".fin-txn-card");
@@ -251,7 +251,7 @@ async function run(browser, { width, height, dark }) {
   check(!sortedBefore.select, "a receipt's card has no category dropdown");
   check(sortedBefore.cats.length === 2 && sortedBefore.cats.every((t) => t === "Not sorted" || t.endsWith("?")), `each item says it isn't sorted yet (${sortedBefore.cats.join(", ")})`);
   // An item on the card opens on its own — just its window, no editor behind it
-  // (Luke, 2026-12-01) — and one Category dropdown (the budget's).
+  // (owner, 2026-12-01) — and one Category dropdown (the budget's).
   await page.click('.fin-txn-card [data-fin-action="open-receipt-item"]');
   const itemOpen = await page.waitForSelector("#receiptItemDialog[open]", { timeout: 5000 }).then(() => page.evaluate(() => ({
     name: document.getElementById("receiptItemName").value,
@@ -326,7 +326,7 @@ async function run(browser, { width, height, dark }) {
   await page.click('[data-fin-action="fin-tab"][data-tab="accounts"]');
   await page.waitForTimeout(500);
   const acct = await page.evaluate(() => ({
-    // "Needs your attention" (Luke, 2026-11-24) is the one card Accounts may show.
+    // "Needs your attention" (owner, 2026-11-24) is the one card Accounts may show.
     boxes: document.querySelectorAll(".fin-tab-body .fin-card:not(.fin-attn-card)").length,
     pills: document.querySelectorAll(".fin-acct-status").length,
     edits: document.querySelectorAll(".fin-acct-edit-btn, .fin-label-btn").length,

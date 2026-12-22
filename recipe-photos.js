@@ -2,7 +2,7 @@
 //
 // A recipe has ONE photo field, `photoUrl` (decision 2026-10-16), and its value
 // says what kind of photo it is:
-//   • a storage path ("<user>/<recipe>/recipe-<ts>.jpg") → Luke's own photo, in the
+//   • a storage path ("<user>/<recipe>/recipe-<ts>.jpg") → the owner's own photo, in the
 //     PUBLIC `recipe-photos` bucket, served from its stable public URL (decision:
 //     public-by-unguessable-path) so each device downloads it once and caches it;
 //   • an https URL that isn't Supabase → the recipe website's photo, hotlinked;

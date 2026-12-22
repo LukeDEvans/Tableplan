@@ -1,4 +1,4 @@
--- App owner (Luke, 2026-11-30). Until now "admin" meant any household admin:
+-- App owner (owner, 2026-11-30). Until now "admin" meant any household admin:
 -- with more households (his brothers, his mom), each household's admin would
 -- have seen every user's email (Settings › Users / Households) and could change
 -- Global Pages. The app owner is a separate, server-held list; only owners get
@@ -33,10 +33,10 @@ grant execute on function public.live_is_app_owner() to authenticated;
 create policy "only the app owner changes app config" on public.live_app_config as restrictive
   for update to authenticated using ((select public.live_is_app_owner())) with check ((select public.live_is_app_owner()));
 
--- Luke: the admin of the original household.
+-- The owner: the admin of the original household.
 insert into public.live_app_owners (user_id)
   select user_id from public.live_group_members
-  where group_id = '7aa1feaf-4c11-4b20-a1b4-234082e90c97' and role = 'admin'
+  where group_id = '77777777-4c11-4b20-a1b4-777777777777' and role = 'admin'
   on conflict do nothing;
 
 -- Invites can make someone a household's admin (new household for a family member).
@@ -49,7 +49,7 @@ insert into supabase_migrations.schema_migrations (version, name, statements, cr
 values ('20261130120000', 'app_owner', array['live_app_owners + live_is_app_owner(); restrictive owner policy on live_app_config; live_group_invites.role'], 'claude')
 on conflict do nothing;
 
--- Applied 2026-12-01 (Claude, at Luke's request). Also tightened afterwards:
+-- Applied 2026-12-01 (Claude, at the owner's request). Also tightened afterwards:
 -- only the service role writes owner rows (RLS already blocked app writes).
 revoke insert, update, delete, truncate, references, trigger on public.live_app_owners from authenticated, anon;
 revoke select on public.live_app_owners from anon;

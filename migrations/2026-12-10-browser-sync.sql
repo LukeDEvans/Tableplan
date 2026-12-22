@@ -1,5 +1,5 @@
 -- Liv's browser: encrypted sync of bookmarks, history and tabs (BROWSER_DESIGN.md §10,
--- step 4; Luke 2026-12-09). One row per device per person: the device's whole browser
+-- step 4; the owner 2026-12-09). One row per device per person: the device's whole browser
 -- library, encrypted on the device with a key derived from the person's Personal Safe
 -- vault key — Supabase holds ciphertext only. Never tableplan_states. Pulled only when
 -- the browser opens (rows newer than the last pull), pushed when the library changes

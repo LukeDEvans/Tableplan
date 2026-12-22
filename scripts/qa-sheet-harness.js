@@ -4,8 +4,8 @@
 import { openSheetEditor } from "/documents/sheet/ui.js";
 
 const params = new URLSearchParams(location.search);
-const who = params.get("who") || "luke";
-const ME = who === "luke" ? { id: "11111111-1111-4111-8111-111111111111", name: "Luke" } : { id: "22222222-2222-4222-8222-222222222222", name: "Marijane" };
+const who = params.get("who") || "alex";
+const ME = who === "alex" ? { id: "11111111-1111-4111-8111-111111111111", name: "Alex" } : { id: "22222222-2222-4222-8222-222222222222", name: "Jamie" };
 const FILE = { id: "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee", name: params.get("name") || "QA spreadsheet", scope: "g-qa" };
 
 const blob = async (key, init) => fetch(`/qa-blob/${key}`, init);

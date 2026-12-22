@@ -1,5 +1,5 @@
 -- Post-quantum hybrid sealing for the Safe's vault keys (PQ_MIGRATION_DESIGN.md,
--- Luke 2026-12-09).
+-- The owner 2026-12-09).
 --
 -- Until now a vault key reached a device sealed to that device's X25519 box key, and
 -- reached the recovery sheet sealed to an X25519 recovery key. These tables hold the

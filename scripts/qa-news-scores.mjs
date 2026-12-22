@@ -1,4 +1,4 @@
-// Browser check for News → Scores as its own section (Luke, 2026-11-20), against the
+// Browser check for News → Scores as its own section (owner, 2026-11-20), against the
 // local dev server (npm run dev:local) with a seeded feed and scoreboard:
 //   - no margin inside News's border (the section header reaches the border)
 //   - Scores sits one swipe right of the Front page; Sports is among the sections

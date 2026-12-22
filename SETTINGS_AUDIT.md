@@ -1,6 +1,6 @@
 # Settings audit — what's there, what to cut, how to reorganize
 
-Status: **APPROVED DIRECTION (Luke, 2026-10-13). Step 1 (removals + Recently deleted) done 2026-10-14; steps 2–4 not started.** Read from code on `main` @ `bb2bc33` (2026-10-13). Findings are from reading `index.html` / `app.js`, not from tapping through the app, so "unreachable" means *no code path opens it*; a quick look on the phone should confirm before anything is deleted.
+Status: **APPROVED DIRECTION (owner, 2026-10-13). Step 1 (removals + Recently deleted) done 2026-10-14; steps 2–4 not started.** Read from code on `main` @ `bb2bc33` (2026-10-13). Findings are from reading `index.html` / `app.js`, not from tapping through the app, so "unreachable" means *no code path opens it*; a quick look on the phone should confirm before anything is deleted.
 
 ---
 
@@ -103,17 +103,17 @@ Multiple settings agents would overlap with the domain agents. A recurring audit
 
 ---
 
-## 7. Decisions (Luke, 2026-10-13)
+## 7. Decisions (owner, 2026-10-13)
 
 1. **Structure (§5): approved.**
 2. **Dead code (§3): approved for removal.**
 3. **Display:** Light / Dark / Auto comes back soon, together with **festive theming**. Build the Display screen so seasonal themes slot in beside the mode.
-4. **Household / Personal view: keep** in some form. Luke is still working out how household and personal overlap, so the capability (`setAllScopes`, section scopes) stays; whether a switch is exposed now waits on that design.
-5. **Legacy iCal calendars:** fine to lose; Luke can re-add any that were still on that path. Delete the iCal dialog and fetch path.
+4. **Household / Personal view: keep** in some form. The owner is still working out how household and personal overlap, so the capability (`setAllScopes`, section scopes) stays; whether a switch is exposed now waits on that design.
+5. **Legacy iCal calendars:** fine to lose; the owner can re-add any that were still on that path. Delete the iCal dialog and fetch path.
 6. **Apple Music stays; its settings go.** (Corrected 2026-10-14: the first reading, "drop in-app Apple Music", was a misunderstanding and shipped in #101; #105 restores it.) Apple Music is the app's only streaming service, so it is always on with no switch, and Settings has no Apple Music panel. Sign-in happens in Listen › Music › Discover. Other music subscriptions may come in about a year; handle them then.
 7. **Siri / Alexa voice commands: removed** (2026-10-14). Not used; the notes in §9 record what they did, in case they come back.
 8. **Trash → "Recently deleted"** (2026-10-14): a small view inside the Recipe Box; deleted recipes are kept 30 days, then purged.
-9. **AI Notes: removed** (2026-10-14). Luke doesn't use the assistant yet and will rebuild it fresh. The panel's other settings stay under Settings › Assistant until the new structure gives them a home.
+9. **AI Notes: removed** (2026-10-14). The owner doesn't use the assistant yet and will rebuild it fresh. The panel's other settings stay under Settings › Assistant until the new structure gives them a home.
 
 10. **Settings trim (2026-10-14, evening).** Gear menu: "User" is now "User Profile". Settings list: Display, Pages, Household, Mail AI, Voice, Export My Data; Admin: Global Pages, Users, Households, Restore Backup, API Usage, Beta (Assistant, AI Action Log). Every subsection has a back arrow to its parent.
     - **Removed:** Notifications (the reminders switch still lives in the Calendar's Add Calendar window), Email (the weekly review email — not coming back), Mail Reading (email images always load, trackers stripped), Import from AI Chat, Location Services (the phone or browser asks; searches fall back to Home), Backup Health (it only ever worked from the Mac's local helper), App Name (the app is "Live").
@@ -127,7 +127,7 @@ Multiple settings agents would overlap with the domain agents. A recurring audit
     - **News:** Publications removed from the gear menu. Sync Settings drops subscriber cookies (cookies already saved still count); the sign-ins write-up opens from an (i). In a browser it points to the iPhone app.
     - **Recreate:** Hobbies setting removed; everyone sees every hobby.
     - **Shop:** gear menu is Preferred Stores, Receipts, Price History. Checklist stays under the list's Configure button. Scan receipt moved into Receipts.
-    - Personal Pages switches for admins: left as they are (Luke).
+    - Personal Pages switches for admins: left as they are (owner).
 
 Still open: Mail AI recipe toggles (move to Meal Plan, or stay in Mail AI with a link). For admins, the personal Pages switches have no effect (admins always see every page).
 
@@ -168,7 +168,7 @@ Still open: Mail AI recipe toggles (move to Meal Plan, or stay in Mail AI with a
   setting must be added there (CLAUDE.md), but changing how stamps merge is a shared-infra
   change, not yours to make silently.
 
-## Decisions (Luke) — keep these true
+## Decisions (owner) — keep these true
 - **Settings list** (2026-10-14): Display, Pages, Household, Mail AI, Voice, Export My Data;
   Admin: Global Pages, Users, Households, Restore Backup, Beta (Assistant, AI
   Action Log, Link Test). (API Usage removed 2026-11-29: it only counted this device's calls.) Every subsection has a back arrow to its parent. The gear menu's
@@ -180,7 +180,7 @@ Still open: Mail AI recipe toggles (move to Meal Plan, or stay in Mail AI with a
   this Mac" list (cloud only, 2026-11-29), the Apple Music settings panel (Apple Music itself
   stays, always on), the old full-page Settings, the Household/Personal scope switch
   (replaced by views). Recipe trash is "Recently deleted" in the Recipe Box.
-- **Page settings live on their pages** where Luke moved them: Finance has none in Settings
+- **Page settings live on their pages** where the owner moved them: Finance has none in Settings
   (everything is on its Accounts tab); Shop's gear menu is Preferred Stores, Receipts,
   Price History; News's Sync Settings has no cookie paste (sign-ins write-up behind an (i)).
 - **Mail AI recipe toggles stay in Mail AI**, with a link from Meal Plan settings.
@@ -213,7 +213,7 @@ Still open: Mail AI recipe toggles (move to Meal Plan, or stay in Mail AI with a
   uploaded view logos stay as they are. Display's logo preview shows the tinted sailboat too.
 - **(2026-11-30) Two layouts, both permanent:** Display › **Layout** is a Top-down |
   Bottom-up picker (`displayPrefs.controls` = `"top"` | `"bottom"`; Top-down is the
-  default). Luke keeps improving Bottom-up but must always be able to go back, so
+  default). The owner keeps improving Bottom-up but must always be able to go back, so
   **Bottom-up is built only inside styles.css's "Bottom-up layout" block, every selector
   hanging off `[data-controls="bottom"]`**, and JS differences gate on
   `controls === "bottom"` — never by changing the base (Top-down) styles.
@@ -254,13 +254,13 @@ The `SETTINGS_REGISTRY` (id, label, group, owning agent, scope you/household/dev
 synced key, panel) and a CI check that fails when a settings control isn't registered,
 when a registered setting has no route that opens it, or when a synced setting key has no
 control. Until it exists, check by hand that a new or moved setting is reachable and that
-nothing is left orphaned. Build it only when Luke asks for that step.
+nothing is left orphaned. Build it only when the owner asks for that step.
 
 ## Verify
 `npx vitest run test/theme.test.js test/theme-contrast.test.js test/settings-sync.test.js`,
 `npm run qa:settings`, `npm run check:boot`, and a look at Settings at 360px.
 
-## Connected Assistants (Luke, 2026-11-17)
+## Connected Assistants (owner, 2026-11-17)
 Settings › Beta › **Connected Assistants** (`assistant-connectors-ui.js`, wired in app.js
 as `assistantConnectorsPanel`): lists the person's connector keys for outside assistants
 (Claude Duet), makes one (the secret is made on the device and shown once; only its

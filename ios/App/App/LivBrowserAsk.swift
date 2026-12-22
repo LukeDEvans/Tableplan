@@ -1,6 +1,6 @@
 import UIKit
 
-// "Ask Liv about this page" (BROWSER_DESIGN.md §12, step 5; Luke 2026-12-09: a panel
+// "Ask Liv about this page" (BROWSER_DESIGN.md §12, step 5; the owner 2026-12-09: a panel
 // over the page, the page staying open behind it). A small native chat: the person's
 // question (and, with the first one, the page's text as Liv's reader script read it)
 // goes to Liv's own chat in the app, and her reply comes back here. Liv only reads the

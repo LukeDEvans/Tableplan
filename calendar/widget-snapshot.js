@@ -1,4 +1,4 @@
-// The iPhone calendar widget's data (Luke, 2026-12-03). The app writes one small
+// The iPhone calendar widget's data (owner, 2026-12-03). The app writes one small
 // snapshot per view (Personal, Household, Business) into the keychain group it
 // shares with the widget extension (LivWidget plugin → WidgetSnapshotStore.swift);
 // the widget only ever reads it. No network, no Supabase reads from the widget.
@@ -104,7 +104,7 @@ export function parseWidgetUrl(url) {
   try {
     const u = new URL(String(url || ""));
     if (u.protocol !== "liv-widget:") return null;
-    // The Lock Screen sailboat (Luke, 2026-12-04): liv-widget://home → the landing page.
+    // The Lock Screen sailboat (owner, 2026-12-04): liv-widget://home → the landing page.
     if (u.hostname === "home") return { home: true, view: "", date: "", event: "" };
     // The Lock Screen weather (2026-12-05): liv-widget://weather → the Weather page.
     if (u.hostname === "weather") return { weather: true, view: "", date: "", event: "" };

@@ -2,10 +2,10 @@
 
 Work merged to `main` that is **not live yet**. Merging no longer deploys: a production
 build runs only when the merge (or a later commit on `main`) has **`[deploy]`** in its
-commit message (`scripts/netlify-ignore.sh`). Deploys run on Luke's schedule (Tuesday and
+commit message (`scripts/netlify-ignore.sh`). Deploys run on the owner's schedule (Tuesday and
 Friday mornings, a scheduled task with a credit check).
 
-**The entries live in [`undeployed/`](undeployed/), one file per PR** (Luke, 2026-12-15).
+**The entries live in [`undeployed/`](undeployed/), one file per PR** (owner, 2026-12-15).
 Parallel sessions all used to edit this one file, so their PRs kept conflicting; a file
 per PR can't conflict. **Don't add entries here** (`test/architecture-undeployed.test.js`
 fails if one appears).

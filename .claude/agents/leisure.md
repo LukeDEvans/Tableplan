@@ -31,7 +31,7 @@ the Leisure page and its hobbies only.
 
 ## Rules (keep these)
 - **Leisure is a Personal page.** It opens on one row per hobby — Sailing, Piano, Dutch — headings over sideways-scrolling cards: first card opens the hobby's full view, then its entries (sailing entries open to edit, piano scores open in Cadence), then a **+**.
-- **Everyone sees every hobby:** no per-person hobby switch (`state.recreateHobbies` is kept only for older states). Don't add one back without Luke.
+- **Everyone sees every hobby:** no per-person hobby switch (`state.recreateHobbies` is kept only for older states). Don't add one back without the owner.
 - **Keep Cadence lazy:** the score list comes from synced state; the `music/` engine loads only when a score is opened.
 - **Score files never go in `tableplan_states`:** bytes live in IndexedDB and the `cadence-blobs` bucket; metadata in the `cadence` section (`cadenceWorks`, `cadenceBlobs`, `cadenceSessions`, `cadenceAnnotations`, `cadenceEvents`, `cadenceSections`).
 - **The rest of the `recreate` section isn't yours:** `language*` (language), `sportsPrefs` (news), `displayPrefs` / `viewDisplayPrefs` (settings), `viewLayers` (views); `recreateSettingStamps` is shared sync infra. Dutch has a row here but belongs to the language agent.

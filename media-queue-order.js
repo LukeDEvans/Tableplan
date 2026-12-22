@@ -81,7 +81,7 @@ export function episodeTapAction({ tappedId = null, sessionId = null, paused = f
 }
 
 // What happens to the player when an item leaves the queue by hand — marked
-// played / read, or removed (Luke, 2026-12-12). Only the item in the player
+// played / read, or removed (owner, 2026-12-12). Only the item in the player
 // matters, and only once it is really out of the list:
 //   "play"  it was playing and something playable is next → play that instead
 //   "stop"  it was paused, or nothing is next → stop it and clear the player

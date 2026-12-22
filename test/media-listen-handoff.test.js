@@ -1,4 +1,4 @@
-// Listen moving on to the next item (Luke, 2026-12-10: "the listen queue seems to
+// Listen moving on to the next item (owner, 2026-12-10: "the listen queue seems to
 // be struggling to consistently play the next piece of audio after an article
 // (maybe podcast too) finishes", after the narration catch-all). Two causes,
 // checked here against the real app.js functions:

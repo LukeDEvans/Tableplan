@@ -1,6 +1,6 @@
 # Music shows in Listen (NYT's The Amplifier) — design & as built
 
-Status: **Built on branch `claude/amplifier-listen` (2026-10-28). Asked for by Luke, 2026-10-28**
+Status: **Built on branch `claude/amplifier-listen` (2026-10-28). Asked for by the owner, 2026-10-28**
 ("have the TTS read the write-up, then the first song's write-up, then play the song, then move on
 through the rest … send it to the notifications section of the Listen page"; a native player piece
 is fine). Not merged or deployed. Needs a Netlify deploy (the sweep and Gmail function) **and** a
@@ -66,11 +66,11 @@ The first-run import reads the `media` row once per device. No polling, no new t
   empty bell's toast, Play → read in a browser, the queue leaving shows out, no sideways scroll.
 - Full suite (3069 + 43), architecture guards, `vite build`, boot check.
 
-## Playlist-only issues (Luke, 2026-12-16)
+## Playlist-only issues (owner, 2026-12-16)
 
 The Dec 15, 2026 issue ("Best music of 2026", 61 songs) had no numbered songs, only the letter and
 a "Listen along while you read." link to the whole playlist, so the parser returned null and the
-sweep saved it as a plain article in the queue. Luke chose: **play the letter, then the playlist's
+sweep saved it as a plain article in the queue. The owner chose: **play the letter, then the playlist's
 songs back to back** (no write-ups exist, so nothing is said between songs).
 
 - **Server** (`_music-show.js`): `parseMusicShow` keeps the "Listen along" link (`playlistUrl`) and,

@@ -1,7 +1,7 @@
 // Daily housekeeping (13:00 UTC, netlify.toml [functions."daily-briefing"]).
 //
 // This used to write a morning briefing with Claude and send it as a web push.
-// Luke stopped it on 2026-12-02 (not used; the AI call cost money every day, and
+// The owner stopped it on 2026-12-02 (not used; the AI call cost money every day, and
 // since the iPhone moved to APNs it couldn't be delivered anyway). What's left is
 // the daily clean-up that rode along with it. The function keeps its name so the
 // schedule and deploy history don't change; git history has the briefing code.

@@ -5,20 +5,20 @@ const split = require("../netlify/functions/_finance-split.js");
 const { handler } = require("../netlify/functions/simplefin.js");
 
 // FINANCE_SPLIT_DESIGN.md §2.1: one SimpleFIN connection, split on the server.
-// "LUKE" owns personal account A2; "WIFE" is a household member with none.
+// "ALEX" owns personal account A2; "WIFE" is a household member with none.
 const G = "g1";
-const LUKE = "luke-id";
+const ALEX = "alex-id";
 const WIFE = "wife-id";
 
 const acct = (id, balance, txns = []) => ({ id, org: "Bank", name: id, currency: "USD", balance, available: null, balanceDate: null, transactions: txns });
 
 describe("_finance-split: pure helpers", () => {
-  const views = new Map([["A2", LUKE]]);
+  const views = new Map([["A2", ALEX]]);
   it("sorts accounts into household and each owner's", () => {
     const out = split.splitAccounts([acct("A1", 1), acct("A2", 2), acct("A3", 3)], views);
     expect(out.household.map((a) => a.id)).toEqual(["A1", "A3"]);
-    expect(Object.keys(out.byOwner)).toEqual([LUKE]);
-    expect(out.byOwner[LUKE].map((a) => a.id)).toEqual(["A2"]);
+    expect(Object.keys(out.byOwner)).toEqual([ALEX]);
+    expect(out.byOwner[ALEX].map((a) => a.id)).toEqual(["A2"]);
   });
   it("with no assignments everything is household (today's behaviour)", () => {
     const out = split.splitAccounts([acct("A1", 1), acct("A2", 2)], new Map());
@@ -28,19 +28,19 @@ describe("_finance-split: pure helpers", () => {
   it("a member gets household accounts plus only their own personal ones", () => {
     const household = [acct("A1", 1), acct("A2", 2)]; // A2 left over in an old cache
     const personal = [acct("A2", 2)];
-    expect(split.accountsForMember({ householdAccounts: household, personalAccounts: personal, views, userId: LUKE }).map((a) => `${a.id}:${a.scope || "household"}`)).toEqual(["A1:household", "A2:personal"]);
+    expect(split.accountsForMember({ householdAccounts: household, personalAccounts: personal, views, userId: ALEX }).map((a) => `${a.id}:${a.scope || "household"}`)).toEqual(["A1:household", "A2:personal"]);
     expect(split.accountsForMember({ householdAccounts: household, personalAccounts: personal, views, userId: WIFE }).map((a) => a.id)).toEqual(["A1"]);
   });
   it("owner helpers", () => {
-    expect(split.ownsAny(views, LUKE)).toBe(true);
+    expect(split.ownsAny(views, ALEX)).toBe(true);
     expect(split.ownsAny(views, WIFE)).toBe(false);
-    expect(split.ownersOf(views)).toEqual([LUKE]);
-    expect(split.personalScopeId(LUKE)).toBe(`u-${LUKE}`);
+    expect(split.ownersOf(views)).toEqual([ALEX]);
+    expect(split.personalScopeId(ALEX)).toBe(`u-${ALEX}`);
   });
   it("loadAccountViews: rows → map; missing table → empty; other errors fail closed", async () => {
     const ok = (body) => async () => ({ ok: true, status: 200, json: async () => body, text: async () => "" });
     const err = (status, text) => async () => ({ ok: false, status, json: async () => ({}), text: async () => text });
-    expect([...(await split.loadAccountViews({ serviceKey: "s", groupId: G, fetchImpl: ok([{ linked_id: "A2", owner_id: LUKE }]) })).map]).toEqual([["A2", LUKE]]);
+    expect([...(await split.loadAccountViews({ serviceKey: "s", groupId: G, fetchImpl: ok([{ linked_id: "A2", owner_id: ALEX }]) })).map]).toEqual([["A2", ALEX]]);
     expect(await split.loadAccountViews({ serviceKey: "s", groupId: G, fetchImpl: err(404, '{"code":"PGRST205"}') })).toMatchObject({ ok: true });
     expect((await split.loadAccountViews({ serviceKey: "s", groupId: G, fetchImpl: err(500, "boom") })).ok).toBe(false);
     expect((await split.loadAccountViews({ serviceKey: "s", groupId: G, fetchImpl: async () => { throw new Error("net"); } })).ok).toBe(false);
@@ -82,7 +82,7 @@ beforeEach(() => {
   writes = [];
   viewsRows = [];
   viewsStatus = 200;
-  caller = LUKE;
+  caller = ALEX;
   bridgeAccounts = [
     { id: "A1", org: { name: "Joint Bank" }, name: "Joint", balance: "100", transactions: [{ id: "t1", posted: 1760000000, amount: "-5", description: "Groceries" }] },
     { id: "A2", org: { name: "My Bank" }, name: "Mine", balance: "50", transactions: [{ id: "t2", posted: 1760000000, amount: "-7", description: "Lunch" }] },
@@ -104,26 +104,26 @@ describe("simplefin accounts: split by assignment", () => {
   });
 
   it("a personal account is saved only to its owner's cache and store", async () => {
-    viewsRows = [{ linked_id: "A2", owner_id: LUKE }];
+    viewsRows = [{ linked_id: "A2", owner_id: ALEX }];
     await call({ action: "accounts", force: true });
     expect(db[`finaccts_${G}`].accounts.map((a) => a.id)).toEqual(["A1"]);
-    expect(db[`finaccts_u-${LUKE}`].accounts.map((a) => a.id)).toEqual(["A2"]);
+    expect(db[`finaccts_u-${ALEX}`].accounts.map((a) => a.id)).toEqual(["A2"]);
     const txnWrites = writes.filter((w) => w.table === "finance_transactions").flatMap((w) => w.rows);
     expect(txnWrites.filter((r) => r.group_id === G).every((r) => r.account_id === "A1")).toBe(true);
-    expect(txnWrites.filter((r) => r.group_id === `u-${LUKE}`).every((r) => r.account_id === "A2")).toBe(true);
+    expect(txnWrites.filter((r) => r.group_id === `u-${ALEX}`).every((r) => r.account_id === "A2")).toBe(true);
     expect(txnWrites.some((r) => r.group_id === G && r.account_id === "A2")).toBe(false);
   });
 
   it("the owner sees it (marked personal); the other member never does", async () => {
-    viewsRows = [{ linked_id: "A2", owner_id: LUKE }];
-    expect(ids(await call({ action: "accounts", force: true }, LUKE))).toEqual(["A1:household", "A2:personal"]);
+    viewsRows = [{ linked_id: "A2", owner_id: ALEX }];
+    expect(ids(await call({ action: "accounts", force: true }, ALEX))).toEqual(["A1:household", "A2:personal"]);
     expect(ids(await call({ action: "accounts" }, WIFE))).toEqual(["A1:household"]);
     expect(ids(await call({ action: "accounts", cacheOnly: true }, WIFE))).toEqual(["A1:household"]);
   });
 
   it("an older household cache that still holds the account is filtered", async () => {
     db[`finaccts_${G}`] = { accounts: [{ id: "A1" }, { id: "A2", balance: 50 }], errors: [], fetchedAt: new Date().toISOString() };
-    viewsRows = [{ linked_id: "A2", owner_id: LUKE }];
+    viewsRows = [{ linked_id: "A2", owner_id: ALEX }];
     expect(ids(await call({ action: "accounts" }, WIFE))).toEqual(["A1:household"]);
   });
 
@@ -136,9 +136,9 @@ describe("simplefin accounts: split by assignment", () => {
 
   it("history: the owner also gets their personal history; others don't", async () => {
     db[`finhist_${G}`] = { days: { "2026-10-19": { netWorth: 100 } } };
-    db[`finhist_u-${LUKE}`] = { days: { "2026-10-19": { netWorth: 50 } } };
-    viewsRows = [{ linked_id: "A2", owner_id: LUKE }];
-    const mine = JSON.parse((await call({ action: "history" }, LUKE)).body);
+    db[`finhist_u-${ALEX}`] = { days: { "2026-10-19": { netWorth: 50 } } };
+    viewsRows = [{ linked_id: "A2", owner_id: ALEX }];
+    const mine = JSON.parse((await call({ action: "history" }, ALEX)).body);
     expect(mine.personalDays["2026-10-19"].netWorth).toBe(50);
     const hers = JSON.parse((await call({ action: "history" }, WIFE)).body);
     expect(hers.personalDays).toBeUndefined();
@@ -146,8 +146,8 @@ describe("simplefin accounts: split by assignment", () => {
   });
 
   it("merging a relinked personal account is refused until the move exists", async () => {
-    viewsRows = [{ linked_id: "A2", owner_id: LUKE }];
-    const res = await call({ action: "remapAccount", oldAccountId: "A2", newAccountId: "A9" }, LUKE);
+    viewsRows = [{ linked_id: "A2", owner_id: ALEX }];
+    const res = await call({ action: "remapAccount", oldAccountId: "A2", newAccountId: "A9" }, ALEX);
     expect(res.statusCode).toBe(409);
   });
 });
@@ -155,10 +155,10 @@ describe("simplefin accounts: split by assignment", () => {
 describe("daily snapshot: split by assignment", () => {
   it("household history and backups never count a personal account; the owner's are separate", async () => {
     const { snapshotFinanceBalances } = await import("../netlify/functions/daily-briefing.js");
-    viewsRows = [{ linked_id: "A2", owner_id: LUKE }];
-    // A1 still listed in the household section; A2 already moved to Luke's.
+    viewsRows = [{ linked_id: "A2", owner_id: ALEX }];
+    // A1 still listed in the household section; A2 already moved to the owner's.
     db[`${G}:finance`] = { financeAccounts: [{ id: "h1", linkedId: "A1" }, { id: "stale", linkedId: "A2" }, { id: "cash", manualBalance: 20 }], financeBudgetGroups: [] };
-    db[`u-${LUKE}:finance`] = { financeAccounts: [{ id: "p1", linkedId: "A2" }], financeBudgetGroups: [] };
+    db[`u-${ALEX}:finance`] = { financeAccounts: [{ id: "p1", linkedId: "A2" }], financeBudgetGroups: [] };
     // fake the "simplefin*" listing
     const base = globalThis.fetch;
     globalThis.fetch = async (url, opts) => (String(url).includes("id=like.simplefin")
@@ -167,13 +167,13 @@ describe("daily snapshot: split by assignment", () => {
     await snapshotFinanceBalances("svc");
     globalThis.fetch = base;
     expect(db[`finaccts_${G}`].accounts.map((a) => a.id)).toEqual(["A1"]);
-    expect(db[`finaccts_u-${LUKE}`].accounts.map((a) => a.id)).toEqual(["A2"]);
+    expect(db[`finaccts_u-${ALEX}`].accounts.map((a) => a.id)).toEqual(["A2"]);
     const day = Object.values(db[`finhist_${G}`].days)[0];
     expect(day.balances).toEqual({ h1: 100, cash: 20 }); // the stale A2 entry is not counted
     expect(day.netWorth).toBe(120);
-    const mine = Object.values(db[`finhist_u-${LUKE}`].days)[0];
+    const mine = Object.values(db[`finhist_u-${ALEX}`].days)[0];
     expect(mine.balances).toEqual({ p1: 50 });
-    expect(db[`finbackup_u-${LUKE}`]).toBeTruthy();
+    expect(db[`finbackup_u-${ALEX}`]).toBeTruthy();
     const txns = writes.filter((w) => w.table === "finance_transactions").flatMap((w) => w.rows);
     expect(txns.some((r) => r.group_id === G && r.account_id === "A2")).toBe(false);
   });

@@ -1,4 +1,4 @@
-// When did Luke read this article? (Luke, 2026-12-13)
+// When did the owner read this article? (owner, 2026-12-13)
 //
 // Adding an article to News › Saved or Listen from a link's long-press menu warns
 // when it was already read, with the date, and offers to take it back out. Liv

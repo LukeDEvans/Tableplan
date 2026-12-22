@@ -1,4 +1,4 @@
-// taxes/diagnostics.js — PURE: the error check before filing (Luke, 2026-12-05: "an error
+// taxes/diagnostics.js — PURE: the error check before filing (owner, 2026-12-05: "an error
 // check like the commercial programs run"). Three levels:
 //   fix   — the return isn't ready: something the IRS or Minnesota would reject, or a
 //           number Liv can't finish without.

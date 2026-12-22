@@ -1,6 +1,6 @@
 # Mothballed
 
-Pieces Luke has retired but may want back. Nothing here is loaded by the app.
+Pieces the owner has retired but may want back. Nothing here is loaded by the app.
 
 - **`liv-face-mark.svg`** — the Liv button's face drawing (2026-12-03 → 12-07), replaced by a
   speech bubble with a sparkle. To restore: put the `<svg class="liv-mark">` back inside

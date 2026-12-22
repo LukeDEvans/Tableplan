@@ -25,12 +25,12 @@ async function launch() {
 
 const ACCOUNTS = [
   { id: "acc-joint", owner: "Family", name: "Joint Checking", kind: "cash", linkedId: "B-JOINT" },
-  { id: "acc-card", owner: "Luke", name: "Luke Card", kind: "credit", linkedId: "B-CARD" },
-  { id: "acc-jar", owner: "Luke", name: "Cash Jar", kind: "cash", manualBalance: 40 },
+  { id: "acc-card", owner: "Alex", name: "Alex Card", kind: "credit", linkedId: "B-CARD" },
+  { id: "acc-jar", owner: "Alex", name: "Cash Jar", kind: "cash", manualBalance: 40 },
 ];
 const REPORT = {
   direction: "toPersonal", historyDays: 12,
-  accounts: [{ id: "acc-card", name: "Luke Card", linked: true, transactions: 212, labels: 180, notes: 3, links: 1, receipts: 2 }],
+  accounts: [{ id: "acc-card", name: "Alex Card", linked: true, transactions: 212, labels: 180, notes: 3, links: 1, receipts: 2 }],
   counts: {}, copiedCategories: [{ name: "Hobbies" }, { name: "Groceries" }],
   merchants: { movedWithAccounts: 4, copied: 9 },
   problems: [{ kind: "split-link", message: "A return and the purchase it's linked to end up in different views; the link is dropped." }],
@@ -75,7 +75,7 @@ try {
   await page.evaluate(() => window.__liveQA.viewsAsRole("admin"));
   await page.evaluate(() => window.__liveQA.setViewForQa("household"));
 
-  // The move screen is Finance's gear menu › Personal Accounts (Luke, 2026-11-23);
+  // The move screen is Finance's gear menu › Personal Accounts (owner, 2026-11-23);
   // the menu item shows only when moving is possible.
   const openAccounts = async () => {
     await page.evaluate(() => document.getElementById("finSettingsOverlay")?.remove());
@@ -104,7 +104,7 @@ try {
   await openAccounts();
   check(!!(await page.$("[data-fin-move-pick]")), "shown to the household's admin once the server offers it");
   const pick = await text("[data-fin-move-pick]");
-  check(/Joint Checking/.test(pick) && /Luke Card/.test(pick) && /Cash Jar \(manual\)/.test(pick), "lists every account, manual ones marked", pick.slice(0, 120));
+  check(/Joint Checking/.test(pick) && /Alex Card/.test(pick) && /Cash Jar \(manual\)/.test(pick), "lists every account, manual ones marked", pick.slice(0, 120));
   check(await page.evaluate(() => document.querySelector('[data-fin-action="move-review"]').disabled), "Review is off until an account is picked");
   check(await fits(), "fits 390px");
 
@@ -122,7 +122,7 @@ try {
   check(dry.confirm === false && dry.direction === "toPersonal" && JSON.stringify(dry.accountIds) === '["acc-card"]', "asks the server for a dry run of the picked account, to Personal", dry);
   const report = await text("[data-fin-move-report]");
   check(/Nothing has changed yet/.test(report), "says nothing has changed yet");
-  check(/Luke Card/.test(report) && /212 transactions/.test(report) && /180 labels/.test(report) && /3 notes/.test(report) && /2 receipts/.test(report), "shows what the account carries", report.slice(0, 200));
+  check(/Alex Card/.test(report) && /212 transactions/.test(report) && /180 labels/.test(report) && /3 notes/.test(report) && /2 receipts/.test(report), "shows what the account carries", report.slice(0, 200));
   check(/12 days of balance history/.test(report) && /Hobbies, Groceries/.test(report) && /blank amounts/.test(report), "history days and the copied budget categories");
   check(/4 merchants seen only on this account/.test(report) && /9 merchants also used elsewhere/.test(report), "merchant rules: moved and copied");
   check(/the link is dropped/.test(report), "lists what can't move cleanly");

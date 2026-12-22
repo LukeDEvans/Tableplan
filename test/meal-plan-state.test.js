@@ -3,9 +3,9 @@ import { hasMealAheadTask, restoreWeekPlan, snapshotWeekPlan } from "../meal-pla
 
 describe("snapshotWeekPlan / restoreWeekPlan (auto-fill rollback, MP-1)", () => {
   const makeWeek = () => ({
-    slots: { monday: { "Luke Dinner": [{ id: "e1", recipeId: "r1", plannedServings: 2 }] } },
-    combinedMealSections: { monday: { Dinner: ["Luke Dinner", "MJ Dinner"] } },
-    publishedSlots: { monday: { "Luke Dinner": "r1" } },
+    slots: { monday: { "Alex Dinner": [{ id: "e1", recipeId: "r1", plannedServings: 2 }] } },
+    combinedMealSections: { monday: { Dinner: ["Alex Dinner", "Jamie Dinner"] } },
+    publishedSlots: { monday: { "Alex Dinner": "r1" } },
     publishedCombinedMealSections: { monday: { Dinner: true } },
     mealPlanView: "published",
     manualGroceries: ["legacy"]
@@ -18,7 +18,7 @@ describe("snapshotWeekPlan / restoreWeekPlan (auto-fill rollback, MP-1)", () => 
     const snapshot = snapshotWeekPlan(week, publishedWeeks, "2026-09-25");
 
     // Simulate clearPlannerWeekSlots + a failed generate.
-    week.slots.monday["Luke Dinner"] = "";
+    week.slots.monday["Alex Dinner"] = "";
     week.combinedMealSections.monday.Dinner = false;
     week.publishedSlots = null;
     week.publishedCombinedMealSections = {};
@@ -33,9 +33,9 @@ describe("snapshotWeekPlan / restoreWeekPlan (auto-fill rollback, MP-1)", () => 
   it("snapshot is a deep clone (in-place mutation doesn't leak into it)", () => {
     const week = makeWeek();
     const snapshot = snapshotWeekPlan(week, {}, "k");
-    week.slots.monday["Luke Dinner"][0].plannedServings = 99;
+    week.slots.monday["Alex Dinner"][0].plannedServings = 99;
     restoreWeekPlan(week, {}, "k", snapshot);
-    expect(week.slots.monday["Luke Dinner"][0].plannedServings).toBe(2);
+    expect(week.slots.monday["Alex Dinner"][0].plannedServings).toBe(2);
   });
 
   it("removes keys that were absent at snapshot time", () => {

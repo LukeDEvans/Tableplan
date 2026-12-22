@@ -1,7 +1,7 @@
 // calculator-ui.js — the Calculator sheet (UTILITIES_MENU_DESIGN.md §6). Loaded
 // when first opened from the utilities menu. The engine is calculator.js (pure).
 //
-// Looks and works like the iPhone's Calculator (Luke, 2026-11-20): black screen,
+// Looks and works like the iPhone's Calculator (owner, 2026-11-20): black screen,
 // round keys (grey numbers, lighter grey functions, orange operators), the whole
 // expression in the big line as you type and the result after "=", the expression
 // moving to the small grey line above. ⌫ replaces AC while there's something to

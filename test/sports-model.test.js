@@ -23,7 +23,7 @@ describe("league catalog", () => {
     expect(new Set(LEAGUES.map((l) => l.key)).size).toBe(LEAGUES.length);
     for (const l of LEAGUES) expect(l.label && l.short && l.sport && l.scope && l.group, l.key).toBeTruthy();
   });
-  it("the leagues Luke follows are on by default", () => {
+  it("the leagues Alex follows are on by default", () => {
     for (const k of ["nfl", "nba", "nhl", "mls", "eredivisie", "ncaaf", "ncaam", "ncaah", "nations-league", "world-cup"]) {
       expect(LEAGUE_BY_KEY[k].on, k).toBe(true);
     }
@@ -334,7 +334,7 @@ describe("a team's season", () => {
   });
 });
 
-describe("college sports are separate teams (Luke, 2026-11-20)", () => {
+describe("college sports are separate teams (Alex, 2026-11-20)", () => {
   const gophers = (scope, refs = {}) => cleanTeam({ name: "Minnesota Golden Gophers", short: "Minnesota", refs }, scope);
   const day = [
     game("cfb", "ncaaf", "Minnesota Golden Gophers", "Iowa Hawkeyes"),

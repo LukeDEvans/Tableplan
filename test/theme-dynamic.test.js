@@ -29,7 +29,7 @@ describe("holidays", () => {
     expect(nextHoliday(new Date(2026, 11, 1)).theme).toBe("christmas");
     expect(nextHoliday(new Date(2026, 11, 26)).theme).toBe("halloween");
   });
-  it("finds Christmas on Dec 25 (Luke, 2026-11-29)", () => {
+  it("finds Christmas on Dec 25 (Alex, 2026-11-29)", () => {
     expect(holidayTheme(new Date(2026, 11, 25, 9))).toBe("christmas");
     expect(holidayTheme(new Date(2026, 11, 24, 9))).toBe("");
   });

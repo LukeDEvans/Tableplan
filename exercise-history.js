@@ -1,4 +1,4 @@
-// Exercise history — sorting a workout's logged entries (Luke, 2026-11-19).
+// Exercise history — sorting a workout's logged entries (owner, 2026-11-19).
 // Pure: no DOM, no app state. The recording window's History view (app.js,
 // toggleRecordingHistory) offers the sorts that fit the workout's kind; Date,
 // newest first, is the default. Tapping the chosen sort again flips its order.

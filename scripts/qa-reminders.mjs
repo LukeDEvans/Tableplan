@@ -35,11 +35,11 @@ const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
 const TOMORROW = keyOf(tomorrow);
 const isoAt = (key, hh) => `${key}T${pad(hh)}:00:00-05:00`; // CDT/CST offset is close enough for a mock; times are read back via Date
 
-const LUKE = "luke@gmail.com";
-const WIFE = "wife@gmail.com";
+const ALEX = "alex@example.com";
+const WIFE = "partner@example.com";
 const server = { links: [] };
 const liveItems = {
-  [LUKE]: [
+  [ALEX]: [
     { id: "shift", summary: "Work shift", start: { dateTime: isoAt(TOMORROW, 8) }, end: { dateTime: isoAt(TOMORROW, 16) }, reminders: { useDefault: true } },
     { id: "dentist", summary: "Dentist", start: { dateTime: isoAt(TOMORROW, 11) }, end: { dateTime: isoAt(TOMORROW, 12) }, reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 10 }, { method: "email", minutes: 60 }] } }
   ],
@@ -47,15 +47,15 @@ const liveItems = {
     { id: "yoga", summary: "Yoga", start: { dateTime: isoAt(TOMORROW, 18) }, end: { dateTime: isoAt(TOMORROW, 19) }, reminders: { useDefault: true } }
   ]
 };
-const ownerOf = { [LUKE]: true, [WIFE]: false }; // Wife's calendar is read through her token
-const defaults = { [LUKE]: [{ method: "popup", minutes: 30 }], [WIFE]: [{ method: "popup", minutes: 10 }] };
+const ownerOf = { [ALEX]: true, [WIFE]: false }; // Wife's calendar is read through her token
+const defaults = { [ALEX]: [{ method: "popup", minutes: 30 }], [WIFE]: [{ method: "popup", minutes: 10 }] };
 
 async function mockFunctions(page) {
   await page.route("**/api/calendars**", (route) => route.fulfill({ json: { events: [] } }));
   await page.route("**/.netlify/functions/gcal-calendars", async (route) => {
     const req = route.request();
-    const cals = [{ id: LUKE, summary: "Luke", accessRole: "owner", color: "#9fe1e7", primary: true }, { id: WIFE, summary: "Wife", accessRole: "writer", color: "#f691b2" }];
-    if (req.method() === "GET") return route.fulfill({ json: { connected: true, email: LUKE, calendars: cals, links: server.links } });
+    const cals = [{ id: ALEX, summary: "Alex", accessRole: "owner", color: "#9fe1e7", primary: true }, { id: WIFE, summary: "Wife", accessRole: "writer", color: "#f691b2" }];
+    if (req.method() === "GET") return route.fulfill({ json: { connected: true, email: ALEX, calendars: cals, links: server.links } });
     const body = JSON.parse(req.postData() || "{}");
     if (body.action === "link") for (const l of body.links) if (!server.links.some((x) => x.googleCalendarId === l.googleCalendarId)) server.links.push({ ...l, enabled: true });
     return route.fulfill({ json: { links: server.links } });

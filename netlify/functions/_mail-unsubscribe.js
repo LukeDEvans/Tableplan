@@ -1,4 +1,4 @@
-// Mail › Unsubscribe and Block sender (Luke, 2026-12-20).
+// Mail › Unsubscribe and Block sender (owner, 2026-12-20).
 //
 // Unsubscribe reads the sender's own List-Unsubscribe header (RFC 2369) and,
 // when it also has List-Unsubscribe-Post (RFC 8058), does the one-click POST
@@ -8,9 +8,9 @@
 // never from the client, and the POST only goes to a public https address.
 //
 // Block sender makes a real Gmail filter: mail from that address skips the
-// inbox and gets the "Filtered" label (Luke chose archive under a label over
+// inbox and gets the "Filtered" label (the owner chose archive under a label over
 // Trash). Filters Liv made are recognised by that exact shape, so the
-// Blocked senders list and Unblock never touch a filter Luke made himself.
+// Blocked senders list and Unblock never touch a filter the owner made himself.
 
 const dns = require("node:dns").promises;
 const net = require("node:net");

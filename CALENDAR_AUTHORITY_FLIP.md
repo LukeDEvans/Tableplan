@@ -1,9 +1,9 @@
 # Calendar authority flip — decision record (HELD)
 
-Status: **NOT PLANNED — revisit only if needed** (Luke, 2026-12-13). Calendar
+Status: **NOT PLANNED — revisit only if needed** (owner, 2026-12-13). Calendar
 unification (Architecture Decision #1) is closed at its safe Phase-3 state; the
 Phase-4 authority flip has no user-visible benefit, so it stays undone unless a future
-calendar feature is blocked by the two legacy lists. It was **HELD** (Luke, 2026-09-19) pending a
+calendar feature is blocked by the two legacy lists. It was **HELD** (owner, 2026-09-19) pending a
 prerequisite fix in shared merge infrastructure. This file is the durable record of
 *why* — it was moved out of local-only Claude Code project memory into the repo so a
 cloud session (or a future contributor) sees it.

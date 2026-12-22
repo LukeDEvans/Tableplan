@@ -237,7 +237,7 @@ try {
   {
     const P = await newDevContext(browser);
     const r = await P.page.evaluate(() => {
-      const cloud = { id: "cloud-1", dayIds: ["friday"], meal: "Luke Dinner", index: 0, action: "skip" };
+      const cloud = { id: "cloud-1", dayIds: ["friday"], meal: "Alex Dinner", index: 0, action: "skip" };
       const regen = { ...cloud, id: "regen-1" };            // same signature, NEW id (the reissue)
       const different = { ...cloud, id: "regen-2", action: "prep" }; // different action → different signature
       return {
@@ -345,7 +345,7 @@ try {
       });
       await M.page.waitForTimeout(800);
 
-      // --- mp-serving (2026-09-26, per Luke): servings are NOT shown on meal-plan
+      // --- mp-serving (2026-09-26, per the owner): servings are NOT shown on meal-plan
       // cards any more -- they're adjusted inside the recipe view opened from the
       // meal, which writes back to the entry's plannedServings via
       // updateMealPlannedServingsFromContext. Assert both halves: (1) the card has

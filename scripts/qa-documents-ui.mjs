@@ -4,11 +4,11 @@
 // object store behind a stand-in for the doc-storage function (same request shape,
 // same doc_can_access / doc_blob_deletable checks as the real one).
 //
-// Three browser profiles: Luke's phone, Luke's laptop browser, Marijane's phone.
+// Three browser profiles: The owner's phone, the owner's laptop browser, the partner's phone.
 //   no messaging yet → set up → Household and Personal vaults, starting folders,
 //   recovery code → add an image, a PDF and a text file → view, edit, move, search,
-//   Recently deleted → Marijane waits until they verify each other → she gets the
-//   key and opens Luke's file → the laptop is linked, gets the key, takes a drop.
+//   Recently deleted → the partner waits until they verify each other → she gets the
+//   key and opens the owner's file → the laptop is linked, gets the key, takes a drop.
 // Self-contained (starts Vite and the stand-ins). Screenshots go to the given folder.
 //   node scripts/qa-documents-ui.mjs [screenshotDir]
 import { createServer as createVite } from "vite";
@@ -95,8 +95,8 @@ const appUrlBase = appUrl;
 const ARGS = { headless: true, args: ["--no-proxy-server", "--proxy-bypass-list=*"] };
 const browser = await chromium.launch({ ...ARGS, channel: "chrome" }).catch(() => chromium.launch(ARGS)).catch(() => chromium.launch({ ...ARGS, executablePath: "/opt/pw-browsers/chromium" }));
 
-const MEMBERS = [{ user_id: USERS.luke, display_name: "Luke" }, { user_id: USERS.wife, display_name: "Marijane" }];
-const PERSONAL = `u-${USERS.luke}`;
+const MEMBERS = [{ user_id: USERS.alex, display_name: "Alex" }, { user_id: USERS.wife, display_name: "Jamie" }];
+const PERSONAL = `u-${USERS.alex}`;
 
 async function device(name, userId, { native, width = 390, host = null, ctx: sameBrowser = null, page: wholePage = false, lockKey = null }) {
   const appUrl = host ? appUrlBase.replace("127.0.0.1", host) : appUrlBase; // passkeys need a domain, not an IP
@@ -178,12 +178,12 @@ async function device(name, userId, { native, width = 390, host = null, ctx: sam
           return { cancelled: false, pdf: btoa(pdf), pageCount: 3, thumb, pageText: ["LEASE AGREEMENT", "Page two", "Signed"] };
         },
       } : null),
-      household: () => ({ scope: "7aa1feaf-4c11-4b20-a1b4-234082e90c97", members }),
+      household: () => ({ scope: "77777777-4c11-4b20-a1b4-777777777777", members }),
       personalScope: () => personal,
       toast: (t) => window.__toasts.push(t),
       openMessages: () => window.__opened.push("messages"),
     });
-  }, { appUrl, userId, native, members: MEMBERS, personal: userId === USERS.luke ? PERSONAL : null, wholePage, lockKey });
+  }, { appUrl, userId, native, members: MEMBERS, personal: userId === USERS.alex ? PERSONAL : null, wholePage, lockKey });
   return { name, page, errors, ctx };
 }
 
@@ -238,24 +238,24 @@ async function addFiles(d, how) {
 
 try {
   console.log("Before messaging is set up");
-  const phone = await device("luke-phone", USERS.luke, { native: true });
+  const phone = await device("alex-phone", USERS.alex, { native: true });
   const wife = await device("wife-phone", USERS.wife, { native: true });
   await household(phone);
   check((await text(phone)).includes("Open Messages"), "with no messaging keys, the page sends you to Messages first");
   await phone.page.click("[data-act=open-messages]");
   check((await phone.page.evaluate(() => window.__opened)).includes("messages"), "…and the button opens Messages");
 
-  console.log("Setting up on Luke's phone");
+  console.log("Setting up on Alex's phone");
   for (const d of [phone, wife]) await d.page.evaluate(() => window.__msg.setupPhone());
   await household(phone);
   check((await text(phone)).includes("Set up Household Documents"), "the phone offers to set up Household Documents");
-  check((await text(phone)).includes("Marijane"), "…and says who can open them");
+  check((await text(phone)).includes("Jamie"), "…and says who can open them");
   await shot(phone, "1-setup");
   await phone.page.click("[data-act=create]");
   await phone.page.waitForSelector(".docs-sidebar", { timeout: 20000 });
   const tabs = await folderTabs(phone);
   check(JSON.stringify(tabs) === JSON.stringify(["Passwords", "All documents", "IDs & Records", "Insurance", "Medical", "New folder", "Recently deleted"]), "the Household Safe starts with its three private folders (Receipts, Home and Vehicles are everyday now)", tabs.join(", "));
-  check((await text(phone)).includes("verified Marijane"), "an unverified household member is flagged, with a way to Messages");
+  check((await text(phone)).includes("verified Jamie"), "an unverified household member is flagged, with a way to Messages");
   await shot(phone, "2-household-empty");
   check(await noSideScroll(phone), "the empty page fits a phone-width window");
 
@@ -413,18 +413,18 @@ try {
   check((await phone.page.evaluate(() => document.activeElement?.matches?.("[data-search]"))), "…and the search box keeps its place while results come in");
   await phone.page.fill("[data-search]", "");
 
-  console.log("Marijane");
+  console.log("Jamie");
   await household(wife);
-  check((await text(wife)).includes("waiting for the key") && (await text(wife)).includes("verify each other"), "before verifying, Marijane waits and is told to verify", await text(wife));
+  check((await text(wife)).includes("waiting for the key") && (await text(wife)).includes("verify each other"), "before verifying, Jamie waits and is told to verify", await text(wife));
   await shot(wife, "6-waiting");
-  for (const [a, b] of [[phone, USERS.wife], [wife, USERS.luke]]) await a.page.evaluate(async (other) => { await window.__msg.resolveDevices([other]); await window.__msg.markVerified(other); }, b);
+  for (const [a, b] of [[phone, USERS.wife], [wife, USERS.alex]]) await a.page.evaluate(async (other) => { await window.__msg.resolveDevices([other]); await window.__msg.markVerified(other); }, b);
   await household(phone); // opening the page hands the key to waiting, trusted devices
   await idle(phone);
   await wife.page.click("[data-act=reload]");
   await wife.page.waitForSelector(".docs-sidebar", { timeout: 20000 });
   const herNames = await fileNames(wife);
-  check(herNames.includes("Car title — Honda") && herNames.includes("Home insurance 2026"), "after verifying, Marijane sees Luke's documents", herNames.join(", "));
-  check((await text(wife)).includes("added by Luke"), "…marked as added by Luke");
+  check(herNames.includes("Car title — Honda") && herNames.includes("Home insurance 2026"), "after verifying, Jamie sees Alex's documents", herNames.join(", "));
+  check((await text(wife)).includes("added by Alex"), "…marked as added by Alex");
   await wife.page.waitForSelector(".docs-thumb img", { timeout: 15000 });
   check(true, "her phone fetches and decrypts the thumbnail from storage (none cached there)");
   await wife.page.click(".docs-file:has-text('Car title')");
@@ -436,7 +436,7 @@ try {
     const r = await fetch(`/functions/v1/doc-storage`, { method: "POST", headers: { authorization: "Bearer 22222222-2222-2222-2222-222222222222" }, body: JSON.stringify({ op: "get", items: [{ scope, fileId: "00000000-0000-4000-8000-000000000000", part: "content" }] }) });
     return r.status;
   }, PERSONAL);
-  check(herPersonal === 403, "Marijane can't get links to Luke's Personal documents");
+  check(herPersonal === 403, "Jamie can't get links to Alex's Personal documents");
 
 
   console.log("Passwords in the Safe");
@@ -471,7 +471,7 @@ try {
 
   await phone.page.click("[data-pw=new]");
   await phone.page.fill("[data-pw-form] [name=title]", "<img src=x onerror=window.__xss=1>Gym");
-  await phone.page.fill("[data-pw-form] [name=username]", "luke");
+  await phone.page.fill("[data-pw-form] [name=username]", "alex");
   await phone.page.fill("[data-pw-pass]", "Summer2024!");
   await phone.page.click("[data-pw-form] button[type=submit]");
   await phone.page.waitForSelector(".pw-sheet", { timeout: 15000 });
@@ -516,16 +516,16 @@ try {
   await shot(phone, "pw-4-list");
   check(await noSideScroll(phone), "the passwords list fits a phone");
 
-  console.log("Passwords: Marijane and the lock");
+  console.log("Passwords: Jamie and the lock");
   await household(wife);
   await idle(wife);
   await pick(wife, "[data-folder=passwords]");
   await wife.page.waitForFunction(() => document.querySelectorAll(".pw-row").length === 4, null, { timeout: 20000 });
-  check(true, "Marijane sees the Household passwords");
+  check(true, "Jamie sees the Household passwords");
   await wife.page.click(".pw-row:has-text('Netflix')");
   await wife.page.waitForSelector("[data-pw=reveal]", { timeout: 10000 });
   await wife.page.click("[data-pw=reveal]");
-  check((await text(wife)).includes(genPw) && (await text(wife)).includes("Added by Luke"), "…opens Luke's login, marked as added by him");
+  check((await text(wife)).includes(genPw) && (await text(wife)).includes("Added by Alex"), "…opens Alex's login, marked as added by him");
   await wife.page.click("[data-pw=close]");
   const pwPrompts = await phone.page.evaluate(() => window.__lock.prompts);
   await phone.page.evaluate(() => window.__ui.hide());
@@ -560,9 +560,9 @@ try {
     }
   };
   const eIdle = (d) => d.page.waitForFunction(() => !document.querySelector("[data-everyday] [role=status]"), null, { timeout: 20000 });
-  const lukeKey = await phone.page.evaluate(() => window.__lock.key);
+  const alexKey = await phone.page.evaluate(() => window.__lock.key);
   await phone.page.evaluate(() => window.__ui.hide());
-  const doc = await device("luke-phone-page", USERS.luke, { native: true, ctx: phone.ctx, page: true, lockKey: lukeKey });
+  const doc = await device("alex-phone-page", USERS.alex, { native: true, ctx: phone.ctx, page: true, lockKey: alexKey });
   const docPrompts = () => doc.page.evaluate(() => window.__lock.prompts);
   await household(doc);
   await doc.page.waitForSelector(`${E} .docs-sidebar`, { timeout: 20000 });
@@ -659,13 +659,13 @@ try {
   await doc.page.fill(`${E} [data-search]`, "");
   check((await docPrompts()) === 0, "none of that asked for Face ID");
 
-  // Marijane sees everyday documents at once, no key needed.
+  // The partner sees everyday documents at once, no key needed.
   const wifeKey = await wife.page.evaluate(() => window.__lock.key);
   await wife.page.evaluate(() => window.__ui.hide());
   const herDoc = await device("wife-phone-page", USERS.wife, { native: true, ctx: wife.ctx, page: true, lockKey: wifeKey });
   await household(herDoc);
   await herDoc.page.waitForSelector(`${E} .docs-file`, { timeout: 20000 });
-  check((await eNames(herDoc)).includes("Home insurance 2026") && (await herDoc.page.locator(E).innerText()).includes("added by Luke"), "Marijane sees Luke's everyday documents at once", (await eNames(herDoc)).join(", "));
+  check((await eNames(herDoc)).includes("Home insurance 2026") && (await herDoc.page.locator(E).innerText()).includes("added by Alex"), "Jamie sees Alex's everyday documents at once", (await eNames(herDoc)).join(", "));
   check((await herDoc.page.evaluate(() => window.__lock.prompts)) === 0, "…without Face ID");
 
   // The Safe: Face ID on opening, its own folders; leaving locks it.
@@ -760,8 +760,8 @@ try {
   await shot(doc, "11-everyday-narrow");
   for (const d of [doc, herDoc]) { check(d.errors.length === 0, `${d.name}: no page errors`, d.errors.join(" | ")); await d.page.close(); }
 
-  console.log("Luke's laptop browser");
-  const laptop = await device("luke-browser", USERS.luke, { native: false, width: 1280, host: "localhost" });
+  console.log("Alex's laptop browser");
+  const laptop = await device("alex-browser", USERS.alex, { native: false, width: 1280, host: "localhost" });
   const link = await laptop.page.evaluate(() => window.__msg.startLink({ label: "Laptop" }));
   await phone.page.evaluate((c) => window.__msg.approveLink(c), link);
   await laptop.page.evaluate(() => window.__msg.finishLink());
@@ -786,7 +786,7 @@ try {
   await idle(phone);
   await laptop.page.click("[data-act=reload]").catch(() => {});
   await laptop.page.waitForSelector(".docs-sidebar", { timeout: 20000 });
-  check((await folderTabs(laptop)).includes("Work"), "Personal reaches Luke's browser too");
+  check((await folderTabs(laptop)).includes("Work"), "Personal reaches Alex's browser too");
 
   console.log("The passkey lock in the laptop browser");
   const cdp = await laptop.ctx.newCDPSession(laptop.page);
@@ -799,7 +799,7 @@ try {
   await laptop.page.waitForSelector("[data-act=passkey-on]", { timeout: 15000 });
   check(true, "a browser with a passkey authenticator is offered the passkey lock");
   // A second tab with Documents open, on the unlocked store.
-  const tab2 = await device("luke-browser-tab2", USERS.luke, { native: false, width: 1280, host: "localhost", ctx: laptop.ctx });
+  const tab2 = await device("alex-browser-tab2", USERS.alex, { native: false, width: 1280, host: "localhost", ctx: laptop.ctx });
   await household(tab2);
   await tab2.page.waitForSelector(".docs-file", { timeout: 20000 });
   await laptop.page.bringToFront(); // a passkey prompt needs the focused tab
@@ -877,10 +877,10 @@ try {
   check(/removed|waiting/.test(await text(laptop)) && !(await laptop.page.locator(".docs-sidebar").count()), "the removed laptop can't open Household any more", await text(laptop));
   await household(wife);
   await wife.page.waitForSelector(".docs-sidebar", { timeout: 20000 });
-  check((await fileNames(wife)).includes("Car title — Honda"), "Marijane follows the new key");
+  check((await fileNames(wife)).includes("Car title — Honda"), "Jamie follows the new key");
 
   console.log("Restoring on a new phone");
-  const fresh = await device("luke-newphone", USERS.luke, { native: true });
+  const fresh = await device("alex-newphone", USERS.alex, { native: true });
   await fresh.page.evaluate(() => window.__msg.setupPhone({ replaceExisting: true }));
   await personal(fresh);
   await fresh.page.waitForSelector("[data-form=restore]", { state: "attached", timeout: 20000 });
@@ -894,7 +894,7 @@ try {
   await confirmCode(fresh, code3);
   await fresh.page.waitForSelector(".docs-sidebar", { timeout: 20000 });
   check((await fileNames(fresh)).some((n) => n.startsWith("private-")), "…with Personal's documents back", (await fileNames(fresh)).join(", "));
-  check(fresh.errors.length === 0, "luke-newphone: no page errors", fresh.errors.join(" | "));
+  check(fresh.errors.length === 0, "alex-newphone: no page errors", fresh.errors.join(" | "));
 
   console.log("Narrow phones");
   await fresh.page.setViewportSize({ width: 360, height: 740 });
@@ -903,7 +903,7 @@ try {
   check(await noSideScroll(fresh), "the list fits a 360 px phone");
   await fresh.page.click("[data-act=settings]");
   await fresh.page.waitForFunction(() => document.querySelector(".docs-settings") && !document.querySelector(".docs-settings").innerText.includes("Loading…"), null, { timeout: 15000 });
-  check((await fresh.page.locator(".docs-settings").innerText()).includes("this device"), "settings list Luke's devices");
+  check((await fresh.page.locator(".docs-settings").innerText()).includes("this device"), "settings list Alex's devices");
   await shot(fresh, "8-settings");
   check(await noSideScroll(fresh), "settings fit a 360 px phone");
 

@@ -16,7 +16,7 @@ const CACHE_PREFIX = "live_avatar_";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-// Up to two initials from a display name ("Luke Evans" → "LE", "luke" → "L").
+// Up to two initials from a display name ("Alex Rivera" → "AR", "alex" → "A").
 export function profileInitials(name) {
   return String(name || "").trim().split(/\s+/).filter(Boolean).map((w) => w[0].toUpperCase()).slice(0, 2).join("");
 }

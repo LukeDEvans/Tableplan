@@ -12,9 +12,9 @@ on conflict (id) do update set
   allowed_mime_types = excluded.allowed_mime_types;
 
 drop policy if exists "Anyone can view recipe photos" on storage.objects;
-drop policy if exists "Luke can upload recipe photos" on storage.objects;
-drop policy if exists "Luke can update recipe photos" on storage.objects;
-drop policy if exists "Luke can delete recipe photos" on storage.objects;
+drop policy if exists "the owner can upload recipe photos" on storage.objects;
+drop policy if exists "the owner can update recipe photos" on storage.objects;
+drop policy if exists "the owner can delete recipe photos" on storage.objects;
 
 create policy "Anyone can view recipe photos"
 on storage.objects
@@ -22,7 +22,7 @@ for select
 to anon, authenticated
 using (bucket_id = 'recipe-photos');
 
-create policy "Luke can upload recipe photos"
+create policy "the owner can upload recipe photos"
 on storage.objects
 for insert
 to authenticated
@@ -31,7 +31,7 @@ with check (
   and lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com'
 );
 
-create policy "Luke can update recipe photos"
+create policy "the owner can update recipe photos"
 on storage.objects
 for update
 to authenticated
@@ -44,7 +44,7 @@ with check (
   and lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com'
 );
 
-create policy "Luke can delete recipe photos"
+create policy "the owner can delete recipe photos"
 on storage.objects
 for delete
 to authenticated

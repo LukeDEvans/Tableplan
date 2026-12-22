@@ -1,6 +1,6 @@
 # App links: banks, stores, bills, News, Calendar, Contacts, Explore — design & as built
 
-Status: **Built on branch `claude/app-links` (2026-10-27). Asked for by Luke, 2026-10-27** ("add links … that redirect the user to bank apps … also store app links … go ahead with the other 5 too"; podcasts left out). Builds on the streaming hand-off (STREAMING_HANDOFF_DESIGN.md): every button goes through `link-out.js` `openOutLink()`, so the iPhone opens the app when it's installed and the website otherwise; the web app opens the website.
+Status: **Built on branch `claude/app-links` (2026-10-27). Asked for by the owner, 2026-10-27** ("add links … that redirect the user to bank apps … also store app links … go ahead with the other 5 too"; podcasts left out). Builds on the streaming hand-off (STREAMING_HANDOFF_DESIGN.md): every button goes through `link-out.js` `openOutLink()`, so the iPhone opens the app when it's installed and the website otherwise; the web app opens the website.
 
 ## What each page gets
 
@@ -16,7 +16,7 @@ Status: **Built on branch `claude/app-links` (2026-10-27). Asked for by Luke, 20
 
 ## Rules
 
-- **Nothing is stored.** Every place is recognised from text the app already has (`out-catalog.js`), so there's no new field on any synced item: no finance schema bump, nothing an older build can strip. A per-bill "pay here" link would need a field on `financeRecurring` (finance key → `STATE_SCHEMA_VERSION` bump), so it wasn't built; ask Luke first if it's ever wanted.
+- **Nothing is stored.** Every place is recognised from text the app already has (`out-catalog.js`), so there's no new field on any synced item: no finance schema bump, nothing an older build can strip. A per-bill "pay here" link would need a field on `financeRecurring` (finance key → `STATE_SCHEMA_VERSION` bump), so it wasn't built; ask the owner first if it's ever wanted.
 - **Unknown places get no button.** Better nothing than a guess.
 - **Views:** Finance's banks come from the accounts the current view shows, so a Personal account's bank never appears in Household.
 - **Google event links** (`location`, `htmlLink`, the video entry point) come from Google through `gcal-events` to the device cache only — never Supabase. Only `https://google.com/calendar/…` pages and https video links are kept.
@@ -36,6 +36,6 @@ Status: **Built on branch `claude/app-links` (2026-10-27). Asked for by Luke, 20
 
 ## Checks
 
-- `test/app-links.test.js` (17): the catalog against Luke's real bank, card and bill names (read 2026-10-27), store search URLs, paper domains and tracker links, maps, airlines, trip items, phone links, Google event links, and the scheme allow-list.
+- `test/app-links.test.js` (17): the catalog against the owner's real bank, card and bill names (read 2026-10-27), store search URLs, paper domains and tracker links, maps, airlines, trip items, phone links, Google event links, and the scheme allow-list.
 - `npm run qa:app-links` (`scripts/qa-app-links.mjs`, 64 checks at 390 px and 360 px dark): every button above renders, opens the expected website on the web app, and nothing scrolls sideways.
 - **Not verified:** which app links open the apps on the iPhone (Link Test after the TestFlight build); the store search pages (Target, Costco, Aldi, Trader Joe's…) were not fetched from the build sandbox.

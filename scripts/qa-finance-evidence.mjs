@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Browser check for "every purchase listed, whatever the evidence"
-// (FINANCE_EVIDENCE_DESIGN.md, Luke 2026-11-29), through the real Finance page:
+// (FINANCE_EVIDENCE_DESIGN.md, the owner 2026-11-29), through the real Finance page:
 //   - a receipt with no bank charge yet is a row ("waiting"), labeled like a
 //     charge and counted in the month's Groceries
 //   - a receipt that fits a bank charge is not a second row
@@ -103,7 +103,7 @@ async function run(browser, { width, height, dark }) {
   let list = await rows();
   const byId = (id) => list.find((r) => r.id === id);
   check(!byId("rcpt:r-tj1") && Boolean(byId("T1")), "a receipt that fits its bank charge is not a second row");
-  // No "waiting" bubble on list rows since 2026-12-01 (Luke): the row is the receipt's own.
+  // No "waiting" bubble on list rows since 2026-12-01 (owner): the row is the receipt's own.
   check(byId("rcpt:r-tj2")?.receipt === true && byId("rcpt:r-tj2")?.amt === "−$23.47" && !byId("rcpt:r-tj2")?.flag, `a receipt with no charge yet is listed as its own row (${JSON.stringify(byId("rcpt:r-tj2"))})`);
   check(byId("rcpt:r-unread")?.name === "Receipt · needs a read" && byId("rcpt:r-unread")?.flag === "needs a read", `a failed read is listed as needing a read (${JSON.stringify(byId("rcpt:r-unread"))})`);
   // The month's totals count the waiting receipt (Booze 23.47), not the stale ones.

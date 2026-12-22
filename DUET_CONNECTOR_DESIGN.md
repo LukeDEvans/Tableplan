@@ -1,12 +1,12 @@
 # Duet connector — Liv as an MCP server for outside assistants
 
-Luke, 2026-11-17. Luke got access to Claude Duet (Anthropic's proactive agent,
+The owner, 2026-11-17. The owner got access to Claude Duet (Anthropic's proactive agent,
 research preview) and asked for a way to give it access to Liv, to act as the AI
 assistant until Liv's own assistant is ready.
 
 ## 1. What it is
 
-Duet uses the connectors on Luke's Claude account. So Liv becomes a **custom
+Duet uses the connectors on the owner's Claude account. So Liv becomes a **custom
 connector**: a remote MCP server (`liv-mcp`, a Supabase Edge Function) that Claude
 reaches from Anthropic's cloud. Duet then has Liv's tools alongside Gmail, Google
 Calendar and the rest, and checks in every few hours.
@@ -18,7 +18,7 @@ layer ARCHITECTURE.md §9 already requires, reachable from outside the app.
 **Not yet confirmed:** Anthropic hasn't said whether Duet picks up *custom* connectors
 (it says it uses "your connected apps"). Phase 1 is small enough to find out cheaply.
 
-## 2. Decisions (Luke, 2026-11-17)
+## 2. Decisions (owner, 2026-11-17)
 
 - Build it, read-only first ("Let's do this work").
 - Runs as a Supabase Edge Function — no Netlify deploy, no deploy credits. The
@@ -32,7 +32,7 @@ layer ARCHITECTURE.md §9 already requires, reachable from outside the app.
 |---|---|
 | `liv_today` | One day: Liv events in every view, the day's meals, tasks due, shopping-list size, trips under way or starting within 2 weeks. Duet's check-in call. |
 | `get_calendar_range` | Liv's own events, ≤ 62 days, by view or all. |
-| `get_meal_plan` | The Friday-to-Friday week: each meal for MJ / Luke / Sophia, notes. |
+| `get_meal_plan` | The Friday-to-Friday week: each meal for the partner / the owner / the child, notes. |
 | `list_tasks` | This planner week + backlog, Personal or Household. |
 | `get_shopping_list` | Items added by hand in Shop. |
 | `search_recipes`, `get_recipe` | The recipe box (`eat_recipes`). |
@@ -42,7 +42,7 @@ layer ARCHITECTURE.md §9 already requires, reachable from outside the app.
 
 **Never readable:** Finance, Documents (incl. the Safe), Photos, Messages, Mail,
 Settings — and nobody's Personal rows but the key owner's. Contacts are readable
-only through `search` (Luke, 2026-11-19; §5a). Finance and Mail will follow the
+only through `search` (owner, 2026-11-19; §5a). Finance and Mail will follow the
 app's assistant switches once search reaches them (UNIVERSAL_SEARCH_DESIGN.md phase 5).
 
 **Known gaps (phase 1):**
@@ -64,7 +64,7 @@ the photo-sync device-key pattern:
 - Owner can see and revoke their keys (RLS); revoking is final.
 - **Rate limit in the database:** 120 calls per key per 10 minutes, then 429.
 - Accepted as `Authorization: Bearer <key>` (claude.ai › Add custom connector ›
-  Request headers), `x-api-key`, or — if Request headers aren't offered on Luke's
+  Request headers), `x-api-key`, or — if Request headers aren't offered on the owner's
   account (beta) — in the URL as `…/liv-mcp/k/<key>`. The URL form puts the key in
   Supabase's request logs; fine for a read-only test key, revoke and re-mint if the
   URL is ever shared.
@@ -89,13 +89,13 @@ the photo-sync device-key pattern:
   fails when it's stale, and runs the real index.ts against a fake Supabase (keys,
   protocol, every tool, the view rules).
 
-### 3.4 Going live (Luke OK'd all three, 2026-11-17)
+### 3.4 Going live (the owner OK'd all three, 2026-11-17)
 
 1. Apply the migration (Supabase MCP `execute_sql`, then a `schema_migrations` row).
 2. Deploy `liv-mcp` with **verify JWT off** (the key isn't a Supabase JWT).
-3. Mint Luke's first key: the secret is generated outside the database and only its
-   hash goes in (`assistant_connector_mint`). Phase 1 hands the secret to Luke once,
-   in chat; phase 2 moves minting to Settings so no one but Luke ever sees it.
+3. Mint the owner's first key: the secret is generated outside the database and only its
+   hash goes in (`assistant_connector_mint`). Phase 1 hands the secret to the owner once,
+   in chat; phase 2 moves minting to Settings so no one but the owner ever sees it.
 4. claude.ai › Customize › Connectors › Add custom connector: URL
    `https://noyocjcltrenwdovqrql.supabase.co/functions/v1/liv-mcp`, No sign-in,
    Request header `authorization` = `Bearer <key>`.
@@ -103,15 +103,15 @@ the photo-sync device-key pattern:
 
 **Done 2026-11-17:** migration applied (`schema_migrations` 20261117160000; anon and
 signed-in callers verified unable to run the functions or read hashes); `liv-mcp`
-v2 deployed with verify JWT off; key `Claude Duet` minted for Luke. Every tool was
+v2 deployed with verify JWT off; key `Claude Duet` minted for the owner. Every tool was
 checked against real data through `pg_net` with a throwaway key, since revoked.
 v1 failed on recipes: prod's `eat_recipes` has no `prep_time`/`cook_time` — the test's
-fake PostgREST now rejects unknown columns. Left for Luke: steps 4–5.
+fake PostgREST now rejects unknown columns. Left for the owner: steps 4–5.
 6. Off switch: revoke the key, or set the `LIV_MCP_DISABLED=1` secret.
 
 ## 4. `liv_health` — is Liv working? (live since 2026-11-17)
 
-Luke, 2026-11-17: "Let's go ahead with the diagnostics tool." His aim: take as much
+The owner, 2026-11-17: "Let's go ahead with the diagnostics tool." His aim: take as much
 routine checking off him as possible, with Duet watching between sessions.
 
 - **Admin only** (`role = admin`); a member's key gets a refusal and no database call.
@@ -127,7 +127,7 @@ routine checking off him as possible, with Duet watching between sessions.
 
 ## 5. Phase 2 — writes (live since 2026-11-17; Settings screen not built)
 
-**Decision (Luke, 2026-11-17):** Duet gets full access to everyday data. In his
+**Decision (owner, 2026-11-17):** Duet gets full access to everyday data. In his
 words, the app "is intended to be used with an AI with full access". That covers
 calendar and tasks, the shopping list and meal plan, Watch, and trips. **Finance and Mail
 stay read-only.** This replaces the earlier "adds only, no edits or deletes" rule.
@@ -149,7 +149,7 @@ stay read-only.** This replaces the earlier "adds only, no edits or deletes" rul
   the same item at about the same time. Clearing a meal can be put back by a phone
   that still shows the old meal. Both are rare, and clearing is safest in the app.
 - **Keys:** a key's scopes are fixed when it's minted (`assistant_connector_keys_guard`).
-  Write access therefore means a new key, `Claude Duet (write)`, handed to Luke once
+  Write access therefore means a new key, `Claude Duet (write)`, handed to the owner once
   in chat. Revoke the old read-only `Claude Duet` key once Duet uses the new one.
 - **Settings › Beta › Connected Assistants** (`assistant-connectors-ui.js`, 2026-11-17)
   lists the person's keys, makes one, revokes one, and lists `assistant_changes` with
@@ -177,15 +177,15 @@ Watch items across Personal and Household. Not yet deployed: plural group headin
 
 ## 6. Open questions (to take one at a time)
 
-1. **First key:** mint it now from SQL with the secret given to Luke in chat
+1. **First key:** mint it now from SQL with the secret given to the owner in chat
    (recommended — read-only and revocable), or wait for the Settings screen?
 2. **Writes in phase 2:** which first? Recommended: add task, add shopping item,
    add Liv event — adds only, no edits or deletes.
 3. **Contacts:** readable by Duet? Recommended: not yet.
-4. **Marijane:** should she see what Duet changed in Household (an activity note), or
-   only Luke? Recommended: a small "added by assistant" mark on Household items.
+4. **The partner:** should she see what Duet changed in Household (an activity note), or
+   only the owner? Recommended: a small "added by assistant" mark on Household items.
 5. **OAuth** in place of a static key — needed only if Request headers stay
-   unavailable or someone besides Luke uses it. Recommended: later.
+   unavailable or someone besides the owner uses it. Recommended: later.
 
 **liv-mcp v9 (2026-11-24, #300):** liv_health reports the upcoming-episodes job; #273's plural
 headings are live. Deployed through the Supabase MCP with `index.ts` as committed and a

@@ -14,7 +14,7 @@
 //   phoneWeb — optional: what the iPhone app opens instead of `web` when no app
 //         link worked. For a service whose website another app claims: Xfinity's
 //         www.xfinity.com links open the Xfinity account app, not Xfinity Stream
-//         (Luke, 2026-11-20 — a Wild game "opened the wrong Xfinity app"), so
+//         (owner, 2026-11-20 — a Wild game "opened the wrong Xfinity app"), so
 //         the phone goes to Xfinity Stream's App Store page, whose Open button
 //         launches the right app.
 // Pure apart from openOutLink, whose side effects are all injected.

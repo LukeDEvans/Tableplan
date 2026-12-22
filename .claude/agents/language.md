@@ -1,6 +1,6 @@
 ---
 name: language
-description: Use for changes scoped to Dutch practice — the hub on Leisure › Dutch with spaced-repetition flashcards, the timed matching game, de/het, listening, sentence building and speaking; Luke's own Rosetta Stone words (pasted in) plus the provisional starter set; per-word progress and schedules; the LivLanguage iOS plugin. All code is in the language-*.js modules.
+description: Use for changes scoped to Dutch practice — the hub on Leisure › Dutch with spaced-repetition flashcards, the timed matching game, de/het, listening, sentence building and speaking; the owner's own Rosetta Stone words (pasted in) plus the provisional starter set; per-word progress and schedules; the LivLanguage iOS plugin. All code is in the language-*.js modules.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
@@ -35,7 +35,7 @@ The Dutch hobby card's art is `activity-dutch.png` (copied to `dist` in `vite.co
 History and reasons: LANGUAGE_PRACTICE.md "Decision history".
 - **No hearts, XP, streaks or other gamification, and no daily reminder.** Wrong answers never end or limit practice; progress is plain (due today, known per lesson). Wrong pairs cost nothing.
 - **Flashcards and matching are the core**; sentence building, listening and speaking are additions. `language-match.js` stays a pure state machine (time in as `now`, injected rng, no DOM/timers/storage); `language-ui.js` is the only place with timers.
-- **Curriculum truth:** shipped starter entries are `provisional`; `validateCourse` refuses `verified` without a `rosetta-stone` source and `curriculumVersion`. Never mark a word verified by guesswork; don't scrape, bundle or copy Rosetta Stone content. Luke's pasted words (source `rosetta-user`) count as verified.
+- **Curriculum truth:** shipped starter entries are `provisional`; `validateCourse` refuses `verified` without a `rosetta-stone` source and `curriculumVersion`. Never mark a word verified by guesswork; don't scrape, bundle or copy Rosetta Stone content. The owner's pasted words (source `rosetta-user`) count as verified.
 - **Entry ids are permanent** (progress is keyed by them) — never renumber or reuse.
 - **Progress is written once per finished round/session** (end, leave, app hidden, pagehide), never per tap. Word counters are per device (`n: { <deviceId>: [seen, c, w] }`, `live-device-id-v1`), merged by each device's larger numbers; sessions union by id, newest 50. No new tables, functions or polling.
 - **Merges:** `languageUserLessons` / `languageUserWords` per id later `at` wins with tombstones; `languageCards` later review wins (ties keep the earlier due day); `languagePrefs` in `TRACKED_SETTINGS`.
@@ -43,7 +43,7 @@ History and reasons: LANGUAGE_PRACTICE.md "Decision history".
 - **Microphone use is approved:** recognition is "did it understand you", never a pronunciation score; recordings stay on the device.
 - **Verbs:** never teach a guessed form — past/perfect only for verbs in the table or the known-regular list (`language-verbs.js`); add a verb with its real forms rather than loosening rules.
 - **Reader** lives in the Dutch hub: NOS Jeugdjournaal (Easy) and NOS Nieuws (Regular) via `netlify/functions/dutch-reader.js`, fetches limited to NOS hosts; lookups use Claude Haiku, cached on the device, nothing in Supabase; saved words go to the fixed `nl-read` lesson.
-- Dutch podcasts: Luke subscribes in Listen himself — no code.
+- Dutch podcasts: The owner subscribes in Listen himself — no code.
 
 ## Verify
 `npx vitest run` (the `language-*` tests), `npm run qa:language`, `npm run check:boot`. Speech and the native plugin need the iPhone.

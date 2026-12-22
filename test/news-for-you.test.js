@@ -455,7 +455,7 @@ describe("step 2: what News has learned, skips", () => {
   });
 });
 
-describe("team names with Luke's real favorites (2026-10-28)", () => {
+describe("team names with Alex's real favorites (2026-10-28)", () => {
   // The favorites as the app sent them on the first day (news_interest.teams).
   const REAL = [
     { key: "nfl:minnesota-vikings", name: "Minnesota Vikings", scope: "nfl", short: "Vikings", league: "nfl" },

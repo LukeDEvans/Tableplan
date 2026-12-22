@@ -1,6 +1,6 @@
 // Photos in Messages (MESSAGING_DESIGN.md §20): the attachment crypto, the envelope
 // rules, the msg_blobs access functions in a real Postgres, and a photo end to end
-// between Luke's phone, his browser and Marijane's phone.
+// between the owner's phone, his browser and the partner's phone.
 
 import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 import { loadSodium, sealAttachment, openAttachment } from "../messaging/crypto/index.js";
@@ -65,14 +65,14 @@ function makeDevice(userKey) {
 }
 
 async function household() {
-  const lukePhone = makeDevice("luke");
-  await lukePhone.account.setupPhone();
-  const lukeBrowser = makeDevice("luke");
-  await lukePhone.account.approveLink(await lukeBrowser.account.startLink({ label: "Chrome" }));
-  await lukeBrowser.account.finishLink();
+  const alexPhone = makeDevice("alex");
+  await alexPhone.account.setupPhone();
+  const alexBrowser = makeDevice("alex");
+  await alexPhone.account.approveLink(await alexBrowser.account.startLink({ label: "Chrome" }));
+  await alexBrowser.account.finishLink();
   const wife = makeDevice("wife");
   await wife.account.setupPhone();
-  return { lukePhone, lukeBrowser, wife };
+  return { alexPhone, alexBrowser, wife };
 }
 
 // R2 stand-in that asks the real msg_blob_* functions, as doc-storage does.
@@ -99,34 +99,34 @@ const cacheOf = (d) => ({ get: (id) => d.engine.cachedPhoto(id), set: (id, b) =>
 
 describe("msg_blobs access", () => {
   it("the sender claims an id once, for people they can message; only they and the readers may fetch; only the sender may delete", async () => {
-    const { lukePhone, wife } = await household();
+    const { alexPhone, wife } = await household();
     const stranger = makeDevice("stranger");
     const id = "e0000000-0000-4000-8000-000000000001";
-    expect(await lukePhone.rpc("msg_blob_claim", { p_blob: id, p_size: 1000, p_readers: [USERS.luke, USERS.wife] })).toBe(true);
-    expect(await lukePhone.rpc("msg_blob_claim", { p_blob: id, p_size: 1000, p_readers: [USERS.luke, USERS.wife] })).toBe(false); // no reuse
+    expect(await alexPhone.rpc("msg_blob_claim", { p_blob: id, p_size: 1000, p_readers: [USERS.alex, USERS.wife] })).toBe(true);
+    expect(await alexPhone.rpc("msg_blob_claim", { p_blob: id, p_size: 1000, p_readers: [USERS.alex, USERS.wife] })).toBe(false); // no reuse
     expect(await wife.rpc("msg_blob_claim", { p_blob: id, p_size: 10, p_readers: [USERS.wife] })).toBe(false); // nor by someone else
     expect(await wife.rpc("msg_blob_readable", { p_blob: id })).toBe(true);
-    expect(await lukePhone.rpc("msg_blob_readable", { p_blob: id })).toBe(true);
+    expect(await alexPhone.rpc("msg_blob_readable", { p_blob: id })).toBe(true);
     expect(await stranger.rpc("msg_blob_readable", { p_blob: id })).toBe(false);
     expect(await wife.rpc("msg_blob_deletable", { p_blob: id })).toBe(false);
-    expect(await lukePhone.rpc("msg_blob_deletable", { p_blob: id })).toBe(true);
+    expect(await alexPhone.rpc("msg_blob_deletable", { p_blob: id })).toBe(true);
     const id2 = "e0000000-0000-4000-8000-000000000002";
-    expect(await lukePhone.rpc("msg_blob_claim", { p_blob: id2, p_size: 1000, p_readers: [USERS.stranger] })).toBe(false); // not a contact
-    expect(await lukePhone.rpc("msg_blob_claim", { p_blob: id2, p_size: 7 * 1024 * 1024, p_readers: [USERS.wife] })).toBe(false); // too big
+    expect(await alexPhone.rpc("msg_blob_claim", { p_blob: id2, p_size: 1000, p_readers: [USERS.stranger] })).toBe(false); // not a contact
+    expect(await alexPhone.rpc("msg_blob_claim", { p_blob: id2, p_size: 7 * 1024 * 1024, p_readers: [USERS.wife] })).toBe(false); // too big
     expect(await stranger.rpc("msg_blob_claim", { p_blob: id2, p_size: 10, p_readers: [USERS.stranger] })).toBe(false); // no messaging account
     // 60 an hour per person (the one above counts).
-    for (let i = 3; i <= 61; i++) expect(await lukePhone.rpc("msg_blob_claim", { p_blob: `e0000000-0000-4000-8000-${String(i).padStart(12, "0")}`, p_size: 10, p_readers: [USERS.wife] })).toBe(true);
-    expect(await lukePhone.rpc("msg_blob_claim", { p_blob: "e0000000-0000-4000-8000-000000000099", p_size: 10, p_readers: [USERS.wife] })).toBe(false);
+    for (let i = 3; i <= 61; i++) expect(await alexPhone.rpc("msg_blob_claim", { p_blob: `e0000000-0000-4000-8000-${String(i).padStart(12, "0")}`, p_size: 10, p_readers: [USERS.wife] })).toBe(true);
+    expect(await alexPhone.rpc("msg_blob_claim", { p_blob: "e0000000-0000-4000-8000-000000000099", p_size: 10, p_readers: [USERS.wife] })).toBe(false);
   });
 });
 
 describe("a photo end to end", () => {
   it("works in a group mixing household and business people (readers need only share the conversation)", async () => {
-    const { lukePhone, wife } = await household();
+    const { alexPhone, wife } = await household();
     const coworker = makeDevice("coworker");
     await coworker.account.setupPhone();
     const store = objectStore();
-    const g = await lukePhone.engine.createConversation([USERS.wife, USERS.coworker], { name: "Mixed" });
+    const g = await alexPhone.engine.createConversation([USERS.wife, USERS.coworker], { name: "Mixed" });
     await wife.engine.receive();
     await coworker.engine.receive();
     const body = await uploadPhoto({ bytes: jpeg(), w: 10, h: 10 }, { storage: store.as(wife), readers: g.members });
@@ -136,27 +136,27 @@ describe("a photo end to end", () => {
     expect(await loadPhoto(got.body, { storage: store.as(coworker), cache: cacheOf(coworker) })).toEqual(jpeg());
   });
 
-  it("Marijane and Luke's browser get the same picture; a changed blob is refused; it goes with its message", async () => {
-    const { lukePhone, lukeBrowser, wife } = await household();
+  it("Jamie and Alex's browser get the same picture; a changed blob is refused; it goes with its message", async () => {
+    const { alexPhone, alexBrowser, wife } = await household();
     const store = objectStore();
-    const c = await lukePhone.engine.createConversation([USERS.wife]);
+    const c = await alexPhone.engine.createConversation([USERS.wife]);
     const picture = jpeg(20000);
-    const body = await uploadPhoto({ bytes: picture, w: 800, h: 600, preview: "AAAA" }, { storage: store.as(lukePhone), readers: c.members, caption: "Dinner" });
-    await lukePhone.engine.sendPhoto(c.id, body);
+    const body = await uploadPhoto({ bytes: picture, w: 800, h: 600, preview: "AAAA" }, { storage: store.as(alexPhone), readers: c.members, caption: "Dinner" });
+    await alexPhone.engine.sendPhoto(c.id, body);
     await wife.engine.receive();
-    await lukeBrowser.engine.receive();
+    await alexBrowser.engine.receive();
     const got = (await wife.engine.messages(c.id)).find((m) => m.type === "photo");
     expect(got.body).toMatchObject({ blob: body.blob, w: 800, h: 600, caption: "Dinner" });
     expect((await wife.engine.conversations())[0].unread).toBe(1);
     expect(await loadPhoto(got.body, { storage: store.as(wife), cache: cacheOf(wife) })).toEqual(picture);
     expect(await wife.engine.cachedPhoto(body.blob)).toEqual(picture);
-    const mine = (await lukeBrowser.engine.messages(c.id)).find((m) => m.type === "photo");
-    expect(await loadPhoto(mine.body, { storage: store.as(lukeBrowser), cache: cacheOf(lukeBrowser) })).toEqual(picture);
+    const mine = (await alexBrowser.engine.messages(c.id)).find((m) => m.type === "photo");
+    expect(await loadPhoto(mine.body, { storage: store.as(alexBrowser), cache: cacheOf(alexBrowser) })).toEqual(picture);
 
     // The store swaps the bytes: the browser (no copy yet) refuses it.
     const tampered = store.objects.get(body.blob).slice(); tampered[50] ^= 0xff;
     store.objects.set(body.blob, tampered);
-    const fresh = makeDevice("luke");
+    const fresh = makeDevice("alex");
     await expect(loadPhoto(mine.body, { storage: store.as(fresh), cache: { get: async () => null, set: async () => {} } })).rejects.toMatchObject({ code: "TAMPERED" });
 
     // Deleting the message drops the device's copy at the next sweep.
@@ -166,14 +166,14 @@ describe("a photo end to end", () => {
   });
 
   it("someone outside the conversation can't download it, and an expired blob reads as gone", async () => {
-    const { lukePhone } = await household();
+    const { alexPhone } = await household();
     const store = objectStore();
-    const c = await lukePhone.engine.createConversation([USERS.wife]);
-    const body = await uploadPhoto({ bytes: jpeg(), w: 10, h: 10 }, { storage: store.as(lukePhone), readers: c.members });
+    const c = await alexPhone.engine.createConversation([USERS.wife]);
+    const body = await uploadPhoto({ bytes: jpeg(), w: 10, h: 10 }, { storage: store.as(alexPhone), readers: c.members });
     const coworker = makeDevice("coworker");
     await expect(loadPhoto(body, { storage: store.as(coworker), cache: { get: async () => null, set: async () => {} } })).rejects.toBeInstanceOf(PhotoError);
     await db.exec(`update public.msg_blobs set created_at = now() - interval '31 days'`);
-    await expect(loadPhoto(body, { storage: store.as(lukePhone), cache: { get: async () => null, set: async () => {} } })).rejects.toMatchObject({ code: "GONE" });
+    await expect(loadPhoto(body, { storage: store.as(alexPhone), cache: { get: async () => null, set: async () => {} } })).rejects.toMatchObject({ code: "GONE" });
   });
 
   it("fits a picture inside the longest side", () => {

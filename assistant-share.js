@@ -1,5 +1,5 @@
 // assistant-share.js — Liv in the iPhone share sheet (AI_ASSISTANT_DESIGN.md
-// decision #26; Luke, 2026-12-06: "a Liv share key").
+// decision #26; the owner, 2026-12-06: "a Liv share key").
 //
 // The share extension can't use the app's sign-in, so each phone gets its own Liv
 // share key: minted by the signed-in app, kept in the keychain group the app and

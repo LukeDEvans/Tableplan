@@ -13,7 +13,7 @@ const at = (iso) => Date.parse(iso);
 const poolAt = (nowMs) => POOL.filter((r) => at(r.published_at) <= nowMs);
 const byId = new Map(POOL.map((r) => [r.id, r]));
 const titles = (top) => top.map((t) => byId.get(t.id).title);
-const SCREENSHOT = at("2026-11-14T02:41:00Z"); // 8:41 pm Central, Luke's screenshot
+const SCREENSHOT = at("2026-11-14T02:41:00Z"); // 8:41 pm Central, the owner's screenshot
 
 describe("story words", () => {
   it("joins word forms and drops the standing cast of the news", () => {

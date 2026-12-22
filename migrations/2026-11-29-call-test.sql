@@ -6,7 +6,7 @@
 -- 'u-<my id>') join, send or receive on it. No table; nothing is stored.
 --
 -- Additive only: no DROP. Remove both policies when the real calls build replaces the
--- test (Luke, in the SQL editor):
+-- test (owner, in the SQL editor):
 --   drop policy "calltest: members receive" on realtime.messages;
 --   drop policy "calltest: members send" on realtime.messages;
 

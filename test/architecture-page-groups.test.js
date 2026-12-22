@@ -1,5 +1,5 @@
 // The landing links and the page-title menu are both built from page-groups.js's
-// list (Luke, 2026-10-17). The buttons are static markup in index.html — other code
+// list (owner, 2026-10-17). The buttons are static markup in index.html — other code
 // and the QA scripts find them by id — so this checks the markup still matches the
 // list: same groups, same pages, same order, in both menus, and that app.js wires
 // every button.
@@ -36,14 +36,14 @@ function menuGroups(containerId) {
 }
 
 describe("page groups", () => {
-  it("has the six groups Luke set, in order", () => {
+  it("has the six groups Alex set, in order", () => {
     expect(PAGE_GROUPS.map((g) => g.label)).toEqual(["Plan", "Inform", "Resource", "Media", "Message", "Recreate"]);
     // Tasks (inside the Calendar), Weather (the dock) and Scores (News → Sports)
     // have no menu entry since 2026-10-20.
     expect(PAGE_GROUPS.find((g) => g.key === "recreate").pages).toEqual(["explore", "exercise", "leisure"]);
     expect(PAGE_GROUPS.flatMap((g) => g.pages)).not.toContain("tasks");
     expect(PAGE_GROUPS.flatMap((g) => g.pages)).not.toContain("weather");
-    // Photos (Luke, 2026-11-16) sits with Watch and Listen; Personal only for now.
+    // Photos (owner, 2026-11-16) sits with Watch and Listen; Personal only for now.
     expect(PAGE_GROUPS.find((g) => g.key === "media").pages).toEqual(["watch", "listen", "photos"]);
   });
 
@@ -86,7 +86,7 @@ describe("page groups", () => {
 
 // Settings › Pages, Household › Members can access and Admin › Global Pages are
 // all drawn from PAGE_ACCESS_GROUPS. A page added to the menu without a row there
-// can't be turned on or off (Documents was missing until Luke spotted it,
+// can't be turned on or off (Documents was missing until the owner spotted it,
 // 2026-11-29), so every menu page must be covered by some row's keys.
 describe("page access list", () => {
   const block = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));

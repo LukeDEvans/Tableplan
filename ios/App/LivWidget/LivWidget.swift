@@ -2,7 +2,7 @@ import WidgetKit
 import SwiftUI
 import AppIntents
 
-// Liv's calendar widget (Luke, 2026-12-03). Reads the snapshot the app writes
+// Liv's calendar widget (owner, 2026-12-03). Reads the snapshot the app writes
 // (calendar/widget-snapshot.js → LivWidgetPlugin → WidgetSnapshotStore) and never
 // touches the network. Small: what's next today. Medium: today's list. Large: the
 // next days. Lock Screen: the next event. Each widget picks a view (Personal,
@@ -442,7 +442,7 @@ struct LivCalendarWidget: Widget {
     }
 }
 
-// MARK: - Lock Screen sailboat (Luke, 2026-12-04)
+// MARK: - Lock Screen sailboat (owner, 2026-12-04)
 
 // A plain Lock Screen circle with the sailboat logo; a tap opens Liv's landing
 // page (liv-widget://home → app.js openFromWidget → showHomeApp). The logo is a
@@ -461,7 +461,7 @@ struct LogoProvider: TimelineProvider {
 
 /// The sailboat as a vector shape (traced from home-logo.png, strokes thickened so
 /// they read at Lock Screen size), in a unit square. A shape rather than an image:
-/// the Lock Screen drew the image version as a blank square (Luke, 2026-12-04/05),
+/// the Lock Screen drew the image version as a blank square (owner, 2026-12-04/05),
 /// and a shape is never swapped for a placeholder box or affected by how iOS
 /// tints images.
 struct LivLogoShape: Shape {
@@ -650,7 +650,7 @@ struct LivLogoWidget: Widget {
     }
 }
 
-// MARK: - Lock Screen weather (Luke, 2026-12-05)
+// MARK: - Lock Screen weather (owner, 2026-12-05)
 
 // A Lock Screen circle the size of the sailboat: the condition's picture fills it
 // with the temperature cut out of it (WeatherGlyph.swift). The place is the one Liv's dock ticker uses (the app writes it,
@@ -819,7 +819,7 @@ struct LivWeatherView: View {
         Group {
             if let r = entry.reading {
                 // The picture fills the circle; the temperature is cut out of it
-                // (WeatherGlyph.swift; Luke, 2026-12-05).
+                // (WeatherGlyph.swift; the owner, 2026-12-05).
                 WeatherGlyph(cond: r.cond, day: r.day, text: r.tempF.map { "\($0)°" } ?? "—")
                     .foregroundStyle(.white)
                     .padding(1)

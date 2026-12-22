@@ -514,7 +514,7 @@ Live Supabase/Anthropic E2E needs your deploy, and I'll say so rather than claim
 
 ---
 
-## 12. Decisions (Luke, 2026-09-26)
+## 12. Decisions (owner, 2026-09-26)
 
 - **Q1 — approved.** Auto-link at score ≥ 0.85 with a 0.15 uniqueness margin, and only on
   exact / printed-tip / cash-back / split-tender amount fits. "Offer manual transaction" after
@@ -554,7 +554,7 @@ sequenced project**: its own SPEC, done right after (or before) this one. Receip
 matching the moment that table lands.
 
 ### 12.2 Q5 — purge legacy receipt data (replaces §10 migration)
-Luke accepts losing the receipt-derived price history. **Nothing is imported.** After the new
+The owner accepts losing the receipt-derived price history. **Nothing is imported.** After the new
 ledger is verified end to end, one confirmed, separate "Purge legacy receipts" step does all
 of the following:
 - **Finance photos:** clears `state.financeTxnReceipts` and removes those Storage objects
@@ -563,11 +563,11 @@ of the following:
   `receipts.js` function).
 - **Shop receipts:** clears `state.receipts`, plus the `priceHistory` entries with
   `source === "receipt"`, plus the content-store blobs `receipt:<id>:<n>`.
-- **Also wiped (Luke, 2026-09-26):** `receiptItemMappings`. The unified learning loop (§4.2)
+- **Also wiped (owner, 2026-09-26):** `receiptItemMappings`. The unified learning loop (§4.2)
   starts empty. **Kept:** manual `groceryPriceObservations`.
 
 Before any of this runs, a dry-run shows the counts. The purge is then written to be
-idempotent, and nothing is deleted before Luke clicks confirm.
+idempotent, and nothing is deleted before the owner clicks confirm.
 
 ## Appendix A — DRAFT SQL (for review, not applied, not yet in `migrations/`)
 

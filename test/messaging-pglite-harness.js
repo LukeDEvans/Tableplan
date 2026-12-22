@@ -12,7 +12,7 @@ const MIGRATION = ["2026-10-30-messaging.sql", "2026-10-31-messaging-limits.sql"
   .join("\n");
 
 export const USERS = {
-  luke: "11111111-1111-1111-1111-111111111111",
+  alex: "11111111-1111-1111-1111-111111111111",
   wife: "22222222-2222-2222-2222-222222222222",
   stranger: "33333333-3333-3333-3333-333333333333",
   coworker: "44444444-4444-4444-4444-444444444444",
@@ -31,11 +31,11 @@ export async function createTestDatabase() {
     -- Stand-in for the authenticator-code rule (2026-11-17f-mfa-rpcs.sql): every test
     -- session counts as having passed it.
     create function public.session_meets_mfa() returns boolean language sql stable as $$ select true $$;
-    insert into auth.users values ('${USERS.luke}', 'l@x'), ('${USERS.wife}', 'w@x'), ('${USERS.stranger}', 's@x'), ('${USERS.coworker}', 'c@x');
+    insert into auth.users values ('${USERS.alex}', 'l@x'), ('${USERS.wife}', 'w@x'), ('${USERS.stranger}', 's@x'), ('${USERS.coworker}', 'c@x');
     create table public.live_group_members (group_id uuid not null, user_id uuid not null, display_name text not null default '', role text not null default 'member', primary key (group_id, user_id));
     create table public.live_space_members (space_id uuid not null, user_id uuid not null, role text, display_name text, primary key (space_id, user_id));
-    insert into public.live_group_members values ('7aa1feaf-4c11-4b20-a1b4-234082e90c97', '${USERS.luke}', 'Luke', 'admin'), ('7aa1feaf-4c11-4b20-a1b4-234082e90c97', '${USERS.wife}', 'Marijane', 'member');
-    insert into public.live_space_members values ('55555555-5555-5555-5555-555555555555', '${USERS.luke}', 'owner', 'Luke'), ('55555555-5555-5555-5555-555555555555', '${USERS.coworker}', 'member', 'Sam');
+    insert into public.live_group_members values ('77777777-4c11-4b20-a1b4-777777777777', '${USERS.alex}', 'Alex', 'admin'), ('77777777-4c11-4b20-a1b4-777777777777', '${USERS.wife}', 'Jamie', 'member');
+    insert into public.live_space_members values ('55555555-5555-5555-5555-555555555555', '${USERS.alex}', 'owner', 'Alex'), ('55555555-5555-5555-5555-555555555555', '${USERS.coworker}', 'member', 'Sam');
     alter default privileges in schema public grant all on tables to anon, authenticated;
     alter default privileges in schema public grant all on functions to anon, authenticated;
   `);

@@ -1,10 +1,10 @@
--- Liv health for the assistant connector (DUET_CONNECTOR_DESIGN.md §6; Luke, 2026-11-17).
+-- Liv health for the assistant connector (DUET_CONNECTOR_DESIGN.md §6; the owner, 2026-11-17).
 --
 -- One read-only function that gathers how Liv's machinery is doing — background
 -- jobs, sync rows, write volume, photo sync, notifications — as METADATA ONLY:
 -- times, counts, sizes, statuses. No meal, event, message, money or photo content,
 -- no tokens, no secrets. liv-mcp's `liv_health` tool calls it for the admin only
--- (views.js: Luke), so Duet or a chat can spot a stuck job or a sync problem
+-- (views.js: The owner), so Duet or a chat can spot a stuck job or a sync problem
 -- without anyone opening the app or the Supabase dashboard.
 --
 -- Additive only: one function, service role only (plus the same in-function guard

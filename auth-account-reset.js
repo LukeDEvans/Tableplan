@@ -121,7 +121,7 @@ export function clearLocalAccountState(storage) {
 // Was this sign-out the person's own (the Sign out button, in this tab or another)?
 // The explicit sign-out stamps SIGN_OUT_INTENT_KEY just before it signs out; a
 // sign-out without a recent stamp came from elsewhere: another device ended this
-// session (removing a device signs out the others, Luke 2026-11-03) or it expired.
+// session (removing a device signs out the others, the owner 2026-11-03) or it expired.
 // Only the person's own sign-out deletes this device's secure messages and
 // Documents keys; a remote one keeps them, so signing in again picks up where it
 // was (those stores still wipe themselves if a DIFFERENT account signs in).

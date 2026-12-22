@@ -3,10 +3,10 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { moveFinanceAccounts, claimRelinkedAccount } = require("../netlify/functions/_finance-move.js");
 
-// FINANCE_SPLIT_DESIGN.md §8: the move, against a fake Supabase. LUKE is the
+// FINANCE_SPLIT_DESIGN.md §8: the move, against a fake Supabase. ALEX is the
 // household's admin; WIFE a member. "acc-card" (bank id B-CARD) is the account
-// Luke marks Personal.
-const G = "g1", LUKE = "luke-id", WIFE = "wife-id", ME = `u-${LUKE}`;
+// The owner marks Personal.
+const G = "g1", ALEX = "alex-id", WIFE = "wife-id", ME = `u-${ALEX}`;
 const NOW = new Date("2026-11-12T12:00:00Z");
 
 let states, txns, views, log, failOn;
@@ -23,7 +23,7 @@ async function fakeFetch(url, opts = {}) {
   const table = u.match(/\/rest\/v1\/([a-z_]+)/)[1];
   log.push({ method, table, u, headers: opts.headers || {}, body: opts.body ? JSON.parse(opts.body) : null });
   if (failOn && failOn({ method, table, u, id: log.at(-1).body?.id })) return json("boom", 500);
-  if (table === "live_group_members") return json([{ user_id: LUKE, role: "admin" }, { user_id: WIFE, role: "member" }]);
+  if (table === "live_group_members") return json([{ user_id: ALEX, role: "admin" }, { user_id: WIFE, role: "member" }]);
   if (table === "tableplan_states") {
     if (method === "POST") { const row = JSON.parse(opts.body); states[row.id] = JSON.parse(JSON.stringify(row.state)); return json(null); }
     const id = eqValue(u, "id");
@@ -58,7 +58,7 @@ const householdSection = () => ({
   schemaVersion: 8, financeTxnSource: "store",
   financeAccounts: [
     { id: "acc-joint", name: "Joint", linkedId: "B-JOINT" },
-    { id: "acc-card", name: "Luke Card", linkedId: "B-CARD" },
+    { id: "acc-card", name: "Alex Card", linkedId: "B-CARD" },
   ],
   financeBudgetGroups: [{ id: "grp", label: "Needs", categories: [{ id: "cat-food", name: "Food", items: [{ id: "i1", name: "Food", amount: 500, note: "" }] }] }],
   financeTxnLabels: { "T-j1": "cat:grp:cat-food", "T-c1": "cat:grp:cat-food" },
@@ -80,7 +80,7 @@ beforeEach(() => {
     { group_id: G, id: "T-c2", account_id: "B-CARD", description: "WEST MARINE" },
   ];
 });
-const run = (extra = {}) => moveFinanceAccounts({ serviceKey: "svc", groupId: G, userId: LUKE, direction: "toPersonal", accountIds: ["acc-card"], dryRun: false, fetchImpl: fakeFetch, now: () => NOW, ...extra });
+const run = (extra = {}) => moveFinanceAccounts({ serviceKey: "svc", groupId: G, userId: ALEX, direction: "toPersonal", accountIds: ["acc-card"], dryRun: false, fetchImpl: fakeFetch, now: () => NOW, ...extra });
 const writes = () => log.filter((l) => l.method !== "GET");
 
 describe("who can move accounts", () => {
@@ -109,7 +109,7 @@ describe("the dry run", () => {
     expect(JSON.stringify({ states, txns, views })).toBe(before);
   });
   it("defaults to a dry run", async () => {
-    const r = await moveFinanceAccounts({ serviceKey: "svc", groupId: G, userId: LUKE, direction: "toPersonal", accountIds: ["acc-card"], fetchImpl: fakeFetch, now: () => NOW });
+    const r = await moveFinanceAccounts({ serviceKey: "svc", groupId: G, userId: ALEX, direction: "toPersonal", accountIds: ["acc-card"], fetchImpl: fakeFetch, now: () => NOW });
     expect(r.dryRun).toBe(true);
     expect(writes()).toEqual([]);
   });
@@ -133,7 +133,7 @@ describe("the move to Personal", () => {
     expect(hh.financeMovedOut).toMatchObject({ epoch: 1, accounts: ["acc-card"], linked: ["B-CARD"] });
     // store, assignment
     expect(txns.map((t) => `${t.id}:${t.group_id}`).sort()).toEqual([`T-c1:${ME}`, `T-c2:${ME}`, `T-j1:${G}`]);
-    expect(views).toEqual([{ group_id: G, linked_id: "B-CARD", owner_id: LUKE, view: "personal" }]);
+    expect(views).toEqual([{ group_id: G, linked_id: "B-CARD", owner_id: ALEX, view: "personal" }]);
     // history, cache
     expect(states[`finhist_${G}`].days["2026-11-10"]).toEqual({ netWorth: 1000, balances: { "acc-joint": 1000 } });
     expect(states[`finhist_${ME}`].days["2026-11-10"]).toEqual({ netWorth: -300, balances: { "acc-card": -300 } });
@@ -263,7 +263,7 @@ describe("simplefin action moveAccounts", () => {
     delete process.env.FINANCE_MOVE_ENABLED;
     globalThis.fetch = async (url, opts) => {
       const u = decodeURIComponent(String(url));
-      if (u.includes("/auth/v1/user")) return json({ id: LUKE });
+      if (u.includes("/auth/v1/user")) return json({ id: ALEX });
       if (u.includes("live_group_members") && !u.includes("select=user_id,role")) return json([{ group_id: G }]);
       return fakeFetch(url, opts);
     };
@@ -301,21 +301,21 @@ describe("simplefin action moveAccounts", () => {
 
 
 describe("a personal account relinked in SimpleFIN (§8.5)", () => {
-  // After the relink, the bank calls Luke's card B-CARD2; its rows and cache entry
+  // After the relink, the bank calls the owner's card B-CARD2; its rows and cache entry
   // went to the household because nothing assigned the new id.
   beforeEach(() => {
-    views = [{ group_id: G, linked_id: "B-CARD", owner_id: LUKE, view: "personal" }];
+    views = [{ group_id: G, linked_id: "B-CARD", owner_id: ALEX, view: "personal" }];
     states[`finaccts_${G}`].accounts.push({ id: "B-CARD2", balance: -310, transactions: [{ id: "T-n1" }] });
     states[`finaccts_${ME}`] = { fetchedAt: "2026-11-11T10:00:00Z", errors: [], accounts: [] };
     txns.push({ group_id: G, id: "T-n1", account_id: "B-CARD2", description: "WEST MARINE" });
     txns.push({ group_id: ME, id: "T-n2", account_id: "B-CARD2", description: "dup" });
     txns.push({ group_id: G, id: "T-n2", account_id: "B-CARD2", description: "dup" });
   });
-  const claim = () => claimRelinkedAccount({ serviceKey: "svc", groupId: G, ownerId: LUKE, linkedId: "B-CARD2", fetchImpl: fakeFetch, now: () => NOW });
+  const claim = () => claimRelinkedAccount({ serviceKey: "svc", groupId: G, ownerId: ALEX, linkedId: "B-CARD2", fetchImpl: fakeFetch, now: () => NOW });
 
   it("assigns the new id to the owner and moves its store rows and cache entry", async () => {
     await claim();
-    expect(views.find((v) => v.linked_id === "B-CARD2")).toMatchObject({ owner_id: LUKE, view: "personal" });
+    expect(views.find((v) => v.linked_id === "B-CARD2")).toMatchObject({ owner_id: ALEX, view: "personal" });
     expect(txns.filter((r) => r.account_id === "B-CARD2").every((r) => r.group_id === ME)).toBe(true);
     expect(txns.filter((r) => r.id === "T-n2")).toHaveLength(1); // the personal copy won
     expect(txns.find((r) => r.id === "T-j1").group_id).toBe(G); // other accounts untouched

@@ -1,4 +1,4 @@
-// liv-web — Liv's read-only web (AI_ASSISTANT_DESIGN.md decision 19; Luke,
+// liv-web — Liv's read-only web (AI_ASSISTANT_DESIGN.md decision 19; the owner,
 // 2026-12-05). Supabase Edge Function (Deno), so changes ship without a Netlify
 // deploy. All the logic is the pure assistant-web.js (bundled into lib.bundle.js
 // by scripts/build-liv-web.mjs); this file only wires it to the network.

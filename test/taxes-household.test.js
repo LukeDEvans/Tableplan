@@ -11,7 +11,7 @@ const base = () => ({
   ],
   paidLeave: [{ owner: "taxpayer", payer: "MN Paid Leave", amount: 12000, kind: "family" }],
   studentLoans: [{ owner: "spouse", servicer: "MOHELA", interest: 2500 }],
-  dependents: [{ name: "Sophia", under17: true, daycare: true }],
+  dependents: [{ name: "Robin", under17: true, daycare: true }],
   dependentCareExpenses: 8000,
 });
 const run = (facts) => {
@@ -45,7 +45,7 @@ describe("a two-earner household with paid leave, a child and student loans", ()
 describe("the same household with a small farm and a nanny", () => {
   const facts = {
     ...base(),
-    farms: [{ owner: "taxpayer", name: "Evans Acres", raised: 20000, expenses: 15000 }],
+    farms: [{ owner: "taxpayer", name: "Rivera Acres", raised: 20000, expenses: 15000 }],
     householdEmployees: [{ name: "Nanny", wages: 18000 }],
   };
   const plain = run(base()).federal.result;

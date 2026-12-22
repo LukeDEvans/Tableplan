@@ -14,7 +14,7 @@
 -- Additive only. To stop the job:  select cron.unschedule('finance-nightly');
 -- or set the function secret FINANCE_NIGHTLY_DISABLED=1.
 --
--- APPLIED to prod 2026-11-12 (Luke: "go ahead with nightly job fix"), through
+-- APPLIED to prod 2026-11-12 (the owner: "go ahead with nightly job fix"), through
 -- execute_sql, and recorded in supabase_migrations.schema_migrations
 -- (20261112180000 finance_nightly).
 

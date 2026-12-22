@@ -1,5 +1,5 @@
 // news-auto-signin.js — sign in to a newspaper with email and password, and keep it
-// signed in (PAPER_AUTO_SIGNIN_DESIGN.md, Luke 2026-12-15).
+// signed in (PAPER_AUTO_SIGNIN_DESIGN.md, the owner 2026-12-15).
 //
 // Google and Apple sign-in refuse the app's embedded web view, so Liv asks for the
 // paper's email and password and signs in by itself in a hidden web view on the phone
@@ -7,11 +7,11 @@
 // "verify you're human" check, a page Liv doesn't recognise) does the paper's page
 // slide up, already filled in.
 //
-// Decisions (Luke, 2026-12-15):
+// Decisions (owner, 2026-12-15):
 //   1. Silent re-sign-in: the plugin keeps a copy of each login in the phone's Keychain
 //      (this device only, readable after first unlock, no Face ID), used only to sign
 //      back in to that paper. A password reused on other sites is flagged when saving.
-//   2. A site that needs a person during a sign-in Luke started: the page slides up at
+//   2. A site that needs a person during a sign-in the owner started: the page slides up at
 //      once. A background re-sign-in can't show a page, so the paper gets a red ! in
 //      Sync Settings and News's own "sign-in expired" banner.
 //   3. The login is saved to the Personal Safe's Passwords.
@@ -86,7 +86,7 @@ export function autoSignInConfig(paperKey) {
 // what has been done already (`progress`: emailSent, passwordSent, linkClicks).
 // Returns { action, why }:
 //   "email" | "password" | "link" — type / tap, then the plugin looks again;
-//   "person" — the site needs Luke (code, check, another site, stuck);
+//   "person" — the site needs the owner (code, check, another site, stuck);
 //   "rejected" — the site said the email or password is wrong;
 //   "after" — the password went in and no form is left (the plugin checks cookies);
 //   "idle" — nothing to do yet (still loading, or already signed in).
@@ -251,7 +251,7 @@ export function createPaperAutoSignIn(deps) {
   }
 
   // Did it work? The plugin's answer, then the phone's own check where a paper can be
-  // checked (news-device-signin.js). "handed-over" = Luke finished on the page.
+  // checked (news-device-signin.js). "handed-over" = the owner finished on the page.
   async function confirm(paperKey, status) {
     if (status === "signed-in" || status === "handed-over") deps.markSignedIn?.(paperKey);
     let found = null;
@@ -348,7 +348,7 @@ export function createPaperAutoSignIn(deps) {
     });
   }
 
-  // Sign out of a paper: no silent re-sign-in for it until Luke signs in again. When
+  // Sign out of a paper: no silent re-sign-in for it until the owner signs in again. When
   // every paper of the login is signed out, the Keychain copy goes too.
   async function signedOut(paperKey) {
     const g = paperLoginGroup(paperKey);

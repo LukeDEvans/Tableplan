@@ -73,7 +73,7 @@ beforeAll(async () => {
 });
 afterAll(() => { globalThis.fetch = realFetch; delete globalThis.Deno; });
 
-const scope = "7aa1feaf-4c11-4b20-a1b4-234082e90c97";
+const scope = "77777777-4c11-4b20-a1b4-777777777777";
 const fileId = "d0000000-0000-0000-0000-00000000000a";
 const call = (body, { auth = "Bearer good.token", origin = "capacitor://localhost", method = "POST" } = {}) =>
   handler(new Request("https://proj.supabase.co/functions/v1/doc-storage", { method, headers: { authorization: auth, origin, "content-type": "application/json" }, body: method === "POST" ? JSON.stringify(body) : undefined }));

@@ -1,5 +1,5 @@
 // taxes/rules/federal-2025.js — PURE: the 2025 federal return, for refiguring and
-// amending a 2025 return (Luke, 2026-12-05). The same rules as 2026
+// amending a 2025 return (owner, 2026-12-05). The same rules as 2026
 // (federal-2026.js `federalRules`) over the 2025 table and the law that applied then.
 //
 // Amounts: Rev. Proc. 2024-40 (brackets, EITC, AMT, adoption, saver's, HSA via 2024-25,

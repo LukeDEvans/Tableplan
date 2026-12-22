@@ -1,5 +1,5 @@
 -- Spreadsheets keep version history like documents (SPREADSHEET_DESIGN.md §7, §13;
--- OK'd by Luke 2026-11-09). The word processor's guard accepted everyday version rows
+-- OK'd by the owner 2026-11-09). The word processor's guard accepted everyday version rows
 -- only for kind = 'doc'; it now accepts 'sheet' too. Nothing else changes.
 --
 -- Additive only: create or replace of one function; no DROP.

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { needsYouItems, needsYouQuery, livLine, liveCheckin, rememberAnswered, clockWords, countWords, CHECKIN_KEEP_MS, ANSWERED_KEEP } from "../assistant-home.js";
 import { inboxQuery } from "../assistant-inbox.js";
 
-const q = { id: "q1", kind: "question", title: "Marijane: Tacos Wednesday?", answered_at: null, key_version: null };
+const q = { id: "q1", kind: "question", title: "Jamie: Tacos Wednesday?", answered_at: null, key_version: null };
 const duet = { id: "d1", kind: "status", status: "needs_you", title: "Shipt cart is ready", key_version: null };
 const away = { id: "a1", kind: "status", status: "needs_you", title: "Friday list · needs your OK", key_version: 2 };
 
@@ -29,7 +29,7 @@ describe("the Liv line", () => {
     expect(livLine({ nowMinutes: at(10), events: [{ title: "Dentist", startTime: "16:00" }], openTasks: ["Vacuum"], dinner: "Chili" })).toBe("");
   });
   it("says what needs them", () => {
-    expect(livLine({ items: needsYouItems({ rows: [q] }) })).toBe("Marijane: Tacos Wednesday?");
+    expect(livLine({ items: needsYouItems({ rows: [q] }) })).toBe("Jamie: Tacos Wednesday?");
     expect(livLine({ items: needsYouItems({ rows: [q, duet] }) })).toBe("2 things need you");
     expect(livLine({ items: needsYouItems({ confirm: { message: "Add milk to the list?" } }) })).toBe("Liv needs your OK");
   });

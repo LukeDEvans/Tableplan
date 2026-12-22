@@ -1,5 +1,5 @@
 // Liv's browser: bookmark folders shared with the household (browser-sync.js
-// createSharedSync; Luke 2026-12-10) and News using the browser's sign-ins.
+// createSharedSync; the owner 2026-12-10) and News using the browser's sign-ins.
 import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -14,8 +14,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(root, p), "utf8");
 const GROUP = "aaaaaaaa-0000-0000-0000-000000000001";
 const FOLDER = "F0000000-0000-0000-0000-000000000001";
-const LUKE = "00000000-0000-0000-0000-000000000001";
-const MJ = "00000000-0000-0000-0000-000000000002";
+const ALEX = "00000000-0000-0000-0000-000000000001";
+const Jamie = "00000000-0000-0000-0000-000000000002";
 const copy = () => ({
   folder: { id: FOLDER, name: "Trip ideas", updated: 2, shared: "household" },
   bookmarks: [{ id: "b2", url: "https://b.com", title: "B", updated: 2, folder: FOLDER }, { id: "b1", url: "https://a.com", title: "A", updated: 1, folder: FOLDER }],
@@ -32,7 +32,7 @@ describe("sealing a shared folder", () => {
   });
   it("looks the same whatever the key order, and leaves out who made it", () => {
     const a = copy();
-    const b = { bookmarks: [...copy().bookmarks].reverse().map((x) => ({ updated: x.updated, title: x.title, url: x.url, id: x.id, folder: x.folder })), folder: { shared: "household", owner: "Marijane", updated: 2, name: "Trip ideas", id: FOLDER } };
+    const b = { bookmarks: [...copy().bookmarks].reverse().map((x) => ({ updated: x.updated, title: x.title, url: x.url, id: x.id, folder: x.folder })), folder: { shared: "household", owner: "Jamie", updated: 2, name: "Trip ideas", id: FOLDER } };
     expect(sharedDigest(a)).toBe(sharedDigest(b));
     expect(normalizeShared(b).folder.owner).toBeUndefined();
     expect(sharedDigest({ ...a, folder: { ...a.folder, name: "Trips" } })).not.toBe(sharedDigest(a));
@@ -63,7 +63,7 @@ function household() {
     };
     const sync = createSharedSync({
       browser, account: () => user, groupId: () => GROUP,
-      memberName: (id) => (id === LUKE ? "Luke" : id === MJ ? "Marijane" : ""),
+      memberName: (id) => (id === ALEX ? "Alex" : id === Jamie ? "Jamie" : ""),
       sodium: async () => sodium, deriveKey: async () => ({ key: HOUSE_KEY, version: 1 }),
       rows: { list: rows.list, put: async (row) => { clock++; table.set(`${row.group_id}|${row.folder_id}`, { ...row, author: user, updated_at: `2026-12-10T00:00:${String(clock).padStart(2, "0")}Z` }); } },
       storage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
@@ -77,41 +77,41 @@ let HOUSE_KEY;
 beforeAll(() => { HOUSE_KEY = sodium.to_base64(sodium.randombytes_buf(32), sodium.base64_variants.ORIGINAL); });
 
 describe("the household's channel", () => {
-  it("sends a new shared folder once, sealed, and Marijane's phone gets it with who made it", async () => {
+  it("sends a new shared folder once, sealed, and Jamie's phone gets it with who made it", async () => {
     const h = household();
-    const luke = h.phone(LUKE, "Luke"), mj = h.phone(MJ, "Marijane");
-    luke.local.shared = [copy()];
-    expect(await luke.sync.push()).toBe(0); // no household key yet, and not allowed to ask
-    expect(await luke.sync.push({ interactive: true })).toBe(1);
-    expect(await luke.sync.push({ interactive: true })).toBe(0); // nothing changed
+    const alex = h.phone(ALEX, "Alex"), jamie = h.phone(Jamie, "Jamie");
+    alex.local.shared = [copy()];
+    expect(await alex.sync.push()).toBe(0); // no household key yet, and not allowed to ask
+    expect(await alex.sync.push({ interactive: true })).toBe(1);
+    expect(await alex.sync.push({ interactive: true })).toBe(0); // nothing changed
     const row = [...h.table.values()][0];
     expect(row.blob).not.toContain("Trip ideas");
-    expect(await mj.sync.setUp()).toBe(true);
-    expect(mj.local.merged).toHaveLength(1);
-    expect(mj.local.merged[0]).toMatchObject({ owner: "Luke", copy: { folder: { name: "Trip ideas", shared: "household" } } });
+    expect(await jamie.sync.setUp()).toBe(true);
+    expect(jamie.local.merged).toHaveLength(1);
+    expect(jamie.local.merged[0]).toMatchObject({ owner: "Alex", copy: { folder: { name: "Trip ideas", shared: "household" } } });
   });
   it("doesn't bounce a folder straight back after receiving it", async () => {
     const h = household();
-    const luke = h.phone(LUKE, "Luke"), mj = h.phone(MJ, "Marijane");
-    luke.local.shared = [copy()];
-    await luke.sync.push({ interactive: true });
-    await mj.sync.setUp();
-    mj.local.shared = [{ ...mj.local.merged[0].copy, folder: { ...mj.local.merged[0].copy.folder, owner: "Luke" } }];
-    expect(await mj.sync.push()).toBe(0);
+    const alex = h.phone(ALEX, "Alex"), jamie = h.phone(Jamie, "Jamie");
+    alex.local.shared = [copy()];
+    await alex.sync.push({ interactive: true });
+    await jamie.sync.setUp();
+    jamie.local.shared = [{ ...jamie.local.merged[0].copy, folder: { ...jamie.local.merged[0].copy.folder, owner: "Alex" } }];
+    expect(await jamie.sync.push()).toBe(0);
   });
-  it("sends Marijane's edit back to the household", async () => {
+  it("sends Jamie's edit back to the household", async () => {
     const h = household();
-    const luke = h.phone(LUKE, "Luke"), mj = h.phone(MJ, "Marijane");
-    luke.local.shared = [copy()];
-    await luke.sync.push({ interactive: true });
-    await mj.sync.setUp();
-    const edited = mj.local.merged[0].copy;
+    const alex = h.phone(ALEX, "Alex"), jamie = h.phone(Jamie, "Jamie");
+    alex.local.shared = [copy()];
+    await alex.sync.push({ interactive: true });
+    await jamie.sync.setUp();
+    const edited = jamie.local.merged[0].copy;
     edited.bookmarks.push({ id: "b3", url: "https://c.com", title: "C", updated: 5, folder: FOLDER });
-    mj.local.shared = [edited];
-    expect(await mj.sync.push()).toBe(1);
-    expect(await luke.sync.pull({ force: true })).toBeGreaterThan(0);
-    const got = luke.local.merged.at(-1);
-    expect(got.owner).toBe("Marijane");
+    jamie.local.shared = [edited];
+    expect(await jamie.sync.push()).toBe(1);
+    expect(await alex.sync.pull({ force: true })).toBeGreaterThan(0);
+    const got = alex.local.merged.at(-1);
+    expect(got.owner).toBe("Jamie");
     expect(got.copy.bookmarks.map((b) => b.id)).toContain("b3");
   });
 });

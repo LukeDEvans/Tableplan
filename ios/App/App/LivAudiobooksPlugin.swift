@@ -4,7 +4,7 @@ import AVFoundation
 import UIKit
 import UniformTypeIdentifiers
 
-// Audiobooks Luke owns as DRM-free files (Libro.fm, Downpour) — AUDIOBOOKS_DESIGN.md §4.
+// Audiobooks the owner owns as DRM-free files (Libro.fm, Downpour) — AUDIOBOOKS_DESIGN.md §4.
 // Exposed as the "LivAudiobooks" plugin (native-bridge.js → nativeAudiobooks()).
 //
 //   • pick() → { books: [book] } — the Files picker (several files at once). Every
@@ -20,7 +20,7 @@ import UniformTypeIdentifiers
 //          chapters: [{ title, start, fileIndex }], addedAt }
 //
 // Files are copied into Application Support/Audiobooks/<id>/, which the iPhone
-// backup includes (Luke, 2026-12-10). Paths change when the app's container
+// backup includes (owner, 2026-12-10). Paths change when the app's container
 // moves, so book.json stores file names only and list() builds the URLs.
 // Nothing here is ever uploaded. The audio plays on LivTtsPlugin's player like
 // a podcast file (kind "audio" with a file:// URL).

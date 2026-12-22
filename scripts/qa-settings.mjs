@@ -59,7 +59,7 @@ await openGeneral();
 const actions = await page.evaluate(() => [...document.querySelectorAll("#contextSettingsBody [data-context-settings-action]")].map((b) => ({ action: b.dataset.contextSettingsAction, label: b.textContent.trim() })));
 check(actions.length > 5, `Settings lists its rows (${actions.length})`);
 
-// The list Luke asked for (2026-10-14): exactly these rows, in this order.
+// The list the owner asked for (2026-10-14): exactly these rows, in this order.
 const labels = actions.map((a) => a.label);
 // API Usage was removed 2026-11-29 (it never matched the bills).
 const expected = ["Display", "Pages", "Household", "Voice", "Sign-in", "Export My Data", "Global Pages", "Users", "Households", "Restore Backup", "Beta"];
@@ -211,7 +211,7 @@ for (const p of pages) {
   }
 }
 
-// Page gear menus (Luke, 2026-10-14): Finance and Recreate have none; Shop splits
+// Page gear menus (owner, 2026-10-14): Finance and Recreate have none; Shop splits
 // Receipts and Price History and drops Checklist; News keeps only Sync Settings.
 const menuFor = async (p) => {
   await visit(p);
@@ -346,7 +346,7 @@ await visit("shop");
 const shop = await page.evaluate(() => ({ bottom: !!document.querySelector(".shop-page-actions, #openShopReceiptsBtn, #shopScanDirectBtn"), triangle: !!document.querySelector('#groceryNextStopToggle path[d^="M10.29 3.86"]') }));
 check(!shop.bottom && shop.triangle, "Shop: no Receipts/+ under the list; urgent toggle is a warning triangle", JSON.stringify(shop));
 
-// Shop list rows (Luke, 2026-10-15): name on one line at phone width; where it came
+// Shop list rows (owner, 2026-10-15): name on one line at phone width; where it came
 // from, prep and recipes sit behind an (i) instead of under the name.
 await page.fill("#groceryInput", "toothbrush head replacement");
 await page.press("#groceryInput", "Enter");

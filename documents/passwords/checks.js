@@ -1,4 +1,4 @@
-// Needs attention (PASSWORDS_DESIGN.md §5; leak check on, Luke 2026-11-21).
+// Needs attention (PASSWORDS_DESIGN.md §5; leak check on, the owner 2026-11-21).
 //
 // - REUSED: the same password on logins for different sites.
 // - WEAK: generator.js isWeak.

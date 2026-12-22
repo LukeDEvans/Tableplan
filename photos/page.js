@@ -1,5 +1,5 @@
 // photos/page.js — the Photos page (PHOTOS_DESIGN.md §7, step 3). Personal only until
-// step 4 (Luke, 2026-11-16).
+// step 4 (owner, 2026-11-16).
 //
 // • Tabs: All · Favourites · Recently deleted.
 // • Timeline: newest first under month headings; only the rows on screen are drawn
@@ -7,10 +7,10 @@
 //   (photos/library.js).
 // • Photo view: swipe between photos. On the iPhone that has the photo: full size,
 //   video, Share (the share sheet), Favourite, Markup (saved as an edit of the photo,
-//   Luke 2026-11-16) and Delete (from Liv and the phone's library; iOS asks first).
+//   The owner 2026-11-16) and Delete (from Liv and the phone's library; iOS asks first).
 //   Elsewhere (the laptop) it shows the thumbnail, and Favourite and Delete work in
 //   Liv; a delete reaches the phone the next time Photos opens there.
-// • Send to Receipts (Luke, 2026-11-20): a photo of a receipt goes into the receipt
+// • Send to Receipts (owner, 2026-11-20): a photo of a receipt goes into the receipt
 //   scanner from here, since the corner menu's Scan now opens the camera straight away.
 //
 // • Household (step 4, PHOTOS_DESIGN.md §19): the page opens on the view's library
@@ -486,7 +486,7 @@ export function mountPhotosPage(root, deps) {
   // next time Photos opens there.
   async function deletePhoto(p) {
     if (isOthers(p)) {
-      // Someone else's photo in Household: it leaves Household only (Luke, 2026-12-13).
+      // Someone else's photo in Household: it leaves Household only (owner, 2026-12-13).
       if (!confirm("Remove this photo from Household? It stays on the phone it came from.")) return;
       await libFor(p).update(p.id, { deleted_at: new Date().toISOString() });
       afterRemoval();

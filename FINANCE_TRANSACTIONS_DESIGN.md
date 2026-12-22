@@ -13,7 +13,7 @@
 > shape as the calendar authority flip, so every phase that changes what finance *reads*
 > is gated separately.
 >
-> **Sequencing (Luke, 2026-09-26):** this ships **before** the receipts ledger
+> **Sequencing (owner, 2026-09-26):** this ships **before** the receipts ledger
 > ([RECEIPTS_LEDGER_DESIGN.md](RECEIPTS_LEDGER_DESIGN.md)). Receipts will link to rows in this
 > store.
 
@@ -319,14 +319,14 @@ folding it in. **Q2 below.**
 
 ---
 
-## 11. Decisions (Luke, 2026-09-26)
+## 11. Decisions (owner, 2026-09-26)
 
 - **Q1 — backfill:** 90 days, once, at the first ingest.
 - **Q2 — annotations onto rows (§9):** deferred to its own SPEC, after the receipts ledger.
 - **Q3 — deck/bell scope:** last 60 days.
 - **Known risk (logged in ISSUES.md):** re-linking SimpleFIN could re-ingest the same charges
   under new ids (§2). A "reconnect remap" tool is out of scope for now.
-  **Superseded 2026-09-29 (Luke):** build it — see §12.
+  **Superseded 2026-09-29 (owner):** build it — see §12.
 
 ## 12. SimpleFIN reconnect merge [built 2026-09-29]
 

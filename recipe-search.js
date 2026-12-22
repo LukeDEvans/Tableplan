@@ -1,4 +1,4 @@
-// recipe-search.js — PURE: ranks Recipe Box search results (Luke, 2026-12-11).
+// recipe-search.js — PURE: ranks Recipe Box search results (owner, 2026-12-11).
 //
 // Typing "bread" means "find me a bread recipe", so a plain alphabetical list of
 // everything that mentions bread (dips served with it, recipes using breadcrumbs)

@@ -10,9 +10,9 @@ import { toB64 } from "../messaging/crypto/bytes.js";
 import { deriveLivKeys, openFact } from "../assistant-memory-crypto.js";
 
 const URL_BASE = "https://noyocjcltrenwdovqrql.supabase.co";
-const LUKE = "11111111-1111-4111-8111-111111111111";
-const MJ = "22222222-2222-4222-8222-222222222222";
-const G = "7aa1feaf-4c11-4b20-a1b4-234082e90c97";
+const ALEX = "11111111-1111-4111-8111-111111111111";
+const Jamie = "22222222-2222-4222-8222-222222222222";
+const G = "77777777-4c11-4b20-a1b4-777777777777";
 const VAULT = "33333333-3333-4333-8333-333333333333";
 const KEY = "k".repeat(64);
 const jwt = (o) => `x.${Buffer.from(JSON.stringify(o)).toString("base64url")}.y`;
@@ -23,20 +23,20 @@ describe("the pass itself", () => {
       { role: "user", content: "CURRENT CONTEXT:\nlots\n\n---\n\nI work 7a-3p on Tuesdays" },
       { role: "assistant", content: [{ type: "text", text: "Got it." }, { type: "tool_use", id: "t", name: "x", input: {} }] },
       { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: "secret tool output" }] },
-      { role: "user", content: "(Luke undid this change: x)" },
+      { role: "user", content: "(Alex undid this change: x)" },
     ]);
     expect(t).toBe("PERSON: I work 7a-3p on Tuesdays\nLIV: Got it.");
   });
   it("builds a Haiku batch request with the known facts", () => {
-    const r = batchRequest({ customId: "job1", name: "Luke", messages: [{ role: "user", content: "hi" }], known: ["Takes coffee black"] });
+    const r = batchRequest({ customId: "job1", name: "Alex", messages: [{ role: "user", content: "hi" }], known: ["Takes coffee black"] });
     expect(r.custom_id).toBe("job1");
     expect(r.params.model).toBe("claude-haiku-5-5");
     expect(r.params.messages[0].content).toMatch(/KNOWN:\n- Takes coffee black/);
   });
   it("keeps clean, new facts and drops secrets and repeats", () => {
-    const reply = 'Sure: {"facts":[{"text":"Luke works 7a–3p on Tuesdays","about":"me","area":null},{"text":"Luke takes his coffee black","about":"me"},{"text":"The Wi-Fi password is hunter2","about":"household"},{"text":"Luke banks with SoFi","about":"me","area":"finance"},{"text":"Dinner is at 6 on weeknights","about":"household","area":null}]}';
-    const facts = parseFacts(reply, ["luke takes his coffee black."]);
-    expect(facts.map((f) => f.text)).toEqual(["Luke works 7a–3p on Tuesdays", "Luke banks with SoFi", "Dinner is at 6 on weeknights"]);
+    const reply = 'Sure: {"facts":[{"text":"Alex works 7a–3p on Tuesdays","about":"me","area":null},{"text":"Alex takes his coffee black","about":"me"},{"text":"The Wi-Fi password is hunter2","about":"household"},{"text":"Alex banks with SoFi","about":"me","area":"finance"},{"text":"Dinner is at 6 on weeknights","about":"household","area":null}]}';
+    const facts = parseFacts(reply, ["alex takes his coffee black."]);
+    expect(facts.map((f) => f.text)).toEqual(["Alex works 7a–3p on Tuesdays", "Alex banks with SoFi", "Dinner is at 6 on weeknights"]);
     expect(parseFacts("nonsense")).toEqual([]);
   });
   it("saves household facts only from the household admin's chats", () => {
@@ -62,7 +62,7 @@ function fakeFetch() {
       try { const p = JSON.parse(Buffer.from(tok.split(".")[1], "base64url").toString()); return json({ id: p.sub, factors: p.mfa ? [{ status: "verified" }] : [] }); } catch { return json({}, 401); }
     }
     if (u.pathname === "/rest/v1/rpc/liv_memory_key_ok") return json(JSON.parse(init.body).p_key === KEY);
-    if (u.pathname === "/rest/v1/rpc/assistant_budget_state") return json({ total: 1, person: 0.1, shares: {}, people: [LUKE, MJ] });
+    if (u.pathname === "/rest/v1/rpc/assistant_budget_state") return json({ total: 1, person: 0.1, shares: {}, people: [ALEX, Jamie] });
     if (u.pathname === "/rest/v1/assistant_memory_jobs") {
       if ((init.method || "GET") === "POST") { jobs.push({ created_at: new Date().toISOString(), ...JSON.parse(init.body) }); return new Response("", { status: 201 }); }
       if (init.method === "PATCH") { const id = u.searchParams.get("id").replace("eq.", ""); Object.assign(jobs.find((j) => j.id === id), JSON.parse(init.body)); return new Response("", { status: 204 }); }
@@ -115,45 +115,45 @@ afterAll(() => { globalThis.fetch = realFetch; delete globalThis.Deno; });
 beforeEach(() => {
   env = { SUPABASE_URL: URL_BASE, SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "svc", ANTHROPIC_API_KEY: "sk" };
   jobs = []; personal = []; household = []; usage = []; batches = [];
-  members = { [LUKE]: "admin", [MJ]: "member" };
-  const pub = deriveLivKeys(vk, { vaultId: VAULT, scope: `u-${LUKE}`, keyVersion: 1 }).boxPub;
-  keys = { [LUKE]: { key_version: 1, box_pub: toB64(pub) } };
+  members = { [ALEX]: "admin", [Jamie]: "member" };
+  const pub = deriveLivKeys(vk, { vaultId: VAULT, scope: `u-${ALEX}`, keyVersion: 1 }).boxPub;
+  keys = { [ALEX]: { key_version: 1, box_pub: toB64(pub) } };
   globalThis.fetch = fakeFetch();
 });
 
 describe("liv-memory", () => {
   const chat = [{ role: "user", content: "I work 7a-3p on Tuesdays" }, { role: "assistant", content: "Noted!" }, { role: "user", content: "and dinner's always at 6" }];
   it("submit starts a batch and stores only ids — no chat, no facts", async () => {
-    const r = await call({ messages: chat, known: ["Takes coffee black"] }, { authorization: `Bearer ${jwt({ sub: LUKE, aal: "aal1" })}` });
+    const r = await call({ messages: chat, known: ["Takes coffee black"] }, { authorization: `Bearer ${jwt({ sub: ALEX, aal: "aal1" })}` });
     expect(r.status).toBe(202);
     expect(batches[0].body.requests[0].params.messages[0].content).toMatch(/7a-3p/);
     expect(JSON.stringify(jobs)).not.toMatch(/7a-3p|coffee/);
-    expect(jobs[0]).toMatchObject({ user_id: LUKE, batch_id: "msgbatch_1", status: "pending" });
+    expect(jobs[0]).toMatchObject({ user_id: ALEX, batch_id: "msgbatch_1", status: "pending" });
   });
   it("refuses a missing sign-in, one that skipped the authenticator code, and a second pass too soon", async () => {
     expect((await call({ messages: chat })).status).toBe(401);
-    expect((await call({ messages: chat }, { authorization: `Bearer ${jwt({ sub: LUKE, aal: "aal1", mfa: true })}` })).status).toBe(401);
-    await call({ messages: chat }, { authorization: `Bearer ${jwt({ sub: LUKE })}` });
-    expect((await call({ messages: chat }, { authorization: `Bearer ${jwt({ sub: LUKE })}` })).body.skipped).toBe("too soon");
+    expect((await call({ messages: chat }, { authorization: `Bearer ${jwt({ sub: ALEX, aal: "aal1", mfa: true })}` })).status).toBe(401);
+    await call({ messages: chat }, { authorization: `Bearer ${jwt({ sub: ALEX })}` });
+    expect((await call({ messages: chat }, { authorization: `Bearer ${jwt({ sub: ALEX })}` })).body.skipped).toBe("too soon");
   });
   it("collect seals Personal facts the server can't read back and saves Household ones from the admin", async () => {
-    await call({ messages: chat }, { authorization: `Bearer ${jwt({ sub: LUKE })}` });
+    await call({ messages: chat }, { authorization: `Bearer ${jwt({ sub: ALEX })}` });
     batches[0].status = "ended";
-    batches[0].reply = '{"facts":[{"text":"Luke works 7a–3p on Tuesdays","about":"me","area":null},{"text":"Dinner is at 6 every night","about":"household","area":null}]}';
+    batches[0].reply = '{"facts":[{"text":"Alex works 7a–3p on Tuesdays","about":"me","area":null},{"text":"Dinner is at 6 every night","about":"household","area":null}]}';
     expect((await call({}, { "x-memory-key": "wrong".repeat(10) })).status).toBe(401);
     const r = await call({}, { "x-memory-key": KEY });
     expect(r.body).toEqual({ jobs: 1, saved: 2 });
     expect(JSON.stringify(personal)).not.toMatch(/Tuesdays/);
-    const keysL = deriveLivKeys(vk, { vaultId: VAULT, scope: `u-${LUKE}`, keyVersion: 1 });
+    const keysL = deriveLivKeys(vk, { vaultId: VAULT, scope: `u-${ALEX}`, keyVersion: 1 });
     const f = personal[0];
-    expect(openFact(keysL, Uint8Array.from(Buffer.from(f.sealed, "base64")), { factId: f.id, userId: LUKE, keyVersion: 1 }).text).toBe("Luke works 7a–3p on Tuesdays");
-    expect(household).toEqual([{ group_id: G, text: "Dinner is at 6 every night", source: "auto", created_by: LUKE }]);
-    expect(usage[0]).toMatchObject({ user_id: LUKE, tier: "memory", reason: "memory-pass", cost_usd: 0.000125 });
+    expect(openFact(keysL, Uint8Array.from(Buffer.from(f.sealed, "base64")), { factId: f.id, userId: ALEX, keyVersion: 1 }).text).toBe("Alex works 7a–3p on Tuesdays");
+    expect(household).toEqual([{ group_id: G, text: "Dinner is at 6 every night", source: "auto", created_by: ALEX }]);
+    expect(usage[0]).toMatchObject({ user_id: ALEX, tier: "memory", reason: "memory-pass", cost_usd: 0.000125 });
     expect(jobs[0].status).toBe("done");
   });
   it("a member's household-flavoured fact stays their own; no Liv key means no Personal facts saved", async () => {
     keys = {};
-    await call({ messages: chat }, { authorization: `Bearer ${jwt({ sub: MJ })}` });
+    await call({ messages: chat }, { authorization: `Bearer ${jwt({ sub: Jamie })}` });
     batches[0].status = "ended";
     batches[0].reply = '{"facts":[{"text":"Dinner is at 6 every night","about":"household","area":null}]}';
     await call({}, { "x-memory-key": KEY });
@@ -162,7 +162,7 @@ describe("liv-memory", () => {
     expect(jobs[0].status).toBe("done");
   });
   it("leaves batches still running for the next collection", async () => {
-    await call({ messages: chat }, { authorization: `Bearer ${jwt({ sub: LUKE })}` });
+    await call({ messages: chat }, { authorization: `Bearer ${jwt({ sub: ALEX })}` });
     expect((await call({}, { "x-memory-key": KEY })).body).toEqual({ jobs: 1, saved: 0 });
     expect(jobs[0].status).toBe("pending");
   });

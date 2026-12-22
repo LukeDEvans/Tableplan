@@ -1,9 +1,9 @@
 # The Wall Street Journal, Barron's and MarketWatch in News — as built
 
-Status: **Built on branch `claude/dow-jones-papers` (2026-12-14).** Luke, 2026-12-14: "Last night, I
+Status: **Built on branch `claude/dow-jones-papers` (2026-12-14).** The owner, 2026-12-14: "Last night, I
 subscribed to a bundle for the Wall Street Journal, Barron's, and MarketWatch. Could we build in native
 compatibility for these into the app and news page." The migration
-`migrations/2026-12-14-news-articles-paper-dow-jones.sql` was **applied 2026-12-14** with Luke's approval
+`migrations/2026-12-14-news-articles-paper-dow-jones.sql` was **applied 2026-12-14** with the owner's approval
 (schema_migrations 20261214181900). Without it every hourly feed run and email batch carrying one of these
 papers would fail, as NPR's did on 2026-11-18.
 
@@ -35,7 +35,7 @@ papers would fail, as NPR's did on 2026-11-18.
   them. The first run's `newsfeeds_status` row shows each feed's status — prune dead ones.
 - **Sign-in check:** no Dow Jones session cookie or subscriber page is confirmed, so (like the Star
   Tribune) a completed sign-in sheet counts as **unverified** = signed in. A teaser-length article
-  read on the phone still triggers the re-check. Next step: find a session cookie name (e.g. in Luke's
+  read on the phone still triggers the re-check. Next step: find a session cookie name (e.g. in the owner's
   Chrome) and add it to `DEVICE_SIGNIN_PAPERS`.
 - **Reader:** Dow Jones sites use a bot check; if the hidden reader gets a challenge page the reader
   falls back as it does for any paper ("challenge"). WSJ's own article audio plays only if the page

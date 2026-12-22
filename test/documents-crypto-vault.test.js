@@ -55,7 +55,7 @@ describe("file keys", () => {
   it("round trip", () => expect(unwrapFileKey(vk, w, ctx)).toEqual(fk));
 
   it("refuse every other place", () => {
-    for (const change of [{ vaultId: "vault-p" }, { scope: "u-luke" }, { fileId: "file-2" }, { keyVersion: 2 }]) {
+    for (const change of [{ vaultId: "vault-p" }, { scope: "u-alex" }, { fileId: "file-2" }, { keyVersion: 2 }]) {
       refuses(() => unwrapFileKey(vk, w, { ...ctx, ...change }));
     }
     refuses(() => unwrapFileKey(generateVaultKey(), w, ctx));
@@ -63,7 +63,7 @@ describe("file keys", () => {
 
   it("move to Personal and rotation re-wrap", () => {
     const pk = generateVaultKey();
-    const to = { vaultId: "vault-p", scope: "u-luke", keyVersion: 1, fileId: "file-1" };
+    const to = { vaultId: "vault-p", scope: "u-alex", keyVersion: 1, fileId: "file-1" };
     const moved = rewrapFileKey(vk, w, ctx, pk, to);
     expect(unwrapFileKey(pk, moved, to)).toEqual(fk);
     refuses(() => unwrapFileKey(vk, moved, ctx));
@@ -151,7 +151,7 @@ describe("rotation and the keyring", () => {
     const ring2 = unlockKeyring({ ...ids, current: { key: keys[3], version: 3 }, oldRows: other.rows });
     expect([...ring2.keys()]).toEqual([3]);
     // and a chain for the same keys under another scope label doesn't open either
-    const ring3 = unlockKeyring({ vaultId: "vault-h", scope: "u-luke", current: { key: keys[3], version: 3 }, oldRows: rows });
+    const ring3 = unlockKeyring({ vaultId: "vault-h", scope: "u-alex", current: { key: keys[3], version: 3 }, oldRows: rows });
     expect([...ring3.keys()]).toEqual([3]);
   });
 

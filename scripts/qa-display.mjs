@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Settings › Display check (Luke, 2026-11-04): each view's own logo and name,
+// Settings › Display check (owner, 2026-11-04): each view's own logo and name,
 // theme cards without color-name lines, and the automatic changes (holidays,
 // game days with ranked teams).
 //
@@ -79,7 +79,7 @@ const fit = await page.evaluate(() => { const b = document.getElementById("conte
 check(fit.sw <= fit.cw + 1, "Display fits a phone width with no sideways scroll", JSON.stringify(fit));
 await shot("display-top");
 
-// Name: Personal → "Luke's Things"
+// Name: Personal → "the owner's Things"
 const view0 = await page.evaluate(() => window.__liveQA.view());
 await page.fill("[data-display-name]", "Urban Greens HQ");
 await page.press("[data-display-name]", "Enter");

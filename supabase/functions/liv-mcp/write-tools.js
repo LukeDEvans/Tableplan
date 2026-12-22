@@ -1,4 +1,4 @@
-// liv-mcp WRITE tools (DUET_CONNECTOR_DESIGN.md §7) — Luke, 2026-11-17: "my app is
+// liv-mcp WRITE tools (DUET_CONNECTOR_DESIGN.md §7) — the owner, 2026-11-17: "my app is
 // intended to be used with an AI with full access"; first set = calendar, tasks,
 // shopping list, meal plan, Watch, trips. Finance, Mail, Documents, Photos and
 // Messages stay out.
@@ -45,9 +45,7 @@ const PREP_DAYS = [
   ["wednesday", 4], ["thursday", 5], ["friday", 6],
 ];
 const MEAL_MEMBERS = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner" };
-// What people call each other → how the planner names them ("MJ" is Marijane).
-const PERSON_ALIASES = { mj: "marijane" };
-const DEFAULT_PEOPLE = ["Marijane", "Luke", "Sophia"];
+// What people call each other → how the planner names them ("the partner" is the partner).
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -347,15 +345,22 @@ async function shopping(db, ctx, args, { now }, add) {
 
 // ── Meal plan ───────────────────────────────────────────────────────────────
 // The planner's people for a week: read from the slot keys (assistant-meals.js),
-// never a fixed list; the household's usual three when the week is still empty.
-function weekPeople(week) {
+// never a fixed list; the household's own members when the week is still empty.
+function weekPeople(week, config) {
   const seen = [];
   for (const day of Object.values(week?.slots || {})) for (const p of mealPeople(day)) if (!seen.includes(p)) seen.push(p);
-  return seen.length ? seen : DEFAULT_PEOPLE;
+  return seen.length ? seen : (config?.members || []).map((m) => clean(m?.label, 80)).filter(Boolean);
 }
 function pickPerson(people, who) {
-  const w = PERSON_ALIASES[norm(who)] || norm(who);
-  return people.find((p) => norm(p) === w) || people.find((p) => norm(p).startsWith(w) || w.startsWith(norm(p))) || null;
+  const w = norm(who);
+  if (!w) return null;
+  const exact = people.find((p) => norm(p) === w) || people.find((p) => norm(p).startsWith(w) || w.startsWith(norm(p)));
+  if (exact) return exact;
+  // Initials ("mk" for Mary Kate or Marykate): same first letter, letters in order,
+  // and only when exactly one person fits.
+  if (w.length > 3) return null;
+  const fits = people.filter((p) => { let i = 0; for (const ch of norm(p)) if (ch === w[i]) i += 1; return norm(p)[0] === w[0] && i === w.length; });
+  return fits.length === 1 ? fits[0] : null;
 }
 // A meal several people share is one "Combined <Meal>" slot plus the week's
 // combinedMealSections[day]["Combined <Meal>"] list of whose it is (the planner's
@@ -396,7 +401,7 @@ async function setMeal(db, ctx, args, _env, clear = false) {
     if (!w.combinedMealSections || typeof w.combinedMealSections !== "object") w.combinedMealSections = {};
     const day = w.slots[dayId] && typeof w.slots[dayId] === "object" ? w.slots[dayId] : (w.slots[dayId] = {});
     const combined = w.combinedMealSections[dayId] && typeof w.combinedMealSections[dayId] === "object" ? w.combinedMealSections[dayId] : (w.combinedMealSections[dayId] = {});
-    const people = weekPeople(w);
+    const people = weekPeople(w, state.mealPlanConfig);
     const keys = [ckey, ...people.map((p) => `${p} ${meal}`)];
     before = Object.fromEntries(keys.map((k) => [k, day[k] ?? ""]));
     beforeCombined = combined[ckey] ?? false;
@@ -487,7 +492,7 @@ async function addTrip(db, ctx, args, { newId, now }) {
   const iso = now.toISOString();
   const trip = {
     id: newId("trip"), name, destination: clean(args.destination, 160), status,
-    startDate: args.start_date || "", endDate: args.end_date || "", party: ["Luke"], currency: "USD",
+    startDate: args.start_date || "", endDate: args.end_date || "", party: await tripParty(db, ctx), currency: "USD",
     itinerary: [], logistics: [], expenses: [], packingList: [], notes: clean(args.notes, 2000), saved: [], refs: [],
     createdAt: iso, updatedAt: iso,
   };
@@ -549,6 +554,13 @@ async function setBookStatus(db, ctx, args, { today }) {
 
 // Food log and daily-dozen servings (health section: the household's row, one
 // entry per person). `person` is a family member's name; default the person asking.
+// A new trip starts with the person who asked for it.
+async function tripParty(db, ctx) {
+  const me = ((await db.householdMembers(ctx.groupId).catch(() => null)) || []).find((r) => r.user_id === ctx.userId);
+  const first = String(me?.display_name || "").trim().split(/\s+/)[0];
+  return first ? [first] : [];
+}
+
 async function memberFor(db, ctx, state, person) {
   const members = normalizeFamilyMembers(state.familyMembers);
   const want = norm(person);
@@ -901,7 +913,7 @@ const addPackingItems = (db, ctx, args, { newId, now }) => editTrip(db, ctx, arg
 // ── Undo ────────────────────────────────────────────────────────────────────
 // A recipe into the person's own Recipe Box review queue (the bell in the Recipe
 // Box) — never straight into the book: it gets there when they open it and save,
-// as with every recipe that wasn't typed in by hand (Luke, 2026-12-06). Same row
+// as with every recipe that wasn't typed in by hand (owner, 2026-12-06). Same row
 // and rules as netlify/functions/recipe-review.js (both use recipe-review-queue.js).
 async function saveRecipe(db, ctx, args, { newId, now }) {
   const lines = (v, max) => (Array.isArray(v) ? v : String(v ?? "").split(/\n+/)).map((x) => String(x ?? "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, max);
@@ -1062,7 +1074,7 @@ const dateP = (d) => ({ type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", descr
 const timeP = (d) => ({ type: "string", pattern: "^([01]\\d|2[0-3]):[0-5]\\d$", description: d });
 const calView = { type: "string", enum: ["personal", "household", "business"], description: "Which calendar. Default personal." };
 const taskView = { type: "string", enum: ["personal", "household"], description: "Whose tasks. Default personal." };
-const watchView = { type: "string", enum: ["personal", "household"], description: "Household = shared list (default); Personal = Luke's own." };
+const watchView = { type: "string", enum: ["personal", "household"], description: "Household = shared list (default); Personal = the person's own." };
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 const DESTRUCTIVE = { ...WRITE, destructiveHint: true };
 
@@ -1111,14 +1123,14 @@ export const WRITE_TOOLS = [
     description: "Remove items from the hand-added shopping list (bought, or not needed).",
     inputSchema: { type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", items: { type: "string" }, maxItems: 50 } } } },
   { name: "set_meal", title: "Plan a meal", annotations: WRITE,
-    description: "Put a meal on the household meal plan: a recipe from the recipe box (by name — a misheard name finds the closest-sounding recipe), free text, or out / leftovers. who: all (default — one meal the family shares) or one person (Luke, Marijane / MJ, Sophia).",
+    description: "Put a meal on the household meal plan: a recipe from the recipe box (by name — a misheard name finds the closest-sounding recipe), free text, or out / leftovers. who: all (default — one meal the family shares) or one person by name.",
     inputSchema: { type: "object", additionalProperties: false, required: ["date", "meal"], properties: {
-      date: dateP("Day, YYYY-MM-DD."), meal: { type: "string", enum: ["breakfast", "lunch", "dinner"] }, who: { type: "string", enum: ["all", "Luke", "MJ", "Sophia"] },
+      date: dateP("Day, YYYY-MM-DD."), meal: { type: "string", enum: ["breakfast", "lunch", "dinner"] }, who: { type: "string", description: "all, or one household member by name." },
       recipe: { type: "string", description: "Recipe name (exact or part)." }, text: { type: "string", description: "Something not in the recipe box, e.g. \"Frozen pizza\"." },
       special: { type: "string", enum: ["out", "leftovers"] }, note: { type: "string", description: "With special: where / what." } } } },
   { name: "clear_meal", title: "Clear a meal", annotations: DESTRUCTIVE,
     description: "Empty a meal on the meal plan.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["date", "meal"], properties: { date: dateP("Day."), meal: { type: "string", enum: ["breakfast", "lunch", "dinner"] }, who: { type: "string", enum: ["all", "Luke", "MJ", "Sophia"] } } } },
+    inputSchema: { type: "object", additionalProperties: false, required: ["date", "meal"], properties: { date: dateP("Day."), meal: { type: "string", enum: ["breakfast", "lunch", "dinner"] }, who: { type: "string", description: "all, or one household member by name." } } } },
   { name: "add_watch_item", title: "Add to Watch list", annotations: WRITE,
     description: "Add a movie or show to a Watch list.",
     inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" }, type: { type: "string", enum: ["movie", "tv"] }, year: { type: "integer" }, view: watchView } } },
@@ -1190,24 +1202,24 @@ export const WRITE_TOOLS = [
     description: "Add a song to the person's piano practice list (Leisure).",
     inputSchema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" } } } },
   { name: "mark_improvement_done", title: "Mark improvement done", annotations: WRITE,
-    description: "Close an entry in Liv's improvement log (id from list_improvements) once its fix is merged — or dismiss it if it isn't worth doing. Say what was done in note (e.g. the PR). Luke only. Entries can't be deleted here.",
+    description: "Close an entry in Liv's improvement log (id from list_improvements) once its fix is merged — or dismiss it if it isn't worth doing. Say what was done in note (e.g. the PR). The app owner only. Entries can't be deleted here.",
     inputSchema: { type: "object", additionalProperties: false, required: ["id", "note"], properties: {
       id: { type: "string" }, note: { type: "string", description: "What was done, e.g. \"Fixed in PR #372\"." },
       status: { type: "string", enum: ["done", "dismissed"], description: "Default done." } } } },
   { name: "log_improvement", title: "Add to improvement log", annotations: WRITE,
-    description: "Add an entry to Liv's improvement log — something to fix or build later that you noticed while working with Liv. Luke only.",
+    description: "Add an entry to Liv's improvement log — something to fix or build later that you noticed while working with Liv. The app owner only.",
     inputSchema: { type: "object", additionalProperties: false, required: ["kind", "summary"], properties: {
       kind: { type: "string", enum: ["bug", "feature", "instructions", "eval"] }, summary: { type: "string", description: "One line." },
       detail: { type: "string" }, priority: { type: "integer", minimum: 1, maximum: 3, description: "1 high – 3 low; default 2." } } } },
   { name: "post_status", title: "Post a status card to Liv",
-    description: "Post or update a status card in Luke's Liv chat for a job you're doing for him (decision #30): working, needs_you (you're waiting on him) or done / failed, with a short summary. Use the same job_id for every update of one job so the card updates in place. When done, put the outcome in summary — he can carry on the conversation in Liv.",
+    description: "Post or update a status card in the person's Liv chat for a job you're doing for him (decision #30): working, needs_you (you're waiting on him) or done / failed, with a short summary. Use the same job_id for every update of one job so the card updates in place. When done, put the outcome in summary — he can carry on the conversation in Liv.",
     inputSchema: { type: "object", additionalProperties: false, required: ["job_id", "title", "status"], properties: {
       job_id: { type: "string", description: "Your id for this job (letters, digits, - or _), the same on every update." },
       title: { type: "string", description: "What the job is, e.g. \"Next week's meal plan + Shipt cart\"." },
       status: { type: "string", enum: ["working", "needs_you", "done", "failed"] },
       summary: { type: "string", description: "Progress, what you need from him, or the result (a few lines)." } } } },
   { name: "ask_household", title: "Ask someone in the household",
-    description: "Ask another member of the household a question (decision #31) — e.g. \"Ask Marijane if Wednesday's dinner swap works\". It appears as a card in their Liv chat with quick answers and a notification; their answer comes back to the person's chat. Household matters only; give quick answers when the question has them (default Yes / No).",
+    description: "Ask another member of the household a question (decision #31) — e.g. \"Ask Jamie if Wednesday's dinner swap works\". It appears as a card in their Liv chat with quick answers and a notification; their answer comes back to the person's chat. Household matters only; give quick answers when the question has them (default Yes / No).",
     annotations: WRITE,
     inputSchema: { type: "object", additionalProperties: false, required: ["to", "question"], properties: {
       to: { type: "string", description: "Who to ask: their name as the household knows it." },
@@ -1220,10 +1232,10 @@ export const WRITE_TOOLS = [
       question_id: { type: "string", description: "The question card's id." },
       answer: { type: "string", description: "The answer, e.g. \"Yes\" or a short reply." } } } },
   { name: "create_job", title: "Set up a standing job",
-    description: "Set up a standing job (decision #28): something Liv does on a schedule — e.g. \"Fridays at noon, build the shop list from next week's meal plan\" (days + time) — or whenever a calendar changes — e.g. \"when MJ Work changes, check planned dinners\" (calendar, instead of days and time; checked every 2 hours, runs only on a change, and is told what changed). It runs on the server while the person may be away; anything that needs their OK waits for them as an Approve card. Write the instruction as the full task in their words. The person approves it first.",
+    description: "Set up a standing job (decision #28): something Liv does on a schedule — e.g. \"Fridays at noon, build the shop list from next week's meal plan\" (days + time) — or whenever a calendar changes — e.g. \"when Jamie Work changes, check planned dinners\" (calendar, instead of days and time; checked every 2 hours, runs only on a change, and is told what changed). It runs on the server while the person may be away; anything that needs their OK waits for them as an Approve card. Write the instruction as the full task in their words. The person approves it first.",
     annotations: WRITE,
     inputSchema: { type: "object", additionalProperties: false, required: ["title", "instruction"], properties: {
-      calendar: { type: "string", description: "For a job that runs when a calendar changes: the calendar's name, e.g. \"MJ Work\"." },
+      calendar: { type: "string", description: "For a job that runs when a calendar changes: the calendar's name, e.g. \"Jamie Work\"." },
       view: { type: "string", enum: ["household", "personal", "business"], description: "Which view's calendar list it's in (default household)." },
       title: { type: "string", description: "A short name, e.g. \"Friday shop list\"." },
       instruction: { type: "string", description: "What to do each time, in full." },
@@ -1439,7 +1451,7 @@ async function deleteJob(db, ctx, args) {
   return row ? `Deleted the job "${row.title}".` : "No job with that id.";
 }
 
-// ── Added by voice (SIRI_DESIGN.md §5; Luke, 2026-12-22: sync right away) ───────
+// ── Added by voice (SIRI_DESIGN.md §5; the owner, 2026-12-22: sync right away) ───────
 // Not a tool: it is in no list, and only liv-assistant can reach it, with the service
 // key, for the owner of a phone's Liv share key. Add only — one event, task or grocery
 // line. The entry's id comes from the phone, so sending it twice (or the app filing the
@@ -1504,7 +1516,7 @@ export async function runWriteTool(name, dbIn, ctx, args, env) {
   }
   if (name === "mark_improvement_done" || name === "log_improvement") {
     // The improvement log isn't the person's data: no undo record (AI_ASSISTANT_DESIGN.md).
-    if (ctx.role !== "admin") return "The improvement log is for Luke only.";
+    if (ctx.role !== "admin") return "The improvement log is for the app owner only.";
     if (name === "log_improvement") {
       const kind = ["bug", "feature", "instructions", "eval"].includes(args.kind) ? args.kind : null;
       const summary = clean(args.summary, 300);

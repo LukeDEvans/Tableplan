@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Headless QA for per-view delete lists (Luke, 2026-11-11): removing something
+// Headless QA for per-view delete lists (owner, 2026-11-11): removing something
 // from the household's list must not remove the same id from Personal, and the
 // other way round. Drives the real app's delete and its real merge (mergeStates)
 // with the same Watch title, same id, held in both views.

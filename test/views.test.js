@@ -61,7 +61,7 @@ describe("views: cyclical swipe", () => {
 
 describe("views: pages", () => {
   const menuPages = ["plan", "eat", "do", "news", "weather", "finance", "shop", "documents", "watch", "read", "mail", "explore", "play", "recreate", "scores"];
-  it("Personal: no Meal Plan or Shop (Household's), no Tasks / Weather / Scores entries (Luke, 2026-10-20)", () => {
+  it("Personal: no Meal Plan or Shop (Household's), no Tasks / Weather / Scores entries (Alex, 2026-10-20)", () => {
     expect(menuPages.filter((p) => viewHasPage("personal", p))).toEqual(["plan", "news", "finance", "documents", "watch", "read", "mail", "play", "recreate"]);
   });
   it("a page in no view's list stays where it is when opened (Weather from the dock)", () => {
@@ -71,7 +71,7 @@ describe("views: pages", () => {
   it("Household holds Calendar, Meal Plan, Finance, Shop, Watch, Listen", () => {
     expect(menuPages.filter((p) => viewHasPage("household", p))).toEqual(["plan", "eat", "finance", "shop", "documents", "watch", "read", "explore"]);
   });
-  it("Business holds the Calendar and Document (Luke, 2026-12-05)", () => {
+  it("Business holds the Calendar and Document (Alex, 2026-12-05)", () => {
     expect(menuPages.filter((p) => viewHasPage("business", p))).toEqual(["plan", "documents"]);
   });
   it("every view lists its pages flat (no group headings)", () => {

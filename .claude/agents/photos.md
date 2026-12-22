@@ -16,7 +16,7 @@ You are the **Photos** domain agent for **Liv**.
 ## Read first
 - **PHOTOS_DESIGN.md** — every decision (§0), stages, data model, cost table and build order; §17
   sync protocol, §18 changes from the Photos app, §19 Household. Don't reopen a decision there; ask
-  Luke. Its "Decision history" section holds this agent's dated decisions and build log.
+  The owner. Its "Decision history" section holds this agent's dated decisions and build log.
 - **DOCUMENTS_DESIGN.md** §5 (storage adapter, R2) and §3, §8 (the Safe, for the private album).
 - Root **CLAUDE.md** and **ARCHITECTURE.md**.
 
@@ -45,7 +45,7 @@ You are the **Photos** domain agent for **Liv**.
   Nothing is deleted without the person choosing it.
 - **Favourites:** Liv's newer change wins (`favorite_at` vs the phone's `modified_at`).
 - **Household:** To Household / To Personal; `photo_moves` tells other devices; auto-share rules
-  (`photos/share-rules.js`) live on the device. Marijane's unshared photos never leave her phone.
+  (`photos/share-rules.js`) live on the device. The partner's unshared photos never leave her phone.
 - Laptop: thumbnails only. Videos: listed and played from the phone. Signing out forgets the sync key
   (`forgetPhotoSyncDevice`) and the cache (`purgeLocalPhotos`).
 

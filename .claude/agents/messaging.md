@@ -19,8 +19,8 @@ as security-critical.
 - Native: `MessagingKeysPlugin` (`ios/App/App/MessagingKeysPlugin.swift`), `ios/App/App/CallCenter.swift`; bridge `nativeMessagingKeys` (`native-bridge.js`).
 
 ## Read first
-- **MESSAGING_DESIGN.md** (product and protocol decisions, data model, egress budget, build order; its "Decision history" holds what moved out of this file), **CALLS_DESIGN.md** (a Liv Project doc), **PQ_MIGRATION_DESIGN.md**. Don't reopen a decision; ask Luke.
-- CLAUDE.md applies (no Supabase polling, MFA policy on new tables, migrations via execute_sql, deploys need Luke's OK); ARCHITECTURE.md §8, §19.
+- **MESSAGING_DESIGN.md** (product and protocol decisions, data model, egress budget, build order; its "Decision history" holds what moved out of this file), **CALLS_DESIGN.md** (a Liv Project doc), **PQ_MIGRATION_DESIGN.md**. Don't reopen a decision; ask the owner.
+- CLAUDE.md applies (no Supabase polling, MFA policy on new tables, migrations via execute_sql, deploys need the owner's OK); ARCHITECTURE.md §8, §19.
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. Paths are
