@@ -34,6 +34,8 @@ export const ACCOUNT_SCOPED_STORAGE_KEYS = [
   "live-chat-history",       // CHAT_STORAGE_KEY — AI chat history
   "live-chat-history-at",    // when this device's chat last changed (vs the synced, encrypted copy; assistant-memory.js)
   "live-liv-away-expected",  // a Liv turn was cut off: look for her finished reply (#29; assistant-away.js)
+  "live-liv-checkin",        // an unanswered nightly check-in, for the Needs you tray (assistant-home.js)
+  "live-liv-answered",       // answers already given while replaying a finished job (assistant-home.js)
   "live_watch_search_scope", // WATCH_SCOPE_KEY — watch search scope
   "live-explore-last-trip",  // last-opened trip id (account-owned)
   "live-explore-places-v1",  // Explore's looked-up trip destinations + home (account-owned)
