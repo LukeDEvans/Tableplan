@@ -200,6 +200,7 @@ async function runLivTool(auth: string, name: string, input: unknown, jobUser = 
     headers: { authorization: auth, apikey: env("SUPABASE_ANON_KEY"), "content-type": "application/json", ...(jobUser ? { "x-liv-user": jobUser } : {}) },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input } }),
   });
+  if (!r.ok && jobUser) console.warn(`liv-mcp ${name} → ${r.status} (standing job)`);
   if (!r.ok) return { text: r.status === 403 ? "Liv can't use that tool." : "That didn't work just now — nothing was changed.", isError: true };
   const out = await r.json().catch(() => null);
   const c = out?.result?.content?.[0]?.text;
@@ -446,7 +447,7 @@ async function runJob(job: any, { prompt: givenPrompt = "", watch_state = null }
   let prompt = givenPrompt;
   if (!prompt && isCheckinJob(job)) {
     const look = await runLivTool(service, "checkin_context", {}, userId);
-    if (look.isError) return finishJob(job, "skipped", "Couldn't read tonight's plan.");
+    if (look.isError) { console.warn("check-in: checkin_context failed:", look.text); return finishJob(job, "skipped", "Couldn't read tonight's plan."); }
     const go = checkinShouldRun(look.text, job.schedule, dateIn(job.tz));
     if (!go.run) return finishJob(job, "skipped", go.reason || "Nothing to ask tonight.");
     prompt = checkinPrompt(job, look.text, Date.now());
