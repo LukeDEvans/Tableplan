@@ -59,3 +59,11 @@ test("common recipe ingredient forms receive seeded suggestions", () => {
     "berries", "nuts-seeds", "whole-grains"
   ]));
 });
+
+test("no built-in people, and entries for unknown people are kept", () => {
+  assert.deepEqual(dailyDozen.normalizeFamilyMembers(undefined), []);
+  const saved = [{ id: "1", familyMemberId: "person-x", categoryId: "beans", date: "2026-06-07", servingsCompleted: 2 }];
+  assert.equal(dailyDozen.normalizeEntries(saved, undefined).length, 1);
+  assert.equal(dailyDozen.normalizeEntries(saved, [{ id: "someone-else", name: "Y" }]).length, 1);
+  assert.equal(dailyDozen.progressFor(saved, "person-x", "2026-06-07").find((item) => item.id === "beans").servingsCompleted, 2);
+});

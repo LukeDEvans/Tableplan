@@ -1162,10 +1162,7 @@ var categories = [
   { id: "beverages", name: "Beverages", dailyTargetServings: 5, servingGuidance: "One glass or cup of water, tea, or coffee.", sortOrder: 110 },
   { id: "exercise", name: "Exercise", dailyTargetServings: 1, servingGuidance: "A daily movement session appropriate for you.", sortOrder: 120 }
 ];
-var familyMembers = [
-  // Only for an account with no saved members yet; a household's own come from state.
-  { id: "me", name: "Me" }
-];
+var familyMembers = [];
 function normalizeCategories(value) {
   const source = Array.isArray(value) && value.length ? value : categories;
   const seen = /* @__PURE__ */ new Set();
@@ -2109,7 +2106,7 @@ async function memberFor(db, ctx, state, person) {
   if (want) return members.find((m) => norm(m.name) === want) || members.find((m) => norm(m.name).includes(want) || want.includes(norm(m.name))) || null;
   const me = (await db.householdMembers(ctx.groupId) || []).find((r) => r.user_id === ctx.userId);
   const first = norm(String(me?.display_name || "").split(" ")[0]);
-  return first && members.find((m) => norm(m.name).startsWith(first) || first.startsWith(norm(m.name))) || members[0] || null;
+  return first && members.find((m) => norm(m.name).startsWith(first) || first.startsWith(norm(m.name))) || members[0] || { id: ctx.userId, name: String(me?.display_name || "").trim().split(/\s+/)[0] || "Me" };
 }
 async function logCookFeedback(db, ctx, args, { newId, today, now }) {
   const id = clean3(args.recipe_id, 80);

@@ -567,7 +567,7 @@ async function memberFor(db, ctx, state, person) {
   if (want) return members.find((m) => norm(m.name) === want) || members.find((m) => norm(m.name).includes(want) || want.includes(norm(m.name))) || null;
   const me = ((await db.householdMembers(ctx.groupId)) || []).find((r) => r.user_id === ctx.userId);
   const first = norm(String(me?.display_name || "").split(" ")[0]);
-  return (first && members.find((m) => norm(m.name).startsWith(first) || first.startsWith(norm(m.name)))) || members[0] || null;
+  return (first && members.find((m) => norm(m.name).startsWith(first) || first.startsWith(norm(m.name)))) || members[0] || { id: ctx.userId, name: String(me?.display_name || "").trim().split(/\s+/)[0] || "Me" };
 }
 
 // The nightly check-in's dinner answer (recipe-cook-feedback.js), per person on the

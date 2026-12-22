@@ -22,7 +22,7 @@ describe("no personal details in the repo", () => {
   it("seeds no household: names come from the account's own data", () => {
     expect(defaultMealPlanConfig().members).toEqual([]);
     expect([...defaultMealEntries, ...daySpecificDefaultMealEntries]).toEqual([]);
-    expect(familyMembers.map((m) => m.name)).toEqual(["Me"]);
+    expect(familyMembers).toEqual([]);
   });
   it("has none of the words in LIV_PRIVATE_WORDS", () => {
     const words = String(process.env.LIV_PRIVATE_WORDS || "").split(",").map((w) => w.trim()).filter(Boolean);

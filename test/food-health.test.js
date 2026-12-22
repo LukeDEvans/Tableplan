@@ -42,9 +42,9 @@ test("copying a meal preserves snapshots and changes family member", () => {
   assert.equal(copy.nutritionSnapshot.foodLogEntryId, "log-2");
 });
 
-test("Robin does not use adult targets by default", () => {
+test("a child does not use adult targets by default", () => {
   const templates = foodHealth.builtInTemplates([]);
-  const settings = foodHealth.normalizePersonSettings({}, [{ id: "robin", name: "Robin" }], templates);
+  const settings = foodHealth.normalizePersonSettings({}, [{ id: "robin", name: "Robin", child: true }], templates);
   assert.equal(settings.robin.useAdultNutritionTargets, false);
 });
 
@@ -103,4 +103,19 @@ test("per-person hidden items and target overrides shape checklist progress", ()
   assert.equal(progress.length, 1);
   assert.equal(progress[0].id, "daily-dozen:beans");
   assert.equal(progress[0].targetFrequency, 4);
+});
+
+test("saved data for people this code has never heard of survives, with or without a member list", () => {
+  const templates = foodHealth.builtInTemplates([]);
+  const saved = { "person-x": { personId: "person-x", nutritionTargets: { protein: 90 }, useAdultNutritionTargets: false } };
+  for (const members of [[], [{ id: "person-x", name: "X" }], [{ id: "someone-else", name: "Y" }]]) {
+    const out = foodHealth.normalizePersonSettings(saved, members, templates)["person-x"];
+    assert.equal(out.nutritionTargets.protein, 90);
+    assert.equal(out.useAdultNutritionTargets, false);
+  }
+  const log = [{ id: "f1", familyMemberId: "person-x", date: "2026-06-07", sourceType: "manual", displayName: "Toast", mealType: "snack" }];
+  assert.equal(foodHealth.normalizeFoodLogEntries(log, []).length, 1);
+  assert.equal(foodHealth.normalizeFoodLogEntries(log, ["someone-else"]).length, 1);
+  const checks = [{ id: "c1", personId: "person-x", checklistItemId: "daily-dozen:beans", date: "2026-06-07", completedAmount: 2 }];
+  assert.equal(foodHealth.normalizeDailyChecklistEntries(checks, []).length, 1);
 });

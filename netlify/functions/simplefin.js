@@ -184,8 +184,8 @@ exports.handler = async (event) => {
       const items = body.kind === "items";
       const prompt = [
         items
-          ? "Each line below is an item name as printed on a store receipt (often abbreviated) from a US household (Minneapolis)."
-          : "Each line below is a card or bank charge's description from a US household's statement (Minneapolis).",
+          ? "Each line below is an item name as printed on a store receipt (often abbreviated) from a US household."
+          : "Each line below is a card or bank charge's description from a US household's statement.",
         items
           ? "Pick the budget category key the item most likely belongs to (food to eat at home, alcohol, household supplies, personal care, clothing…), or null when you can't tell what it is."
           : "Pick the budget category key it most likely belongs to, or null when you can't tell (a person's name, a generic payment, an unknown business).",

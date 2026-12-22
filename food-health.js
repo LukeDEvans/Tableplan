@@ -109,7 +109,10 @@ function normalizePersonSettings(settings, members = [], templates = []) {
   const defaults = defaultPersonSettings(members);
   const templateIds = new Set(templates.map((template) => template.id));
   const source = settings && typeof settings === "object" && !Array.isArray(settings) ? settings : {};
-  return Object.fromEntries(members.map((member) => {
+  // Saved settings for people not in the list (it may not have loaded) are kept.
+  const known = new Set(members.map((member) => member.id));
+  const everyone = [...members, ...Object.keys(source).filter((id) => id && !known.has(id)).map((id) => ({ id }))];
+  return Object.fromEntries(everyone.map((member) => {
     const value = source[member.id] || defaults[member.id];
     const templateId = templateIds.has(value?.templateId) ? value.templateId : "daily-dozen";
     return [member.id, {
@@ -162,8 +165,8 @@ function snapshotFromValues(values, servingMultiplier = 1, foodLogEntryId = "", 
   }, foodLogEntryId);
 }
 
-function normalizeFoodLogEntries(entries, memberIds = []) {
-  const validMembers = new Set(memberIds);
+// Entries for people this device doesn't know are kept, never deleted (daily-dozen.js).
+function normalizeFoodLogEntries(entries) {
   return (Array.isArray(entries) ? entries : []).map((entry) => {
     const id = String(entry?.id || "").trim();
 return {
@@ -180,7 +183,7 @@ return {
       nutritionSnapshot: normalizeNutritionSnapshot(entry?.nutritionSnapshot, id),
       checklistContributions: normalizeContributions(entry?.checklistContributions, id)
     };
-  }).filter((entry) => entry.id && validMembers.has(entry.familyMemberId) && /^\d{4}-\d{2}-\d{2}$/.test(entry.date));
+  }).filter((entry) => entry.id && entry.familyMemberId && /^\d{4}-\d{2}-\d{2}$/.test(entry.date));
 }
 
 function normalizeContributions(contributions, foodLogEntryId = "") {
@@ -193,8 +196,7 @@ function normalizeContributions(contributions, foodLogEntryId = "") {
   })).filter((contribution) => contribution.checklistItemId && contribution.estimatedServings > 0);
 }
 
-function normalizeDailyChecklistEntries(entries, memberIds = []) {
-  const validMembers = new Set(memberIds);
+function normalizeDailyChecklistEntries(entries) {
   return (Array.isArray(entries) ? entries : []).map((entry) => ({
     id: String(entry?.id || "").trim(),
     personId: String(entry?.personId || entry?.familyMemberId || "").trim(),
@@ -204,7 +206,7 @@ function normalizeDailyChecklistEntries(entries, memberIds = []) {
     notes: String(entry?.notes || "").trim(),
     sourceType: ["manual", "recipe", "food_log", "exercise", "custom"].includes(entry?.sourceType) ? entry.sourceType : "manual",
     sourceId: String(entry?.sourceId || "").trim()
-  })).filter((entry) => entry.id && validMembers.has(entry.personId)
+  })).filter((entry) => entry.id && entry.personId
     && entry.checklistItemId && /^\d{4}-\d{2}-\d{2}$/.test(entry.date) && entry.completedAmount > 0);
 }
 

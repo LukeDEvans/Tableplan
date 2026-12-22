@@ -8216,7 +8216,10 @@ function dailyDozenCategories() {
 
 function familyMembers() {
   state.familyMembers = LiveDailyDozen.normalizeFamilyMembers(state.familyMembers);
-  return state.familyMembers;
+  if (state.familyMembers.length) return state.familyMembers;
+  // Nobody saved yet: the signed-in person, for this screen only. Never written to
+  // state — the list merges as a union, so a stand-in would join a real household.
+  return [{ id: authSession?.user?.id || "me", name: String(profileDisplayName() || "").trim().split(/\s+/)[0] || "Me" }];
 }
 
 // The signed-in person's entry in familyMembers(), matched on their first name; the
