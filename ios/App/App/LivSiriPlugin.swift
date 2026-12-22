@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Capacitor
 
 // What Siri needs from Liv, and what Siri leaves for it (SIRI_DESIGN.md).
@@ -56,6 +57,8 @@ enum LivSiriStore {
         return ((try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]]) ?? []
     }
 
+    static func announce() { NotificationCenter.default.post(name: changed, object: nil) }
+
     /// Throws when it couldn't be kept, so Siri never says "added" for nothing.
     static func add(_ entry: [String: Any]) throws {
         try queue.sync {
@@ -63,7 +66,6 @@ enum LivSiriStore {
             all.append(entry)
             try write(try JSONSerialization.data(withJSONObject: all), to: "inbox.json")
         }
-        NotificationCenter.default.post(name: changed, object: nil)
     }
 
     static func inbox() -> [[String: Any]] { queue.sync { readInbox() } }
@@ -80,6 +82,55 @@ enum LivSiriStore {
         queue.sync {
             for name in ["snapshot.json", "inbox.json"] { if let url = file(name) { try? FileManager.default.removeItem(at: url) } }
         }
+    }
+}
+
+// Sends what was added by voice straight to Liv's server (SIRI_DESIGN.md §5; Luke,
+// 2026-12-22), with this phone's Liv share key — the one the share sheet uses, kept in
+// the keychain and revocable in Settings › Assistant. The server only lets the key add
+// one event, task or grocery line at a time. Whatever isn't sent (offline, no key,
+// refused) stays in the inbox, which the app files the next time it opens; the ids are
+// the phone's, so being filed both ways adds it once.
+enum LivSiriSync {
+    private static let endpoint = URL(string: "https://noyocjcltrenwdovqrql.supabase.co/functions/v1/liv-assistant")!
+    // The public (publishable) key, as in ShareViewController: it only names the project.
+    private static let anonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5veW9jamNsdHJlbndkb3ZxcnFsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgzMjk5MjUsImV4cCI6MjA5MzkwNTkyNX0.UFs3GHdG2yuqOvPGXr6D8DjbvnTLzgC5-KGilg4Oc94"
+
+    /// Keep it, then send everything waiting. True when this one reached the household
+    /// (or the open app is filing it now); false when it's waiting on this phone.
+    static func add(_ entry: [String: Any]) async throws -> Bool {
+        try LivSiriStore.add(entry)
+        // Liv on screen files it itself, at once.
+        if await MainActor.run(body: { UIApplication.shared.applicationState == .active }) {
+            LivSiriStore.announce()
+            return true
+        }
+        let id = entry["id"] as? String
+        // This one first; then a few older ones left from being offline.
+        let waiting = LivSiriStore.inbox().filter { ($0["id"] as? String) != id && ($0["uid"] as? String) == (entry["uid"] as? String) }
+        guard await send(entry) else {
+            LivSiriStore.announce()
+            return false
+        }
+        for old in waiting.prefix(5) { if await !send(old) { break } }
+        LivSiriStore.announce()
+        return true
+    }
+
+    private static func send(_ entry: [String: Any]) async -> Bool {
+        guard let id = entry["id"] as? String, let key = ShareTokenStore.load(account: ShareTokenStore.livAccount),
+              let body = try? JSONSerialization.data(withJSONObject: ["siri": entry]) else { return false }
+        var request = URLRequest(url: endpoint, timeoutInterval: 6)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(anonKey)", forHTTPHeaderField: "Authorization")
+        request.setValue(key, forHTTPHeaderField: "x-liv-share-key")
+        request.httpBody = body
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return false }
+        LivSiriStore.ack([id])
+        return true
     }
 }
 

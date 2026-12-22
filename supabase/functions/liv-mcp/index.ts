@@ -383,6 +383,8 @@ async function handleSignedIn(req: Request, token: string, origin: string | null
   if (!ctx) return json(403, { error: "Not in a household." }, h);
   ctx = { ...ctx, liv: true }; // Liv in the app: gets the Liv-only tools (contacts)
   const auth = jobUser && token === service ? { token, jobUser } : { token };
+  // Added by voice (siriAdd): only liv-assistant, for a checked share key's owner.
+  if (service && token === service && jobUser) ctx = { ...ctx, siri: true };
   const out = await handleRpc(msg, { db: makeDb(s, { keyId, userId: user.id, auth }), ctx, now: new Date() });
   return json(out.status, out.body, h);
 }

@@ -208,12 +208,18 @@ function weekdayOfKey(key) {
   const ms = keyToUtc(key);
   return Number.isNaN(ms) ? -1 : new Date(ms).getUTCDay();
 }
-function weekKeyForDateKey(dateKey) {
-  const wd = weekdayOfKey(dateKey);
-  return wd < 0 ? "" : addDaysKey(dateKey, -((wd + 1) % 7));
+function weekStartFor(date) {
+  const copy = new Date(date);
+  copy.setHours(0, 0, 0, 0);
+  copy.setDate(copy.getDate() - (copy.getDay() + 1) % 7);
+  return copy;
 }
-function dayIdForDateKey(dateKey) {
-  const wd = weekdayOfKey(dateKey);
+function weekKeyForDateKey(dateKey2) {
+  const wd = weekdayOfKey(dateKey2);
+  return wd < 0 ? "" : addDaysKey(dateKey2, -((wd + 1) % 7));
+}
+function dayIdForDateKey(dateKey2) {
+  const wd = weekdayOfKey(dateKey2);
   return wd < 0 ? "" : DAY_ID_BY_WEEKDAY[wd];
 }
 function isLegacyWeekKey(key) {
@@ -222,8 +228,8 @@ function isLegacyWeekKey(key) {
 function legacyDayToNew(legacyWeekKey, dayId) {
   const off = LEGACY_OFFSETS[dayId];
   if (off === void 0 || !isLegacyWeekKey(legacyWeekKey)) return null;
-  const dateKey = addDaysKey(legacyWeekKey, off);
-  return { weekKey: weekKeyForDateKey(dateKey), dayId: dayIdForDateKey(dateKey) };
+  const dateKey2 = addDaysKey(legacyWeekKey, off);
+  return { weekKey: weekKeyForDateKey(dateKey2), dayId: dayIdForDateKey(dateKey2) };
 }
 function migrateDayIdList(ids) {
   if (!Array.isArray(ids)) return ids;
@@ -1456,6 +1462,70 @@ function feedbackFor(cookLog, date, person) {
   return null;
 }
 
+// siri-link.js
+var SIRI_LIMITS = Object.freeze({
+  resume: 6,
+  shows: 150,
+  episodesPerShow: 6,
+  stations: 60,
+  books: 60,
+  playlists: 60,
+  songs: 60,
+  textChars: 4e5
+});
+var SIRI_CALENDARS = Object.freeze({ personal: "Personal", household: "Household", business: "Business" });
+var str3 = (v) => String(v ?? "").trim();
+var DATE = /^\d{4}-\d{2}-\d{2}$/;
+var TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+var DAY_IDS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+var dateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function taskTarget(date, now = /* @__PURE__ */ new Date()) {
+  if (!DATE.test(str3(date)) || date < dateKey(now)) return { backlog: true, weekKey: dateKey(weekStartFor(now)) };
+  const [y, m, d] = date.split("-").map(Number);
+  const day2 = new Date(y, m - 1, d);
+  return { backlog: false, weekKey: dateKey(weekStartFor(day2)), dayId: DAY_IDS[day2.getDay()] };
+}
+function splitGroceries(text3) {
+  const raw = str3(text3);
+  if (!raw.includes(",")) return raw ? [raw] : [];
+  return [...new Set(raw.split(",").map((s) => s.trim().replace(/^and\s+/i, "").trim()).filter(Boolean))];
+}
+function normalizeSiriEntry(e) {
+  const id = str3(e?.id);
+  const type = str3(e?.type);
+  const title = str3(e?.title).slice(0, 300);
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(id) || !title || !["event", "task", "grocery"].includes(type)) return null;
+  const view = Object.hasOwn(SIRI_CALENDARS, str3(e.view)) ? e.view : "personal";
+  const base = { id, type, title, view, uid: str3(e.uid) };
+  if (type === "grocery") return { ...base, view: "household", items: splitGroceries(title) };
+  const date = DATE.test(str3(e.date)) ? str3(e.date) : "";
+  const time2 = TIME.test(str3(e.startTime)) ? str3(e.startTime) : "";
+  const notes = str3(e.notes).slice(0, 4e3);
+  if (type === "task") return { ...base, date, time: time2, notes };
+  if (!date) return null;
+  const endDate = DATE.test(str3(e.endDate)) && e.endDate > date ? str3(e.endDate) : null;
+  return { ...base, date, endDate, allDay: !time2, startTime: time2 || null, endTime: time2 && TIME.test(str3(e.endTime)) ? str3(e.endTime) : null, location: str3(e.location).slice(0, 500), notes };
+}
+function siriEvent(entry, nowIso = (/* @__PURE__ */ new Date()).toISOString()) {
+  return {
+    id: `plan-evt-siri-${entry.id}`,
+    createdAt: nowIso,
+    title: entry.title,
+    date: entry.date,
+    endDate: entry.endDate,
+    allDay: entry.allDay,
+    startTime: entry.startTime,
+    endTime: entry.endTime,
+    notes: entry.notes,
+    location: entry.location,
+    color: "#4285f4",
+    calendarId: null
+  };
+}
+function siriTask(entry, nowIso = (/* @__PURE__ */ new Date()).toISOString()) {
+  return { id: `task-siri-${entry.id}`, title: entry.title, notes: entry.notes, ...entry.time ? { time: entry.time } : {}, done: false, createdAt: nowIso };
+}
+
 // supabase/functions/liv-mcp/write-tools.js
 var TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
 var MAX_TOMBSTONES_PER_KEY = 200;
@@ -1475,14 +1545,14 @@ var DATE_RE2 = /^\d{4}-\d{2}-\d{2}$/;
 var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 var clean3 = (v, max = 300) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 var norm = (v) => clean3(v).toLowerCase();
-function prepWeekKey(dateKey) {
-  return weekKeyForDateKey(dateKey);
+function prepWeekKey(dateKey2) {
+  return weekKeyForDateKey(dateKey2);
 }
-function dayIdFor(dateKey) {
-  return { week: weekKeyForDateKey(dateKey), dayId: dayIdForDateKey(dateKey) || null };
+function dayIdFor(dateKey2) {
+  return { week: weekKeyForDateKey(dateKey2), dayId: dayIdForDateKey(dateKey2) || null };
 }
-function mealDayFor(dateKey) {
-  return dayIdFor(dateKey);
+function mealDayFor(dateKey2) {
+  return dayIdFor(dateKey2);
 }
 function migrateStateWeeks(state, owner = null) {
   if (!state || typeof state !== "object") return state;
@@ -3228,6 +3298,55 @@ async function deleteJob(db, ctx, args) {
   const row = await db.deleteJob(id, ctx.userId);
   return row ? `Deleted the job "${row.title}".` : "No job with that id.";
 }
+var SIRI_ADD = "siri_add";
+var SIRI_ADD_LIMIT = Object.freeze({ count: 25, ms: 10 * 6e4 });
+async function siriAdd(dbIn, ctx, raw, env) {
+  const db = weekSafeDb(dbIn);
+  const e = normalizeSiriEntry(raw);
+  if (!e) return { ok: false, text: "Nothing Liv can add." };
+  if (e.uid !== ctx.userId) return { ok: false, text: "That was added under another account." };
+  const bad = checkView(ctx, e.view, e.type === "event" ? ["personal", "household", "business"] : ["personal", "household"]);
+  if (bad) return { ok: false, text: bad };
+  const recent = await db.changes(30) || [];
+  if (recent.some((c) => c.undo?.siri === e.id)) return { ok: true, text: "Already added." };
+  const since = env.now.getTime() - SIRI_ADD_LIMIT.ms;
+  if (recent.filter((c) => c.tool === SIRI_ADD && Date.parse(c.created_at) > since).length >= SIRI_ADD_LIMIT.count) return { ok: false, text: "Too many at once \u2014 the rest wait on the phone." };
+  const iso = env.now.toISOString();
+  let done;
+  if (e.type === "grocery") {
+    done = await shopping(db, ctx, { items: e.items }, env, true);
+  } else if (e.type === "event") {
+    const [event] = normalizePlanEvents([{ ...siriEvent(e, iso), location: e.location ? { placeId: null, name: e.location, address: "" } : null }]);
+    const ref = rowRef(ctx, e.view, "plan");
+    await db.update(ref.id, (state) => {
+      const list2 = Array.isArray(state.planEvents) ? state.planEvents : [];
+      if (list2.some((x) => x?.id === event.id)) return { changed: false };
+      state.planEvents = [...list2, event];
+      return { changed: true };
+    });
+    done = { text: `Added to the ${VIEW_LABELS[e.view]} calendar: "${event.title}" on ${weekdayLabel(event.date)}.`, undo: { kind: "remove", row: ref.id, key: "planEvents", id: event.id, owner: ref.owner } };
+  } else {
+    const [y, m, d] = env.today.split("-").map(Number);
+    const to = taskTarget(e.date, new Date(y, m - 1, d, 12));
+    const task = { ...siriTask(e, iso), ...to.backlog ? { weekKey: to.weekKey } : {} };
+    const ref = rowRef(ctx, e.view, "do");
+    await db.update(ref.id, (state) => {
+      let home = state, key = "doBacklog";
+      if (!to.backlog) {
+        if (!state.doPlans || typeof state.doPlans !== "object") state.doPlans = {};
+        home = state.doPlans[to.weekKey] && typeof state.doPlans[to.weekKey] === "object" ? state.doPlans[to.weekKey] : state.doPlans[to.weekKey] = {};
+        key = to.dayId;
+      }
+      const list2 = Array.isArray(home[key]) ? home[key] : [];
+      if (list2.some((x) => x?.id === task.id)) return { changed: false };
+      home[key] = [...list2, task];
+      return { changed: true };
+    });
+    done = { text: `Task added (${VIEW_LABELS[e.view]}): "${task.title}".`, undo: to.backlog ? { kind: "remove", row: ref.id, key: "doBacklog", id: task.id, owner: ref.owner } : { kind: "removeTask", row: ref.id, id: task.id, owner: ref.owner } };
+  }
+  if (done.undo) await db.log({ tool: SIRI_ADD, summary: `Siri: ${done.text}`.slice(0, 300), undo: { ...done.undo, siri: e.id } });
+  return { ok: true, text: done.text };
+}
 async function runWriteTool(name, dbIn, ctx, args, env) {
   const db = weekSafeDb(dbIn);
   if (name === "list_recent_changes") {
@@ -3374,7 +3493,7 @@ var GUIDE = Object.freeze([
   {
     id: "listen",
     keys: ["listen", "podcast", "podcasts", "music", "radio", "audiobook", "books", "queue", "up next", "siri"],
-    text: "Listen holds Music, Podcasts, Radio and Books with one search bar at the top that picks the best result from all of them. The mini-player in the dock opens Now Playing; the queue is your own in every view. On an iPhone with iOS 27, Siri can play from Liv: \u201Cplay The Daily in Liv\u201D, or just \u201Cplay Liv\u201D to resume. Siri can also add events, reminders (Tasks) and groceries (\u201CAdd to my Liv shopping list\u201D); they show up when Liv next opens."
+    text: "Listen holds Music, Podcasts, Radio and Books with one search bar at the top that picks the best result from all of them. The mini-player in the dock opens Now Playing; the queue is your own in every view. On an iPhone with iOS 27, Siri can play from Liv: \u201Cplay The Daily in Liv\u201D, or just \u201Cplay Liv\u201D to resume. Siri can also add events, reminders (Tasks) and groceries (\u201CAdd to my Liv shopping list\u201D); they sync right away, or when Liv next opens if the phone was offline."
   },
   {
     id: "watch",
@@ -5294,8 +5413,8 @@ function localDateKey(now, timeZone = TIME_ZONE) {
   const get = (t) => parts.find((p) => p.type === t)?.value;
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
-function prepWeekKey2(dateKey) {
-  return weekKeyForDateKey(dateKey);
+function prepWeekKey2(dateKey2) {
+  return weekKeyForDateKey(dateKey2);
 }
 var PREP_DAYS2 = [
   { id: "saturday", name: "Saturday", offset: 0 },
@@ -5376,9 +5495,9 @@ function recipeIdsIn(slots) {
   for (const day2 of Object.values(slots || {})) for (const v of Object.values(day2 || {})) walk(v);
   return [...ids];
 }
-async function mealWeek(db, ctx, dateKey) {
+async function mealWeek(db, ctx, dateKey2) {
   if (!viewsFor2(ctx).includes("household")) return null;
-  const week = prepWeekKey2(dateKey);
+  const week = prepWeekKey2(dateKey2);
   const keys = [week, ...LEGACY_SOURCES(week)];
   const row = await db.row(`${ctx.groupId}:eat`, keys.flatMap((k) => [`plans.${k}`, `publishedWeeks.${k}`])) || {};
   const record = weekWithLegacy(row, "plans", week, (p) => migrateMealPlans(p).plans) || weekWithLegacy(row, "publishedWeeks", week, (p) => migratePublishedWeeks(p)) || null;
@@ -5386,16 +5505,16 @@ async function mealWeek(db, ctx, dateKey) {
   const recipes = await loadRecipes(db, recipeIdsIn(slots));
   return { week, slots, combined: record?.combinedMealSections || {}, mealNotes: record?.mealNotes || {}, notes: String(record?.notes || "").trim(), recipesById: new Map(recipes.map((r) => [String(r.id), r])) };
 }
-function dayIdsFor(weekKey, dateKey) {
-  return PREP_DAYS2.filter((d) => addDaysKey2(weekKey, d.offset) === dateKey).map((d) => d.id);
+function dayIdsFor(weekKey, dateKey2) {
+  return PREP_DAYS2.filter((d) => addDaysKey2(weekKey, d.offset) === dateKey2).map((d) => d.id);
 }
 async function taskHistoryData(db, ctx, view) {
   const row = await readRow(db, rowFor(ctx, view, "do"), ["doPlans", "recurringTasks", "doBacklog"]) || {};
   return { doPlans: migrateDayPlans(row.doPlans || {}).plans, recurringTasks: live(row.recurringTasks, row, "recurringTasks").map((r) => ({ ...r, dayIds: migrateDayIdList(r.dayIds || []) })), doBacklog: live(row.doBacklog, row, "doBacklog") };
 }
-async function taskLists(db, ctx, view, dateKey) {
+async function taskLists(db, ctx, view, dateKey2) {
   const ref = rowFor(ctx, view, "do");
-  const week = prepWeekKey2(dateKey);
+  const week = prepWeekKey2(dateKey2);
   const row = await readRow(db, ref, [`doPlans.${week}`, ...LEGACY_SOURCES(week).map((k) => `doPlans.${k}`), "doBacklog"]) || {};
   const plan = weekWithLegacy(row, "doPlans", week, (p) => migrateDayPlans(p).plans) || {};
   const days = DO_DAYS.map((d) => ({ name: d.name, date: addDaysKey2(week, d.offset), tasks: Array.isArray(plan[d.id]) ? plan[d.id] : [] }));
@@ -6004,6 +6123,10 @@ async function handleRpc(msg, { db, ctx, now = /* @__PURE__ */ new Date(), newId
         const name = msg.params?.name;
         const args = msg.params?.arguments && typeof msg.params.arguments === "object" ? msg.params.arguments : {};
         if (LIV_ONLY_TOOLS.has(name) && !ctx.liv) return { status: 200, body: rpcError(id, -32602, `Unknown tool: ${name}`) };
+        if (name === SIRI_ADD && ctx.siri === true) {
+          const r = await siriAdd(db, ctx, args.entry, { newId, now, today: localDateKey(now) });
+          return ok(id, toolResult(r.text, !r.ok));
+        }
         if (WRITE_TOOL_NAMES.has(name)) {
           if (!ctx.scopes?.includes("write")) return ok(id, toolResult("This key can't change Liv (it has no write access).", true));
           const today = localDateKey(now);

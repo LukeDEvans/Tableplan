@@ -1,0 +1,1 @@
+- **What's added by Siri syncs right away** · PR (claude/siri-sync) · The phone sends each event, task or grocery with its Liv share key (add only); offline ones wait for the app. iPhone: TestFlight. Server: Supabase functions liv-assistant and liv-mcp (deployed on merge). SIRI_DESIGN.md §5. Post-deploy: none for Netlify.

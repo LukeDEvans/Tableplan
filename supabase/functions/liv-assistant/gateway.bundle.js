@@ -2826,6 +2826,19 @@ function feedbackFor(cookLog, date, person) {
   return null;
 }
 
+// siri-link.js
+var SIRI_LIMITS = Object.freeze({
+  resume: 6,
+  shows: 150,
+  episodesPerShow: 6,
+  stations: 60,
+  books: 60,
+  playlists: 60,
+  songs: 60,
+  textChars: 4e5
+});
+var SIRI_CALENDARS = Object.freeze({ personal: "Personal", household: "Household", business: "Business" });
+
 // supabase/functions/liv-mcp/write-tools.js
 var TOGGLE_SECTIONS = new Set(VIEW_TOGGLE_SECTIONS);
 var MAX_TOMBSTONES_PER_KEY = 200;
@@ -3522,6 +3535,7 @@ var WRITE_TOOLS = [
   }
 ];
 var HOUSEHOLD_LIMITS = Object.freeze({ open: 10, question: 500, answer: 500, answers: 4, answerWord: 40 });
+var SIRI_ADD_LIMIT = Object.freeze({ count: 25, ms: 10 * 6e4 });
 var WRITE_TOOL_NAMES = new Set(WRITE_TOOLS.map((t) => t.name));
 
 // assistant-app-guide.js
@@ -3604,7 +3618,7 @@ var GUIDE = Object.freeze([
   {
     id: "listen",
     keys: ["listen", "podcast", "podcasts", "music", "radio", "audiobook", "books", "queue", "up next", "siri"],
-    text: "Listen holds Music, Podcasts, Radio and Books with one search bar at the top that picks the best result from all of them. The mini-player in the dock opens Now Playing; the queue is your own in every view. On an iPhone with iOS 27, Siri can play from Liv: \u201Cplay The Daily in Liv\u201D, or just \u201Cplay Liv\u201D to resume. Siri can also add events, reminders (Tasks) and groceries (\u201CAdd to my Liv shopping list\u201D); they show up when Liv next opens."
+    text: "Listen holds Music, Podcasts, Radio and Books with one search bar at the top that picks the best result from all of them. The mini-player in the dock opens Now Playing; the queue is your own in every view. On an iPhone with iOS 27, Siri can play from Liv: \u201Cplay The Daily in Liv\u201D, or just \u201Cplay Liv\u201D to resume. Siri can also add events, reminders (Tasks) and groceries (\u201CAdd to my Liv shopping list\u201D); they sync right away, or when Liv next opens if the phone was offline."
   },
   {
     id: "watch",
