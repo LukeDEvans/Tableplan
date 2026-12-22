@@ -98,7 +98,8 @@ export function buildSiriSnapshot(input = {}, now = new Date()) {
     v: SIRI_SNAPSHOT_VERSION,
     uid: str(input.uid),
     at: now.getTime(),
-    calendars: (input.views || []).filter((v) => Object.hasOwn(SIRI_CALENDARS, v)).map((id) => ({ id, title: SIRI_CALENDARS[id] })),
+    // Personal first for whoever has it: the first is where things go when no calendar is named.
+    calendars: Object.keys(SIRI_CALENDARS).filter((v) => (input.views || []).includes(v)).map((id) => ({ id, title: SIRI_CALENDARS[id] })),
     playback: { voiceId: str(input.playback?.voiceId), rate: num(input.playback?.rate) || 1, speechSpeed: num(input.playback?.speechSpeed) || 1 },
     resume: resumeItems.length ? { title: str(input.resume.title), items: resumeItems }
       : resumeSongs.length ? { title: str(input.resume.title), songs: resumeSongs } : null,

@@ -42,11 +42,15 @@ const phone = () => {
     },
   };
   window.webkit = { messageHandlers: { bridge: { postMessage() {} } } };
-  window.Capacitor = {
+  // Capacitor picks this up as the phone's bridge; after that the page sees no
+  // window.Capacitor, so isNativeApp() stays false and local dev still opens.
+  let taken = false;
+  const bridge = {
     PluginHeaders: Object.entries(api).map(([name, m]) => ({ name, methods: [...Object.keys(m).map((k) => ({ name: k, rtype: "promise" })), { name: "addListener" }, { name: "removeListener" }] })),
     nativePromise: async (plugin, method, o) => { P.calls.push(`${plugin}.${method}`); return api[plugin][method](o || {}) || {}; },
     nativeCallback: (plugin, method, o, cb) => { if (method === "addListener") (P.listeners[`${plugin}:${o.eventName}`] ||= []).push(cb); return "cb"; },
   };
+  Object.defineProperty(window, "Capacitor", { configurable: true, get: () => (taken ? undefined : bridge), set: () => { taken = true; } });
 };
 
 const day = (d) => new Date(Date.now() - d * 864e5).toISOString();

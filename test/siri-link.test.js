@@ -28,7 +28,7 @@ describe("what Siri answers from", () => {
 
   it("drops what can't play, keeps the queue's order, and lists only this person's calendars", () => {
     const snap = buildSiriSnapshot({
-      uid: "u", views: ["personal", "household", "other"], shows: [show, { id: "empty", title: "None", episodes: [] }],
+      uid: "u", views: ["household", "other", "personal"], shows: [show, { id: "empty", title: "None", episodes: [] }],
       stations: [{ id: "r", name: "MPR", streams: [{ url: "https://r.test/1" }] }, { id: "r", name: "dup", streams: [{ url: "https://r.test/2" }] }, { id: "x", streams: [] }],
       resume: { title: "A", items: [{ id: "1", kind: "audio" }, { id: "2", kind: "speech", text: "" }, { id: "3", kind: "audio" }] },
       playlists: [{ id: "p", name: "Mix", songs: [{ title: "Song", performers: [{ name: "Band" }] }] }, { id: "q", name: "Empty", songs: [] }],

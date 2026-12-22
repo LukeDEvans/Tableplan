@@ -4036,7 +4036,7 @@ async function siriSnapshotInput() {
   const favs = favoriteRecordings();
   return {
     uid: authSession?.user?.id || "",
-    views: currentViewList(),
+    views: currentViewList().filter((v) => v !== "business" || businessSpace?.id),
     playback: { voiceId: nativeVoiceIdPref(), rate: mediaPlaybackSpeed || 1, speechSpeed: articleVoiceSpeed() },
     resume,
     shows: listenLibrary().podcasts || [],
