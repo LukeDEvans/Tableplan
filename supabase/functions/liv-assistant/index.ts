@@ -197,7 +197,10 @@ async function callModel(model: any, payload: unknown, userId: string, reason: s
 async function runLivTool(auth: string, name: string, input: unknown, jobUser = "") {
   const r = await fetch(`${env("SUPABASE_URL")}/functions/v1/liv-mcp`, {
     method: "POST",
-    headers: { authorization: auth, apikey: env("SUPABASE_ANON_KEY"), "content-type": "application/json", ...(jobUser ? { "x-liv-user": jobUser } : {}) },
+    // A standing job sends the service key as both apikey and bearer: the gateway
+    // refuses a publishable apikey next to a secret bearer (401 API_KEY_CONFLICTS,
+    // first nightly check-in 2026-12-21).
+    headers: { authorization: auth, apikey: jobUser ? env("SUPABASE_SERVICE_ROLE_KEY") : env("SUPABASE_ANON_KEY"), "content-type": "application/json", ...(jobUser ? { "x-liv-user": jobUser } : {}) },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input } }),
   });
   if (!r.ok && jobUser) console.warn(`liv-mcp ${name} → ${r.status} (standing job)`);

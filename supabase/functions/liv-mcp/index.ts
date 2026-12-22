@@ -97,7 +97,8 @@ function makeDb(s: ReturnType<typeof svc>, who: { keyId: string; userId: string;
       if (!who.auth?.token) throw new Error("no sign-in");
       const res = await fetch(`${env("SUPABASE_URL")}/functions/v1/liv-web`, {
         method: "POST",
-        headers: { "content-type": "application/json", apikey: env("SUPABASE_ANON_KEY")!, authorization: `Bearer ${who.auth.token}`, ...(who.auth.jobUser ? { "x-liv-user": who.auth.jobUser } : {}) },
+        // A job's service key goes in apikey too (the gateway refuses mixed keys).
+        headers: { "content-type": "application/json", apikey: who.auth.jobUser ? who.auth.token : env("SUPABASE_ANON_KEY")!, authorization: `Bearer ${who.auth.token}`, ...(who.auth.jobUser ? { "x-liv-user": who.auth.jobUser } : {}) },
         body: JSON.stringify(payload),
       });
       return res.json().catch(() => ({ error: `error ${res.status}` }));
