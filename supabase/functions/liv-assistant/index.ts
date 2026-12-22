@@ -210,6 +210,19 @@ async function runLivTool(auth: string, name: string, input: unknown, jobUser = 
   return { text: typeof c === "string" ? c : "No result.", isError: Boolean(out?.result?.isError || out?.error) };
 }
 
+// The owner's own memory for a standing job (Luke, 2026-12-22), only when they turned on
+// "Use my memory when Liv is closed". → { text, due } or null.
+async function jobMemory(userId: string, access: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  const k = env("SUPABASE_SERVICE_ROLE_KEY");
+  const r = await fetch(`${env("SUPABASE_URL")}/functions/v1/liv-memory`, {
+    method: "POST", headers: { authorization: `Bearer ${k}`, apikey: k, "content-type": "application/json" },
+    body: JSON.stringify({ op: "recall", user_id: userId, access: { finance: access.finance === true, mail: access.mail === true, health: access.health === true }, ...extra }),
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => null);
+  const out = r?.ok ? await r.json().catch(() => null) : null;
+  return out?.on ? { text: String(out.text || ""), due: Array.isArray(out.due) ? out.due as string[] : [] } : null;
+}
+
 // ── #29: finishing while the app is away ─────────────────────────────────────
 const TURN_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -447,7 +460,8 @@ async function runJob(job: any, { prompt: givenPrompt = "", watch_state = null }
   if (level === "stopped") return finishJob(job, "skipped", "The month's AI spending cap was reached.", watch_state ? { watch_state } : {});
   const service = `Bearer ${env("SUPABASE_SERVICE_ROLE_KEY")}`;
   // Server tools only — nothing on a phone runs; a job can't start other jobs.
-  const tools = agentToolSpecs(access).filter((t: { name: string }) => SERVER_TOOL_NAMES.has(t.name) && t.name !== "create_job");
+  const memory = await jobMemory(userId, access);
+  const tools = agentToolSpecs(access).filter((t: { name: string }) => (SERVER_TOOL_NAMES.has(t.name) && t.name !== "create_job") || (memory && t.name === "recall_memory"));
   // The nightly check-in: look first; a quiet night stops here (no model call, no push).
   let prompt = givenPrompt;
   if (!prompt && isCheckinJob(job)) {
@@ -456,27 +470,33 @@ async function runJob(job: any, { prompt: givenPrompt = "", watch_state = null }
     const look = await runLivTool(service, "checkin_context", { raised }, userId);
     if (look.isError) { console.warn("check-in: checkin_context failed:", look.text); return finishJob(job, "skipped", "Couldn't read tonight's plan."); }
     const go = checkinShouldRun(look.text, job.schedule, dateIn(job.tz));
-    if (!go.run) return finishJob(job, "skipped", go.reason || "Nothing to ask tonight.");
+    // A loose end that's due is worth a word on a quiet night too.
+    if (!go.run && !memory?.due.some((d) => d <= today)) return finishJob(job, "skipped", go.reason || "Nothing to ask tonight.");
     prompt = checkinPrompt(job, look.text, Date.now());
     // The task patterns tonight brings up aren't raised again for two weeks.
     const keys = [...String(look.text).matchAll(/\[pattern ([^\]\n]{1,200})\]/g)].map((m) => m[1]);
     if (keys.length) watch_state = { raised: nextRaised(raised, keys, today) };
   }
   prompt = prompt || jobPrompt(job, Date.now());
+  const opening = memory?.text ? `${prompt}\n\n${memory.text}` : prompt;
   const recorder = createAwayRecorder();
   // Recorded first so the app can put the job's own words back into the conversation.
   recorder.push({ type: "meta", job: { id: job.id, title: job.title, prompt, ...(isCheckinJob(job) ? { kind: "checkin" } : {}) } });
   const send = (e: unknown) => recorder.push(e);
   try {
     await runAgentLoop({
-      messages: [{ role: "user", content: prompt }],
+      messages: [{ role: "user", content: opening }],
       send,
       classify: (name: string, input: unknown) => {
         if (name === "create_job") return "unknown";
+        if (name === "recall_memory" && memory) return "server";
         const k = classifyTool(name, input, access);
         return k === "device" ? "unknown" : k;
       },
-      runServerTool: (name: string, input: unknown) => runLivTool(service, name, input, userId),
+      runServerTool: async (name: string, input: unknown) => {
+        if (name === "recall_memory") return { text: (await jobMemory(userId, access, { mode: "search", about: String((input as any)?.about || "") }))?.text || "Couldn't look that up.", isError: false };
+        return runLivTool(service, name, input, userId);
+      },
       callModel: async (convo: any[]) => {
         const { model, reason } = routeModel({ messages: convo, level, ...(models ? { models } : {}) } as any);
         const col = createCollector(send);

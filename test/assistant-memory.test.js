@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 import { loadSodium, sodium } from "../messaging/crypto/sodium.js";
 import { toB64 } from "../messaging/crypto/bytes.js";
 import { deriveLivKeys, sealFact } from "../assistant-memory-crypto.js";
-import { createLivMemory, recallBlock, MEMORY_TOOLS } from "../assistant-memory.js";
+import { createLivMemory, memoryBlock as recallBlock, MEMORY_TOOLS } from "../assistant-memory.js";
 import { classifyTool } from "../assistant-tool-layer.js";
 
 const USER = "11111111-1111-4111-8111-111111111111";
