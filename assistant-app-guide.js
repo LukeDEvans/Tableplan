@@ -23,7 +23,7 @@ export const GUIDE = Object.freeze([
   { id: "assistant", keys: ["assistant", "liv settings", "tone", "budget", "model", "finance access", "mail access", "health access", "improvement log"],
     text: "Settings › Assistant: Liv's tone (each person's own: warm and chatty, warm but concise, warm with light Irish wording, dry and concise); for the owner, the model choice, each person's share of the $15 monthly AI budget and the model versions. Switches there let Liv read Finance and Exercise health data (off by default); email access is in Mail › gear › Automation." },
   { id: "checkin", keys: ["check-in", "checkin", "nightly", "how did dinner go", "prep day", "thaw", "cook feedback", "make again"],
-    text: "Liv's nightly check-in is a standing job (Settings › Assistant › Jobs: change its time or days, pause it). Each evening (8:30 pm by default) it asks in your Liv chat how dinner went (Make again / It was fine / Not again, and what you'd change — saved on the recipe's cooking notes, each person separately), suggests task-list changes, asks what Liv could do better, and flags tomorrow. Tuesdays plan next week's meals and the prep-and-freeze list, Thursdays bring thaw reminders and Friday's prep checklist. Nights with nothing to ask send nothing." },
+    text: "Liv's nightly check-in is a standing job (Settings › Assistant › Jobs: change its time or days, pause it). Each evening (8:30 pm by default) it asks in your Liv chat how dinner went (Make again / It was fine / Not again, and what you'd change — saved on the recipe's cooking notes, each person separately), brings up task patterns from past weeks (something left undone three weeks running, a chore that keeps landing on another day, an old backlog) with a suggested change, asks what Liv could do better, and flags tomorrow. Tuesdays plan next week's meals and the prep-and-freeze list, Thursdays bring thaw reminders and Friday's prep checklist. Nights with nothing to ask send nothing." },
   { id: "calendar", keys: ["calendar", "event", "events", "month", "week", "agenda", "reminder", "google", "amion", "mj work"],
     text: "Calendar is in every view. Month view on the phone shows dots per day with the chosen day's events; swipe to change month. Tasks live inside the Calendar. Calendars can be combined from several outside links (e.g. MJ Work from AMiON) under their Sources list. Reminders come from Liv, only to the person who asked for one." },
   { id: "meal-plan", keys: ["meal plan", "meals", "dinner", "lunch", "breakfast", "recipe", "recipes", "cook"],
@@ -51,7 +51,7 @@ export const GUIDE = Object.freeze([
   { id: "leisure", keys: ["leisure", "dutch", "language", "sailing", "piano"],
     text: "Leisure (Personal) holds hobbies: Dutch practice (flashcards, matching, listening, speaking — built from your Rosetta Stone words), the sailing log and piano." },
   { id: "undo", keys: ["undo", "activity", "what did you do", "changes"],
-    text: "Every change Liv makes shows an Undo under it in the chat. She asks before deleting anything or changing shared Household things (shopping list, meal plan, shared calendar, trips)." },
+    text: "Every change Liv makes shows an Undo under it in the chat. She asks before deleting anything or changing shared Household things (shopping list, meal plan, shared calendar, trips); Luke's task changes don't ask, except deleting. A task she added or changed in the last three days shows a small sparkle: tap it to see what she did, with Undo." },
 ]);
 
 const norm = (s) => String(s || "").toLowerCase();

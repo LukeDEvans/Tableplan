@@ -45,6 +45,16 @@ try {
     if (SHOT) await page.screenshot({ path: `${SHOT}-chat-${w}.png` });
     await page.click("#aiChatNeeds .is-card button:has-text('Done')");
     check((await page.textContent(".liv-needs-head")) === "Needs you · 1", "Done takes a card away");
+    // Liv's mark on a task she changed: it's there, and a tap says what she did.
+    await page.click("#aiChatCloseBtn");
+    await page.waitForTimeout(400);
+    await page.evaluate(() => { window.__liveQA.openTasksForQa(); window.__liveQA.livTaskMarkSeed("Take the winter coats to the dry cleaner before the holiday", "Luke"); });
+    await page.waitForTimeout(300);
+    check(await page.isVisible(".liv-task-mark"), "a changed task shows her mark");
+    if (SHOT) await page.screenshot({ path: `${SHOT}-task-${w}.png` });
+    await page.click(".liv-task-mark");
+    await page.waitForSelector("#mailToast", { timeout: 4000 }).catch(() => {});
+    check(/Luke asked Liv: moved to Friday/.test((await page.textContent("#mailToast").catch(() => "")) || ""), "tapping it says what she did");
     check(!errors.length, "no page errors", errors.join(" | "));
     await page.close();
   }

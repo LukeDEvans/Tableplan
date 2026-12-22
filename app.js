@@ -4664,6 +4664,7 @@ function setupDiagnostics() {
     // Household tasks in Personal's Tasks list (qa-views): put a household "do" copy on
     // the device and read it back. Local dev only.
     openTasksForQa: () => { if (!localDevMode) return null; showDoApp(); renderDoPlanner(); return true; },
+    livTaskMarkSeed: (title, by) => { if (!localDevMode) return null; doTasksForDay(activePlannerDayId || doPrepDays[0].id).push({ id: "qa-liv-mark", title, done: false, createdAt: new Date().toISOString(), liv: { at: new Date().toISOString(), did: "moved to Friday", ...(by ? { by } : {}) } }); state.doPlans[weekKey()] = normalizeDoPlans({ w: state.doPlans[weekKey()] }).w; renderDoPlanner(); return true; },
     householdTasksForQa: (data) => { if (!localDevMode) return null; if (data !== undefined) { setShadowData("do", "household", data); persistShadowSections(); planRangeCache.clear(); } return { data: shadowData("do", "household"), weekKey: weekKey(), dayId: activePlannerDayId }; },
     personalFinanceForQa: (on) => { if (!localDevMode) return null; setPersonalFinanceFlag(on); return true; },
     shadowOnDeviceForQa: () => (localDevMode ? Object.keys(JSON.parse(localStorage.getItem("live-shadow-sections-v2") || "{}")) : null),
