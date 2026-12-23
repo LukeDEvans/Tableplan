@@ -1,4 +1,4 @@
-// browser-readers.js — Liv's browser reads Luke's own lists into Liv (BROWSER_DESIGN.md
+// browser-readers.js — Liv's browser reads the owner's own lists into Liv (BROWSER_DESIGN.md
 // §9.1 streaming watchlists → Watch, §9.2 Amazon orders → Finance).
 //
 // How it works: while Liv is open, the native plugin loads a list page in a hidden web
@@ -13,7 +13,7 @@
 //
 // Pure helpers + createBrowserReaders(deps), whose side effects are all injected.
 
-// The streaming services (Luke, 2026-11-22: Netflix first, the rest once each is
+// The streaming services (owner, 2026-11-22: Netflix first, the rest once each is
 // tested on the phone). `pattern` finds a title link on the list page; its first
 // group is the service's own title id. Only `tested` services are offered in the menu.
 export const WATCH_READERS = Object.freeze({
@@ -89,7 +89,7 @@ export function amazonOrderToInbox(order, { view = "", at = new Date().toISOStri
 // Has this order been read with item prices yet? (Then its details page isn't needed.)
 export const orderPriced = (o) => (o?.items || []).length > 0 && (o.items || []).every((it) => money(it?.price) > 0);
 
-// Where a service's titles go: "personal" | "household" | "off" (Luke, 2026-12-09: one
+// Where a service's titles go: "personal" | "household" | "off" (owner, 2026-12-09: one
 // browser for every view, so one sign-in fills one Watch list — picked per service).
 export function readerTarget(prefs, id) {
   const v = prefs?.[id];

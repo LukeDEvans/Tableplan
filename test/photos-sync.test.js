@@ -216,7 +216,7 @@ describe("the first sync", () => {
   });
 
   it("only syncs into a Personal library", () => {
-    expect(() => createPhotoSync({ plugin: {}, rest: () => {}, presign: () => {}, scope: "7aa1feaf-4c11-4b20-a1b4-234082e90c97", getSince: () => null, setSince: () => {} })).toThrow(/Personal/);
+    expect(() => createPhotoSync({ plugin: {}, rest: () => {}, presign: () => {}, scope: "77777777-4c11-4b20-a1b4-777777777777", getSince: () => null, setSince: () => {} })).toThrow(/Personal/);
   });
 });
 

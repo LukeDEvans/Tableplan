@@ -38,9 +38,9 @@ const asService = (sql) => db.query(sql);
 
 describe("PQXDH in the engine", () => {
   it("setup publishes a last-resort key and one-time keys, signed and the right size", async () => {
-    const luke = makeDevice("luke");
-    await luke.account.setupPhone();
-    const me = await luke.account.me();
+    const alex = makeDevice("alex");
+    await alex.account.setupPhone();
+    const me = await alex.account.me();
     const { rows } = await asService(`select kind, length(pub) as n from public.msg_pq_prekeys where device_id = '${me.deviceId}'`);
     expect(rows.filter((r) => r.kind === "last")).toHaveLength(1);
     expect(rows.filter((r) => r.kind === "one")).toHaveLength(PQ_ONE_TARGET);
@@ -48,56 +48,56 @@ describe("PQXDH in the engine", () => {
   });
 
   it("a new conversation's sessions start with PQXDH and messages flow both ways", async () => {
-    const luke = makeDevice("luke");
-    await luke.account.setupPhone();
+    const alex = makeDevice("alex");
+    await alex.account.setupPhone();
     const wife = makeDevice("wife");
     await wife.account.setupPhone();
-    const c = await luke.engine.createConversation([USERS.wife]);
-    await luke.engine.sendText(c.id, "post-quantum hello");
-    const wifePhone = await phoneOf(luke, wife);
-    expect((await sessionsTo(luke, wifePhone.deviceId))[0].pq).toBe(true);
+    const c = await alex.engine.createConversation([USERS.wife]);
+    await alex.engine.sendText(c.id, "post-quantum hello");
+    const wifePhone = await phoneOf(alex, wife);
+    expect((await sessionsTo(alex, wifePhone.deviceId))[0].pq).toBe(true);
     expect(await wife.engine.receive()).toMatchObject({ failed: 0 });
     expect(await texts(wife, c.id)).toEqual(["post-quantum hello"]);
-    const lukePhone = await phoneOf(wife, luke);
-    expect((await sessionsTo(wife, lukePhone.deviceId))[0].pq).toBe(true);
+    const alexPhone = await phoneOf(wife, alex);
+    expect((await sessionsTo(wife, alexPhone.deviceId))[0].pq).toBe(true);
     await wife.engine.sendText(c.id, "heard you");
-    await luke.engine.receive();
-    expect(await texts(luke, c.id)).toEqual(["post-quantum hello", "heard you"]);
+    await alex.engine.receive();
+    expect(await texts(alex, c.id)).toEqual(["post-quantum hello", "heard you"]);
     // The one-time PQ key used for the session is gone from the server.
     const { rows } = await asService(`select count(*)::int as n from public.msg_pq_prekeys where device_id = '${wifePhone.deviceId}' and kind = 'one'`);
     expect(rows[0].n).toBe(PQ_ONE_TARGET - 1);
   });
 
   it("an older build (no PQ prekeys) still gets classic X3DH, and both directions work", async () => {
-    const luke = makeDevice("luke");
-    await luke.account.setupPhone();
+    const alex = makeDevice("alex");
+    await alex.account.setupPhone();
     const wife = makeDevice("wife", { noPq: true });
     await wife.account.setupPhone();
-    const c = await luke.engine.createConversation([USERS.wife]);
-    await luke.engine.sendText(c.id, "classic");
-    const wifePhone = await phoneOf(luke, wife);
-    expect((await sessionsTo(luke, wifePhone.deviceId))[0].pq).toBe(false);
+    const c = await alex.engine.createConversation([USERS.wife]);
+    await alex.engine.sendText(c.id, "classic");
+    const wifePhone = await phoneOf(alex, wife);
+    expect((await sessionsTo(alex, wifePhone.deviceId))[0].pq).toBe(false);
     await wife.engine.receive();
     expect(await texts(wife, c.id)).toEqual(["classic"]);
   });
 
   it("a classic session moves to PQXDH once the other phone has PQ prekeys", async () => {
-    const luke = makeDevice("luke");
-    await luke.account.setupPhone();
+    const alex = makeDevice("alex");
+    await alex.account.setupPhone();
     const old = makeDevice("wife", { noPq: true });
     await old.account.setupPhone();
-    const c = await luke.engine.createConversation([USERS.wife]);
-    await luke.engine.sendText(c.id, "one");
+    const c = await alex.engine.createConversation([USERS.wife]);
+    await alex.engine.sendText(c.id, "one");
     await old.engine.receive();
-    // Marijane's phone updates: same store and keys, now with the PQ table.
+    // The partner's phone updates: same store and keys, now with the PQ table.
     const wife = { ...old, server: createMessagingServer(pgliteTransport(db, USERS.wife)) };
     wife.account = createMessagingAccount({ server: wife.server, store: old.store, userId: USERS.wife, now });
     wife.engine = createMessagingEngine({ account: wife.account, server: wife.server, store: old.store, userId: USERS.wife, now });
     await wife.account.maintain();
     clock += 25 * 3600 * 1000; // past the daily re-check of a device without PQ keys
-    await luke.engine.sendText(c.id, "two");
-    const wifePhone = await phoneOf(luke, wife);
-    const s = await sessionsTo(luke, wifePhone.deviceId);
+    await alex.engine.sendText(c.id, "two");
+    const wifePhone = await phoneOf(alex, wife);
+    const s = await sessionsTo(alex, wifePhone.deviceId);
     expect(s[0].pq).toBe(true);
     expect(s.length).toBe(2); // the classic one stays for stragglers
     await wife.engine.receive();
@@ -105,36 +105,36 @@ describe("PQXDH in the engine", () => {
   });
 
   it("once a device has shown PQ prekeys, the server hiding them stops the send to it", async () => {
-    const luke = makeDevice("luke");
-    await luke.account.setupPhone();
+    const alex = makeDevice("alex");
+    await alex.account.setupPhone();
     const wife = makeDevice("wife");
     await wife.account.setupPhone();
-    const c = await luke.engine.createConversation([USERS.wife]);
-    await luke.engine.sendText(c.id, "first");
-    const wifePhone = await phoneOf(luke, wife);
+    const c = await alex.engine.createConversation([USERS.wife]);
+    await alex.engine.sendText(c.id, "first");
+    const wifePhone = await phoneOf(alex, wife);
     // Start over toward her phone (as after a reset) with the PQ keys hidden.
-    await luke.store.remove(`sess:${wifePhone.deviceId}`);
-    luke.server.claimPqPrekey = async () => null;
-    const r = await luke.engine.sendText(c.id, "second");
-    const s = await sessionsTo(luke, wifePhone.deviceId);
+    await alex.store.remove(`sess:${wifePhone.deviceId}`);
+    alex.server.claimPqPrekey = async () => null;
+    const r = await alex.engine.sendText(c.id, "second");
+    const s = await sessionsTo(alex, wifePhone.deviceId);
     expect(s.length).toBe(0); // no classic session was made
     expect(r).toBeTruthy();
   });
 
   it("a swapped PQ key (valid signature from another device) is refused", async () => {
-    const luke = makeDevice("luke");
-    await luke.account.setupPhone();
+    const alex = makeDevice("alex");
+    await alex.account.setupPhone();
     const wife = makeDevice("wife");
     await wife.account.setupPhone();
     const other = makeDevice("coworker");
     await other.account.setupPhone();
     const otherMe = await other.account.me();
     const { rows } = await asService(`select kind, prekey_id, pub, sig, created_at_ms from public.msg_pq_prekeys where device_id = '${otherMe.deviceId}' and kind = 'last'`);
-    luke.server.claimPqPrekey = async () => ({ kind: "last", id: rows[0].prekey_id, pub: rows[0].pub, sig: rows[0].sig, createdAt: Number(rows[0].created_at_ms) });
-    const c = await luke.engine.createConversation([USERS.wife]);
-    await luke.engine.sendText(c.id, "x");
-    const wifePhone = await phoneOf(luke, wife);
-    expect((await sessionsTo(luke, wifePhone.deviceId)).length).toBe(0);
+    alex.server.claimPqPrekey = async () => ({ kind: "last", id: rows[0].prekey_id, pub: rows[0].pub, sig: rows[0].sig, createdAt: Number(rows[0].created_at_ms) });
+    const c = await alex.engine.createConversation([USERS.wife]);
+    await alex.engine.sendText(c.id, "x");
+    const wifePhone = await phoneOf(alex, wife);
+    expect((await sessionsTo(alex, wifePhone.deviceId)).length).toBe(0);
     void fromB64;
   });
 });

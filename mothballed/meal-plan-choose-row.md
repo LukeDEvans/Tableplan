@@ -2,7 +2,7 @@
 
 Until 2026-12-11 every meal on the Meal Plan showed an empty row of four choices —
 Recipe (stacked dishes), Ingredient (broccoli), Out (map pin), Leftovers — and "+" added
-another such row. Luke replaced it: "+" now opens a small menu with the same four choices
+another such row. The owner replaced it: "+" now opens a small menu with the same four choices
 (`openMealAddChooser` in `mealplan-ui.js`), and a meal lists only what's actually in it.
 The data never stored the empty rows (`compactSlotEntries` drops blanks), so nothing about
 saved plans changed. Nothing here is loaded by the app.

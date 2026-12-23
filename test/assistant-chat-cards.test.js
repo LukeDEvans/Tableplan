@@ -20,7 +20,7 @@ describe("Approve / Edit (#32)", () => {
     expect(editableFields(input).map((f) => [f.key, f.kind])).toEqual([["title", "text"], ["date", "date"], ["start_time", "time"], ["items", "list"], ["servings", "number"]]);
   });
   it("puts edits back with the same types", () => {
-    expect(applyEdits(input, { title: "Dentist (Sophia)", items: "milk, oat milk", servings: "6", date: "" })).toEqual({ ...input, title: "Dentist (Sophia)", items: ["milk", "oat milk"], servings: 6 });
+    expect(applyEdits(input, { title: "Dentist (Robin)", items: "milk, oat milk", servings: "6", date: "" })).toEqual({ ...input, title: "Dentist (Robin)", items: ["milk", "oat milk"], servings: 6 });
   });
   it("hears yes and no", () => {
     for (const t of ["yes", "Yep!", "go ahead", "OK."]) expect(typedAnswer(t)).toBe("yes");

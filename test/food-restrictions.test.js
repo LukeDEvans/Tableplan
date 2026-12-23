@@ -26,7 +26,7 @@ describe("ingredient matching", () => {
 });
 
 describe("conflicts", () => {
-  const members = [{ id: "m1", label: "Luke" }, { id: "m2", label: "Kid" }];
+  const members = [{ id: "m1", label: "Alex" }, { id: "m2", label: "Kid" }];
   const diets = {
     m1: { diets: ["vegetarian"], allergies: [], updatedAt: "2026-10-13T00:00:00Z" },
     m2: { diets: [], allergies: ["peanuts", "milk"], updatedAt: "2026-10-13T00:00:00Z" },
@@ -34,7 +34,7 @@ describe("conflicts", () => {
   it("names the person, the restriction and the ingredients", () => {
     const c = findIngredientConflicts(["chicken thighs", "peanut butter", "butter", "rice"], diets, members);
     expect(c).toEqual(expect.arrayContaining([
-      expect.objectContaining({ label: "Luke", kind: "diet", id: "vegetarian", ingredients: ["chicken thighs"] }),
+      expect.objectContaining({ label: "Alex", kind: "diet", id: "vegetarian", ingredients: ["chicken thighs"] }),
       expect.objectContaining({ label: "Kid", kind: "allergy", id: "peanuts", ingredients: ["peanut butter"] }),
       expect.objectContaining({ label: "Kid", kind: "allergy", id: "milk", ingredients: ["butter"] }),
     ]));
@@ -65,8 +65,8 @@ describe("storage", () => {
   it("assistant line lists only people with something set", () => {
     const line = foodRestrictionsContext(
       { m1: { diets: ["gluten-free"], allergies: ["shellfish"], other: "no mushrooms" }, m2: { diets: [], allergies: [] } },
-      [{ id: "m1", label: "Luke" }, { id: "m2", label: "Kid" }]);
-    expect(line).toContain("Luke: allergic to shellfish; gluten-free; notes: no mushrooms");
+      [{ id: "m1", label: "Alex" }, { id: "m2", label: "Kid" }]);
+    expect(line).toContain("Alex: allergic to shellfish; gluten-free; notes: no mushrooms");
     expect(line).not.toContain("Kid");
     expect(foodRestrictionsContext({}, [])).toBe("");
   });

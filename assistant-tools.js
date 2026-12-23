@@ -10,8 +10,8 @@
 //   access: "read"  — looks something up; never mutates state
 //           "write" — mutates state through the client applier (default)
 //           "log"   — adds to Liv's improvement log (a server table); no undo
-//   risk:   "destructive" — removes data; the client asks Luke to confirm first
-//   gate:   "mail" | "finance" — only offered when Luke has opted that domain
+//   risk:   "destructive" — removes data; the client asks the owner to confirm first
+//   gate:   "mail" | "finance" — only offered when the owner has opted that domain
 //           in (both are OFF by default; see assistantAccess below)
 
 // The model the old Netlify chat function (the fallback) runs on; it also honours
@@ -26,7 +26,7 @@ export const ASSISTANT_CHAT_MODEL = "claude-sonnet-5-5";
 const BASE_TOOLS = [
   {
     name: "add_task",
-    description: "Add a task to Luke's do-planner for a specific day or the backlog.",
+    description: "Add a task to the person's do-planner for a specific day or the backlog.",
     input_schema: {
       type: "object",
       properties: {
@@ -53,7 +53,7 @@ const BASE_TOOLS = [
   },
   {
     name: "add_grocery_item",
-    description: "Add an item to Luke's grocery list.",
+    description: "Add an item to the person's grocery list.",
     input_schema: {
       type: "object",
       properties: {
@@ -64,7 +64,7 @@ const BASE_TOOLS = [
   },
   {
     name: "remove_grocery_item",
-    description: "Remove an item from Luke's grocery list.",
+    description: "Remove an item from the person's grocery list.",
     input_schema: {
       type: "object",
       properties: {
@@ -91,7 +91,7 @@ const BASE_TOOLS = [
   },
   {
     name: "add_to_watchlist",
-    description: "Add a movie or TV show to Luke's watchlist.",
+    description: "Add a movie or TV show to the person's watchlist.",
     input_schema: {
       type: "object",
       properties: {
@@ -103,7 +103,7 @@ const BASE_TOOLS = [
   },
   {
     name: "add_book",
-    description: "Add a book to Luke's reading list.",
+    description: "Add a book to the person's reading list.",
     input_schema: {
       type: "object",
       properties: {
@@ -138,7 +138,7 @@ const BASE_TOOLS = [
   },
   {
     name: "log_meal",
-    description: "Log a meal or food item that Luke actually ate (food log, not meal plan).",
+    description: "Log a meal or food item that the person actually ate (food log, not meal plan).",
     input_schema: {
       type: "object",
       properties: {
@@ -151,7 +151,7 @@ const BASE_TOOLS = [
   },
   {
     name: "log_checklist_entry",
-    description: "Log a daily dozen serving for Luke — e.g. 'I had a serving of berries' or 'I drank 2 glasses of water'.",
+    description: "Log a daily dozen serving for the person — e.g. 'I had a serving of berries' or 'I drank 2 glasses of water'.",
     input_schema: {
       type: "object",
       properties: {
@@ -164,7 +164,7 @@ const BASE_TOOLS = [
   },
   {
     name: "add_event",
-    description: "Add a personal calendar event to Luke's schedule.",
+    description: "Add a personal calendar event to the person's schedule.",
     input_schema: {
       type: "object",
       properties: {
@@ -179,13 +179,13 @@ const BASE_TOOLS = [
   },
   {
     name: "log_workout",
-    description: "Log a completed workout session for Luke. Match the workout by name from his library. For timed workouts (runs, rides, walks) provide duration in minutes and optionally distance. For reps-based workouts provide sets and reps.",
+    description: "Log a completed workout session for the person. Match the workout by name from their library. For timed workouts (runs, rides, walks) provide duration in minutes and optionally distance. For reps-based workouts provide sets and reps.",
     input_schema: {
       type: "object",
       properties: {
         workout_name: {
           type: "string",
-          description: "Name of the workout from Luke's library (partial match is fine)"
+          description: "Name of the workout from the person's library (partial match is fine)"
         },
         date: {
           type: "string",
@@ -239,7 +239,7 @@ const BASE_TOOLS = [
   },
   {
     name: "update_event",
-    description: "Edit a personal calendar event Luke added (title, date, time, or notes). Only works on events added through the app — not synced external calendar events.",
+    description: "Edit a personal calendar event the person added (title, date, time, or notes). Only works on events added through the app — not synced external calendar events.",
     input_schema: {
       type: "object",
       properties: {
@@ -255,7 +255,7 @@ const BASE_TOOLS = [
   },
   {
     name: "delete_event",
-    description: "Delete a personal calendar event Luke added. Only works on events added through the app — not synced external calendar events.",
+    description: "Delete a personal calendar event the person added. Only works on events added through the app — not synced external calendar events.",
     input_schema: {
       type: "object",
       properties: {
@@ -266,7 +266,7 @@ const BASE_TOOLS = [
   },
   {
     name: "remove_from_list",
-    description: "Remove a movie, TV show, or book from Luke's watchlist or reading list.",
+    description: "Remove a movie, TV show, or book from the person's watchlist or reading list.",
     input_schema: {
       type: "object",
       properties: {
@@ -278,7 +278,7 @@ const BASE_TOOLS = [
   },
   {
     name: "search_recipes",
-    description: "Search Luke's recipe collection. Use this when asked what he can cook, what recipes he has with a certain ingredient, or what falls under a tag. Returns matching recipe names, tags, servings, and their ingredient lists.",
+    description: "Search the person's recipe collection. Use this when asked what they can cook, what recipes they have with a certain ingredient, or what falls under a tag. Returns matching recipe names, tags, servings, and their ingredient lists.",
     input_schema: {
       type: "object",
       properties: {
@@ -308,7 +308,7 @@ const BASE_TOOLS = [
   },
   {
     name: "get_recipe",
-    description: "Get full details for a specific recipe by name: ingredients with amounts and prep, step-by-step instructions, servings, tags, and nutrition estimate if available. Use this when Luke asks about a specific recipe he has saved.",
+    description: "Get full details for a specific recipe by name: ingredients with amounts and prep, step-by-step instructions, servings, tags, and nutrition estimate if available. Use this when the person asks about a specific recipe he has saved.",
     input_schema: {
       type: "object",
       properties: {
@@ -322,7 +322,7 @@ const BASE_TOOLS = [
   },
   {
     name: "add_travel_idea",
-    description: "Save a destination as a travel idea in Luke's bucket list.",
+    description: "Save a destination as a travel idea in the person's bucket list.",
     input_schema: {
       type: "object",
       properties: {
@@ -334,7 +334,7 @@ const BASE_TOOLS = [
   },
   {
     name: "add_trip",
-    description: "Create a new trip in Luke's travel planner.",
+    description: "Create a new trip in the person's travel planner.",
     input_schema: {
       type: "object",
       properties: {
@@ -346,7 +346,7 @@ const BASE_TOOLS = [
         party: {
           type: "array",
           items: { type: "string" },
-          description: "Who is going: Luke, MJ, Sophia, Friends, Family"
+          description: "Who is going, by name (or Friends, Family)"
         }
       },
       required: ["name"]
@@ -423,7 +423,7 @@ const BASE_TOOLS = [
 const EXTRA_TOOLS = [
   {
     name: "add_workout",
-    description: "Add a new workout or exercise to Luke's exercise library (to log a session of an existing one, use log_workout).",
+    description: "Add a new workout or exercise to the person's exercise library (to log a session of an existing one, use log_workout).",
     input_schema: {
       type: "object",
       properties: { title: { type: "string", description: "Workout or exercise name" } },
@@ -432,7 +432,7 @@ const EXTRA_TOOLS = [
   },
   {
     name: "add_piano_song",
-    description: "Add a song to Luke's piano practice list.",
+    description: "Add a song to the person's piano practice list.",
     input_schema: {
       type: "object",
       properties: { title: { type: "string", description: "Song title" } },
@@ -441,7 +441,7 @@ const EXTRA_TOOLS = [
   },
   {
     name: "get_calendar_range",
-    description: "List Luke's calendar events (his own events plus synced calendars) between two dates, inclusive. Use for questions like \"what's on next week?\" or \"am I free Saturday?\".",
+    description: "List the person's calendar events (their own events plus synced calendars) between two dates, inclusive. Use for questions like \"what's on next week?\" or \"am I free Saturday?\".",
     input_schema: {
       type: "object",
       properties: {
@@ -453,7 +453,7 @@ const EXTRA_TOOLS = [
   },
   {
     name: "list_tasks",
-    description: "List Luke's tasks: this week's day-by-day tasks and/or the backlog.",
+    description: "List the person's tasks: this week's day-by-day tasks and/or the backlog.",
     input_schema: {
       type: "object",
       properties: {
@@ -465,7 +465,7 @@ const EXTRA_TOOLS = [
   },
   {
     name: "find_contact",
-    description: "Look up people in Luke's contacts by name, group, email, or phone. Returns phone numbers, emails, birthdays, addresses, groups, and notes.",
+    description: "Look up people in the person's contacts by name, group, email, or phone. Returns phone numbers, emails, birthdays, addresses, groups, and notes.",
     input_schema: {
       type: "object",
       properties: {
@@ -476,7 +476,7 @@ const EXTRA_TOOLS = [
   },
   {
     name: "ask_household",
-    description: "Ask another member of the household a question — e.g. \"Ask Marijane if Wednesday's dinner swap works\". It appears as a card in their Liv chat with quick answers and a notification; their answer comes back to this chat. Household matters only.",
+    description: "Ask another member of the household a question — e.g. \"Ask Jamie if Wednesday's dinner swap works\". It appears as a card in their Liv chat with quick answers and a notification; their answer comes back to this chat. Household matters only.",
     input_schema: {
       type: "object",
       properties: {
@@ -501,7 +501,7 @@ const EXTRA_TOOLS = [
   },
   {
     name: "create_job",
-    description: "Set up a standing job: something Liv does on a schedule (days + time, e.g. \"Fridays at noon, build the shop list from next week's meal plan\") or when a subscribed calendar changes (calendar, e.g. \"when MJ Work changes, check planned dinners\"). Runs on the server while the person may be away; anything needing their OK waits as an Approve card. The person approves the job first.",
+    description: "Set up a standing job: something Liv does on a schedule (days + time, e.g. \"Fridays at noon, build the shop list from next week's meal plan\") or when a subscribed calendar changes (calendar, e.g. \"when Jamie Work changes, check planned dinners\"). Runs on the server while the person may be away; anything needing their OK waits as an Approve card. The person approves the job first.",
     input_schema: {
       type: "object",
       properties: {
@@ -540,7 +540,7 @@ const EXTRA_TOOLS = [
   },
   {
     name: "search",
-    description: "Find anything in Liv by name or words in it, across all of Luke's views: recipes (incl. ingredients), tasks, calendar events, trips and trip ideas, Watch lists, saved articles, podcasts, the shopping list and contacts. Returns ranked results with kind, view, date and id. Use it first when Luke names something without saying where it is.",
+    description: "Find anything in Liv by name or words in it, across all of the person's views: recipes (incl. ingredients), tasks, calendar events, trips and trip ideas, Watch lists, saved articles, podcasts, the shopping list and contacts. Returns ranked results with kind, view, date and id. Use it first when the person names something without saying where it is.",
     input_schema: {
       type: "object",
       properties: {
@@ -552,12 +552,12 @@ const EXTRA_TOOLS = [
   },
   {
     name: "get_weather",
-    description: "Current conditions and the next few days' forecast for Luke's active weather location.",
+    description: "Current conditions and the next few days' forecast for the person's active weather location.",
     input_schema: { type: "object", properties: {}, required: [] }
   },
   {
     name: "query_transactions",
-    description: "Search and total Luke's bank and manual transactions. Use for spending questions (\"how much did I spend on restaurants last month?\", \"when did Netflix last charge me?\"). Spending is returned as positive numbers.",
+    description: "Search and total the person's bank and manual transactions. Use for spending questions (\"how much did I spend on restaurants last month?\", \"when did Netflix last charge me?\"). Spending is returned as positive numbers.",
     input_schema: {
       type: "object",
       properties: {
@@ -574,7 +574,7 @@ const EXTRA_TOOLS = [
   },
   {
     name: "search_mail",
-    description: "Search Luke's Gmail with Gmail search syntax (e.g. \"from:delta.com newer_than:30d\", \"subject:invoice\"). Returns sender, subject, date, snippet, and thread_id for each conversation.",
+    description: "Search the person's Gmail with Gmail search syntax (e.g. \"from:delta.com newer_than:30d\", \"subject:invoice\"). Returns sender, subject, date, snippet, and thread_id for each conversation.",
     input_schema: {
       type: "object",
       properties: {

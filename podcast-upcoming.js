@@ -7,7 +7,7 @@
 // Nothing here knows Apple is involved: rows are keyed by the show's feed URL
 // and carry only { feed_url, title, expected_at, fetched_at, first_seen_at }.
 //
-// Decisions (Luke, 2026-11-19):
+// Decisions (owner, 2026-11-19):
 // - Upcoming episodes show only in the show's episode panel, with their date.
 // - The hold applies to every show, and only while the upcoming list names a
 //   part of the same series still to come. Hand-added episodes are never held.

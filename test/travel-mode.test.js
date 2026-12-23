@@ -11,7 +11,7 @@ function trip(days) {
 const dayItems = {
   activities: [
     { id: "hotel", itemType: "activity", name: "Hotel", activityTime: "09:00", startLocation: "Hotel" },
-    { id: "hagia", itemType: "activity", name: "Hagia Sophia", activityTime: "10:00", duration: "120", startLocation: "Hagia Sophia" },
+    { id: "hagia", itemType: "activity", name: "Hagia Robin", activityTime: "10:00", duration: "120", startLocation: "Hagia Robin" },
     { id: "bazaar", itemType: "activity", name: "Grand Bazaar", activityTime: "14:00", startLocation: "Grand Bazaar" },
   ],
   food: [{ id: "lunch", itemType: "food", name: "Lunch", reservationTime: "12:30", address: "Sultanahmet" }],

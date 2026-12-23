@@ -45,7 +45,7 @@ const FILES = {
   docx: { filename: "Contract.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes: Buffer.from("PK\x03\x04fake") },
   html: { filename: "invoice.html", mimeType: "text/html", bytes: Buffer.from("<script>window.parent.__pwned=1</script><h1>hi</h1>") },
   word: { filename: "Lease summary.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes: REAL_DOCX },
-  csv: { filename: "roster.csv", mimeType: "text/csv", bytes: Buffer.from('Name,Note\r\n"Evans, Luke","<img src=x onerror=window.__pwned=1>"\r\nSam,ok\r\n') },
+  csv: { filename: "roster.csv", mimeType: "text/csv", bytes: Buffer.from('Name,Note\r\n"Rivera, Alex","<img src=x onerror=window.__pwned=1>"\r\nSam,ok\r\n') },
   ics: { filename: "invite.ics", mimeType: "text/calendar", bytes: Buffer.from(["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:qa-1", "SUMMARY:Dentist <b>x</b>", "DTSTART:20261120T140000", "DTEND:20261120T150000", "LOCATION:12 Main St", "DESCRIPTION:Bring the form", "END:VEVENT", "END:VCALENDAR"].join("\r\n")) },
   vcf: { filename: "Sam.vcf", mimeType: "text/plain", bytes: Buffer.from(["BEGIN:VCARD", "VERSION:3.0", "FN:Sam Qa-Tester", "TEL;TYPE=CELL:555-0100", "EMAIL:sam@example.com", "PHOTO;VALUE=URI:https://tracker.example/p.png", "END:VCARD"].join("\r\n")) },
   mp3: { filename: "memo.mp3", mimeType: "audio/mpeg", bytes: Buffer.from("ID3\x03\x00\x00\x00\x00\x00\x00") },
@@ -205,7 +205,7 @@ window.__att = { renderMailMessage, openMailAttachment, contactCount: () => (sta
   await open("csv");
   v = await viewer();
   if (process.env.QA_SHOT_DIR) await page.screenshot({ path: `${process.env.QA_SHOT_DIR}/att-csv-${tag}.png` });
-  check(`[${tag}] CSV shows as a table`, v?.kind === "csv" && v.cells.join("|") === "Name|Note|Evans, Luke|<img src=x onerror=window.__pwned=1>|Sam|ok", JSON.stringify(v?.cells));
+  check(`[${tag}] CSV shows as a table`, v?.kind === "csv" && v.cells.join("|") === "Name|Note|Rivera, Alex|<img src=x onerror=window.__pwned=1>|Sam|ok", JSON.stringify(v?.cells));
   check(`[${tag}] markup in a CSV cell stays text`, v?.innerEls === 0 && !(await page.evaluate(() => window.__pwned === 1)));
   check(`[${tag}] table viewer fits a 360px phone`, v?.fits);
   await close(); await page.waitForTimeout(100);

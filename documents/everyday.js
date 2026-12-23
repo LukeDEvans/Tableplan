@@ -1,4 +1,4 @@
-// Everyday documents (DOCUMENTS_DESIGN.md §25; Luke, 2026-11-04): the part of the
+// Everyday documents (DOCUMENTS_DESIGN.md §25; the owner, 2026-11-04): the part of the
 // Document page outside the Safe. Kept like the rest of Live, protected by sign-in and
 // row security (doc_pfolders / doc_pfiles), not encrypted on the device, so they open
 // at once on any signed-in device with no Face ID and no device linking.
@@ -17,7 +17,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SCOPE_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const RECENTLY_DELETED_DAYS = 30;
 export const EVERYDAY_KINDS = Object.freeze(["file", "doc", "sheet", "slides"]);
-// Starting folders (Luke, 2026-11-04): Household's everyday papers; Personal starts empty.
+// Starting folders (owner, 2026-11-04): Household's everyday papers; Personal starts empty.
 export const EVERYDAY_STARTING_FOLDERS = Object.freeze({
   household: Object.freeze(["Home", "Vehicles"]),
   personal: Object.freeze([]),
@@ -198,7 +198,7 @@ export function createEverydayLibrary({ transport, storage, now = () => Date.now
   }
 
   // A receipt's household file once its copy is in the owner's Personal (personal
-  // receipts folder, Luke 2026-11-12): the database checks the receipt is the caller's
+  // receipts folder, the owner 2026-11-12): the database checks the receipt is the caller's
   // own Personal one and the copy exists, removes the row, then the blobs go.
   async function dropMovedReceipt(scope, id, parts = ["content", "thumb"]) {
     const ok = Boolean(await transport.rpc("doc_pdrop_moved_receipt", { p_id: uuid(id) }));

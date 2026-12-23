@@ -1,4 +1,4 @@
-// QA for possible duplicate receipts (receipt-duplicates.js; Luke, 2026-11-22).
+// QA for possible duplicate receipts (receipt-duplicates.js; the owner, 2026-11-22).
 // Against the dev server (npm run dev:local) in local dev mode, through the real
 // import, toast, receipts list and edit view, at 390px and 360px.
 // Usage: node scripts/qa-receipt-duplicates.mjs [url]

@@ -1345,7 +1345,7 @@ async function handleTmdbWatchProviders(url, response) {
     } else {
       extra = {
         totalSeasons: detailData.number_of_seasons || null,
-        // Where a never-started show opens (Luke, 2026-11-01): talk / reality /
+        // Where a never-started show opens (owner, 2026-11-01): talk / reality /
         // news shows open on the latest season that's aired, not Season 1.
         showType: typeof detailData.type === "string" ? detailData.type : null,
         genreIds: Array.isArray(detailData.genres) ? detailData.genres.map((g) => g.id).filter(Number.isFinite) : [],

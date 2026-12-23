@@ -1,4 +1,4 @@
-// Possible duplicate receipts (Luke, 2026-11-22): the same purchase saved twice is
+// Possible duplicate receipts (owner, 2026-11-22): the same purchase saved twice is
 // found, never merged on its own, and Merge / Keep both do what they say.
 import { describe, it, expect } from "vitest";
 import { sameReceipt, findDuplicate, duplicateMap, mergeKeeper, mergeReceipts, keepBoth, mergedReceiptFileActions } from "../receipt-duplicates.js";

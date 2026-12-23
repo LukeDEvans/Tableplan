@@ -1,4 +1,4 @@
--- Receipts get their own table (FINANCE_AUDIT D7, D5; Luke 2026-11-12).
+-- Receipts get their own table (FINANCE_AUDIT D7, D5; the owner 2026-11-12).
 --
 -- Until now every receipt rode inside the household's `grocery` state row, so the
 -- whole row (113 kB and growing with "keep every receipt") was re-sent on each

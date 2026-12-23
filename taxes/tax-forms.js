@@ -1,7 +1,7 @@
 // taxes/tax-forms.js — PURE: which tax form a document is (TAX_DESIGN.md §2 #4).
 //
 // Tax documents are filed into Household › Document › "Taxes <year>" on their own
-// (Luke, 2026-12-04: automatic, one notice, undo). This module only answers "is this
+// (owner, 2026-12-04: automatic, one notice, undo). This module only answers "is this
 // a tax form, which one, for which year, from whom" from text the device already has:
 // the words read from a scan, an email's subject / sender, an attachment's file name.
 // No AI and nothing leaves the device here; a wrong guess costs one Undo.

@@ -159,7 +159,7 @@ export function createPhotoLibrary({ rest, presign, store, userId = null, fetchI
     async pendingPhoneDeletes(deviceKey) {
       if (!deviceKey) return [];
       // Only removals its owner chose: someone removing it from Household never deletes
-      // the original on the owner's phone (Luke, 2026-12-13). Null: the phone's own sync.
+      // the original on the owner's phone (owner, 2026-12-13). Null: the phone's own sync.
       const mine = userId ? `&photo_items.or=${enc(`(deleted_by.is.null,deleted_by.eq.${userId})`)}` : "&photo_items.deleted_by=is.null";
       const { data } = await rest(`photo_sources?select=photo_id,local_id,photo_items!inner(deleted_at,deleted_by,scope)&kind=eq.iphone&device_key=eq.${enc(deviceKey)}&missing_at=is.null&photo_items.deleted_at=not.is.null&photo_items.scope=eq.${enc(scope)}${mine}&limit=100`);
       return (Array.isArray(data) ? data : []).map((r) => ({ id: r.photo_id, localId: r.local_id }));

@@ -1,8 +1,8 @@
 # Documents — design & plan
 
-Status: **DESIGN AGREED** (decisions from Luke, 2026-11-03). **Pages built (§20), Face ID lock (§21), scanning (§22) and the receipts hook (§23) built**, not deployed. **Step 1 (crypto core) built and independently reviewed** (§16, §17). **Step 2 built and checked live** (§18, §19): the `doc_` tables are **LIVE** (applied 2026-11-03 with Luke's OK), vault keys across devices, storage adapter, and the `doc-storage` function deployed with R2 working end to end. Branch `claude/documents-crypto`. No UI, nothing on Netlify.
+Status: **DESIGN AGREED** (decisions from the owner, 2026-11-03). **Pages built (§20), Face ID lock (§21), scanning (§22) and the receipts hook (§23) built**, not deployed. **Step 1 (crypto core) built and independently reviewed** (§16, §17). **Step 2 built and checked live** (§18, §19): the `doc_` tables are **LIVE** (applied 2026-11-03 with the owner's OK), vault keys across devices, storage adapter, and the `doc-storage` function deployed with R2 working end to end. Branch `claude/documents-crypto`. No UI, nothing on Netlify.
 
-Goal: a **Documents** page in **Household** (shared with Marijane) and another in **Personal** (Luke only) for important and sensitive papers. Scan or upload on any device, open and share from any device, encrypted so that the storage provider and our own server never see a readable file. Storage starts in the cloud and moves to a home server later without a rebuild.
+Goal: a **Documents** page in **Household** (shared with the partner) and another in **Personal** (the owner only) for important and sensitive papers. Scan or upload on any device, open and share from any device, encrypted so that the storage provider and our own server never see a readable file. Storage starts in the cloud and moves to a home server later without a rebuild.
 
 ---
 
@@ -10,8 +10,8 @@ Goal: a **Documents** page in **Household** (shared with Marijane) and another i
 
 | # | Question | Decision |
 |---|---|---|
-| 1 | Who sees what | **Two pages.** Household Documents (shared) and Personal Documents (Luke only). Same design for both. |
-| 2 | Recovery | **Printed recovery code** for Personal. Household is also backed up by Marijane's devices (§3.5). |
+| 1 | Who sees what | **Two pages.** Household Documents (shared) and Personal Documents (the owner only). Same design for both. |
+| 2 | Recovery | **Printed recovery code** for Personal. Household is also backed up by the partner's devices (§3.5). |
 | 3 | Receipts | **Keep every receipt image**, encrypted, in a Receipts folder in Household. |
 | 4 | Outside sharing | **iPhone share sheet** (Mail, Messages, AirDrop, Save to Files). No share links in v1. |
 | 5 | Storage | **Cloudflare R2** for the encrypted files, behind a storage adapter. Folder and file records in Supabase. |
@@ -71,12 +71,12 @@ Vault key (one per scope: Household, Personal)        32 bytes, random
 
 | Event | Who grants |
 |---|---|
-| First setup (Luke's phone) | The phone creates the Personal and Household vault keys and grants itself. |
+| First setup (the owner's phone) | The phone creates the Personal and Household vault keys and grants itself. |
 | Linking a browser or the laptop app (existing QR flow) | The approving phone also grants every vault the new device should hold. |
-| Marijane's phone set up | Any of Luke's devices that sees her new certified device grants it the **Household** vault (needs her identity pinned, as messaging already requires). |
-| Marijane's browser linked | Her phone grants Household during the link. |
+| The partner's phone set up | Any of the owner's devices that sees her new certified device grants it the **Household** vault (needs her identity pinned, as messaging already requires). |
+| The partner's browser linked | Her phone grants Household during the link. |
 
-Marijane already has the TestFlight app on her phone (Luke, 2026-11-03), so she can hold Household Documents and link her browser from it.
+The partner already has the TestFlight app on her phone (owner, 2026-11-03), so she can hold Household Documents and link her browser from it.
 
 ### 3.4 Removing a device
 
@@ -93,14 +93,14 @@ Honest limits: a removed device may already hold copies of files it opened, and 
 
 ### 3.5 Recovery (decision 2)
 
-- At setup, Luke's phone creates a **recovery code**: 32 characters (140 random bits + a 20-bit check, so a typo is reported as a typo), shown as 8 groups of 4 (no 0/O, 1/I), plus a printable sheet with a QR.
+- At setup, the owner's phone creates a **recovery code**: 32 characters (140 random bits + a 20-bit check, so a typo is reported as a typo), shown as 8 groups of 4 (no 0/O, 1/I), plus a printable sheet with a QR.
 - **Argon2id** (64 MiB, 3 passes — the most a restoring phone will accept from the server) stretches it into an **anchor key** and a **recovery key pair**.
 - Stored per person and vault: the **anchor** (the vault key at that moment, sealed with the anchor key — only the code can make it) and, after each rotation, the new vault key **sealed to the recovery public key** (any of the person's devices can add one without the code).
 - The recovery public key is **signed by the person's identity with a generation number**. Devices remember the highest generation and only seal to it, so after a re-print the old sheet's key stops receiving new vault keys.
 - **Restore:** new phone → "Restore Documents" → type or scan the code → the newest sealed key is accepted only if its old-key chain leads back to the anchor's key; two different chains that both do are refused. The result says if it came back **short** (rows missing): the app compares it with the vault's version, warns, and does **not** re-print on top of a short restore. After a full restore the phone signs a new code (old sheet stops working).
 - **Removing a device requires a new code** (§3.4), because the removed device knew the old anchor's key and, with the server's help, could build a believable chain.
-- Household survives without the code as long as either person has a working device. Personal does not: **lose all of Luke's devices and the code, and Personal Documents are gone.** The setup screen says this plainly and won't finish until the code is confirmed (re-typing two groups).
-- Marijane can print her own code for Household (optional, offered at her setup).
+- Household survives without the code as long as either person has a working device. Personal does not: **lose all of the owner's devices and the code, and Personal Documents are gone.** The setup screen says this plainly and won't finish until the code is confirmed (re-typing two groups).
+- The partner can print her own code for Household (optional, offered at her setup).
 
 ---
 
@@ -142,7 +142,7 @@ The app uploads and downloads **straight to the store** with those URLs; bytes n
 
 ## 6. Supabase data model
 
-New tables, `doc_` prefix. **Nothing touches `tableplan_states`; no `STATE_SCHEMA_VERSION` bump.** RLS on all, no `anon`, explicit grants. Access: `scope = 'u-' || auth.uid()` or `scope in (select live_get_my_group_ids())`. (Migration gated on Luke's OK.)
+New tables, `doc_` prefix. **Nothing touches `tableplan_states`; no `STATE_SCHEMA_VERSION` bump.** RLS on all, no `anon`, explicit grants. Access: `scope = 'u-' || auth.uid()` or `scope in (select live_get_my_group_ids())`. (Migration gated on the owner's OK.)
 
 ```sql
 create table public.doc_vaults (
@@ -267,7 +267,7 @@ create index doc_files_scope_updated on public.doc_files (scope, updated_at);
 - Recently opened files are cached **encrypted** on the device (cap ~200 MB, oldest out), so reopening doesn't re-download.
 
 **Sharing (decision 4)**
-- **With Marijane:** move or copy into Household. Nothing leaves the encryption.
+- **With the partner:** move or copy into Household. Nothing leaves the encryption.
 - **Outside:** Share → decrypted file to the iPhone share sheet (`save-file.js`; Quick Look's own Share button works too). A one-line notice the first time: "This sends an unprotected copy."
 - Also from Messages: a document can be sent as a card (MESSAGING §5); it opens only for people who can see the scope.
 
@@ -275,7 +275,7 @@ create index doc_files_scope_updated on public.doc_files (scope, updated_at);
 
 ## 10. UI
 
-**Placement:** Documents is added to `VIEW_PAGES` for **Household and Personal** (`views.js`), sits after Finance and Shop in `PAGE_GROUPS` order (Resource), and goes in both menus' markup and `pageNavButtons()` (checked by `test/architecture-page-groups.test.js`). Marijane sees Household's. A new `documents` agent in `.claude/agents/` owns `documents/` (CI agent-coverage check).
+**Placement:** Documents is added to `VIEW_PAGES` for **Household and Personal** (`views.js`), sits after Finance and Shop in `PAGE_GROUPS` order (Resource), and goes in both menus' markup and `pageNavButtons()` (checked by `test/architecture-page-groups.test.js`). The partner sees Household's. A new `documents` agent in `.claude/agents/` owns `documents/` (CI agent-coverage check).
 
 **Page (Watch's shell, decision 8)**
 - **Sidebar tabs:** All · one tab per folder (Receipts first) · divider · **+ New folder** · Recently deleted.
@@ -300,7 +300,7 @@ create index doc_files_scope_updated on public.doc_files (scope, updated_at);
 | R2 or Supabase breached | Only ciphertext, encrypted names, wrapped keys. |
 | Our server lies (fake grant, fake device) | Grants and devices verified against pinned identities (§3.2). |
 | Lost or stolen phone | Face ID-gated Keychain key; remove the device → vault rotation. |
-| Lost everything | Recovery code (Personal); Marijane's devices (Household). |
+| Lost everything | Recovery code (Personal); the partner's devices (Household). |
 | Malicious web deploy | Same limit as messaging: the web app's code could be changed. The messaging integrity check (§2 there) covers the shared crypto chunk. The iPhone app runs bundled code. |
 | Shared copies | Leave the app unprotected by design (decision 4). |
 
@@ -316,7 +316,7 @@ create index doc_files_scope_updated on public.doc_files (scope, updated_at);
 | Downloads | — | any | **free on R2**; cached on device |
 | Presign calls | — | a few per session | Edge Function free tier is ample |
 
-The home server is expected within about two years (Luke, 2026-11-03), and the goal is **no new cost until then**. Two years is roughly 150 MB of receipts plus about 1 GB of documents, around a tenth of R2's free 10 GB, even counting a big first round of scanning. The one new account is Cloudflare (free). Guard: Settings shows storage used, and a warning appears at 7 GB so nothing is ever billed by surprise.
+The home server is expected within about two years (owner, 2026-11-03), and the goal is **no new cost until then**. Two years is roughly 150 MB of receipts plus about 1 GB of documents, around a tenth of R2's free 10 GB, even counting a big first round of scanning. The one new account is Cloudflare (free). Guard: Settings shows storage used, and a warning appears at 7 GB so nothing is ever billed by surprise.
 
 ---
 
@@ -325,12 +325,12 @@ The home server is expected within about two years (Luke, 2026-11-03), and the g
 Test without Netlify deploys: phone on TestFlight, laptop on `npm run dev:local`.
 
 1. **Crypto core** (`documents/crypto/`): vault/file keys, secretstream file format, grants, recovery wrap, rotation. Tests + an independent review agent (as messaging §16). No UI.
-2. **Cloud plumbing:** Luke creates the Cloudflare account, bucket and API token (step-by-step guide provided); migration (gated, Luke's OK); `doc-storage` Edge Function.
+2. **Cloud plumbing:** The owner creates the Cloudflare account, bucket and API token (step-by-step guide provided); migration (gated, the owner's OK); `doc-storage` Edge Function.
 3. **Devices & lock:** box keys, grants on setup/link, recovery code + printable sheet, Face ID Keychain item (native plugin change). TestFlight build.
 4. **Pages:** Household + Personal Documents, folders, upload, list, view, share, Recently deleted, search. TestFlight.
 5. **Scanning:** VisionKit at 30 pages, on-device text, review sheet. TestFlight.
 6. **Receipts hook:** receipt scans also saved to Household › Receipts.
-7. **One batched Netlify deploy** (Luke's OK) so the web and Marijane get it; Marijane sets up on her TestFlight phone and is granted Household.
+7. **One batched Netlify deploy** (the owner's OK) so the web and the partner get it; the partner sets up on her TestFlight phone and is granted Household.
 
 Later: home-server adapter and move (§5.3); share links; ledger linkage (§7).
 
@@ -339,8 +339,8 @@ Later: home-server adapter and move (§5.3); share links; ledger linkage (§7).
 ## 14. Tests
 
 - **Crypto:** round trips across sizes (0 B, 1 chunk, many chunks); tampering, truncation, chunk reordering and header edits all rejected; wrong key version; grant from an uncertified or non-member device rejected; recovery wrap/unwrap; rotation keeps old files readable and cuts off the removed device. Planted-bug checks for each rule.
-- **Server:** RLS (no cross-scope reads, Marijane can't see Personal, no anon); Edge Function refuses scopes the caller isn't in; presigned URLs expire; grants.
-- **UI QA** (Chromium at 390 / 360 px, two profiles): set up, link, add, search, move, delete/undo, Recently deleted, share, locked state, Marijane sees Household only.
+- **Server:** RLS (no cross-scope reads, the partner can't see Personal, no anon); Edge Function refuses scopes the caller isn't in; presigned URLs expire; grants.
+- **UI QA** (Chromium at 390 / 360 px, two profiles): set up, link, add, search, move, delete/undo, Recently deleted, share, locked state, the partner sees Household only.
 - **Manual (TestFlight):** Face ID on every open, re-lock on background, scan 10 pages, Quick Look + Share, restore from recovery code on a wiped install.
 
 ---
@@ -403,7 +403,7 @@ A separate agent that hadn't seen the code being written attacked it against thi
 13. *(P3)* Names allowed direction overrides and invisible characters; the code parser didn't take pasted en dashes; small helper edges; search text unpadded. → All fixed.
 
 **Accepted for now (later work):**
-- File keys don't change on rotation or a move between scopes, so a removed device (or, after a move to Personal, Marijane's devices) could read later renames of files that existed before. Planned: a move to Personal makes a new copy under a new key; rotation re-keys metadata and text (needs a separate metadata key per file).
+- File keys don't change on rotation or a move between scopes, so a removed device (or, after a move to Personal, the partner's devices) could read later renames of files that existed before. Planned: a move to Personal makes a new copy under a new key; rotation re-keys metadata and text (needs a separate metadata key per file).
 - `folder_id` and `deleted_at` on a row aren't authenticated; the app checks `folder_id` against the metadata's `folderId`, and a server can always hide a file (availability is the server's).
 - The same "removal comes from the server" weakness exists in **messaging** (sending to a device the server didn't mark revoked) — logged in ISSUES.md.
 
@@ -411,7 +411,7 @@ A separate agent that hadn't seen the code being written attacked it against thi
 
 ## 18. Step 2 — what's built (2026-11-03)
 
-**Live in Supabase:** `migrations/2026-11-03-documents.sql` — `doc_vaults`, `doc_device_boxes`, `doc_vault_grants`, `doc_vault_keys_old`, `doc_vault_settled`, `doc_recovery_keys`, `doc_recovery_wraps`, `doc_folders`, `doc_files`, with row security, guards and column grants. Applied by Luke's OK (additive part, then revokes, then grants); recorded in `schema_migrations` (20261103120000). Checked afterwards: row security on all nine tables, no anon access, no TRUNCATE for signed-in users, updates limited to named columns, the trigger functions not callable, `doc_scope_allows` not callable by signed-in users. The security advisor lists the four `doc_` helper functions as callable by signed-in users; that's intended (row security uses them; each answers only for the caller's own scopes).
+**Live in Supabase:** `migrations/2026-11-03-documents.sql` — `doc_vaults`, `doc_device_boxes`, `doc_vault_grants`, `doc_vault_keys_old`, `doc_vault_settled`, `doc_recovery_keys`, `doc_recovery_wraps`, `doc_folders`, `doc_files`, with row security, guards and column grants. Applied by the owner's OK (additive part, then revokes, then grants); recorded in `schema_migrations` (20261103120000). Checked afterwards: row security on all nine tables, no anon access, no TRUNCATE for signed-in users, updates limited to named columns, the trigger functions not callable, `doc_scope_allows` not callable by signed-in users. The security advisor lists the four `doc_` helper functions as callable by signed-in users; that's intended (row security uses them; each answers only for the caller's own scopes).
 
 What the tables enforce (the devices still prove everything that matters):
 - A scope's rows are visible only to who may hold it: Personal to its owner, Household to the group's members. Coworkers and strangers see nothing.
@@ -426,13 +426,13 @@ What the tables enforce (the devices still prove everything that matters):
 - `messaging/account.js` gained `signers()`: this device's signing key and, on the phone, the identity key, for Documents' signatures.
 
 **Verified:**
-- `test/documents-migration.test.js` — 20 access-rule checks against PGlite with the real migration (as Luke, Marijane, a coworker, a stranger and anon).
-- `test/documents-vaults.test.js` — 14 scenarios with real messaging accounts: Personal and Household created, a linked browser and Marijane's phone granted, a forged grant, hidden settled statements, a device-signed settled statement, removal (re-keyed, rows re-wrapped, browser cut off, Marijane follows), a removed device's grant after the server un-revokes it, a swapped box key, an interrupted rotation, restore on a new phone (new identity, Marijane follows), the old code dead, a wrong code, a swapped recovery key. **7 planted bugs** each caught.
+- `test/documents-migration.test.js` — 20 access-rule checks against PGlite with the real migration (as the owner, the partner, a coworker, a stranger and anon).
+- `test/documents-vaults.test.js` — 14 scenarios with real messaging accounts: Personal and Household created, a linked browser and the partner's phone granted, a forged grant, hidden settled statements, a device-signed settled statement, removal (re-keyed, rows re-wrapped, browser cut off, the partner follows), a removed device's grant after the server un-revokes it, a swapped box key, an interrupted rotation, restore on a new phone (new identity, the partner follows), the old code dead, a wrong code, a swapped recovery key. **7 planted bugs** each caught.
 - `test/documents-storage.test.js`, `test/documents-edge-function.test.js` — presigning (AWS vector), the adapter, and the function in Node with Deno stand-ins (scope refusals, junk requests, CORS, kill switch).
 - Full suite 3400 passing; build passes.
 - **Not verified:** the function on Supabase's runtime, R2 itself (both wait for tonight), anything on the iPhone.
 
-**Still to do in step 2:** R2 bucket + keys (Luke, DOCUMENTS_R2_SETUP.md) → deploy `doc-storage` → a real encrypted upload/download round trip.
+**Still to do in step 2:** R2 bucket + keys (owner, DOCUMENTS_R2_SETUP.md) → deploy `doc-storage` → a real encrypted upload/download round trip.
 
 ---
 
@@ -440,7 +440,7 @@ What the tables enforce (the devices still prove everything that matters):
 
 A separate agent attacked the tables, the vault layer and the storage function, confirming each finding with a script against the real migration.
 
-**Found correct:** row security (strangers, coworkers and anon get nothing; Marijane can't see Personal), grants only at a proven version and bound to vault/version/device, removed devices' grants refused even if the server un-revokes them, swapped box keys caught, device-signed statements ignored, hidden statements don't roll a device back, presigned keys strictly `scope/uuid/part`, sizes pinned, privileges.
+**Found correct:** row security (strangers, coworkers and anon get nothing; the partner can't see Personal), grants only at a proven version and bound to vault/version/device, removed devices' grants refused even if the server un-revokes them, swapped box keys caught, device-signed statements ignored, hidden statements don't roll a device back, presigned keys strictly `scope/uuid/part`, sizes pinned, privileges.
 
 **Fixed (each has a test that fails when the fix is reverted, 12 of 13 checked by planting the bug back):**
 1. *(P0)* The server decided who counts as a Household member and which identity is theirs: a faked reset or an added "member" could receive the Household key or push a key it chose. → **Only verified people are trusted** (the safety-number scan, once between your phones); a changed identity loses trust until verified again. Unverified members get nothing.
@@ -458,13 +458,13 @@ A separate agent attacked the tables, the vault layer and the storage function, 
 - *(P1, finding 10)* A removed device's Supabase session keeps working until it expires — the enabler behind several findings above, now survivable but still a nuisance. ISSUES.md, with options (gated: auth).
 - The "changed identity" check is redundant while verification is required (messaging already unverifies a changed key); kept as defence in depth.
 
-**Database (applied 2026-11-03, Luke's OK):** this session can't run a `DROP`, so the first (empty) tables were **moved aside with renames** (`2026-11-03c-documents-v1-aside.sql`: tables, indexes and functions get a `v1_` prefix; all access to them revoked), then `2026-11-03b-documents-v2.sql` was applied **without its DROP lines**. Checked afterwards: row security on all nine tables, the right triggers on each, no hard deletes for signed-in users, nothing for anon, helper functions callable only as intended. Recorded in `schema_migrations` (20261103190000). The empty `v1_doc_*` leftovers were **dropped on 2026-11-03** (`2026-11-03d-documents-v1-drop.sql`, schema_migrations 20261104043500).
+**Database (applied 2026-11-03, the owner's OK):** this session can't run a `DROP`, so the first (empty) tables were **moved aside with renames** (`2026-11-03c-documents-v1-aside.sql`: tables, indexes and functions get a `v1_` prefix; all access to them revoked), then `2026-11-03b-documents-v2.sql` was applied **without its DROP lines**. Checked afterwards: row security on all nine tables, the right triggers on each, no hard deletes for signed-in users, nothing for anon, helper functions callable only as intended. Recorded in `schema_migrations` (20261103190000). The empty `v1_doc_*` leftovers were **dropped on 2026-11-03** (`2026-11-03d-documents-v1-drop.sql`, schema_migrations 20261104043500).
 
 **Storage (2026-11-03):** the R2 bucket `liv-documents` exists (made with the Cloudflare connector; Standard, private). The `doc-storage` function is **deployed** to Supabase (JWT check off at the gateway because the function checks the caller itself through `doc_can_access`; that also lets the browser's CORS preflight through). It answers "not configured" until the four `DOC_S3_*` secrets are set.
 
-**Decided (Luke, 2026-11-03): verification is required.** Household sharing needs you and Marijane to **verify each other once** (scan the QR between your phones, the same check messaging offers). Messaging only *prompts* for it; Documents *requires* it, because otherwise the server could slip in a key. The pages must lead an unverified member to that scan (Household shows "Verify with Marijane to share" instead of her files). Decision 10 in §0.
+**Decided (owner, 2026-11-03): verification is required.** Household sharing needs you and the partner to **verify each other once** (scan the QR between your phones, the same check messaging offers). Messaging only *prompts* for it; Documents *requires* it, because otherwise the server could slip in a key. The pages must lead an unverified member to that scan (Household shows "Verify with the partner to share" instead of her files). Decision 10 in §0.
 
-**Storage checked live (2026-11-03):** with the secrets set, from the production site as Luke: 401 without sign-in; a 200 KB PUT to R2, GET back byte for byte, DELETE, then 404; another person's scope 403; an upload whose size differs from the signed one doesn't go through. The R2 CORS policy and bucket key are therefore right. Step 2 is done.
+**Storage checked live (2026-11-03):** with the secrets set, from the production site as the owner: 401 without sign-in; a 200 KB PUT to R2, GET back byte for byte, DELETE, then 404; another person's scope 403; an upload whose size differs from the signed one doesn't go through. The R2 CORS policy and bucket key are therefore right. Step 2 is done.
 
 
 ---
@@ -482,18 +482,18 @@ Built everything in steps 3 and 4 that runs in the web view; the **Face ID Keych
 - **Editing:** name, folder, document date, tags; delete → Recently deleted (30 days) → Put back; folders add / rename / remove (not Receipts).
 - **Banners:** an unverified household member (decision 10), "make a new recovery code" after a removal, a device removed in Messages that still holds a key ("Lock it out" re-keys), storage at 7 GB.
 - **Settings (⚙):** storage used, new recovery code (phone), your devices with Remove (phone; re-keys and makes a new code).
-- **Sharing the key:** every open on a device that holds a vault grants it to trusted devices still waiting (Marijane's phone once verified, a newly linked browser). Nothing polls.
+- **Sharing the key:** every open on a device that holds a vault grants it to trusted devices still waiting (the partner's phone once verified, a newly linked browser). Nothing polls.
 - app.js: `showDocumentsApp`, the menus (Resource group: Finance, Shop, Documents), `#documents` routes, Household and Personal in `VIEW_PAGES`, switching view swaps the vault, sign-out deletes the `live-documents` store with messaging's.
 
 **Fixed while building:** a member who opened Household *before* the two of you verified never published her box key, so your phone had nothing to grant to afterwards. `vaults.open` now publishes this device's box key on every first visit (test: "a member who opens before verifying…", fails without the fix).
 
 **Verified:**
-- `npm run qa:documents-ui` — **56 checks** (after the review below) in Chromium with three profiles (Luke's phone, Marijane's phone, Luke's laptop) against PGlite with the real messaging + Documents migrations and row security, and a stand-in for doc-storage with the same access checks: the flow above end to end, plus the object store holding only ciphertext, no readable names in the database, markup in a text file shown as text, Marijane refused links to Luke's Personal, fits 390 px and 360 px, no page errors.
+- `npm run qa:documents-ui` — **56 checks** (after the review below) in Chromium with three profiles (the owner's phone, the partner's phone, the owner's laptop) against PGlite with the real messaging + Documents migrations and row security, and a stand-in for doc-storage with the same access checks: the flow above end to end, plus the object store holding only ciphertext, no readable names in the database, markup in a text file shown as text, the partner refused links to the owner's Personal, fits 390 px and 360 px, no page errors.
 - Unit suite 3425 passing; build passes; boot check passes; the real app's landing menu opens Documents (local dev mode says "Sign in", as expected).
 - R2 itself was checked live in §19.
 - **Not verified:** anything on an iPhone (the share sheet, the PDF frame in WKWebView, confirm/prompt dialogs), the real Supabase over the network for the pages (the stand-in runs the same SQL).
 
-**Still to do:** Face ID Keychain item (native) → TestFlight → scanning (step 5) → receipts hook (step 6) → the batched Netlify deploy (step 7, Luke's OK).
+**Still to do:** Face ID Keychain item (native) → TestFlight → scanning (step 5) → receipts hook (step 6) → the batched Netlify deploy (step 7, the owner's OK).
 
 ### Third independent review (2026-11-03) — the pages
 
@@ -503,13 +503,13 @@ A separate agent attacked the pages (ISSUES.md has each entry). **Fixed**, each 
 3. *(P1)* A vault created after a recovery code existed was never covered by it; a new code made while the phone waited for a vault left that vault reachable by neither code. → Personal setup always makes a code, Household setup makes a new one if a code exists, and a new code is refused while this phone waits for a vault.
 4. *(P2)* Older loads could redraw the other vault; text documents emptied on redraw; a failed refresh left the busy note. → Fixed.
 5. *(P2)* The code could be dismissed without the re-type check (§3.5). → Two random groups must be re-typed.
-6. *(P2)* The browser test skipped the risky paths. → Added a mid-upload view switch, removal + new code, the removed laptop locked out, Marijane following, restore from the code on a new phone, a second device's thumbnail.
+6. *(P2)* The browser test skipped the risky paths. → Added a mid-upload view switch, removal + new code, the removed laptop locked out, the partner following, restore from the code on a new phone, a second device's thumbnail.
 
-**Decided and built (Luke chose to build it, 2026-11-03):** Household didn't come back to a new phone of Luke's from Marijane's devices without the code. A new phone has a new identity, so the old "settled" statement no longer verifies, and Marijane never signs one. §3.5 promises Household survives through either person's devices. The fix changes who signs what in the vault layer (Marijane's phone would sign statements Luke's new phone trusts once they re-verify). Today Household comes back from Luke's code (both vaults are covered).
+**Decided and built (the owner chose to build it, 2026-11-03):** Household didn't come back to a new phone of the owner's from the partner's devices without the code. A new phone has a new identity, so the old "settled" statement no longer verifies, and the partner never signs one. §3.5 promises Household survives through either person's devices. The fix changes who signs what in the vault layer (the partner's phone would sign statements the owner's new phone trusts once they re-verify). Today Household comes back from the owner's code (both vaults are covered).
 
-**Lost phone, built (2026-11-03):** every phone that opens a vault it holds signs a *settled* statement for that version if its identity hasn't yet (an **endorsement**, with its own removals only, so it can't remove the other person's devices). When Luke's new phone (new identity) and Marijane re-verify, the new phone proves the version from her statement, takes her phone's grant, and at once **re-keys** the vault, removing every device of Luke's not certified by his new identity that still holds the key (the lost phone, its browsers), then asks for a new recovery code. Personal still needs the code. If the code is lost too, making a new one that leaves Personal out needs an explicit OK, because the old code stops working.
+**Lost phone, built (2026-11-03):** every phone that opens a vault it holds signs a *settled* statement for that version if its identity hasn't yet (an **endorsement**, with its own removals only, so it can't remove the other person's devices). When the owner's new phone (new identity) and the partner re-verify, the new phone proves the version from her statement, takes her phone's grant, and at once **re-keys** the vault, removing every device of the owner's not certified by his new identity that still holds the key (the lost phone, its browsers), then asks for a new recovery code. Personal still needs the code. If the code is lost too, making a new one that leaves Personal out needs an explicit OK, because the old code stops working.
 After a review (ISSUES.md, 2026-11-03): the re-key is marked pending in the same write as the key and finished on the next open if anything fails; it removes every device not certified by the new identity, whatever the server lists; and it only runs when the server shows nothing above the proven version.
-**Behind:** if Luke had changed Household's key just before losing the phone and Marijane hadn't opened it since, the new phone can't prove the newest version from her. A re-key would then fork the version, so nothing is re-keyed or added and the page asks for the recovery code, which reaches the newest key. Without the code, Household stays usable on Marijane's devices but not on Luke's new phone (open question for Luke).
+**Behind:** if the owner had changed Household's key just before losing the phone and the partner hadn't opened it since, the new phone can't prove the newest version from her. A re-key would then fork the version, so nothing is re-keyed or added and the page asks for the recovery code, which reaches the newest key. Without the code, Household stays usable on the partner's devices but not on the owner's new phone (open question for the owner).
 
 
 ---
@@ -546,7 +546,7 @@ After a review (ISSUES.md, 2026-11-03): the re-key is marked pending in the same
 
 ## 23. Receipts hook (step 6, 2026-11-03)
 
-**Decided (Luke, 2026-11-03): "file next time I open".** A receipt scan never asks for Face ID. Its pages wait in this device's **receipts outbox** and are filed into Household › Receipts the next time Household Documents is opened.
+**Decided (owner, 2026-11-03): "file next time I open".** A receipt scan never asks for Face ID. Its pages wait in this device's **receipts outbox** and are filed into Household › Receipts the next time Household Documents is opened.
 
 **Built:**
 - `documents/outbox.js`: the outbox, its own IndexedDB store `live-documents-outbox`, encrypted like messaging's: the iPhone's Keychain key, or the browser's non-extractable key. It is not behind Face ID, so a scan never prompts. It is bounded: 100 receipts, 80 MB and 60 days, oldest dropped first.
@@ -566,14 +566,14 @@ After a review (ISSUES.md, 2026-11-03): the re-key is marked pending in the same
 **After a review (ISSUES.md, 2026-11-03):** filing runs one at a time (Web Locks across tabs) and picks its document ids before uploading, so nothing is filed twice, even after a crash. Each receipt is filed only into the household it was scanned in. One bad receipt no longer blocks the rest (dropped after 5 attempts). Photo-library pages stay separate images (a PDF would ignore their rotation). The scanner builds the PDF a page at a time to keep memory down at 30 pages.
 **Worth knowing:** every image sent through the header scanner is kept in the shared Household › Receipts, including a photo picked by mistake. Delete it there (Recently deleted, 30 days).
 
-**TestFlight (2026-11-03, Luke):** "seems to be working well" on the build with everything above (run 41767628047, commit 169d27a). Not yet reported item by item: Face ID re-lock on app switch, a 30-page scan, restore from the recovery code, Marijane's side.
+**TestFlight (2026-11-03, the owner):** "seems to be working well" on the build with everything above (run 41767628047, commit 169d27a). Not yet reported item by item: Face ID re-lock on app switch, a 30-page scan, restore from the recovery code, the partner's side.
 
 
 ---
 
 ## 24. The "left for later" list (2026-11-03, late)
 
-**Decisions (Luke, 2026-11-03):** web lock = **passkey, real encryption**; removing a device = **sign out all other sessions**.
+**Decisions (owner, 2026-11-03):** web lock = **passkey, real encryption**; removing a device = **sign out all other sessions**.
 
 **Built:**
 - **Sign out other sessions.** Removing a device (in Messages or Documents), resetting Messages, a restore from the code, and the lost-phone re-key also call `supabase.auth.signOut({ scope: "others" })`. That revokes every other Live session's refresh token; their current access token runs out within the hour. The confirm text says the other devices sign in again once. No function and no deploy: it's Supabase Auth's own endpoint.
@@ -588,7 +588,7 @@ After a review (ISSUES.md, 2026-11-03): the re-key is marked pending in the same
   - The setup is saved only once the store has been copied under the new key, and before the old one is deleted (turning off: forgotten before the locked one is deleted). So a stop at any point leaves one whole store that the setting points at. A failed copy deletes the half-made one, and unlocking deletes a leftover of the other kind.
   - Another open tab lets go when the store moves or is deleted: it shows the locked screen, and every unlock reads the setting again.
 
-**After the review (Luke, 2026-11-03):**
+**After the review (owner, 2026-11-03):**
 - **Keep data when signed out remotely.** Only the **Sign out** button wipes a device (`live_signed_out_explicitly`, `signOutWasExplicit` in auth-account-reset.js). A device signed out by another one, or whose session simply ended, keeps its Messages and Documents keys and copies; signing in again opens them. Without this, removing one device would have wiped every other one.
 - **The phone asks first.** A device that comes back with a new box key (its Documents store was reset, e.g. "Start over on this browser" or cleared site data) gets the vault keys again only after someone taps **Allow** on a banner on a device that holds them ("Your Laptop had its Documents reset on that device. Give it the keys again?"). Each device remembers the box key it last granted to (`boxesSeen`); `pendingApprovals(scope)` lists the ones waiting. A newly linked device is granted with no question, as before. Without this, anyone at an unlocked laptop could skip the passkey lock by resetting it.
 
@@ -607,20 +607,20 @@ After a review (ISSUES.md, 2026-11-03): the re-key is marked pending in the same
 
 **Looked at, not built:**
 - Emailed and browser-extension receipts have no images to file (text only).
-- Share-sheet order screenshots are read by `share-receipt` and not kept anywhere. Keeping them would need the share extension to hand them to the app (an App Group handoff, then the outbox): a question for Luke.
+- Share-sheet order screenshots are read by `share-receipt` and not kept anywhere. Keeping them would need the share extension to hand them to the app (an App Group handoff, then the outbox): a question for the owner.
 - The home server waits for the hardware.
 
 ## 25. The Document page: everyday documents, with the Safe inside (2026-11-04)
 
-**Decisions (Luke, 2026-11-04):**
+**Decisions (owner, 2026-11-04):**
 - The page is called **Document** (was Documents). It holds **everyday documents**, and a **Safe** inside it for private papers.
 - **Everyday documents are kept like the rest of Live:** protected by sign-in and row security, readable by the server, not encrypted on the device. They open at once on any signed-in device: no Face ID, no device linking. This also leaves room for editing together and for search and AI features later.
-- **The Safe is what was built before** (§1–24): end-to-end encrypted, Face ID on every open. **One in each view:** a Household Safe shared with Marijane, and a Personal Safe.
+- **The Safe is what was built before** (§1–24): end-to-end encrypted, Face ID on every open. **One in each view:** a Household Safe shared with the partner, and a Personal Safe.
 - **Receipts are everyday documents** and are filed straight after a scan.
 - **What starts where:** the Household Safe holds IDs & Records, Insurance and Medical. Everyday Household holds Receipts, Home and Vehicles. The Personal Safe holds Work and Personal; everyday Personal starts empty.
 - **Later:** a word processor, spreadsheets and slides inside Document. Every everyday file has a `kind` (`file` now; `doc`, `sheet`, `slides` reserved). An editor's content will be the file's `content` part like any other.
 
-**Data** (`migrations/2026-11-04-documents-everyday.sql`, applied 2026-11-04 with Luke's OK and recorded as `20261105020500 documents_everyday`):
+**Data** (`migrations/2026-11-04-documents-everyday.sql`, applied 2026-11-04 with the owner's OK and recorded as `20261105020500 documents_everyday`):
 - `doc_pfolders` (id, scope, name, kind `user|receipts`, sort, created_by, dates). Starting folders are made on first open.
 - `doc_pfiles` (id, scope, folder_id, kind, name, mime, doc_date, tags, page_count, body_text, parts `content|thumb`, size, source jsonb, backend, added_by, dates). `body_text` is the text read from scanned pages, used for search; it is never in the list read.
 - Access works as in the Safe's tables: `doc_can_access(scope)`, so only Household members (or only you, for Personal). There is no DELETE: Recently deleted for 30 days, then `doc_ppurge_file` / `doc_ppurge_folder`. Authors and scope are fixed by a trigger, and Receipts can't be removed.
@@ -640,7 +640,7 @@ After a review (ISSUES.md, 2026-11-03): the re-key is marked pending in the same
 - A file that fails stays in the Safe. Empty moved folders are hidden in the Safe; the Safe's old Receipts folder can't be deleted, so it is hidden instead.
 
 **Verified:**
-- `test/documents-everyday-migration.test.js`: access rules for Luke, his wife, a coworker, a stranger and anon.
+- `test/documents-everyday-migration.test.js`: access rules for the owner, his partner, a coworker, a stranger and anon.
 - `test/documents-everyday.test.js`: folders, add/open, `p/` storage, search in the database, edits, Recently deleted and purge, receipts through the outbox, and the file-type list matching the Safe's.
 - `test/documents-edge-function.test.js`: the everyday tier, its parts, and its delete check.
 - `qa:documents-ui`, 110 checks:
@@ -649,7 +649,7 @@ After a review (ISSUES.md, 2026-11-03): the re-key is marked pending in the same
   - Quick Look opens files as not sensitive.
   - A Shop receipt is filed as one PDF.
   - Search finds a scan by its page text.
-  - Marijane sees everything at once, without Face ID.
+  - The partner sees everything at once, without Face ID.
   - The Safe asks for Face ID and shows its own folders.
   - Move-out moves 3 files, hides the empty folder, and leaving the Safe locks it.
   - The page fits 360 px.
@@ -662,7 +662,7 @@ After a review (ISSUES.md, 2026-11-03): the re-key is marked pending in the same
 - The web pages, which need a deploy.
 
 
-## 26. Business Document and "which page?" at Scan (Luke, 2026-12-05)
+## 26. Business Document and "which page?" at Scan (owner, 2026-12-05)
 
 - **Business gets Document.** The Business view lists Document beside its Calendar. Its
   scope is the business space's id (live_spaces), so its papers are the space's, not the
@@ -683,7 +683,7 @@ After a review (ISSUES.md, 2026-11-03): the re-key is marked pending in the same
 - Known edge: a Personal pick is remembered on the scanning phone; if another device
   happens to pick up the read first, that receipt lands as Household's.
 
-## 27. Everyday page: Scan out, Add into the sidebar, sort and filter (Luke, 2026-12-12)
+## 27. Everyday page: Scan out, Add into the sidebar, sort and filter (owner, 2026-12-12)
 
 - **No Scan button on the everyday page** — the tools panel's Scan covers it (it asks which page a scan goes to, §26). The Safe keeps its own Scan button.
 - **The + button's menu moved into the sidebar** as an **Add** section after the folders (New document, New spreadsheet, Upload a file, Import a Word / CSV / Excel file, Import from Google), and the + button went.
@@ -696,26 +696,26 @@ The documents agent's decision notes and rules as they stood on 2026-12-15, move
 
 The agent's description line before the move:
 
-description: Use for changes to the Document page — everyday documents (kept like the rest of Liv, doc_pfolders / doc_pfiles, documents/page.js + everyday.js) and the Safe inside it, the end-to-end encrypted part for private papers in Household (shared) and Personal (Luke only): the crypto core in documents/crypto/, the doc_ vault tables, the storage adapter (Cloudflare R2), scanning, viewing, sharing, the Receipts folder, and the planned editors (doc / sheet / slides).
+description: Use for changes to the Document page — everyday documents (kept like the rest of Liv, doc_pfolders / doc_pfiles, documents/page.js + everyday.js) and the Safe inside it, the end-to-end encrypted part for private papers in Household (shared) and Personal (the owner only): the crypto core in documents/crypto/, the doc_ vault tables, the storage adapter (Cloudflare R2), scanning, viewing, sharing, the Receipts folder, and the planned editors (doc / sheet / slides).
 
 ## Read first
-- **DOCUMENTS_DESIGN.md** — every decision (Luke, 2026-11-03), the key layers, file
+- **DOCUMENTS_DESIGN.md** — every decision (owner, 2026-11-03), the key layers, file
   format, data model, cost budget and build order. Don't reopen a decision there;
-  ask Luke.
+  ask the owner.
 - **MESSAGING_DESIGN.md** §3 — Documents builds on messaging's devices (device keys,
   certificates verified against pinned identities, QR linking).
 - Root **CLAUDE.md** (no polling loops on Supabase; migrations are gated; every
-  deploy needs Luke's OK) and **ARCHITECTURE.md**.
+  deploy needs the owner's OK) and **ARCHITECTURE.md**.
 
-## Decisions (Luke, 2026-11-03 — see DOCUMENTS_DESIGN.md §0)
-- **Two pages:** Household Documents (shared) and Personal Documents (Luke only).
-- **Business Document (Luke, 2026-12-05):** a third, everyday-only page in the Business
+## Decisions (owner, 2026-11-03 — see DOCUMENTS_DESIGN.md §0)
+- **Two pages:** Household Documents (shared) and Personal Documents (the owner only).
+- **Business Document (owner, 2026-12-05):** a third, everyday-only page in the Business
   view, scoped to the business space's id (`documentsScopeForView`, kind `business`);
   `doc_scope_allows` lets the space's members in (`migrations/2026-12-05-documents-business.sql`).
   It has a Receipts folder but **no Safe** (the Safe's device grants are household-only).
   Scanned receipts are filed into the page picked at Scan (`receiptFilingScopes`).
 - **Recovery:** a printed recovery code for Personal; Household is also backed up by
-  the other person's devices. Marijane already has the TestFlight app.
+  the other person's devices. The partner already has the TestFlight app.
 - **Receipts:** every receipt image is kept, encrypted, in Household › Receipts.
 - **Sharing outside the app:** the iPhone share sheet only (no links in v1).
 - **Storage:** Cloudflare R2 behind an adapter, records in Supabase; a home server in
@@ -725,7 +725,7 @@ description: Use for changes to the Document page — everyday documents (kept l
   Medical; Personal — Work, Personal. Receipts can't be removed.
 - Layout: Watch's shell; files as a list (thumbnail, date, page count).
 - Web/laptop add documents by upload and drag-and-drop; scanning is the phone's job.
-- **Lost phone (Luke, 2026-11-03: build it):** Household comes back to the owner's new
+- **Lost phone (owner, 2026-11-03: build it):** Household comes back to the owner's new
   phone from the other member's devices. Every phone ENDORSES the version it holds (an
   identity-signed settled statement, own removals only). The owner's new phone (new
   identity), once re-verified, proves the version from it and takes her grant; it then
@@ -749,7 +749,7 @@ description: Use for changes to the Document page — everyday documents (kept l
   The one other crypto library is **`@noble/post-quantum`** (pinned 0.8.0), used only
   through `documents/crypto/pq.js` for X-Wing (ML-KEM-768 + X25519); its test rebuilds
   X-Wing from the two halves to check the library.
-- **Post-quantum vault keys (Luke, 2026-12-09; PQ_MIGRATION_DESIGN.md).** Every device
+- **Post-quantum vault keys (owner, 2026-12-09; PQ_MIGRATION_DESIGN.md).** Every device
   has a hybrid X-Wing key beside its box key (`doc_device_kems`, signed by the device,
   bound to its box key). A device with a valid hybrid key is granted **only** by hybrid
   grants (`doc_vault_pq_grants`); once it opens one at its version it deletes its own
@@ -812,7 +812,7 @@ description: Use for changes to the Document page — everyday documents (kept l
   tables to `v1_doc_*` with all access revoked). Any later change is a new, gated
   migration. The test harness applies v1 then v2.
 - `doc-storage` is **deployed** (verify_jwt off: the function checks the caller via
-  `doc_can_access`); R2 bucket `liv-documents` exists. Secrets `DOC_S3_*` set by Luke; live round trip (presign → PUT → GET → DELETE, other scope 403) checked 2026-11-03. Tests: `test/documents-pglite-harness.js`,
+  `doc_can_access`); R2 bucket `liv-documents` exists. Secrets `DOC_S3_*` set by the owner; live round trip (presign → PUT → GET → DELETE, other scope 403) checked 2026-11-03. Tests: `test/documents-pglite-harness.js`,
   `test/documents-migration.test.js` (access rules), `test/documents-vaults.test.js`
   (devices, rotation, recovery, a lying server), `test/documents-storage.test.js`,
   `test/documents-edge-function.test.js`, `test/documents-library.test.js`.
@@ -853,10 +853,10 @@ description: Use for changes to the Document page — everyday documents (kept l
   (no `pdf`) is unchanged and stays capped at 10 pages; it belongs to Shop.
 - The Scan button exists only when the scanner does (iPhone). A scan goes into the
   open folder and opens for renaming; its text is the encrypted `text` part.
-- **Everyday page (Luke, 2026-12-12): no Scan button** — Scan lives in the tools panel
+- **Everyday page (owner, 2026-12-12): no Scan button** — Scan lives in the tools panel
   (it asks where a scan goes). The Safe keeps its own Scan button for now.
 
-## Everyday page layout (Luke, 2026-12-12)
+## Everyday page layout (owner, 2026-12-12)
 - The + button is gone: its items (New document, New spreadsheet, Upload a file, Import
   a Word / CSV / Excel file, Import from Google) are an **Add** section in the sidebar,
   after the folders. On the phone, picking one closes the drawer.
@@ -870,7 +870,7 @@ description: Use for changes to the Document page — everyday documents (kept l
   second tap closes the drawer without picking anything.
 
 ## Receipts hook (step 6 — DOCUMENTS_DESIGN.md §23)
-- Decision (Luke, 2026-11-03): **file next time I open** — a receipt scan never asks for
+- Decision (owner, 2026-11-03): **file next time I open** — a receipt scan never asks for
   Face ID. app.js `scanReceiptFromHeader` → `queueReceiptForDocuments` puts the pages in
   `documents/outbox.js` (its own store, `live-documents-outbox`, messaging's key, bounded
   100 / 80 MB / 60 days); opening Household Documents files them into Receipts
@@ -884,20 +884,20 @@ description: Use for changes to the Document page — everyday documents (kept l
   "Possible duplicate" from `receiptInfo().status === "duplicate"` (`.docs-chip.is-duplicate`).
 
 ## The web lock, sign-out, Quick Look, cache (DOCUMENTS_DESIGN.md §24)
-- **Web lock (Luke, 2026-11-03: passkey, real encryption):** `documents/web-lock.js`. A
+- **Web lock (owner, 2026-11-03: passkey, real encryption):** `documents/web-lock.js`. A
   passkey's PRF output → HKDF → the key of a separate store `live-documents-pk`; turned on
   and off in ⚙ (`moveStore` copies, then deletes the old database: always pass the source
   and target names). No password fallback (Live has none). Same lock rules as the iPhone.
   The setup is saved (`commit()`) only after the copy and before the old store is
   deleted; another tab lets go on `versionchange` (`storeTakenAway`); every unlock
   re-reads the setting.
-- **Removing a device ends every other Live session (Luke, 2026-11-03):**
+- **Removing a device ends every other Live session (owner, 2026-11-03):**
   `deps.signOutOtherSessions` (`supabase.auth.signOut({ scope: "others" })`) after a
   removal, a Messages reset, a restore and the lost-phone re-key.
-- **Keep data when signed out remotely (Luke, 2026-11-03):** only the Sign out button
+- **Keep data when signed out remotely (owner, 2026-11-03):** only the Sign out button
   wipes a device's Messages/Documents stores (`signOutWasExplicit`, app.js
   `keepSecureStores`). Never make a remote or expired session purge them.
-- **The phone asks first (Luke, 2026-11-03):** a device whose box key changed since its
+- **The phone asks first (owner, 2026-11-03):** a device whose box key changed since its
   last grant (its store was reset) is held in `pendingApprovals` until someone taps
   Allow (`grantPending(scope, { approve })`); new devices are granted as before. This
   is what stops a reset from skipping the passkey lock — don't auto-grant it.
@@ -907,7 +907,7 @@ description: Use for changes to the Document page — everyday documents (kept l
 - **Kept copies:** `documents/blob-cache.js` — recently opened ENCRYPTED blobs in the
   locked store (20 MB / 200 MB of stored bytes); `purge` drops a file's copies.
 
-## The Document page (Luke, 2026-11-04 — DOCUMENTS_DESIGN.md §25)
+## The Document page (owner, 2026-11-04 — DOCUMENTS_DESIGN.md §25)
 - Named **Document** (menus, title). Everyday documents first; the **Safe** is a sidebar
   entry that loads `documents/ui.js` only when opened and locks when left.
 - Everyday: `documents/everyday.js` (data; same calls as the Safe's library where they
@@ -927,7 +927,7 @@ description: Use for changes to the Document page — everyday documents (kept l
   `file | doc | sheet | slides`; their content is the `content` part.
 - Tests: `test/documents-everyday*.test.js`; `qa:documents-ui` covers the page too.
 
-## The word processor (WORD_PROCESSOR_DESIGN.md; Luke, 2026-11-08)
+## The word processor (WORD_PROCESSOR_DESIGN.md; the owner, 2026-11-08)
 
 - **2026-12-12:** Pages mode honours keep-with-next / keep-lines-together; per-document paragraph style definitions live in `settings.styleDefs` ("Update … to match"); @mentions push through the push function's `mention` op (sender's name only, household members only); Safe documents seal live presence (only a random client id is tracked in clear), cap named versions at 50, and write a sealed save counter (part `g`, checked against the highest a device has seen) — doc-storage, `storage.js` `EDITOR_PART_RE` and `crypto/editor-parts.js` accept it, and purge removes it.
 
@@ -939,20 +939,20 @@ Everyday files with `kind = 'doc'` are Live documents, edited in `documents/edit
 - Suggesting mode is `suggest.js` (`suggestTransaction`, pure, tested); comments live in the Y.Doc (`doc-model.js` threads) with a `comment` mark on the text.
 - QA: `npm run qa:docs-editor` (51 checks; stand-in store + BroadcastChannel for Realtime).
 
-- **Preview mode** (Luke, 2026-11-13, for Mail's Word attachments): `openDocEditor({ preview })`
+- **Preview mode** (owner, 2026-11-13, for Mail's Word attachments): `openDocEditor({ preview })`
   shows a document that isn't a file of ours: view only whatever the mode, no device
   copy, name locked, no menus or toolbar, and an optional header button (`preview.onKeep`).
   `host.js` `openDocxPreview` runs it on `store-memory.js` (nothing behind it). The page's
   `addConverted(converted, name)` is how Mail's "Save to Document" makes it a real document.
   Keep preview mode unable to write: anything new that saves must check `preview` first.
 
-## Passwords in the Safe (Luke, 2026-11-21; phase 1 built 2026-11-22 — PASSWORDS_DESIGN.md)
+## Passwords in the Safe (owner, 2026-11-21; phase 1 built 2026-11-22 — PASSWORDS_DESIGN.md)
 - **Passwords** is the first entry in the Safe's sidebar, Household and Personal, behind the
   Safe's unlock. Decisions: import from iCloud Passwords and Chrome first (iCloud wins a
   disagreement; the other password goes to history, tagged `Check password`, until "mark it
   checked"); leak check on (Have I Been Pwned range API, 5 hash characters, padded, straight
   from the device, at most weekly per password); QuickType suggestions on, passkeys in Liv
-  (phase 3), Marijane's AutoFill only after the independent review, laptop unlock = passkey
+  (phase 3), the partner's AutoFill only after the independent review, laptop unlock = passkey
   else approve on the phone. Never for Duet, the assistant or universal search.
 - **Keys:** a scope's Logins key is DERIVED from its vault key per version
   (`deriveLoginsKey`, keyed BLAKE2b over the context) — one-way, so the coming AutoFill and
@@ -967,7 +967,7 @@ Everyday files with `kind = 'doc'` are Live documents, edited in `documents/edit
   highest `rev` per login wins over a replayed row.
 - Tests: `test/documents-passwords.test.js`, `test/documents-logins-migration.test.js`,
   `npm run qa:documents-ui` (section "Passwords in the Safe").
-- **Paper sign-ins save here** (Luke, 2026-12-15; PAPER_AUTO_SIGNIN_DESIGN.md): `saveSiteLogin(scopes,
+- **Paper sign-ins save here** (owner, 2026-12-15; PAPER_AUTO_SIGNIN_DESIGN.md): `saveSiteLogin(scopes,
   { sites, title, username, password })` (ui.js → page.js → app.js `livSavePaperLogin`) opens the Safe
   (Face ID) for that alone and saves to the **Personal** scope: the same site + username updates the
   one login (`site.js` `planSiteLoginSave`), and other sites with the same password are reported.
@@ -983,7 +983,7 @@ default; pass `putFetch` only in tests.
 ## Hand-offs from other pages
 - `openSafeWith(files)` (documents/page.js) opens the Safe and, once it's unlocked, adds the files (ui.js `queueAdd`) — used by Taxes to keep an imported past return in the Safe (TAX_DESIGN.md).
 
-## Liv's memory keys (Luke, 2026-12-05)
+## Liv's memory keys (owner, 2026-12-05)
 - `documents/liv-keys.js` opens Documents' store the way `ui.js unlock()` does (Face ID /
   passkey lock), reads the **Personal** vault's key ring and returns only Liv's keys,
   derived one-way per version (`assistant-memory-crypto.js`, like Passwords' logins key);

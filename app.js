@@ -221,6 +221,12 @@ function travelPartyOptions() {
   return normalizeMealPlanConfig(state.mealPlanConfig).members.map((m) => m.label).filter(Boolean);
 }
 
+// A new trip starts with the signed-in person (no name known yet → nobody).
+function myTravelParty() {
+  const name = String(profileDisplayName() || "").trim();
+  return name ? [name.split(/\s+/)[0]] : [];
+}
+
 // HTML for the "add a person" row under a party-chips picker. Uses the app-wide
 // standard add button (icon-btn std-add-btn — a navy-bordered rounded-square "+").
 function partyAdderHtml() {
@@ -274,21 +280,24 @@ const _tabIndInit = new WeakSet();
 const CALENDAR_CACHE_KEY = "eat-calendars-v1";
 const HOLIDAY_CACHE_TTL = 7 * 24 * 60 * 60 * 1000;
 const defaultCalendarColors = ["#e5e9ff", "#e8f6d0", "#ffe2ef", "#fff6b8", "#d9f4f0", "#eee4ff"];
-const breakfastMeals = ["MJ Breakfast", "Luke Breakfast", "Sophia Breakfast"];
-const lunchMeals = ["MJ Lunch", "Luke Lunch", "Sophia Lunch"];
-const dinnerMeals = ["MJ Dinner", "Luke Dinner", "Sophia Dinner"];
+// The planner's slots, one per household member and meal type ("<Person> Dinner").
+// Empty until recomputeMealPlanLayout() fills them from the household's own members
+// (state.mealPlanConfig) at the start of normalizeState. No names in the code.
+const breakfastMeals = [];
+const lunchMeals = [];
+const dinnerMeals = [];
 const combinedMealSections = {
-  "Combined Breakfast": { label: "Breakfast", members: ["MJ Breakfast", "Luke Breakfast", "Sophia Breakfast"] },
-  "Combined Lunch": { label: "Lunch", members: ["MJ Lunch", "Luke Lunch", "Sophia Lunch"] },
-  "Combined Dinner": { label: "Dinner", members: ["MJ Dinner", "Luke Dinner", "Sophia Dinner"] }
+  "Combined Breakfast": { label: "Breakfast", members: [] },
+  "Combined Lunch": { label: "Lunch", members: [] },
+  "Combined Dinner": { label: "Dinner", members: [] }
 };
 const mealColumnConfigs = [
   { label: "Breakfast", meals: breakfastMeals, combinedMeal: "Combined Breakfast" },
   { label: "Lunch", meals: lunchMeals, combinedMeal: "Combined Lunch" },
   { label: "Dinner", meals: dinnerMeals, combinedMeal: "Combined Dinner" }
 ];
-const meals = [...breakfastMeals, ...lunchMeals, ...dinnerMeals];
-const autoRuleMealKeys = [...meals, ...Object.keys(combinedMealSections)];
+const meals = [];
+const autoRuleMealKeys = Object.keys(combinedMealSections);
 const fullDayMeals = meals;
 const defaultAmountOptions = ["", "pinch", "1/8", "1/4", "1/3", "1/2", "2/3", "3/4", "1", "1 1/4", "1 1/2", "1 3/4", "2", "2 1/4", "2 1/2", "2 3/4", "3", "3 1/4", "3 1/2", "3 3/4", "4", "4 1/4", "4 1/2", "4 3/4", "5", "5 1/4", "5 1/2", "5 3/4", "6", "6 1/4", "6 1/2", "6 3/4", "7", "7 1/4", "7 1/2", "7 3/4", "8", "8 1/4", "8 1/2", "8 3/4", "9", "9 1/4", "9 1/2", "9 3/4", "10", "10 1/4", "10 1/2", "10 3/4", "11", "11 1/4", "11 1/2", "11 3/4", "12", "12 1/4", "12 1/2", "12 3/4", "13", "13 1/4", "13 1/2", "13 3/4", "14", "14 1/4", "14 1/2", "14 3/4", "15", "15 1/4", "15 1/2", "15 3/4", "16"];
 const defaultQuantityOptions = ["", "to taste", "tsp", "Tbsp", "C", "pt", "qt", "gal", "oz", "lb", "g", "kg", "ml", "L", "can", "jar", "clove", "slice", "bunch", "package"];
@@ -319,7 +328,7 @@ const pageVisibilityDefaults = {
   contacts: true,
   explore: true
 };
-// The planning week (Luke, 2026-12-11): Saturday–Friday, every day with breakfast,
+// The planning week (owner, 2026-12-11): Saturday–Friday, every day with breakfast,
 // lunch and dinner — for the Meal Plan, Tasks and Exercise alike (week-shape.js,
 // which also moves weeks saved in the old Friday-dinner-to-Friday-lunch shape).
 const prepDays = WEEK_DAYS.map((day) => ({ ...day, meals: fullDayMeals }));
@@ -622,7 +631,7 @@ async function setSectionScope(section, scope, { quick = false } = {}) {
   try { localStorage.setItem(SCOPE_PREFS_KEY, JSON.stringify(sectionScopes)); } catch { /* full */ }
   // applyStoredState forgets what's been written (it's built for whole-state
   // replacements), which made the next save re-send EVERY section row after a
-  // view switch — ~15 writes, Household rows included (WATCH_AUDIT D2, Luke
+  // view switch — ~15 writes, Household rows included (WATCH_AUDIT D2, the owner
   // 2026-10-31). Only this section changed, so keep the record: its entry still
   // holds the old scope's bytes, so the swapped-in data stays dirty and gets its
   // merge-protected write (step 3 below), and every other section is written
@@ -857,7 +866,7 @@ async function refreshChangedSectionsOnResume() {
 // The pages people can turn on or off — the single source of truth for every
 // page-access list (Settings › Pages, Household › Members can access, Admin ›
 // Global Pages). One switch per page in the page menu, in the page menu's order;
-// features that live inside a page share its switch (Luke, 2026-10-14): Tasks is
+// features that live inside a page share its switch (owner, 2026-10-14): Tasks is
 // part of Calendar, Contacts of Message; Recreate's switch covers Explore,
 // Exercise and Leisure (2026-10-17). "read" is Listen's key (historical name).
 // Inventory has no entry: it is a space of the Shop page (accessPageKey).
@@ -1132,11 +1141,11 @@ let gcalQaForce = false; // dev-only (window.__liveQA.gcalForce), never true off
 // default/opening view; the existing header/date bar sits above this nav.
 // Per-store session toggle: which stores are currently showing their bought
 // (cleared-this-cycle) items. Keyed by store id, "" = Miscellaneous/unassigned.
-let activeDailyDozenMemberId = "luke";
+let activeDailyDozenMemberId = "";
 let activeDailyDozenDate = "";
 let pendingDailyDozenRecipeId = "";
 let editingFoodLogEntryId = "";
-let activeFoodHealthSettingsMemberId = "luke";
+let activeFoodHealthSettingsMemberId = "";
 let editingFoodHealthTemplateId = "";
 let activeAppArea = "home";
 let activeRecurringTaskDayId = "";
@@ -1911,7 +1920,7 @@ function addAcceptedNewsArticle(article) {
   showSavedArticlesView();
 }
 
-// News stories opened or listened to WITHOUT being saved (Luke, 2026-10-21: only
+// News stories opened or listened to WITHOUT being saved (owner, 2026-10-21: only
 // ⋯ → Save puts a story in Saved). The reader and Listen work from this
 // in-memory copy; it is never persisted or synced and is gone on reload.
 const newsSessionArticles = new Map();
@@ -2190,7 +2199,7 @@ const _finance = createFinanceModule({
   // A receipt scanned in Finance's split editor is filed in Document like any scan.
   queueReceiptFile: (files, opts) => queueReceiptForDocuments(files, opts),
   memberName: (userId) => (userId === authSession?.user?.id ? "You" : groupMembers.find((gm) => gm.user_id === userId)?.display_name || "A household member"),
-  // Household members, you included: [{ id, name }] (personal items, Luke 2026-11-23).
+  // Household members, you included: [{ id, name }] (personal items, the owner 2026-11-23).
   householdMemberList: () => householdMemberList(),
   currentViewKey: () => currentViewKey(),
   onFinanceCountChanged: () => { scheduleReminderSync(); },
@@ -2205,7 +2214,7 @@ const {
 } = _finance;
 
 // Household members, you included: [{ id, name }] — whose a receipt item is
-// (Finance's personal items, Luke 2026-11-23; the receipt editor, 2026-12-01).
+// (Finance's personal items, the owner 2026-11-23; the receipt editor, 2026-12-01).
 function householdMemberList() {
   const list = (groupMembers || []).map((gm) => ({ id: gm.user_id, name: gm.display_name || "" })).filter((m) => m.id);
   const me = authSession?.user?.id;
@@ -2235,7 +2244,7 @@ const _groceries = createGroceriesModule({
   financeReceiptInfo: (id) => _finance.financeReceiptInfo(id),
   rememberItemCategories: (lines) => _finance.financeRememberItemCategories(lines),
   // Finance behind the receipt editor shows the new categories at once.
-  // A transaction's "View receipt" (Luke, 2026-12-01): the email in Mail, or the
+  // A transaction's "View receipt" (owner, 2026-12-01): the email in Mail, or the
   // receipt's file from Document › Receipts.
   openReceiptEmail: (messageId) => {
     try { localStorage.setItem(MESSAGE_TAB_KEY, "mail"); } catch { /* private mode */ }
@@ -2763,7 +2772,7 @@ initializeApp().catch((error) => {
   } catch (e) { console.error("Could not show the boot-failure message:", e); }
 });
 
-// Bottom-up layout, Finance (Luke, 2026-11-30): swipe the month over the
+// Bottom-up layout, Finance (owner, 2026-11-30): swipe the month over the
 // window to change it — left for the next month, right for the one before —
 // the month following the finger. Its ‹ › become small gray hint arrows (CSS).
 function bindWeekToolsSwipe() {
@@ -2906,7 +2915,7 @@ function bindEvents() {
     lockDevBtn.addEventListener("click", signInLocalDev);
   }
   elements.hydrationContinueBtn?.addEventListener("click", hideHydrationOverlay);
-  // Settings' old corner holds the Liv button now (Luke, 2026-12-03); the
+  // Settings' old corner holds the Liv button now (owner, 2026-12-03); the
   // settings list lives in the tools panel (bindUtilitiesMenuButton).
   bindLivButton();
   elements.pageTitleBtn.addEventListener("click", togglePageTitleMenu);
@@ -3112,18 +3121,18 @@ function bindEvents() {
   elements.menuPodcastSettingsBtn.addEventListener("click", () => openSettingsMenuDialog(() => openContextSettingsDialog("podcasts")));
   elements.menuPodcastPriorityBtn.addEventListener("click", () => openSettingsMenuDialog(showPodcastPriorityModal));
   elements.menuReadSyncBtn.addEventListener("click", () => openSettingsMenuDialog(() => openContextSettingsDialog("read-sync")));
-  // News's gear menu › Scores (Luke, 2026-11-20): the teams followed and the leagues shown.
+  // News's gear menu › Scores (owner, 2026-11-20): the teams followed and the leagues shown.
   elements.menuScoresBtn.addEventListener("click", () => openSettingsMenuDialog(() => openScoresSettings("teams")));
   elements.menuWeatherAlertsBtn?.addEventListener("click", () => openSettingsMenuDialog(() => openWeatherAlertsSettings()));
   elements.menuWatchServicesBtn.addEventListener("click", () => openSettingsMenuDialog(() => openContextSettingsDialog("watch-services")));
   elements.menuWatchTheatersBtn.addEventListener("click", () => openSettingsMenuDialog(() => openContextSettingsDialog("watch")));
   elements.menuMailAutomationBtn.addEventListener("click", () => openSettingsMenuDialog(() => openContextSettingsDialog("mail-ai")));
-  // Finance's gear menu (Luke, 2026-11-23): Bank Link, Personal Accounts and Alerts
+  // Finance's gear menu (owner, 2026-11-23): Bank Link, Personal Accounts and Alerts
   // moved here off the Accounts tab.
   document.getElementById("menuFinanceBankLinkBtn")?.addEventListener("click", () => openSettingsMenuDialog(() => _finance.openFinanceSettingsPanel("bank-link")));
   document.getElementById("menuFinancePersonalBtn")?.addEventListener("click", () => openSettingsMenuDialog(() => _finance.openFinanceSettingsPanel("personal-accounts")));
   document.getElementById("menuFinanceAlertsBtn")?.addEventListener("click", () => openSettingsMenuDialog(() => _finance.openFinanceSettingsPanel("alerts")));
-  // Watch's sidebar (Luke, 2026-10-15): three-bar button like News/Mail; Archive
+  // Watch's sidebar (owner, 2026-10-15): three-bar button like News/Mail; Archive
   // sits at the bottom of it (it used to be a button beside the tabs).
   document.getElementById("watchSidebarToggle")?.addEventListener("click", () => {
     const sb = document.getElementById("watchSidebar");
@@ -4041,7 +4050,7 @@ async function siriSnapshotInput() {
   return {
     uid: authSession?.user?.id || "",
     views: currentViewList().filter((v) => v !== "business" || businessSpace?.id),
-    tasksFree: isAppOwner(), // the owner's task changes don't ask (Luke, 2026-12-22)
+    tasksFree: isAppOwner(), // the owner's task changes don't ask (owner, 2026-12-22)
     playback: { voiceId: nativeVoiceIdPref(), rate: mediaPlaybackSpeed || 1, speechSpeed: articleVoiceSpeed() },
     resume,
     shows: listenLibrary().podcasts || [],
@@ -5572,7 +5581,7 @@ async function signInWithGoogle() {
   await signInWithOAuthProvider("google", "Google");
 }
 
-// Apple is iPhone-only and native (apple-signin.js; Luke, 2026-12-12): the button
+// Apple is iPhone-only and native (apple-signin.js; the owner, 2026-12-12): the button
 // is hidden outside the app, and the Supabase provider has no web client secret.
 let appleSignInBusy = false;
 async function signInWithApple() {
@@ -5725,7 +5734,7 @@ async function runLoadOrCreateUserGroup() {
   try { showVoiceToast("Can't reach the server — your data will sync when the connection returns."); } catch { /* toast is cosmetic */ }
 }
 
-// The app owner (Luke, 2026-11-30): only an owner gets the Admin tools, Global
+// The app owner (owner, 2026-11-30): only an owner gets the Admin tools, Global
 // Pages, other households, and the Personal / Business views — a household
 // admin runs just their own household. The server holds the list
 // (live_app_owners; admin-data and the Global Pages policy check it), so this
@@ -5965,7 +5974,7 @@ async function setAdminDisabledPage(page, disabled) {
   updateSettingsMenuOptions();
 }
 
-// Settings › Household role picker (Luke, 2026-10-26). Roles can only change on the
+// Settings › Household role picker (owner, 2026-10-26). Roles can only change on the
 // server (household-role.js checks the caller is the admin, the person is in the
 // same household, and an admin always remains); RLS blocks it from the app.
 async function setGroupMemberRole(userId, newRole, selectEl = null) {
@@ -6229,7 +6238,7 @@ function persist() {
   scheduleReminderSync(); // iPhone: keep scheduled event reminders in line (debounced, local only)
 }
 
-// Settings › API Usage was removed (Luke, 2026-11-29): it counted only the
+// Settings › API Usage was removed (owner, 2026-11-29): it counted only the
 // calls this device made (not the server's AI work — News tagging, Mail AI,
 // nightly jobs), so it never matched the bills, and Anthropic's usage/cost API
 // isn't available to individual accounts. The callers stay so a real usage view
@@ -6237,7 +6246,7 @@ function persist() {
 // config section on every chat message or read-aloud.
 function trackUsage(_key) {}
 
-// App Name was removed from Settings (Luke, 2026-10-14); the app is "Liv" (renamed from "Live", Luke 2026-12-06).
+// App Name was removed from Settings (owner, 2026-10-14); the app is "Liv" (renamed from "Live", the owner 2026-12-06).
 function getAppName() {
   return "Liv";
 }
@@ -7146,7 +7155,7 @@ function normalizeWorkouts(workouts) {
         exerciseDetails: details,
         notes: exerciseDetailsToNotes(details),
         logs: normalizeWorkoutLogs(workout?.logs),
-        // The Apple Health activity Luke filed into this workout (health-workouts.js).
+        // The Apple Health activity the owner filed into this workout (health-workouts.js).
         ...(/^[a-z_]{1,32}$/.test(String(workout?.healthActivity || "")) ? { healthActivity: workout.healthActivity } : {}),
         createdAt: workout?.createdAt || new Date().toISOString()
       };
@@ -7673,7 +7682,7 @@ function normalizePageVisibility(visibility) {
   };
 }
 
-// Inventory is a space of the Shop page (Luke, 2026-10-06): whoever can open Shop
+// Inventory is a space of the Shop page (owner, 2026-10-06): whoever can open Shop
 // can open Inventory. An "inventory" entry left in a saved disabled-pages list
 // from before is ignored.
 // Inventory is a space of Shop; Scores is part of News and shares its switch.
@@ -8207,7 +8216,19 @@ function dailyDozenCategories() {
 
 function familyMembers() {
   state.familyMembers = LiveDailyDozen.normalizeFamilyMembers(state.familyMembers);
-  return state.familyMembers;
+  if (state.familyMembers.length) return state.familyMembers;
+  // Nobody saved yet: the signed-in person, for this screen only. Never written to
+  // state — the list merges as a union, so a stand-in would join a real household.
+  return [{ id: authSession?.user?.id || "me", name: String(profileDisplayName() || "").trim().split(/\s+/)[0] || "Me" }];
+}
+
+// The signed-in person's entry in familyMembers(), matched on their first name; the
+// first member when nothing matches. For "log my lunch" and "my" totals.
+function myFamilyMemberId() {
+  const members = familyMembers();
+  const first = String(profileDisplayName() || "").trim().split(/\s+/)[0].toLowerCase();
+  const name = (m) => String(m.name || "").toLowerCase();
+  return (first && members.find((m) => name(m) === first || name(m).startsWith(first) || first.startsWith(name(m)))?.id) || members[0]?.id || "";
 }
 
 function dailyDozenEntries() {
@@ -8396,7 +8417,7 @@ function mergeStates(newer, older, { ownerOf = tombstoneOwner } = {}) {
   // Music favourites and playlists: union, each playlist from the side that
   // changed it last, deletions kept in the library's own `removed` stamps
   // (music-library-model.js). Was whole-object newer-wins, which let a device
-  // with an older copy erase a new playlist (Luke's "Bike", 2026-11-16).
+  // with an older copy erase a new playlist (the owner's "Bike", 2026-11-16).
   merged.musicLibrary = mergeMusicLibraries(newer.musicLibrary, older.musicLibrary);
 
   // Watch items: a show on both sides is merged episode by episode and tab by
@@ -9092,7 +9113,7 @@ function snapshotPayload(src) {
 
 // Tiered retention prune shared by BOTH snapshot writers — which rows survive is
 // decided in cloud-snapshot-retention.js (24 newest, 48 hourly, 30 daily, 13
-// weekly: about 3 months back in ~100 rows; Luke, 2026-11-30).
+// weekly: about 3 months back in ~100 rows; the owner, 2026-11-30).
 // Deletes are CHUNKED — an id=in.(...) URL with thousands of UUIDs exceeds the
 // URL length limit and silently fails, which is exactly how the backlog became
 // unprunable and grew without bound.
@@ -9915,8 +9936,8 @@ function migrateLegacyAutoRuleTarget(rule) {
 
 
 
-// ── View logos (view-logo.js, Luke 2026-11-04) ──────────────────────────────
-// The sailboat in the theme's colours (Luke, 2026-12-03): three masks laid over
+// ── View logos (view-logo.js, the owner 2026-11-04) ──────────────────────────────
+// The sailboat in the theme's colours (owner, 2026-12-03): three masks laid over
 // the picture, each filled from --logo-sail / --logo-waves / --logo-cloud
 // (styles.css "Landing logo in the theme's colours"). Classic keeps the PNG.
 const HOME_LOGO_TINT = '<span class="home-logo-tint" aria-hidden="true"><i class="tint-sail"></i><i class="tint-waves"></i><i class="tint-cloud"></i></span>';
@@ -10097,7 +10118,7 @@ function setWeekToolsMode(mode) {
     elements.weekLabel.removeAttribute("aria-label");
     elements.weekLabel.textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   } else if (mode === "plan") {
-    // Month view's header is the month's name in both layouts (Luke, 2026-12-02:
+    // Month view's header is the month's name in both layouts (owner, 2026-12-02:
     // the selected day is plain on the grid; a full date up top confused the page).
     const shortLabel = planViewLabel("short");
     const fullLabel = planViewLabel("full");
@@ -10117,7 +10138,7 @@ function setWeekToolsMode(mode) {
 function planViewLabel(format = "short") {
   const d = planViewDate;
   const monthFmt = format === "full" ? "long" : "short";
-  // Month view always spells the month out: "October 2026" (Luke, 2026-10-15).
+  // Month view always spells the month out: "October 2026" (owner, 2026-10-15).
   if (planViewMode === "month") return d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
   if (planViewMode === "day") return d.toLocaleDateString(undefined, { weekday: "short", month: monthFmt, day: "numeric", year: "numeric" });
   if (planViewMode === "agenda") return "Upcoming";
@@ -10198,9 +10219,9 @@ function showDoApp(event) {
   closeAppMenu();
 }
 
-// Health (Luke, 2026-12-11; the Exercise page renamed): Exercise | Nutrition tabs.
+// Health (owner, 2026-12-11; the Exercise page renamed): Exercise | Nutrition tabs.
 // Nutrition moved here from the Meal Plan's Nutrition window; its data stays in the
-// household's health section. Personal view only (Luke chose). Routes: #health,
+// household's health section. Personal view only (the owner chose). Routes: #health,
 // #sweat and #exercise open Exercise; #nutrition opens Nutrition.
 let healthTab = "exercise";
 
@@ -10249,7 +10270,7 @@ function setHealthTab(tab, { force = false } = {}) {
   }
 }
 
-// Only someone with the Personal view has the Health page (Luke, 2026-12-11).
+// Only someone with the Personal view has the Health page (owner, 2026-12-11).
 function canOpenNutrition() {
   return currentViewList().includes("personal");
 }
@@ -10274,7 +10295,7 @@ function showWatchApp(event) {
 }
 
 // @agent documents: Document page (deps, live doc channel, showDocumentsApp)
-// Document (DOCUMENTS_DESIGN.md §25; Luke 2026-11-04, was "Documents"): everyday
+// Document (DOCUMENTS_DESIGN.md §25; the owner 2026-11-04, was "Documents"): everyday
 // documents, kept like the rest of Live (documents/page.js), with the Safe inside it —
 // the end-to-end encrypted papers with Face ID on every open (documents/ui.js, loaded
 // only when the Safe is opened, so libsodium stays off the page's path). Household's
@@ -10282,7 +10303,7 @@ function showWatchApp(event) {
 function documentsScopeForView(view = currentViewKey()) {
   const uid = authSession?.user?.id;
   if (view === "personal") return uid ? `u-${uid}` : null;
-  // Business (Luke, 2026-12-05): the business space's own papers (live_spaces id).
+  // Business (owner, 2026-12-05): the business space's own papers (live_spaces id).
   if (view === "business") return businessSpace?.id || null;
   return userGroup?.id || null;
 }
@@ -10422,7 +10443,7 @@ async function showDocumentsApp(event) {
 
 // @agent photos: page entry and mount
 // Photos (PHOTOS_DESIGN.md §7, step 3): the person's Personal library — Personal only
-// until step 4 lets photos be shared into Household (Luke, 2026-11-16). The page
+// until step 4 lets photos be shared into Household (owner, 2026-11-16). The page
 // itself is photos/page.js; records and thumbnails are cached on the device.
 let photosUi = null;
 let photosUiLoading = null;
@@ -10701,7 +10722,7 @@ function showInventoryApp(event) {
   setShopSpaceValue("inventory");
   hideAllPages();
   elements.inventoryMainPage.hidden = false;
-  // Inventory is a space of the Shop page, not a page of its own (Luke, 2026-10-06):
+  // Inventory is a space of the Shop page, not a page of its own (owner, 2026-10-06):
   // it carries Shop's title and Shop's date header, so the header doesn't change
   // when switching between Checklist · Shop · Inventory.
   initGroceryRange();
@@ -10743,7 +10764,7 @@ function showShopApp(event) {
 
 // keepView: coming back from the article reader (an article linked in an email).
 // Mail is left as it was — same folder, list and open email — instead of
-// reloading the inbox, which closed the email (Luke, 2026-12-20).
+// reloading the inbox, which closed the email (owner, 2026-12-20).
 function showMailApp(event, hashParams, { keepView = false, threadId = null } = {}) {
   event?.stopPropagation();
   activeAppArea = "mail";
@@ -10808,7 +10829,7 @@ function showMessagePanes(tab) {
 
 // Removing a device (Messages, Documents) also ends every other Live sign-in, so a
 // lost or removed device can't keep reading app data until its session expires
-// (Luke, 2026-11-03). Supabase revokes the other sessions' refresh tokens; this one
+// (owner, 2026-11-03). Supabase revokes the other sessions' refresh tokens; this one
 // stays signed in, the others sign in again once. Best-effort: never blocks removal.
 async function signOutOtherSessions() {
   if (!supabaseClient || localDevMode) return false;
@@ -11829,7 +11850,7 @@ async function fetchAndRenderMailPage({ fresh = false } = {}) {
   if (!data) {
     data = await callGmailApi({
       action: "list",
-      // A search covers all the person's mail, like Gmail's (Luke, 2026-11-17);
+      // A search covers all the person's mail, like Gmail's (owner, 2026-11-17);
       // spam and trash stay out, as in Gmail. A plain folder view lists that folder.
       labelIds: mailCurrentQuery ? [] : [labelId],
       q: mailCurrentQuery || undefined,
@@ -11880,7 +11901,7 @@ async function fetchAndRenderMailPage({ fresh = false } = {}) {
 
 // A fresh page opens on its newest message: at the top in the Top-down layout;
 // in Bottom-up the list runs oldest → newest down the screen, so the newest is
-// at the bottom, beside the bar (Luke, 2026-11-30).
+// at the bottom, beside the bar (owner, 2026-11-30).
 function scrollMailListToNewest() {
   const panel = elements.mailList.closest(".mail-list-panel");
   if (!panel) return;
@@ -13044,7 +13065,7 @@ async function loadMailBlockedSenders() {
   });
 }
 
-// ── Unsubscribe / Block sender (Luke, 2026-12-20) ──
+// ── Unsubscribe / Block sender (owner, 2026-12-20) ──
 // The email the sender sent: the thread's first message (later ones may be our replies).
 function mailSenderMessage(thread, lastMsg) {
   return thread?.messages?.[0] || lastMsg || null;
@@ -14397,7 +14418,7 @@ function wireMailNativePinch() {
 function mountMailMessageBody(holder, msg) {
   if (msg.body?.includes("<")) {
     wireMailNativePinch();
-    // Remote images always load, with tracking images stripped (Luke,
+    // Remote images always load, with tracking images stripped (owner,
     // 2026-10-14: no switch; Settings → Mail Reading is gone).
     const showImages = true;
     const frame = buildMailFrame(msg.body, {
@@ -14454,7 +14475,7 @@ function loadMailEmbeddedImage(messageId, att) {
 // The frame itself (sanitizing, image handling, fit/size) lives in mail-frame.js.
 
 // ── Articles linked in an email (MAIL_ARTICLE_LINKS_DESIGN.md) ──
-// Luke, 2026-12-07: see an article linked in any email quickly and send it to
+// The owner, 2026-12-07: see an article linked in any email quickly and send it to
 // Listen. A tap on an article link opens it in Liv's reader (signed in to the
 // papers on the phone) instead of Safari, with Add to Listen; an "Articles" button
 // above the email lists every article it links to, each with +. Which links count
@@ -14491,14 +14512,14 @@ function mailArticleTapUrl(link) {
 }
 // A tap opens the article; the long-press menu (iPhone/Mac: Liv's own menu from
 // LinkOutPlugin.swift; browsers: right-click) can also save it to News (Saved;
-// Luke, 2026-12-12), add it straight to Listen or open it in the browser.
+// The owner, 2026-12-12), add it straight to Listen or open it in the browser.
 function mailArticleAction(link, action) {
   if (action === "save") {
     addMailArticleWithReadCheck(link, "Saved to News", "Already saved");
   } else if (action === "listen") {
     addMailArticleWithReadCheck(link, "Added to Listen", "Already in Listen");
   } else if (action === "browser") {
-    // Liv's own browser on the iPhone (Luke, 2026-12-09); a browser tab elsewhere.
+    // Liv's own browser on the iPhone (owner, 2026-12-09); a browser tab elsewhere.
     if (nativeBrowser()) openLivBrowserPage(link.url);
     else window.open(link.url, "_blank", "noopener");
   } else {
@@ -14604,7 +14625,7 @@ function addSessionArticleToListen(id) {
   if (findSavedArticleByUrl(copy.url)) return false;
   const savedAt = new Date().toISOString();
   const { sessionOnly, ...rest } = copy;
-  // Read before under this id (Luke, 2026-12-13): the read marks are union-merged
+  // Read before under this id (owner, 2026-12-13): the read marks are union-merged
   // and would hide it from the queue (and sweep it out again), so the new copy
   // gets its own id; the old marks stay as the record of the earlier read.
   const readBefore = (state.readArticleIds || []).includes(id) || (state.listenReadArticleIds || []).includes(id);
@@ -14627,7 +14648,7 @@ function addMailArticleToListen(link) {
   const article = mailArticleRecord(link);
   return (!!article && addSessionArticleToListen(article.id)) || false;
 }
-// Already read? (Luke, 2026-12-13) Adding from the long-press menu (or the
+// Already read? (owner, 2026-12-13) Adding from the long-press menu (or the
 // Articles sheet) saves at once with the usual toast; if Liv has a record of the
 // article being read — Listen/Saved locally, News on the server — the toast
 // becomes "… · You read this on Dec 3" with Remove, which takes it back out.
@@ -15417,7 +15438,7 @@ function doDayTabTemplate(day, isActive) {
   `;
 }
 
-// ── Household tasks in Personal's Tasks list (Luke, 2026-10-26) ─────────────
+// ── Household tasks in Personal's Tasks list (owner, 2026-10-26) ─────────────
 // With the Household layer on in the Personal calendar, Personal's Tasks list
 // shows the household's tasks for the same day (and its chores) in their own
 // "Household" group. Ticking one writes just that task to the household's row
@@ -16716,7 +16737,7 @@ function logWorkoutFromRecording() {
   }, 700);
 }
 
-// Editing a logged entry (Luke, 2026-11-19): tapping a History row reopens the
+// Editing a logged entry (owner, 2026-11-19): tapping a History row reopens the
 // recording screen filled with that entry; Save Changes rewrites it in place
 // (same id and createdAt, so it stays the same entry), Delete removes it. Both
 // go back to the History list. The workout is one record in state.workouts
@@ -16790,7 +16811,7 @@ function startPastWorkout() {
 
 // History replaces the recording controls rather than sitting under them: the
 // full-height time/distance wheels can't share the window with a list (they
-// squeezed to nothing and drew over it — Luke's screenshot, 2026-11-19). The
+// squeezed to nothing and drew over it — the owner's screenshot, 2026-11-19). The
 // wheels stay in the page, hidden, so their values survive a look at History.
 function toggleRecordingHistory() {
   if (elements.activeExerciseContent.querySelector("[data-recording-history-section]")) hideRecordingHistory();
@@ -17763,7 +17784,7 @@ function workoutsByRecency() {
   });
 }
 
-// Exercise (Luke, 2026-10-17): the Recreate look — a heading per kind of workout
+// Exercise (owner, 2026-10-17): the Recreate look — a heading per kind of workout
 // over a sideways-scrolling row of its cards, each row ending in a "+" card that
 // starts a new workout of that kind. Hold a card for Edit / Delete.
 // (A function, not a const: renderPlayPlanner runs in the first render, before a
@@ -17798,12 +17819,12 @@ function renderPlayPlanner() {
 }
 
 // @agent health: Apple Health filing and the From Apple Watch inbox
-// ── Apple Health (HEALTH_DESIGN.md; Luke, 2026-11-24) ────────────────────────
+// ── Apple Health (HEALTH_DESIGN.md; the owner, 2026-11-24) ────────────────────────
 // The phone copies workout summaries and daily rings into live_health_workouts /
 // live_health_days (the LivHealth plugin + the health-sync service). Here: read the
 // unfiled workouts and this week's rings, file each workout into the Exercise
 // library (health-workouts.js decides where), and show the rings strip and the
-// "From Apple Watch" inbox. Luke only for now (decision 7). Reads are bounded and at
+// "From Apple Watch" inbox. The owner only for now (decision 7). Reads are bounded and at
 // most every 10 minutes (no polling); filed rows get `matched` so they're never read
 // again. Health data never goes into tableplan_states beyond the filed log fields.
 const HEALTH_REFRESH_MS = 10 * 60 * 1000;
@@ -17814,7 +17835,7 @@ let healthQa = null;   // { rows, days } while a QA run drives the page
 
 function healthEnabledForUser() {
   if (localDevMode) return Boolean(healthQa);
-  return isAppOwner(); // Apple Health is Luke's only for now
+  return isAppOwner(); // Apple Health is the owner's only for now
 }
 
 function healthQaRest(path, { method = "GET", body } = {}) {
@@ -18163,7 +18184,7 @@ async function dismissHealthActivity(activity) {
 
 // Wire workout cards (workoutPoolCardTemplate) inside `root`: tap → record;
 // hold (touch) or right-click → Edit/Delete menu. The cards sit in sideways-
-// scrolling rows, so there's no swipe gesture (removed 2026-10-26, Luke).
+// scrolling rows, so there's no swipe gesture (removed 2026-10-26, the owner).
 function wireWorkoutPoolCards(root, { longPress = false } = {}) {
   root.querySelectorAll("[data-record-workout]").forEach((btn) => {
     btn.addEventListener("click", () => openWorkoutRecordingDialog(btn.dataset.recordWorkout));
@@ -18257,7 +18278,7 @@ function workoutLogSummary(workout, log) {
   return log.gameName ? `${dateLabel} · ${log.gameName}` : dateLabel;
 }
 
-// Lift pictograms by muscle group (Luke, 2026-10-27): a Strength card whose
+// Lift pictograms by muscle group (owner, 2026-10-27): a Strength card whose
 // title names chest/back, arms/shoulders or legs gets its own picture;
 // any other Strength card keeps the general weightlifting one.
 const LIFT_PICTOGRAMS = [
@@ -19223,8 +19244,8 @@ function renderFoodHealthNutrition() {
   const totals = LiveFoodHealth.nutritionTotals(foodLogEntries(), activeDailyDozenMemberId, activeDailyDozenDate);
   const targets = personChecklistSettings()[activeDailyDozenMemberId]?.nutritionTargets || {};
   const member = familyMembers().find((item) => item.id === activeDailyDozenMemberId);
-  elements.foodHealthTargetNote.textContent = activeDailyDozenMemberId === "sophia" && !Object.keys(targets).length
-    ? "Estimated totals only. No adult targets are applied to Sophia unless you configure targets manually."
+  elements.foodHealthTargetNote.textContent = personChecklistSettings()[activeDailyDozenMemberId]?.useAdultNutritionTargets === false && !Object.keys(targets).length
+    ? "Estimated totals only. No adult targets are applied unless you configure targets manually."
     : "Estimated from logged foods; actual values vary. Targets are optional and user-configured.";
   const labels = { calories: "Calories", protein: "Protein", carbs: "Carbs", fat: "Fat", fiber: "Fiber", sugar: "Sugar", sodium: "Sodium", saturatedFat: "Saturated fat" };
   const units = { calories: "kcal", protein: "g", carbs: "g", fat: "g", fiber: "g", sugar: "g", sodium: "mg", saturatedFat: "g" };
@@ -19487,8 +19508,8 @@ function renderFoodHealthSettings() {
     </label>
   `).join("");
   const labels = { calories: "Calories", protein: "Protein (g)", carbs: "Carbs (g)", fat: "Fat (g)", fiber: "Fiber (g)", sugar: "Sugar (g)", sodium: "Sodium (mg)", saturatedFat: "Saturated fat (g)" };
-  elements.foodHealthNutritionTargetNote.textContent = activeFoodHealthSettingsMemberId === "sophia"
-    ? "No adult targets are applied by default. Enter only targets you have chosen for Sophia."
+  elements.foodHealthNutritionTargetNote.textContent = personChecklistSettings()[activeFoodHealthSettingsMemberId]?.useAdultNutritionTargets === false
+    ? "No adult targets are applied by default. Enter only targets you have chosen."
     : "Optional personal targets. Leave blank to show totals without comparison.";
   elements.foodHealthNutritionTargets.innerHTML = LiveFoodHealth.nutrientKeys.map((key) => `
     <label>${escapeHtml(labels[key])}<input type="number" min="0" step="0.1" data-health-nutrition-target="${key}" value="${settings.nutritionTargets?.[key] ?? ""}" /></label>
@@ -19528,7 +19549,7 @@ function saveFoodHealthSettings() {
     hiddenItems: [],
     customTargets: {},
     nutritionTargets,
-    useAdultNutritionTargets: personId !== "sophia" && Object.keys(nutritionTargets).length > 0
+    useAdultNutritionTargets: personChecklistSettings()[personId]?.useAdultNutritionTargets !== false && Object.keys(nutritionTargets).length > 0
   };
   state.personChecklistSettings = LiveFoodHealth.normalizePersonSettings(
     state.personChecklistSettings,
@@ -20079,7 +20100,7 @@ function applyView(view, { direction = 0, quiet = false, keepPage = false } = {}
 
 function stepCurrentView(direction) {
   if (!viewIsSwitchable()) return;
-  // On a page, with its menu open: switch only the menu (Luke, 2026-10-20). The
+  // On a page, with its menu open: switch only the menu (owner, 2026-10-20). The
   // page, its data and its look stay until a page in the new view is picked.
   if (pageMenuOpenOnPage()) { stepMenuView(direction); return; }
   currentViewKey.chosen = true;
@@ -20126,7 +20147,7 @@ function commitMenuView() {
   return true;
 }
 
-// Swipe left or right anywhere on the landing page to switch views (Luke,
+// Swipe left or right anywhere on the landing page to switch views (owner,
 // 2026-10-20) — not from a text box or something that scrolls sideways itself.
 function wireLandingSwipe() {
   const page = elements.homeMainPage;
@@ -20280,7 +20301,7 @@ function setPageTitle(title) {
 }
 
 // @agent views: page menus (pageNavButtons)
-// The landing page's links and the page-title menu (page-groups.js, Luke 2026-10-17):
+// The landing page's links and the page-title menu (page-groups.js, the owner 2026-10-17):
 // six headings — Plan, Inform, Resource, Media, Message, Recreate — that open one
 // at a time. One row per page: its two buttons, the switch that shows it, the
 // app areas that count as "on this page", and how to open it.
@@ -20365,7 +20386,7 @@ function bindUtilitiesMenuButton() {
     closeOtherMenus: () => closeFloatingMenus(),
     actions: {
       profile: () => elements.menuUserBtn.click(),
-      // Settings holds the page's own settings (Luke, 2026-12-03): with any for this
+      // Settings holds the page's own settings (owner, 2026-12-03): with any for this
       // page the panel shows them, then "All settings"; with none it opens Settings.
       settings: ({ showSettings } = {}) => {
         const pageItems = [...elements.appMenu.querySelectorAll(":scope > button")]
@@ -20374,7 +20395,7 @@ function bindUtilitiesMenuButton() {
         elements.generalSettingsMenuBtn.click();
         return undefined;
       },
-      // Scan opens the scanner straight away (Luke, 2026-11-20); with no document
+      // Scan opens the scanner straight away (owner, 2026-11-20); with no document
       // camera (the laptop, the web) it opens the photo picker instead.
       home: () => openUtilitySheetFor("home"),
       browse: () => (nativeBrowser() ? openLivBrowserPage("") : openBrowserListsSheet()),
@@ -20402,7 +20423,7 @@ function closeUtilitiesMenu() {
 // @agent browser: Liv's browser (routing, sync, readers, Liv acting)
 // ── Liv's browser (BROWSER_DESIGN.md; browser.js, LivBrowserPlugin.swift) ─────
 // iPhone app only. Every web link tapped inside Liv opens here instead of Safari
-// (Luke, 2026-12-09): the plugin catches the tap natively — main page, Mail's
+// (owner, 2026-12-09): the plugin catches the tap natively — main page, Mail's
 // email frame, target=_blank — and hands the address back as "browserLink", so the
 // page opens with the signed-in person's website data and the theme's colours.
 // News stories and email article links still open in Liv's reader (which has
@@ -20415,7 +20436,7 @@ function livBrowserTheme() {
     return { tint: v("--accent"), background: v("--surface"), ink: v("--ink") };
   } catch { return null; }
 }
-// News uses the browser's sign-ins (Luke, 2026-12-10): before the reader signs in,
+// News uses the browser's sign-ins (owner, 2026-12-10): before the reader signs in,
 // reads or checks a paper, the plugin is told which Liv account's browser store to use
 // (the first time, the papers' cookies already on the phone are copied across). A paper
 // signed in once — in News or in Liv's browser — then works in both.
@@ -20429,13 +20450,13 @@ function newsArticleReader() {
   const r = nativeArticleReader();
   if (!r) return null;
   const via = (name) => async (opts) => { await ensureNewsReaderOnBrowser(r); return r[name](opts); };
-  // addListener: the plugin's "extractPartial" early text (Luke, 2026-12-14).
+  // addListener: the plugin's "extractPartial" early text (owner, 2026-12-14).
   return { login: via("login"), extract: via("extract"), logout: via("logout"), cookieNames: via("cookieNames"),
     // Paper sign-in by email and password (news-auto-signin.js).
     autoSignIn: via("autoSignIn"), hasPaperLogin: via("hasPaperLogin"), storePaperLogin: via("storePaperLogin"), forgetPaperLogin: via("forgetPaperLogin"),
     addListener: typeof r.addListener === "function" ? (...a) => r.addListener(...a) : null };
 }
-// One browser for every view, kept apart per Liv account (Luke, 2026-12-09).
+// One browser for every view, kept apart per Liv account (owner, 2026-12-09).
 function livBrowserAccount() {
   return authSession?.user?.id || (localDevMode ? "local" : "");
 }
@@ -20493,7 +20514,7 @@ async function livBrowserLoginsFor(url) {
   const scopes = [currentViewList().includes("personal") ? `u-${authSession.user.id}` : null, userGroup?.id || null];
   return documentsUi.loginsFor(url, scopes);
 }
-// Reading Luke's lists in through the browser (BROWSER_DESIGN §9.1–9.2; browser-readers.js):
+// Reading the owner's lists in through the browser (BROWSER_DESIGN §9.1–9.2; browser-readers.js):
 // streaming lists into the Watch list showing when Watch opens, Amazon orders into
 // Finance when Finance opens — each at most every few hours, only while Liv is open.
 // Encrypted sync of the browser's bookmarks, history and tabs (BROWSER_DESIGN §10;
@@ -20536,7 +20557,7 @@ function browserSync() {
   });
   return livBrowserSync;
 }
-// Shared bookmark folders (Luke, 2026-12-10; browser-sync.js createSharedSync; table
+// Shared bookmark folders (owner, 2026-12-10; browser-sync.js createSharedSync; table
 // live_browser_shared — ciphertext only, readable by the household's members). The key
 // comes from the Household Safe once per device.
 const browserSharedRows = {
@@ -21028,7 +21049,7 @@ function openArticleScanWithFiles(files) {
   renderArticleScanPreviews();
 }
 
-// The pages a scan can be sorted into (Luke, 2026-12-05): each of the person's
+// The pages a scan can be sorted into (owner, 2026-12-05): each of the person's
 // views that has Document and a place to keep it — { view, scope, label }.
 // The page on screen comes first. Empty when Document isn't available.
 function scanPageChoices() {
@@ -21143,7 +21164,7 @@ async function everydayDocumentsLibrary() {
 
 // @agent taxes: tax scan filing, Taxes screen, tax inbox
 // Scan → Tax form: filed at once into Household › Document › Taxes <year> with the
-// form, year and issuer in its name and tags; one toast with Undo (Luke, 2026-12-04).
+// form, year and issuer in its name and tags; one toast with Undo (owner, 2026-12-04).
 async function fileTaxScan(images, { plain = "", camera = false, taxForm = null } = {}) {
   if (!canFileScanDocuments()) return;
   const found = taxForm || { form: "tax", year: new Date().getFullYear() - (new Date().getMonth() <= 3 ? 1 : 0), issuer: "" };
@@ -21344,7 +21365,7 @@ async function fileScanToDocuments(library, scope, { images, camera, name, folde
 // fills in grocery items AND budget categories. Saved, it joins the one receipts
 // list (state.receipts — RECEIPTS.md) and is also filed in Document › Receipts.
 //
-// page ({ view, scope } from scanPageChoices; Luke, 2026-12-05) is the page picked
+// page ({ view, scope } from scanPageChoices; the owner, 2026-12-05) is the page picked
 // at Scan. Household: as before. Personal: a Personal purchase in Finance, and its
 // file goes straight to Personal › Receipts. Business: there are no Business books
 // yet, so it's kept only as a document in Business › Receipts (not in Finance).
@@ -21455,7 +21476,7 @@ async function loadReceiptDocumentFile(receiptId) {
 }
 
 // The Document scopes this person's scanned receipts may be filed into: the
-// household, their Personal and the business space (Luke, 2026-12-05).
+// household, their Personal and the business space (owner, 2026-12-05).
 function receiptFilingScopes() {
   const uid = authSession?.user?.id;
   return [userGroup?.id, uid ? `u-${uid}` : null, businessSpace?.id || null].filter(Boolean);
@@ -21517,7 +21538,7 @@ async function relinkMergedReceiptFiles(keptId, droppedId) {
   } catch { /* the merged receipt stands on its own */ }
 }
 
-// Personal receipts folder (Luke, 2026-11-12): a receipt marked Personal has its
+// Personal receipts folder (owner, 2026-11-12): a receipt marked Personal has its
 // Document file moved from Household › Receipts to the owner's Personal › Receipts.
 // Runs after the receipts table sync (the database checks the receipt is this
 // person's Personal one there), only for Personal receipts not yet handled this session.
@@ -21622,7 +21643,7 @@ function updateSettingsMenuOptions() {
   if (elements.menuWeatherAlertsBtn) elements.menuWeatherAlertsBtn.hidden = activeAppArea !== "weather";
   elements.menuPodcastSettingsBtn.hidden = activeAppArea !== "media";
   elements.menuPodcastPriorityBtn.hidden = activeAppArea !== "media";
-  // Mail's AI features live in Mail's own gear menu as "Automation" (Luke, 2026-10-15).
+  // Mail's AI features live in Mail's own gear menu as "Automation" (owner, 2026-10-15).
   elements.menuMailAutomationBtn.hidden = activeAppArea !== "mail";
   const isFinance = activeAppArea === "finance";
   const finBank = document.getElementById("menuFinanceBankLinkBtn");
@@ -21905,7 +21926,7 @@ function displaySettingsTemplate() {
   const now = new Date();
   const seasonNow = seasonalTheme(now);
   const modes = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]];
-  // The swatch and the name say enough (Luke, 2026-11-04); only Seasonal, which
+  // The swatch and the name say enough (owner, 2026-11-04); only Seasonal, which
   // changes by itself, says what it's showing.
   const seasonalLine = escapeHtml(seasonalSummary(now, (d) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" })));
   const swatch = (key) => {
@@ -21924,7 +21945,7 @@ function displaySettingsTemplate() {
         <button type="button" class="text-btn compact-btn" data-display-icon-now>Switch now</button>
       </div>` : "";
 
-  // Layout (Luke, 2026-11-29; a permanent choice 2026-11-30): Top-down (the page
+  // Layout (owner, 2026-11-29; a permanent choice 2026-11-30): Top-down (the page
   // header at the top, the dock at the bottom — the original) or Bottom-up (the
   // header along the bottom, the dock at the top). Both stay supported for good;
   // see CLAUDE.md "Two layouts". The person's, the same in every view; phone widths only.
@@ -21947,7 +21968,7 @@ function displaySettingsTemplate() {
       <section class="display-group display-identity">
         ${infoHeading({ cls: "display-group-title", title: "Logo & name", id: "display-identity", text: `Tap the logo to pick your own picture. The name shows under the logo and wherever the app names this view; leave it empty for “${defaultName}”.` })}
         <div class="display-logo-row">
-          <!-- The logo is the button (Luke, 2026-11-29): tap it to pick a picture. -->
+          <!-- The logo is the button (owner, 2026-11-29): tap it to pick a picture. -->
           <button type="button" class="display-logo-preview display-logo-btn${logo ? " is-custom" : ""}" data-display-logo-pick aria-label="${logo ? "Change the logo" : "Upload a logo"}">
             <span class="home-logo-art"><img src="${logo ? escapeHtml(logo) : "./home-logo.png"}" alt=""${logo ? ' class="is-custom"' : ""} />${logo ? "" : HOME_LOGO_TINT}</span>
             <span class="display-logo-edit" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
@@ -21987,7 +22008,7 @@ function displaySettingsTemplate() {
           <input type="checkbox" class="live-toggle" aria-label="Team colors on game days" data-display-gameday ${prefs.gameday ? "checked" : ""}>
         </div>
         ${nowLine ? `<p class="display-hint display-now">${nowLine}</p>` : ""}
-        <!-- Your teams opens its own window (Luke, 2026-11-29) to keep Display short. -->
+        <!-- Your teams opens its own window (owner, 2026-11-29) to keep Display short. -->
         <button type="button" class="settings-nav-row" data-context-settings-action="display-teams">
           <span class="settings-nav-row-text">
             <span class="mail-ai-feature-label">Your teams</span>
@@ -22034,7 +22055,7 @@ function displaySettingsTemplate() {
     </div>`;
 }
 
-// Settings › Display › Your teams (Luke, 2026-11-29): the ranking and game-day
+// Settings › Display › Your teams (owner, 2026-11-29): the ranking and game-day
 // switches, in their own window so Display stays short.
 function displayTeamsTemplate() {
   const prefs = currentDisplayPrefs();
@@ -22538,7 +22559,7 @@ async function runPhotosSync() {
 async function runPhotosNativeSync(plugin) {
   if (photosNativeBusy || photosNative?.running) return;
   const redraw = () => { if (contextSettingsKind === "photos-check" && elements.contextSettingsDialog?.open) renderPhotosCheckPanel(); };
-  // A sync you start uses cellular when that's what there is (Luke, 2026-11-16: unlimited
+  // A sync you start uses cellular when that's what there is (owner, 2026-11-16: unlimited
   // data); the switch below only governs automatic syncs.
   const cellular = true;
   try {
@@ -22781,7 +22802,7 @@ const livSettings = createAssistantSettings({
 });
 
 // @agent settings: (i) info buttons and the Settings dialog renderer and handlers
-// The (i) info button — the app-wide way to show a description (Luke,
+// The (i) info button — the app-wide way to show a description (owner,
 // 2026-11-29: "make these i buttons the standard app wide"). A section title,
 // row label or window title gets a small (i); tapping it opens the write-up in
 // a little window under it, so descriptions don't clutter the page. Pair
@@ -22899,13 +22920,13 @@ function openFromSettingsWithBack(dialog, open) {
   dialog.addEventListener("close", () => { back.hidden = true; }, { once: true });
 }
 
-// Household panel: read-only until Edit is tapped (Luke, 2026-10-14).
+// Household panel: read-only until Edit is tapped (owner, 2026-10-14).
 let householdEditMode = false;
 
 // One row per page group (PAGE_ACCESS_GROUPS) with the house toggle. `attr` is
 // the data attribute the change handler listens for; its value is the group's
 // keys, comma-separated, so one switch turns the whole page on or off.
-// A page's note ("Includes Tasks") sits behind an (i) by its name (Luke,
+// A page's note ("Includes Tasks") sits behind an (i) by its name (owner,
 // 2026-11-29); "Turned off for your household" is a status, so it stays shown.
 // The note's window is outside the <label> so tapping it doesn't flip the switch.
 function pageAccessListTemplate({ attr, isOn, isLocked = () => false }) {
@@ -22974,7 +22995,7 @@ function renderContextSettingsDialog(kind) {
     return;
   }
   if (kind === "general") {
-    // Settings list (Luke, 2026-10-14). Admin holds account tools, API usage and
+    // Settings list (owner, 2026-10-14). Admin holds account tools, API usage and
     // Beta — features still being developed.
     const isAdmin = !authSession?.access_token || isAppOwner();
     elements.contextSettingsBody.innerHTML = `
@@ -23194,7 +23215,7 @@ function renderContextSettingsDialog(kind) {
       : (device.length ? " An on-device voice (your iPhone's own voices) starts instantly and stays on your device, but pauses when you leave the app or lock the screen." : "");
 
     // Liv's voice (the assistant's spoken replies) — its own choice, synced for the
-    // household; Emily (Irish English) unless changed (Luke, 2026-12-03).
+    // household; Emily (Irish English) unless changed (owner, 2026-12-03).
     const livVoice = vs.voiceForDomain("assistant")?.voice || null;
     const livOptions = [...vs.getVoices({ provider: "azure", availableOnly: true }), vs.getVoice("device")].filter(Boolean);
     const livRow = (v) => `
@@ -23376,8 +23397,8 @@ function renderContextSettingsDialog(kind) {
   }
 
   // Assistant settings (SETTINGS_AUDIT.md). AI Notes, the assistant's saved memory,
-  // was removed 2026-10-14 (Luke: the assistant will be rebuilt fresh). The daily
-  // briefing and its web-push switch were removed 2026-12-02 (Luke: not used, don't pay for it).
+  // was removed 2026-10-14 (the owner: the assistant will be rebuilt fresh). The daily
+  // briefing and its web-push switch were removed 2026-12-02 (the owner: not used, don't pay for it).
   if (kind === "assistant") {
     const financeAccessOn = state.aiSettings?.assistantFinanceRead === true;
     const healthAccessOn = state.aiSettings?.assistantHealthRead === true;
@@ -23448,7 +23469,7 @@ function renderContextSettingsDialog(kind) {
   if (kind === "read-sync") {
     // News → Sync Settings: the newspaper sign-ins News collects from, made in the
     // iPhone app (one Sign in OR Sign out per paper, by what this phone finds).
-    // Subscriber cookies were removed (Luke, 2026-10-14); cookies saved before stay
+    // Subscriber cookies were removed (owner, 2026-10-14); cookies saved before stay
     // in state.articleSync and still count.
     elements.contextSettingsBody.innerHTML = `
       <div class="sync-context-settings">
@@ -23486,7 +23507,7 @@ function renderContextSettingsDialog(kind) {
   }
 
   if (kind === "family") {
-    // Household (Luke, 2026-10-14): a read-only list with a small Edit button
+    // Household (owner, 2026-10-14): a read-only list with a small Edit button
     // (like the profile), names that always fit, and one accurate page list.
     const config = normalizeMealPlanConfig(state.mealPlanConfig);
     const existingNames = new Set(config.members.map((m) => m.label.trim().toLowerCase()));
@@ -23545,7 +23566,7 @@ function renderContextSettingsDialog(kind) {
         </div>`;
     };
 
-    // Inviting someone lives with adding members (Luke, 2026-11-29): "+ Add
+    // Inviting someone lives with adding members (owner, 2026-11-29): "+ Add
     // member" is for someone without an account (a child); an invite brings in
     // someone who'll sign in.
     const canInvite = viewerIsAdmin && !!authSession?.access_token && !!userGroup;
@@ -23609,7 +23630,7 @@ function renderContextSettingsDialog(kind) {
 }
 
 // @agent watch: Watch settings (Theaters, Streaming Services)
-// Watch › Theaters (Luke, 2026-10-15): a Sync-Settings-style list of saved
+// Watch › Theaters (owner, 2026-10-15): a Sync-Settings-style list of saved
 // theaters, and a name box that searches Google for movie theaters as you type.
 // Picking one saves its website; "+" saves a typed name without one. Watch tabs
 // are managed from the Watch page's own "+" tab.
@@ -23733,7 +23754,7 @@ function renderWatchContextSettings() {
   });
 }
 
-// Watch › Streaming Services (Luke, 2026-10-15): laid out like News › Sync
+// Watch › Streaming Services (owner, 2026-10-15): laid out like News › Sync
 // Settings — one row per service with its status and one Add / Remove button;
 // the explanation opens from an (i).
 function renderWatchServicesSettings() {
@@ -23929,7 +23950,7 @@ function handleContextSettingsAction(event) {
       if (!paper || !reader) return;
       try { await reader.logout({ domain: paper.cookieDomain }); showMailToast(`Signed out of ${paper.name} on this phone.`); }
       catch (err) { showMailToast(err?.message || "Couldn't sign out."); return; }
-      // No signing back in by itself after Sign out (until Luke signs in again).
+      // No signing back in by itself after Sign out (until the owner signs in again).
       await paperAutoSignIn.signedOut(paper.key).catch(() => {});
       markPaperSignIn(paper.key, false);
       // News stops collecting a paper this phone signed out of; the row flips to Sign in.
@@ -24341,7 +24362,7 @@ async function openAdminUsersDialog() {
   `;
 }
 
-// Settings › Admin › Households (Luke, 2026-11-30): the app owner manages every
+// Settings › Admin › Households (owner, 2026-11-30): the app owner manages every
 // household here — who's in it and their role, which pages its members can use,
 // invites (including starting a new household for someone), removing people,
 // and blocking someone from signing in at all. Everything goes through
@@ -24714,7 +24735,7 @@ function openRestoreDialog(event) {
   elements.restorePreview.hidden = true;
   elements.fullRestoreBtn.disabled = true;
   elements.restoreDialog.showModal();
-  // Cloud only (Luke, 2026-11-29): the file picker and the dev-only "Backups
+  // Cloud only (owner, 2026-11-29): the file picker and the dev-only "Backups
   // on this Mac" list are gone — every backup worth restoring is in the cloud.
   loadCloudBackupList();
 }
@@ -24751,7 +24772,7 @@ async function loadCloudBackupList() {
   }
 }
 
-// One scrolling list, newest first, grouped by day (Luke, 2026-11-29). The
+// One scrolling list, newest first, grouped by day (owner, 2026-11-29). The
 // preview and the restore buttons open right under the backup you tap.
 function restoreCloudListTemplate(rows) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -25808,7 +25829,7 @@ function sectionLabel(sectionId) {
 
 
 // ── Per-meal context cards (notes + calendar events) ─────────────────────────
-// A small card above each meal for free-typed circumstances ("MJ works until 8")
+// A small card above each meal for free-typed circumstances ("the partner works until 8")
 // plus real calendar events tagged to that meal (they sync to the Calendar page).
 
 
@@ -27038,7 +27059,7 @@ function ensurePrepWindowShape(week) {
 }
 
 // If a combined slot (e.g. "Combined Dinner") holds a meal but its member slots
-// (Luke/Marijane/Sophia Dinner) are empty and the combined flag is missing/false,
+// (the owner/the partner/the child Dinner) are empty and the combined flag is missing/false,
 // the day was genuinely combined and lost its flag to a stale-device sync — the
 // recipe would otherwise be orphaned (invisible). Restore the flag from the slot
 // data, which is the source of truth and protected by the slot-level merge.
@@ -27430,7 +27451,7 @@ function watchItemById(id) {
   return watchItemsList().find((item) => item.id === id) || null;
 }
 
-// "Find the right title" (Luke, 2026-10-29): a show with no poster opens this
+// "Find the right title" (owner, 2026-10-29): a show with no poster opens this
 // window with its title; the tapped result fills in poster, year, services and
 // seasons on THAT show (its progress stays). Results already on the list are
 // tagged "In your list" and can't be picked. Shows are ADDED from the page's
@@ -27522,10 +27543,10 @@ function renderWatchPlanner() {
       </div>
     </section>
   `;
-  // The tabs live in the Watch menu, nested under Watch list (Luke, 2026-11-20).
+  // The tabs live in the Watch menu, nested under Watch list (owner, 2026-11-20).
   renderWatchSideTabs();
 
-  // Shows are added from the page's search bar (the "+" was removed, Luke 2026-10-29).
+  // Shows are added from the page's search bar (the "+" was removed, the owner 2026-10-29).
   elements.watchPlannerGrid.querySelectorAll("[data-watch-focus-search]")
     .forEach((btn) => btn.addEventListener("click", () => document.getElementById("discoverSearchInput")?.focus()));
 
@@ -27563,7 +27584,7 @@ function renderWatchPlanner() {
   if (!localDevMode || window.__liveQA?.watchRefreshInDev) refreshStaleWatchShows([open, ...watchVisibleItems()].filter(Boolean));
 }
 
-// ── Watch list tabs in the Watch menu (Luke, 2026-11-20) ──────────────────────
+// ── Watch list tabs in the Watch menu (owner, 2026-11-20) ──────────────────────
 // All / Upcoming / In Theaters and his own tabs nest under "Watch list" in the
 // three-bar menu, like Mail's subfolders under their parent. The folder's
 // open/closed state is this device's preference, never synced.
@@ -27771,7 +27792,7 @@ function watchAvailChip(item) {
 // TV watch progress as a 0–100 percent (or null when nothing is tracked yet),
 // mirroring the per-season counting in watchSeasonStats.
 // The poster's bar: progress through the season you're in (watch-place.js;
-// Luke, 2026-11-01) — not the whole show, so SNL isn't stuck near 0%.
+// The owner, 2026-11-01) — not the whole show, so SNL isn't stuck near 0%.
 function watchProgressPct(item) {
   if (item.type !== "tv") return null;
   return watchSeasonPct(item, watchPlaceContext(item));
@@ -28050,14 +28071,14 @@ function isWatchItemScheduled(id) {
   );
 }
 
-// The NEXT box is hidden (Luke, 2026-10-31) — kept in case he wants it back:
+// The NEXT box is hidden (owner, 2026-10-31) — kept in case he wants it back:
 // set this to true. watchNextEpisode still picks the season the panel opens on.
 const WATCH_SHOW_NEXT_BOX = false;
 
 function watchItemTemplate(item) {
   const expanded = expandedWatchItemId === item.id;
   const posterUrl = item.posterPath ? `https://image.tmdb.org/t/p/w342${item.posterPath}` : null;
-  // No streaming-service label on the poster (Luke, 2026-10-29) — the open panel
+  // No streaming-service label on the poster (owner, 2026-10-29) — the open panel
   // lists the services; "In theaters" / "Upcoming" / "Rent" still show.
   const chip = watchAvailChip(item);
   const pct = watchProgressPct(item);
@@ -28068,7 +28089,7 @@ function watchItemTemplate(item) {
     : watchPosterGlyph(item.type);
 
   // The year and season count show only in the open panel, not under the
-  // poster (Luke, 2026-10-30).
+  // poster (owner, 2026-10-30).
   const sub = watchCardSub(item);
   const card = `
     <article class="do-task-item watch-item watch-card${expanded ? " is-expanded" : ""}" data-watch-item="${escapeHtml(item.id)}" aria-expanded="${expanded}" tabindex="0">
@@ -28084,7 +28105,7 @@ function watchItemTemplate(item) {
   `;
   if (!expanded) return card;
 
-  // The show's panel (Luke, 2026-10-29). It spans the grid; `grid-auto-flow:
+  // The show's panel (owner, 2026-10-29). It spans the grid; `grid-auto-flow:
   // dense` on .watch-grid lets the posters after this one fill the rest of its
   // row first, so the row stays put and the panel opens under the whole row. A
   // pointer on its top edge marks the open poster (placed in
@@ -28130,7 +28151,7 @@ function placeWatchPanelPointer(root) {
   placeGridPanelPointer(root, "watch", detail, card, detail?.dataset.watchDetail);
 }
 // Shared by every poster grid with an open panel (Watch, and Listen's Podcasts
-// and Books — Luke, 2026-11-11). `key` keeps each grid's last position apart.
+// and Books — the owner, 2026-11-11). `key` keeps each grid's last position apart.
 function placeGridPanelPointer(root, key, detail, card, id) {
   if (!detail) { gridPanelLast[key] = null; return; }
   const poster = card?.querySelector(".watch-poster") || card;
@@ -28163,7 +28184,7 @@ function placeGridPanelPointer(root, key, detail, card, id) {
 
 // ── Next episode ─────────────────────────────────────────────────────────────
 // The first unticked episode after your place — the episode crossed off most
-// recently — or from the start season when nothing is (watch-place.js; Luke,
+// recently — or from the start season when nothing is (watch-place.js; the owner,
 // 2026-11-01). Earlier unticked episodes count as skipped. Returns
 // { season, episode, name } or null when you're caught up.
 function watchNextEpisode(item) {
@@ -28211,7 +28232,7 @@ function ensureWatchNextSeasonLoaded(item) {
 // panel shows the season of the next episode.
 const watchSelectedSeason = new Map(); // itemId → season number
 
-// ── The panel's ⋯ menu (Luke, 2026-10-29) ────────────────────────────────────
+// ── The panel's ⋯ menu (owner, 2026-10-29) ────────────────────────────────────
 // Watched · Tabs · Remove, from the panel's top-right corner. Tabs swaps this
 // menu for the Tabs popover at the same spot.
 function openWatchMoreMenu(btn, itemId) {
@@ -28253,7 +28274,7 @@ function placeWatchPopover(menu, btn, { alignRight = false } = {}) {
   menu.style.top = `${Math.max(10, top)}px`;
 }
 
-// ── Remove, with Undo (Luke, 2026-10-29) ─────────────────────────────────────
+// ── Remove, with Undo (owner, 2026-10-29) ─────────────────────────────────────
 // A removal waits ~6 s before it's real: the show disappears at once and the
 // toast offers Undo; nothing is saved or synced (no tombstone) until the toast
 // is gone. If the app closes first, the show simply stays — the safe way to fail.
@@ -28346,7 +28367,7 @@ function watchSeasonNumbers(item) {
     : Object.keys(item.seasonProgress || {}).map(Number).filter((n) => n > 0).sort((a, b) => a - b);
 }
 
-// Episode lengths (Luke, 2026-10-29) came with tmdb-season later than the lists:
+// Episode lengths (owner, 2026-10-29) came with tmdb-season later than the lists:
 // a list saved before then has no `runtime` on any episode, so the shown season
 // reloads once per session to pick them up (a network call, not a Supabase read).
 const watchRuntimeRequested = new Set();
@@ -28384,9 +28405,9 @@ function watchSeasonStats(item, seasonNum) {
   return { episodes, watchedEps, totalEps, watchedCount, allWatched };
 }
 
-// One season at a time, picked from a menu (Luke, 2026-10-29). The menu names
+// One season at a time, picked from a menu (owner, 2026-10-29). The menu names
 // only the season; there's no progress bar and no tick-the-whole-season box —
-// episodes are crossed off one at a time (Luke, 2026-10-30).
+// episodes are crossed off one at a time (owner, 2026-10-30).
 function watchSeasonPickerHtml(item, seasons) {
   const id = escapeHtml(item.id);
   const shown = watchShownSeason(item, seasons);
@@ -28403,7 +28424,7 @@ function watchSeasonPickerHtml(item, seasons) {
   `;
 }
 
-// Seasons panel polish (Luke, 2026-10-31; WATCH_AUDIT second audit S1–S7):
+// Seasons panel polish (owner, 2026-10-31; WATCH_AUDIT second audit S1–S7):
 // the whole season shows (no scroll box inside the list), rows are ~30px and one
 // line, the next episode to watch is marked, episodes not out yet show their
 // date and can't be ticked, and a failed load says so.
@@ -28442,7 +28463,7 @@ function watchEpisodesTemplate(item, seasonNum, episodes, watchedEps) {
         const next = watchNextEpisode(item);
         return episodes.map((ep) => {
           // No check box: a watched episode is struck through, and tapping the
-          // row crosses it off or back on (Luke, 2026-10-30).
+          // row crosses it off or back on (owner, 2026-10-30).
           const done = !!watchedEps[ep.episodeNumber];
           const aired = watchEpisodeAired(ep, today);
           const isNext = aired && !done && next && next.season === seasonNum && next.episode === ep.episodeNumber;
@@ -28484,7 +28505,7 @@ function bindWatchControls(root = document) {
   root.querySelectorAll("[data-watch-find]").forEach((btn) => {
     btn.addEventListener("click", () => openWatchSearchDialog({ linkId: btn.dataset.watchFind }));
   });
-  // The open panel's ⋯ menu: Watched · Tabs · Remove (Luke, 2026-10-29).
+  // The open panel's ⋯ menu: Watched · Tabs · Remove (owner, 2026-10-29).
   root.querySelectorAll("[data-watch-more]").forEach((btn) => {
     btn.addEventListener("click", (e) => { e.stopPropagation(); openWatchMoreMenu(btn, btn.dataset.watchMore); });
   });
@@ -28938,7 +28959,7 @@ function openWatchArchive() {
     : `<div class="empty-state">Nothing archived yet. Mark something as Watched to send it here.</div>`;
 
   // On a phone there's no right-click: tapping a show (or its ⋯) opens the same
-  // menu — Edit · Back to Watch list · Delete (Luke, 2026-11-01; decision 10).
+  // menu — Edit · Back to Watch list · Delete (owner, 2026-11-01; decision 10).
   elements.watchArchiveBody.querySelectorAll("[data-watch-archive-item]").forEach((article) => {
     article.addEventListener("contextmenu", openWatchArchiveItemMenu);
     article.addEventListener("click", (e) => {
@@ -29229,7 +29250,7 @@ function addWatchItemFromTmdb(tmdbResult) {
 }
 
 // Where-to-watch and season counts refresh on view once they're a week old
-// (Luke, 2026-10-31; WATCH_AUDIT decision 7 / S5): a few shows at a time, each
+// (owner, 2026-10-31; WATCH_AUDIT decision 7 / S5): a few shows at a time, each
 // at most once a session, so a new season shows up and "In theaters" clears.
 const WATCH_REFRESH_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 const WATCH_REFRESH_PER_SESSION = 12;
@@ -29438,7 +29459,7 @@ function pianoLogList() {
   return state.pianoLog;
 }
 
-// Everyone sees every hobby (Luke, 2026-10-14: Settings › Hobbies removed).
+// Everyone sees every hobby (owner, 2026-10-14: Settings › Hobbies removed).
 // state.recreateHobbies is no longer read; old saved choices are ignored.
 function visibleRecreateHobbies() {
   return RECREATE_HOBBIES;
@@ -29514,7 +29535,7 @@ function sailLogCardLine(entry) {
   return { when, where };
 }
 
-// Leisure (Luke, 2026-10-17): one row per hobby. The first card opens the hobby's
+// Leisure (owner, 2026-10-17): one row per hobby. The first card opens the hobby's
 // full view (the sailing log; the metronome, scores and practice log); then the
 // hobby's own items — sailing entries, piano scores — and a "+" to add one.
 function renderLeisureRows() {
@@ -31439,7 +31460,7 @@ function normalizePlanCalendars(calendars) {
       enabled: c?.enabled !== false,
       lastFetched: c?.lastFetched || null,
       // Your own calendar that also pulls in outside links: it stays in the new-event
-      // calendar list (Luke, 2026-12-08).
+      // calendar list (owner, 2026-12-08).
       ...(c?.ownEvents ? { ownEvents: true } : {}),
       // Phase 0 (Decision #1): source/readOnly are EMITTED here but not yet read
       // anywhere — additive labelling only. A url ⇒ an ICS subscription; url-less ⇒
@@ -31895,7 +31916,7 @@ function reminderPrefs() {
 }
 
 // The old shared planEvents[].reminder belonged to whoever set it, and only the
-// household admin (Luke) has used reminders so far — so it counts as the admin's
+// household admin (owner) has used reminders so far — so it counts as the admin's
 // until folded into their prefs (once; a turned-off reminder is a tombstone).
 function reminderOwnsLegacy() {
   return localDevMode || !userGroup || userGroup.role === "admin";
@@ -32281,7 +32302,7 @@ function getPlanEventsForRange(startKey, endKey) {
   const hit = planRangeCache.get(cacheKey);
   if (hit) { planRangeCache.delete(cacheKey); planRangeCache.set(cacheKey, hit); return hit; } // touch = most-recent
   const events = [];
-  // Colour follows the event's calendar (Luke, 2026-12-08): the colour saved on
+  // Colour follows the event's calendar (owner, 2026-12-08): the colour saved on
   // the event is only a fallback, so a recoloured calendar recolours its events.
   const calById = new Map((state.calendarSources || []).map((c) => [c.id, c]));
   const eventColor = (e) => eventDisplayColor(e, calById.get(e.calendarId), PLAN_COLORS[0]);
@@ -32465,7 +32486,7 @@ function buildPlanAppDataIndex() {
   return byDate;
 }
 
-// The Business calendar holds only its own events (Luke, 2026-10-20): none of the
+// The Business calendar holds only its own events (owner, 2026-10-20): none of the
 // entries other pages add — Bills, Meal Plan, Exercise, Tasks, Birthdays — which
 // all come from the person's or the household's own data.
 function planShowsAppData() {
@@ -32602,7 +32623,7 @@ function renderPlanMonthView() {
     // Cap so busy days can't silently clip; the remainder shows as "+N".
     // 5 titled rows fit a desktop cell. On phones the chips are dots in a
     // 4-wide grid: 2 beside the date, then two rows of 4 — ten slots shared by
-    // the payday dot, the events and the hollow task dot (Luke, 2026-11-29).
+    // the payday dot, the events and the hollow task dot (owner, 2026-11-29).
     // More than fits: the last slot becomes a small "+".
     const MONTH_CHIP_CAP = 5;
     const PHONE_SLOTS = 10;
@@ -32630,7 +32651,7 @@ function renderPlanMonthView() {
       ${(shown.length || hidden || taskChip) ? `<div class="plan-month-events">${chipsHtml}${hidden ? `<span class="plan-month-more" role="button" aria-label="${hidden} more — open day">+${hidden}</span>` : ""}${phoneMore}${taskChip}</div>` : ""}
     </div>`;
   }).join("");
-  // Phones (Luke, 2026-10-26, option C): the grid stays dots only and the
+  // Phones (owner, 2026-10-26, option C): the grid stays dots only and the
   // selected day is listed underneath. Hidden by CSS on wider screens, where
   // the cells show titles.
   const selectedPanel = renderPlanMonthDayList(selected, eventsByDay[selected] || [], paydaysByDay[selected] || []);
@@ -32820,7 +32841,7 @@ function planWeatherChip(key) {
 function planAgendaRowTemplate(e, key) {
   const timeStr = e.allDay ? "All day" : (e.startTime ? planFormatTime(e.startTime) + (e.endTime ? ` – ${planFormatTime(e.endTime)}` : "") : "");
   // The whole range, compact ("1–5p"), for the one-line rows of the Bottom-up
-  // phone day list (Luke, 2026-12-02; hidden everywhere else by CSS).
+  // phone day list (owner, 2026-12-02; hidden everywhere else by CSS).
   const startStr = e.allDay ? "All day" : (e.startTime ? shortTimeRange(e.startTime, e.endTime) : "");
   const calLabel = e.calendarName ? `<span class="plan-agenda-cal">${escapeHtml(e.calendarName)}</span>` : "";
   return `<div class="plan-agenda-event" data-plan-event-id="${escapeHtml(e.id)}" data-plan-event-date="${escapeHtml(e.date || key)}" data-plan-event-source="${escapeHtml(e.source || "")}" data-plan-event-layer="${escapeHtml(e.layerView || "")}" data-plan-day="${escapeHtml(key)}" tabindex="0" role="button">
@@ -33555,7 +33576,7 @@ function renderPlanEventCalPicker(selectedCalId) {
   const row = elements.planEventCalRow;
   if (!picker || !row) return;
   // Assignable: url-less calendars, plus your own calendars you've since added
-  // outside links to (ownEvents, Luke 2026-12-08).
+  // outside links to (ownEvents, the owner 2026-12-08).
   const nativeCals = (state.calendarSources || []).filter((c) => c.source === "local" || c.ownEvents);
   if (!nativeCals.length) { row.hidden = true; return; }
   row.hidden = false;
@@ -34169,7 +34190,7 @@ function openEditCalDialog(id) {
   elements.planNewCalName.value = cal.name || "";
   elements.planNewCalUrl.value = cal.url || "";
   // Every non-Google calendar lists its outside links (none yet for your own
-  // calendar), so any calendar can pull other calendars into it (Luke, 2026-12-08).
+  // calendar), so any calendar can pull other calendars into it (owner, 2026-12-08).
   planCalDialogListMode = store === "planCalendars";
   planCalDialogLinks = planCalDialogListMode && cal.url
     ? [{ id: "main", url: cal.url, label: "" }, ...(cal.moreLinks || []).map((l) => ({ ...l }))]
@@ -34213,7 +34234,7 @@ function initPlanCalListDelegation() {
       openPlanEventDialog(parsed.date, null, { title: parsed.title, allDay: parsed.allDay, startTime: parsed.startTime, endTime: parsed.endTime, recurrence: parsed.recurrence });
     });
   }
-  // Phones (Luke, 2026-11-29): search is a magnifier button. Tapping it turns the
+  // Phones (owner, 2026-11-29): search is a magnifier button. Tapping it turns the
   // bar into the search box (CSS: .plan-cal-toolbar.is-searching); Cancel, or
   // leaving an empty box, turns it back. Wider screens always show the box.
   const toolbar = document.querySelector(".plan-cal-toolbar");
@@ -34416,7 +34437,7 @@ function initPlanCalListDelegation() {
     if (editBtn) { openPlanCalEditMode(editBtn.dataset.calEdit); return; }
 
     // Tap a calendar's name: its settings — name, colour, outside calendars, Meal
-    // Plan, Delete (Luke, 2026-12-08). "No calendar" opens its menu instead.
+    // Plan, Delete (owner, 2026-12-08). "No calendar" opens its menu instead.
     const nameEl = e.target.closest(".plan-cal-name");
     if (nameEl) {
       const row = nameEl.closest(".plan-cal-row");
@@ -34452,7 +34473,7 @@ function initPlanCalListDelegation() {
     if (e.target.closest("[data-cancel-cal-edit]")) { renderPlanCalList(); return; }
   });
 
-  // A row's menu: right-click on a laptop, long-press on a phone (Luke, 2026-12-08).
+  // A row's menu: right-click on a laptop, long-press on a phone (owner, 2026-12-08).
   let lpTimer = null, lpStart = null, lpFiredAt = 0;
   list.addEventListener("contextmenu", (e) => {
     const row = e.target.closest(".plan-cal-row");
@@ -34517,7 +34538,7 @@ function deletePlanCalendar(id) {
   if (activeAppArea === "plan") renderPlanPage();
 }
 
-// A calendar row's menu (Luke, 2026-12-08): long-press on a phone, right-click
+// A calendar row's menu (owner, 2026-12-08): long-press on a phone, right-click
 // on a laptop. Every row — your calendars, Google ones, the app rows (Meal Plan,
 // Birthdays…), the Household / Business layers and "No calendar" — offers
 // "Show only this"; calendars add Edit and Delete; "No calendar" offers moving
@@ -34759,7 +34780,7 @@ function renderPlanCalList() {
   `;
 }
 
-// Events with no calendar, or whose calendar was deleted (Luke, 2026-12-08: pink
+// Events with no calendar, or whose calendar was deleted (owner, 2026-12-08: pink
 // events showed with no pink row). They get a row of their own, in the colour
 // most of them carry; long-press or tap its name to move them into a calendar.
 function planNoCalendarSummary() {
@@ -35520,7 +35541,7 @@ function showWatchList() {
   renderWatchPlanner();
 }
 
-// ── Watch sidebar: Watch list · YouTube (Luke, 2026-10-29) ────────────────────
+// ── Watch sidebar: Watch list · YouTube (owner, 2026-10-29) ────────────────────
 // YouTube is its own page: the search bar searches YouTube only, and with no
 // search it lists the videos you've saved (state.mediaSaved, the app's saved
 // store — the same one Discover's bookmark writes). Tapping a video plays it in
@@ -35965,7 +35986,7 @@ async function runDiscoverSearch(query, { resultsId = "discoverResults", types =
   if (!query) { if (isWatch) showWatchList(); else { results.hidden = true; results.innerHTML = ""; } return; }
   const youTubeOnly = isWatch && watchSideView === "youtube";
   const allowedIds = youTubeOnly ? new Set(["youtube"]) : allowedProviderIds({ types: isWatch ? watchPageScopeTypes() : types });
-  // YouTube lives only on its own page; the Watch list's search leaves it out (Luke, 2026-10-29).
+  // YouTube lives only on its own page; the Watch list's search leaves it out (owner, 2026-10-29).
   if (isWatch && !youTubeOnly) allowedIds.delete("youtube");
   if (!allowedIds.size) { results.hidden = false; results.innerHTML = `<p class="discover-hint">No media types selected. Tap the filter and pick at least one.</p>`; return; }
   results.innerHTML = `<p class="discover-hint">Searching…</p>`;
@@ -36049,7 +36070,7 @@ function watchHubProvidersHtml(item) {
     view = mediaHub.search.discoverView(canonical, mediaHub.registry);
   } catch { return ""; }
   if (!view || !view.hasTargets) return ""; // nothing resolved → keep the fallback
-  // No "Your services" / "Other services" headings (Luke, 2026-10-29): your
+  // No "Your services" / "Other services" headings (owner, 2026-10-29): your
   // services are buttons, and the rest fold into one "Other services" button
   // that opens a window listing them (openWatchOtherServices).
   watchOtherServicesFor.set(item.id, { title: view.title, key: view.key, entries: view.others });
@@ -36190,7 +36211,7 @@ function discoverSvcActivate(btn, hub) {
 }
 
 // `pick` (the Watch page): no Save buttons — tapping a result adds it to the
-// Watch list, clears the search and returns to the list (Luke, 2026-10-22).
+// Watch list, clears the search and returns to the list (owner, 2026-10-22).
 function renderDiscoverResults(items, providerStatuses, hub, { results = document.getElementById("discoverResults"), servicesOnly = getWatchSearchScope().servicesOnly, pick = false } = {}) {
   if (!results) return;
   if (!items.length) { results.innerHTML = `<p class="discover-hint">No results.</p>`; return; }
@@ -37371,7 +37392,7 @@ function removePodcastFromCurrentScope(id) {
   renderPodcastShowsGrid();
 }
 
-// The Shows grid matches the Watch page (Luke, 2026-11-11): cover art four to
+// The Shows grid matches the Watch page (owner, 2026-11-11): cover art four to
 // a row on a phone, and tapping a show opens a panel of its recent episodes
 // under that row — the grid stays put. "All episodes" in the panel opens the
 // show's full list (with its bundle settings), as tapping the show used to.
@@ -37908,7 +37929,7 @@ function showPodcastPriorityModal() {
 }
 
 // ── Upcoming episodes + the multi-part series hold ───────────────────────────
-// (PODCAST_UPCOMING_DESIGN.md; Luke, 2026-11-19.) Once a day the server lists the
+// (PODCAST_UPCOMING_DESIGN.md; the owner, 2026-11-19.) Once a day the server lists the
 // episodes each saved show has announced but not yet released (podcast_upcoming,
 // read from Apple's public catalog by the podcast-upcoming Edge Function). Here:
 // - a show's panel lists them as "Coming …" rows (never in the queue);
@@ -38169,7 +38190,7 @@ async function seedListenRowOnce() {
 // The queue and player are the person's, the same in every view; positions,
 // played marks and queue edits live in their own `listen` row, always in
 // `state`. The shows that fill the queue automatically are their home
-// library's: Personal for someone who has it (Luke, 2026-11-13: "Personal shows
+// library's: Personal for someone who has it (owner, 2026-11-13: "Personal shows
 // only"), else Household. In another view that library is the off-screen copy
 // (the shadow); a device that hasn't loaded it yet has an empty queue until it
 // does, rather than showing the other view's shows as the queue.
@@ -38581,7 +38602,7 @@ function renderMediaAllList() {
   const nowId = queueNowId(items);         // …or, with nothing loaded, the one paused mid-play
   let html = "";
   let upNextEmitted = false;
-  // Bottom-up layout (Luke, 2026-12-01): the queue starts at the bottom, by the
+  // Bottom-up layout (owner, 2026-12-01): the queue starts at the bottom, by the
   // bar, and goes up — Now Playing lowest, then what plays next above it.
   const bottomUp = document.body.dataset.controls === "bottom";
   items.forEach((e) => {
@@ -39102,7 +39123,7 @@ function advanceMediaAllQueue(finishedId) {
 
 // An item taken out of the queue by hand (marked played / read, or removed)
 // while it is in the player: it stops, and if it was playing the next item in
-// the queue plays in its place (Luke, 2026-12-12). Call it AFTER the change, so
+// the queue plays in its place (owner, 2026-12-12). Call it AFTER the change, so
 // the item is already out of the list. A no-op for any other item, so callers
 // needn't check. Natural endings don't come through here — the queue's own
 // advance (advanceMediaAllQueue / the native plugin) handles those.
@@ -40004,7 +40025,7 @@ const RECENT_WINDOW_OPTIONS = [
   { value: "2weeks",   label: "Past 2 weeks",  ms: 14 * 24 * 60 * 60 * 1000 },
   { value: "3weeks",   label: "Past 3 weeks",  ms: 21 * 24 * 60 * 60 * 1000 },
   { value: "month",    label: "Past month",    ms: 30 * 24 * 60 * 60 * 1000 },
-  // No "Past 2/3 months" (removed 2026-10-26, Luke): stored subscription episodes
+  // No "Past 2/3 months" (removed 2026-10-26, the owner): stored subscription episodes
   // only go back 30 days (podcast-retention.js), so longer windows showed more only
   // until the next cold start. normalizeState moves anyone on them to "month".
 ];
@@ -41649,7 +41670,7 @@ async function getMusicProviders() {
     const deps = nativeAm ? { getInstance: (await import("./music-applemusic-native.js")).nativeMusicKitLoader(nativeAm) } : {};
     providers.push(am.createAppleMusicProvider({ storefront: amCfg.storefront || null }, deps));
   }
-  // Internet Archive and Musopen are no longer searched (Luke, 2026-10-21): with
+  // Internet Archive and Musopen are no longer searched (owner, 2026-10-21): with
   // Apple Music connected they only slowed results (on the iPhone a search waited
   // the full time limit on them). They stay registered so music already saved
   // from them still opens and plays.
@@ -41710,7 +41731,7 @@ function musicToggleFav(type, entity) {
 }
 
 const MUSIC_PROVIDER_LABELS = { applemusic: "Apple Music", internetarchive: "Internet Archive", musopen: "Musopen" };
-// Apple Music is the app's music streaming service and is always on (Luke,
+// Apple Music is the app's music streaming service and is always on (owner,
 // 2026-10-14): no switch in Settings. Sign-in lives in Listen → Music → Discover.
 const musicAppleEnabled = () => true;
 // A per-render lookup so DOM handlers resolve an item by id without embedding JSON.
@@ -44054,7 +44075,7 @@ function renderArticleSearchResults(containerId) {
 }
 
 // Saved articles as News shows them: everything except newsletter briefings,
-// which live only in Listen's queue (Luke, 2026-10-16).
+// which live only in Listen's queue (owner, 2026-10-16).
 function newsSavedArticles() {
   return (state.savedArticles || []).filter((a) => !isNewsletterBriefing(a));
 }
@@ -44186,7 +44207,7 @@ async function renderArticleBody(textEl, article, id) {
   }
 }
 
-// The article's photos (Luke, 2026-12-13): load as they near the screen, send no
+// The article's photos (owner, 2026-12-13): load as they near the screen, send no
 // referrer (some picture hosts refuse other sites' pages), and leave quietly when
 // one won't load rather than showing a broken-image box.
 function prepareArticlePhotos(textEl) {
@@ -44225,7 +44246,7 @@ function snapshotReaderOrigin() {
     tab: activeAppArea === "media" ? activeMediaTab : null,
     scroll: captureScroll(page),
     windowY: window.scrollY,
-    // An article opened from an email: come back to that email, not the inbox (Luke, 2026-12-20).
+    // An article opened from an email: come back to that email, not the inbox (owner, 2026-12-20).
     detail: activeAppArea === "mail" && mailOpenThreadId && !elements.mailThread?.hidden ? mailOpenThreadId : null,
   });
 }
@@ -44322,7 +44343,7 @@ function showArticleInReader(id, fromListId) {
   readerPanel.scrollTop = 0;
   updateListenPlayBtn(); // Play / Pause is about THIS article now
   updateReaderAddToListenBtn(); // an article opened from an email, not yet saved
-  // Open in Liv's browser (Luke, 2026-12-09): the paper's own page, iPhone app only.
+  // Open in Liv's browser (owner, 2026-12-09): the paper's own page, iPhone app only.
   const browserBtn = document.getElementById("articleOpenInBrowserBtn");
   if (browserBtn) {
     const url = /^https?:\/\//i.test(article.url || "") ? article.url : "";
@@ -44585,7 +44606,7 @@ function applyFetchedArticleBody(article, res) {
   stashArticleBody(article); // mirror the fetched body into the content store
 }
 
-// Keep one copy of each saved article (Luke, 2026-12-21; rules in news-saved-dupes.js).
+// Keep one copy of each saved article (owner, 2026-12-21; rules in news-saved-dupes.js).
 // Runs at boot, when Listen opens and when a link just added has been followed.
 // A copy in the player or the reader is left until next time; the queue lists one row
 // per article meanwhile (getAutoPlaylist).
@@ -44611,7 +44632,7 @@ function settleSavedDuplicates() {
 
 // Live fetch of an article body. In the iPhone app, NYT / Economist / Star
 // Tribune articles are read on the phone through the ArticleReader plugin, signed
-// in as Luke (article-native-reader.js); the server fetch is anonymous and gets a
+// in as the owner (article-native-reader.js); the server fetch is anonymous and gets a
 // teaser. The server is still tried when the phone result looks cut off, and the
 // longer of the two wins. In-flight calls are shared per article so the reader's
 // auto-fetch and a Listen don't load the page twice.
@@ -44653,7 +44674,7 @@ function fetchArticleBodyLive(article) {
     if (otherPage && serverRes?.text) {
       // The text is here: hand it back now and let the page's narration, if it has
       // one, attach to the article when it arrives. Waiting held up Listen moving on
-      // to the next item (Luke, 2026-12-10).
+      // to the next item (owner, 2026-12-10).
       otherPage.then((raw) => {
         const audioUrl = parseNativeAudio(raw);
         if (audioUrl && !article.narrationUrl) { article.narrationUrl = audioUrl; persist(); }
@@ -44680,7 +44701,7 @@ function fetchArticleBodyLive(article) {
   return p;
 }
 
-// Re-read an article that came back cut off (a paywall teaser), after Luke has
+// Re-read an article that came back cut off (a paywall teaser), after the owner has
 // signed in to the paper in the iPhone app. Replaces the stored body only when
 // the new one is longer.
 async function refetchArticleWithLogin(id) {
@@ -44715,7 +44736,7 @@ function markPaperSignIn(key, on) {
 }
 
 // How to sign in to a paper inside the app: Google's sign-in refuses embedded
-// browsers, so its page never verifies (Luke, 2026-10-28). Shown in the reader,
+// browsers, so its page never verifies (owner, 2026-10-28). Shown in the reader,
 // Sync Settings and (newer app builds) the sign-in sheet's own header.
 const PAPER_SIGNIN_HINT = "Use your email and password. Apple and Google sign-in don't work in the app.";
 const PAPER_SIGNIN_SHEET_HINT = "Use email and password, not Apple or Google"; // one line in the sheet's header
@@ -44740,11 +44761,11 @@ function notePaperTeaser(paper) {
 }
 
 // @agent news: paper sign-in, fast open, import and sync
-// ── Paper sign-in by email and password (news-auto-signin.js; Luke, 2026-12-15) ──
+// ── Paper sign-in by email and password (news-auto-signin.js; the owner, 2026-12-15) ──
 // Sync Settings asks for the paper's email and password; Liv signs in on the phone in a
 // hidden page, keeps a copy in the phone's Keychain for signing back in by itself, and
 // saves the login to the Personal Safe's Passwords. The paper's own page shows only when
-// the site needs Luke (a code, a check).
+// the site needs the owner (a code, a check).
 const paperAutoSignIn = createPaperAutoSignIn({
   plugin: () => newsArticleReader(),
   account: () => livBrowserAccount(),
@@ -44970,7 +44991,7 @@ async function openArticleInPaperSheet(article) {
   refetchArticleWithLogin(article.id);
 }
 
-// ── Opening an article like an email (Luke, 2026-12-14) ──────────────────────
+// ── Opening an article like an email (owner, 2026-12-14) ──────────────────────
 // "Could we have them load similar to emails, so the important parts at the
 // beginning show up right away and the rest loads before the user would even
 // notice?" Three steps, each replacing the last in place:
@@ -45285,7 +45306,7 @@ async function loadHclAvailability(itemId, title, authors) {
 }
 
 // Logos: publication-logo.js (each site's own icon at 256px; the hand-drawn
-// NYT / Economist tiles are gone — Luke, 2026-12-08). An emailed article takes
+// NYT / Economist tiles are gone — the owner, 2026-12-08). An emailed article takes
 // its sender's logo; one with none falls back to ARTICLE_ICON / EMAIL_ICON.
 function articleArtUrl(a) {
   if (!a) return null;
@@ -46418,7 +46439,7 @@ async function startNativePodcastEpisode(episode, show) {
   // Point the bar at this episode again now that it is loaded: while chapters
   // loaded nothing was, and a refresh in that gap (marking the old show played,
   // replaceNowPlayingIfLeftQueue) left the bar idle, showing this episode as
-  // "Up next" while it played (Luke, 2026-12-16). This also redraws the
+  // "Up next" while it played (owner, 2026-12-16). This also redraws the
   // queue's Now Playing slot (setMiniPlayer → syncQueueNowPlaying).
   showMiniPlayer(episode, show);
   recordMediaHistory({ kind: "podcast", id: episode.id, title: episode.title || "", subtitle: (show && show.title) || "", artworkUrl: episode.art || (show && show.art) || "", ref: { episodeId: episode.id, showId: show && show.id } });
@@ -46582,7 +46603,7 @@ async function queueNativeUpcoming(session) {
 // An upcoming article in Listen with no text yet: the phone's own queue stops in
 // front of it, so when the item before it ends, the app has to fetch it first —
 // and with the screen locked iOS can suspend the app before that finishes, so the
-// queue stalls (Luke, 2026-12-10). Fetch it now, while something is still playing,
+// queue stalls (owner, 2026-12-10). Fetch it now, while something is still playing,
 // then rebuild the upcoming list so it (and what follows) plays on natively. One
 // at a time per session; an article that fails isn't retried in that session.
 function prefetchQueuedArticle(session, article) {
@@ -47275,7 +47296,7 @@ function renderBooksView() {
 }
 
 // ── Audiobook files on this phone (AUDIOBOOKS_DESIGN.md §4) ──────────────────
-// DRM-free books Luke owns (Libro.fm, Downpour), added from Files on the iPhone
+// DRM-free books the owner owns (Libro.fm, Downpour), added from Files on the iPhone
 // and kept there (in the iPhone backup). Each file plays as an "episode" on the
 // native player (audiobooks.js), so resume, the lock screen and the mini-player
 // work as for podcasts; the next files queue on their own. The list lives on the
@@ -47454,8 +47475,8 @@ async function removeAudiobook(book) {
 }
 
 // ── Libby / Audible: share a book in, or import the service's own export ─────
-// AUDIOBOOKS_DESIGN.md §7 (Luke, 2026-12-11). Liv never signs in to either
-// service or reads their pages; books come in only from what Luke shares to Liv
+// AUDIOBOOKS_DESIGN.md §7 (owner, 2026-12-11). Liv never signs in to either
+// service or reads their pages; books come in only from what the owner shares to Liv
 // or the files the services export for him.
 function bookConnectBarHtml(service) {
   const libby = service === "libby";
@@ -47845,7 +47866,7 @@ function readingItemTemplate(item) {
   `;
 }
 
-// Books match the Watch page (Luke, 2026-11-11): covers four to a row on a
+// Books match the Watch page (owner, 2026-11-11): covers four to a row on a
 // phone; tapping a cover opens the book's panel under that row (author, format,
 // library availability, and the library / Libby / Audible links). The ⋯ in the
 // panel is the same Shelves & options menu the old row had.
@@ -48566,7 +48587,7 @@ function openAiPanel(autoListen = false, { focus = true } = {}) {
   closeUtilitiesMenu();
   panel.removeAttribute("hidden");
   bindChatAttachments();
-  // The daily briefing was retired (Luke, 2026-10); its button stays hidden.
+  // The daily briefing was retired (owner, 2026-10); its button stays hidden.
   const briefingBtn = document.getElementById("aiChatBriefingBtn");
   if (briefingBtn) briefingBtn.hidden = true;
   renderAssistantSuggestions();
@@ -48661,7 +48682,7 @@ async function showAssistantInbox() {
   }
 }
 
-// ── Liv as the home base (assistant-home.js; Luke, 2026-12-22) ───────────────
+// ── Liv as the home base (assistant-home.js; the owner, 2026-12-22) ───────────────
 // The Needs you tray at the top of the chat, the count on the Liv button and the
 // line on the landing page. A function, not a const, so render() can call it at boot.
 const LIV_CHECKIN_KEY = "live-liv-checkin";
@@ -48820,7 +48841,7 @@ function assistantSuggestionSnapshot(now = new Date()) {
     const ws = startOfPrepWindow(now);
     const plan = state.plans?.[dateKeyFromDate(ws)];
     const day = doPrepDays.find((d) => dateKeyFromDate(addDays(ws, d.offset)) === todayKey);
-    // Dinner slots are per person ("Luke Dinner", …) plus the combined slot.
+    // Dinner slots are per person ("the owner Dinner", …) plus the combined slot.
     const daySlots = plan?.slots?.[day?.id];
     // dinnerMeals is rebuilt from the household's members; none → no dinner slots,
     // so there's nothing to say (null), not "nothing planned".
@@ -48887,7 +48908,7 @@ function renderAssistantSuggestions() {
 }
 
 // The automatic memory pass (#13; supabase/functions/liv-memory) and the history layer
-// (Luke, 2026-12-22). When the chat closes, or is about to be trimmed or cleared, the
+// (owner, 2026-12-22). When the chat closes, or is about to be trimmed or cleared, the
 // turns not kept yet go into the encrypted archive, and — after at least two new things
 // the person said — off for Haiku to pick out anything lasting. The server keeps nothing
 // of the chat and seals what it saves. Each turn carries its own flag (saved with it on
@@ -48985,7 +49006,7 @@ function startOnAPersonsTurn(list) {
 }
 const CHAT_MAX_STORED = 20;  // messages persisted to localStorage
 
-// Chat turns are never written to the server history log (Luke, 2026-12-12): the
+// Chat turns are never written to the server history log (owner, 2026-12-12): the
 // conversation stays on the device, or in the encrypted chat sync below.
 let livChatSyncTimer = null;
 function saveChatHistory() {
@@ -49823,7 +49844,7 @@ async function refreshStaleIcsForAssistant() {
 // @agent assistant: tool calls — gating, confirmation, undo
 // ── Assistant tool calls: gating, confirmation, undo ─────────────────────────
 // Every tool call from the model goes through here (both the streaming and the
-// JSON path): gated tools are refused unless Luke opted in; removals wait for his
+// JSON path): gated tools are refused unless the owner opted in; removals wait for his
 // OK; write tools are snapshotted so their bubble can offer Undo
 // (assistant-undo.js). Reads show a short "looked up" line, not the raw result.
 
@@ -49956,7 +49977,7 @@ function attachAssistantUndo(bubble, record, resultText) {
     btn.replaceWith(Object.assign(document.createElement("span"), { className: "ai-chat-undone", textContent: "Undone" }));
     bubble.classList.add("is-undone");
     // Tell the model on the next turn, so it doesn't assume the change stands.
-    chatMessages.push({ role: "user", content: `(Luke undid this change: ${resultText})` });
+    chatMessages.push({ role: "user", content: `(The person undid this change: ${resultText})` });
     saveChatHistory();
   });
   bubble.appendChild(btn);
@@ -50134,10 +50155,7 @@ async function executeChatTool(name, input) {
         const date = /^\d{4}-\d{2}-\d{2}$/.test(input.date || "")
           ? input.date
           : dateKeyFromDate(new Date());
-        const members = familyMembers();
-        const memberId = members.find((m) =>
-          m.name?.toLowerCase().includes("luke")
-        )?.id || members[0]?.id || "";
+        const memberId = myFamilyMemberId();
         if (!memberId) return "No family member found to log meal for.";
         if (!Array.isArray(state.foodLogEntries)) state.foodLogEntries = [];
         state.foodLogEntries.push({
@@ -50156,8 +50174,7 @@ async function executeChatTool(name, input) {
         const servings = Math.max(0.5, Number(input.servings) || 1);
         const date = /^\d{4}-\d{2}-\d{2}$/.test(input.date || "")
           ? input.date : dateKeyFromDate(new Date());
-        const members = familyMembers();
-        const memberId = members.find((m) => m.name?.toLowerCase().includes("luke"))?.id || members[0]?.id || "";
+        const memberId = myFamilyMemberId();
         if (!memberId) return "No family member found.";
         const cats = dailyDozenCategories();
         const cat = cats.find((c) =>
@@ -50755,7 +50772,7 @@ async function executeChatTool(name, input) {
           status: ["idea","planning","booked"].includes(input.status) ? input.status : "planning",
           startDate: /^\d{4}-\d{2}-\d{2}$/.test(input.start_date||"") ? input.start_date : "",
           endDate: /^\d{4}-\d{2}-\d{2}$/.test(input.end_date||"") ? input.end_date : "",
-          party: Array.isArray(input.party) ? input.party.map(String) : ["Luke"]
+          party: Array.isArray(input.party) ? input.party.map(String) : myTravelParty()
         });
         state.trips.push(trip);
         persist();
@@ -50850,7 +50867,7 @@ function defaultTrip(overrides = {}) {
     status: "planning",
     startDate: "",
     endDate: "",
-    party: ["Luke"],
+    party: myTravelParty(),
     currency: "USD",
     budget: {
       total: 0,
@@ -50938,7 +50955,7 @@ function showExploreApp(event) {
   showExploreLanding();
 }
 
-// ── Explore sections (explore-scope.js, Luke 2026-10-17) ─────────────────────
+// ── Explore sections (explore-scope.js, the owner 2026-10-17) ─────────────────────
 // The page opens on four rows of trip cards — Local, Regional, National, Global
 // (renamed 2026-10-22) — sorted by how far each destination is from home, each
 // ending in a "+" that starts a trip in that row. Each row's cards carry its
@@ -51036,7 +51053,7 @@ function showExploreTrips(tripId) {
   else showExploreLanding();
 }
 
-// A trip card shows the trip's own picture (Luke, 2026-10-27), else its row's
+// A trip card shows the trip's own picture (owner, 2026-10-27), else its row's
 // picture (2026-10-22); trips not sorted yet keep the plain travel icon.
 function exploreSupabaseUrl() {
   try { return supabaseBaseUrl(); } catch { return ""; }
@@ -51048,7 +51065,7 @@ function exploreTripImageHtml(trip, scopeKey) {
 }
 
 // Each row starts with its "New trip" card, which shows the row's picture with a
-// "+" on it (Luke, 2026-10-27).
+// "+" on it (owner, 2026-10-27).
 function exploreAddCardTemplate(scopeKey, sub = "") {
   const src = ExploreScope.scopeIconUrl(scopeKey);
   return `
@@ -51185,7 +51202,7 @@ function openExploreScopeMenu(event, tripId) {
   });
 }
 
-// ── Trip pictures (Luke, 2026-10-27) ──
+// ── Trip pictures (owner, 2026-10-27) ──
 // A trip's own picture replaces its row's default on its card. Stored as a path
 // in the public recipe-photos bucket (cached forever by the service worker — a
 // new upload gets a new name); only the path goes into state. Kept as PNG so a
@@ -51294,7 +51311,7 @@ function setTripScope(tripId, scope) {
   if (exploreLandingShown()) renderExploreLanding();
 }
 
-// The rows are the only way between trips (Luke, 2026-10-22): the "All trips" list
+// The rows are the only way between trips (owner, 2026-10-22): the "All trips" list
 // and its sidebar are retired. The trips view now shows one trip; its back arrow
 // returns to the rows.
 
@@ -55758,11 +55775,11 @@ function buildChatContext(section) {
     weekday: "long", month: "long", day: "numeric", year: "numeric"
   });
   // The clock and the home town, so "tonight" and "near me" turn into real dates
-  // and places in a web search (Luke, 2026-12-05).
+  // and places in a web search (owner, 2026-12-05).
   const clock = nowDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
   const home = (() => { try { return homeLocation()?.label || ""; } catch { return ""; } })();
-  // Who is talking, so events on someone else's calendar (e.g. "MJ Work") aren't
-  // read as theirs (Luke, 2026-12-03: Liv called Marijane's shifts his).
+  // Who is talking, so events on someone else's calendar (e.g. "Partner Work") aren't
+  // read as theirs (owner, 2026-12-03: Liv called the partner's shifts his).
   const speaker = (() => { try { return profileDisplayName(); } catch { return ""; } })();
   let ctx = `Today: ${today}, ${clock}\n${home ? `Home: ${home}\n` : ""}${speaker ? `You're talking with: ${speaker}\n` : ""}Section open: ${section || "home"}\n\n`;
   // Every conversation sees every area (not just the open page), so "what's my
@@ -55898,10 +55915,10 @@ function buildChatEatContext() {
     lines.push("\nTODAY'S FOOD LOG: Nothing logged yet today.");
   }
 
-  // Daily dozen progress for today — Luke's entries only
+  // Daily dozen progress for today — the owner's entries only
   const ddCategories = state.dailyDozenCategories || [];
-  const lukeEatId = familyMembers().find((m) => m.name?.toLowerCase().includes("luke"))?.id || familyMembers()[0]?.id || "";
-  const todayDD = (state.dailyDozenEntries || []).filter((e) => e.date === todayKey && e.personId === lukeEatId);
+  const myEatId = myFamilyMemberId();
+  const todayDD = (state.dailyDozenEntries || []).filter((e) => e.date === todayKey && e.personId === myEatId);
   if (ddCategories.length) {
     const progress = {};
     todayDD.forEach((e) => { progress[e.checklistItemId] = (progress[e.checklistItemId] || 0) + (e.completedAmount || 0); });
@@ -55990,7 +56007,7 @@ function buildChatMediaContext() {
 
 function buildChatSweatContext() {
   const workouts = normalizeWorkouts(state.workouts);
-  // Logs filled from Apple Health reach the assistant only when Luke has switched
+  // Logs filled from Apple Health reach the assistant only when the owner has switched
   // that on (HEALTH_DESIGN.md decision 6); off, it sees hand-entered logs only.
   const healthOn = assistantAccessFlags().health;
   const logs = workouts.flatMap((w) =>
@@ -56068,12 +56085,11 @@ function buildChatStockContext() {
 function buildChatHealthContext() {
   const lines = [];
   const todayKey = dateKeyFromDate(new Date());
-  const members = familyMembers();
-  const lukeId = members.find((m) => m.name?.toLowerCase().includes("luke"))?.id || members[0]?.id || "";
+  const myId = myFamilyMemberId();
 
-  // Daily dozen progress for today — Luke's entries only
+  // Daily dozen progress for today — the owner's entries only
   const categories = state.dailyDozenCategories || [];
-  const todayEntries = (state.dailyDozenEntries || []).filter((e) => e.date === todayKey && e.personId === lukeId);
+  const todayEntries = (state.dailyDozenEntries || []).filter((e) => e.date === todayKey && e.personId === myId);
   if (categories.length) {
     const progress = {};
     todayEntries.forEach((e) => {
@@ -56091,10 +56107,10 @@ function buildChatHealthContext() {
     lines.push(`\nValid log_checklist_entry categories: ${categories.map((c) => c.name).join(", ")}`);
   }
 
-  // Recent food log (last 3 days) — Luke's entries only
+  // Recent food log (last 3 days) — the owner's entries only
   const threeDaysAgo = dateKeyFromDate(addDays(new Date(), -3));
   const recentLogs = foodLogEntries()
-    .filter((e) => e.date >= threeDaysAgo && e.familyMemberId === lukeId)
+    .filter((e) => e.date >= threeDaysAgo && e.familyMemberId === myId)
     .sort((a, b) => b.date.localeCompare(a.date));
   if (recentLogs.length) {
     lines.push("\nRECENT FOOD LOG:");
@@ -56157,10 +56173,10 @@ function buildChatGeneralContext() {
   const reading = (state.readingItems || []).filter((i) => i.status === "reading");
   if (reading.length) lines.push(`READING: ${reading.map((i) => i.title).join(", ")}`);
 
-  // Daily dozen snapshot — Luke's entries only
+  // Daily dozen snapshot — the owner's entries only
   const todayKey2 = dateKeyFromDate(new Date());
-  const lukeId2 = familyMembers().find((m) => m.name?.toLowerCase().includes("luke"))?.id || familyMembers()[0]?.id || "";
-  const todayDDEntries = (state.dailyDozenEntries || []).filter((e) => e.date === todayKey2 && e.personId === lukeId2);
+  const myId2 = myFamilyMemberId();
+  const todayDDEntries = (state.dailyDozenEntries || []).filter((e) => e.date === todayKey2 && e.personId === myId2);
   const totalDDServings = todayDDEntries.reduce((sum, e) => sum + (e.completedAmount || 0), 0);
   const totalDDTarget = (state.dailyDozenCategories || []).reduce((sum, c) => sum + (Number(c.dailyTargetServings) || 1), 0);
   if (totalDDTarget > 0) lines.push(`DAILY DOZEN: ${Math.round(totalDDServings)}/${totalDDTarget} servings today`);
@@ -56272,7 +56288,7 @@ function speakLivReplyIfTalked(text) {
 }
 
 // Liv's voice: the household's assistant voice (Emily, Irish English, by default —
-// Luke, 2026-12-03). A cloud voice is synthesized (and cached) through the voice
+// the person, 2026-12-03). A cloud voice is synthesized (and cached) through the voice
 // service, then played here; the Apple voice, or any failure, speaks on the device.
 let livReplyAudio = null;
 let livReplyToken = 0;

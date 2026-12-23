@@ -1,4 +1,4 @@
-Status: **DESIGN AGREED** (Luke, 2026-10-29/30). **Step 1 merged (#200). Steps 2–5 and most of 7 built on `claude/messaging-step2`; the `msg_` migration is LIVE (applied and verified 2026-10-30).** Push (step 6) waits on notifications Phase 2. Nothing deployed to Netlify — §17.
+Status: **DESIGN AGREED** (owner, 2026-10-29/30). **Step 1 merged (#200). Steps 2–5 and most of 7 built on `claude/messaging-step2`; the `msg_` migration is LIVE (applied and verified 2026-10-30).** Push (step 6) waits on notifications Phase 2. Nothing deployed to Netlify — §17.
 
 Goal: end-to-end encrypted messages between app users, Signal-level protection, living in the current Mail page, which is renamed **Message**. Phone numbers (SMS) may come later as an invite link into the app (§13).
 
@@ -8,14 +8,14 @@ Goal: end-to-end encrypted messages between app users, Signal-level protection, 
 
 | # | Question | Decision |
 |---|---|---|
-| 1 | Which devices | Web and iPhone. **Phones are the trusted devices**; browsers and the laptop app are linked from a phone by QR scan. Marijane moves to the TestFlight app. |
+| 1 | Which devices | Web and iPhone. **Phones are the trusted devices**; browsers and the laptop app are linked from a phone by QR scan. The partner moves to the TestFlight app. |
 | 2 | History on new devices | **None.** One key per device; a newly linked device sees only messages sent after it was linked. |
 | 3 | Encryption | **Signal's protocol (X3DH + Double Ratchet), implemented by us on libsodium** — not Signal's own library (no browser support, "use outside Signal unsupported", AGPL). |
 | 4 | Content in v1 | **Text + app cards** (recipe, event, trip, Shop item…). Built text-first, cards second, shipped together. No photos yet. |
 | 5 | Conversations | **Groups from the start** (1:1 is a two-member group). |
 | 6 | Page layout | **Messages \| Mail tabs** at the top of the renamed Message page; Messages is the default; last tab remembered. |
 | 7 | Group changes | **Any member** can rename, add, remove, or leave. Every change shows in the thread. |
-| 8 | Phone notifications | **Sender only** ("Marijane sent a message", "Marijane in Household"). Browsers: unread badge while the app is open, no pop-ups. |
+| 8 | Phone notifications | **Sender only** ("the partner sent a message", "the partner in Household"). Browsers: unread badge while the app is open, no pop-ups. |
 | 9 | Verification | **Prompted, not required.** "Not verified" notice + Verify (QR); check mark once verified; "security code changed" flagged in the thread. |
 | 10 | Message lifetime | **Disappearing by default.** Any member can change or turn off a thread's timer. "Delete for everyone" included. |
 | 11 | Default timer | **1 week.** |
@@ -27,7 +27,7 @@ Goal: end-to-end encrypted messages between app users, Signal-level protection, 
 
 1. ✅ **The iPhone app runs bundled JS** (2026-10-30): `capacitor.config.json` has no `server.url`; it loads `dist` from the signed TestFlight build. So the phone's crypto code really comes from the build, and phones can be the trusted devices.
 2. ✅ The Mail page became **Message** with Messages | Mail tabs (`#mailMainPage`; route `#mail` unchanged). Contacts has no link between a contact card and an app user, so its **Message** button is deferred (§17).
-3. ❌ Notifications **Phase 2 (APNs) was never applied**: `live_push_subscriptions` has no device columns and no rows (checked 2026-10-30). Push for messages (step 6) needs Phase 2 first, including Luke's Apple key steps.
+3. ❌ Notifications **Phase 2 (APNs) was never applied**: `live_push_subscriptions` has no device columns and no rows (checked 2026-10-30). Push for messages (step 6) needs Phase 2 first, including the owner's Apple key steps.
 4. ✅ The laptop app links like any browser (it runs the web app): "Link this browser" → scan or paste on the phone.
 
 ---
@@ -68,7 +68,7 @@ Goal: end-to-end encrypted messages between app users, Signal-level protection, 
 - Devices list in Settings → Messaging: name, type, last seen, **Remove** (revokes the certificate; contacts stop sending to it on their next send).
 - Linked devices unused for 60 days are flagged for removal (open, §13).
 
-**New phone / reset:** creates a new primary identity. Everyone's thread shows "Luke's security code changed"; linked devices must be re-linked from the new phone.
+**New phone / reset:** creates a new primary identity. Everyone's thread shows "the owner's security code changed"; linked devices must be re-linked from the new phone.
 
 **Safety numbers** follow Signal's construction: per person, SHA-512 iterated 5,200 times over the identity key and user id; 30 digits each, sorted, 60 total. The QR carries both fingerprints, so a scan catches a swapped key on either side.
 
@@ -78,7 +78,7 @@ Goal: end-to-end encrypted messages between app users, Signal-level protection, 
 
 Following Signal's published specs (X3DH, Double Ratchet, a light form of Sesame for multi-device). Post-quantum (Signal's newer PQXDH) is out of scope — libsodium has no ML-KEM; noted for later.
 
-- **Sessions are per device pair.** Sending to Marijane = encrypt separately for each of her devices **and each of my other devices**.
+- **Sessions are per device pair.** Sending to the partner = encrypt separately for each of her devices **and each of my other devices**.
 - **Session start (X3DH):** fetch the recipient device's certificate, signed prekey, and claim one one-time prekey (`claim_prekey` RPC, which deletes it atomically). Verify the certificate chain and prekey signature before use. `SK = HKDF(0³², 0xFF³² ‖ DH1 ‖ DH2 ‖ DH3 [‖ DH4], "LiveMsg/X3DH/v1")`; AD binds **both ends' full identity**: user id, identity key, device id, and both device keys.
 - **Every message (Double Ratchet):** fresh message key per message; DH ratchet step on each reply. Out-of-order messages handled with stored skipped keys (at most 1,000 skipped per gap, 2,000 stored, dropped after 7 days).
 - **Primitives:** X25519 (low-order keys rejected), Ed25519, HKDF-SHA256 and HMAC-SHA256 (chain keys), XChaCha20-Poly1305 (message encryption; key derived from the message key, a **random 24-byte nonce** sent with each message; AD ‖ header as associated data). Plaintext padded to 64-byte blocks.
@@ -122,7 +122,7 @@ One versioned envelope for everything, validated by `messaging/envelope.js` on b
 - **Clients are the authority on membership.** A member list only changes through `control` messages from a current member (decision 7). The server's member table exists for routing and access rules only — if it ever disagreed, clients ignore it, so the server can't add anyone.
 - A group message is encrypted once per device of every member over the pairwise sessions (§4). Fine at household size.
 - Group name is inside the encryption; the server never sees it.
-- Changes show in the thread: "Marijane renamed the group Household", "Luke added …", "… left".
+- Changes show in the thread: "the partner renamed the group Household", "the owner added …", "… left".
 
 ---
 
@@ -147,7 +147,7 @@ One versioned envelope for everything, validated by `messaging/envelope.js` on b
 
 ## 8. Supabase data model
 
-New tables, `msg_` prefix. **Nothing touches `tableplan_states`; no `STATE_SCHEMA_VERSION` bump.** RLS on all, no `anon` grants. (Migration is step 2 and gated on Luke's OK.)
+New tables, `msg_` prefix. **Nothing touches `tableplan_states`; no `STATE_SCHEMA_VERSION` bump.** RLS on all, no `anon` grants. (Migration is step 2 and gated on the owner's OK.)
 
 ```sql
 create table public.msg_identities (            -- one per person (primary identity)
@@ -207,7 +207,7 @@ create index msg_inbox_recipient on public.msg_inbox (recipient_device_id, id);
 
 **iPhone**
 - On send, the server pushes each recipient phone via `_push.js` with only `{ conv: "<uuid>", from: "<user uuid>" }` — opaque ids.
-- A **Notification Service Extension** looks those ids up in a small name table the app keeps in shared App Group storage (contact and group names, refreshed when they change) and shows "Marijane sent a message" / "Marijane in Household". Unknown conversation → "New message". **Apple sees only ids; the extension does no decryption.**
+- A **Notification Service Extension** looks those ids up in a small name table the app keeps in shared App Group storage (contact and group names, refreshed when they change) and shows "the partner sent a message" / "the partner in Household". Unknown conversation → "New message". **Apple sees only ids; the extension does no decryption.**
 - Opening the app (or tapping the notification) runs `msg_fetch`, decrypts, acks.
 - Collapsed per conversation so ten messages don't make ten alerts.
 
@@ -259,12 +259,12 @@ create index msg_inbox_recipient on public.msg_inbox (recipient_device_id, id);
 Test without Netlify deploys: phone on TestFlight, laptop on a local dev server (`npm run dev:local`) against the live Supabase project.
 
 1. ✅ **Crypto core** (`messaging/crypto/`, `messaging/envelope.js`) + tests. No UI, no deploy.
-2. **Migration** (gated — applied via the Supabase MCP after Luke's OK) + key store (Keychain plugin, IndexedDB wrap) + phone setup + device linking + verification + the self-test in Settings. TestFlight build.
+2. **Migration** (gated — applied via the Supabase MCP after the owner's OK) + key store (Keychain plugin, IndexedDB wrap) + phone setup + device linking + verification + the self-test in Settings. TestFlight build.
 3. **1:1 text**: send/fetch/ack, sync to own devices, receipts, disappearing timer, delete for everyone, session repair.
 4. **Groups**: create, rename, add/remove/leave, fan-out.
 5. **Cards**: picker, snapshot, access-aware open.
 6. **Push**: notify function, Notification Service Extension + App Group name table, export-compliance answer. TestFlight build. (The notify function needs a Netlify deploy → batch with step 7, or run it as a Supabase Edge Function to avoid one — decide at build.)
-7. **Mail → Message rename + tabs + Contacts button + integrity check**, then **one batched Netlify deploy** (with Luke's OK) so both browsers get it. Marijane installs TestFlight and sets up on her phone first, then links her browser.
+7. **Mail → Message rename + tabs + Contacts button + integrity check**, then **one batched Netlify deploy** (with the owner's OK) so both browsers get it. The partner installs TestFlight and sets up on her phone first, then links her browser.
 
 Watch the Supabase API logs for 48 h after steps 2 and 7.
 
@@ -273,7 +273,7 @@ Watch the Supabase API logs for 48 h after steps 2 and 7.
 ## 13. Later & open
 
 - ~~Photos (compress on device, encrypted, size-capped, deleted after delivery).~~ Built 2026-12-13 (§20).
-- ~~Phone numbers / invite links~~ — **not planned** (Luke, 2026-12-13): Messages is only for Liv users; no invites for people outside Liv.
+- ~~Phone numbers / invite links~~ — **not planned** (owner, 2026-12-13): Messages is only for Liv users; no invites for people outside Liv.
 - Group admins (any-member is the v1 rule).
 - History transfer when linking (much less useful with disappearing messages; likely dropped).
 - Post-quantum key agreement (PQXDH) if a suitable audited library appears.
@@ -342,7 +342,7 @@ A separate agent, which hadn't seen the code written, attacked the crypto core a
 
 ## 17. Steps 2–7 — what's built (2026-10-30)
 
-**Live in Supabase:** `migrations/2026-10-30-messaging.sql` — `msg_identities`, `msg_devices`, `msg_prekeys`, `msg_conversation_members`, `msg_inbox` with row security, the `msg_*` functions and the device guard. Applied by Luke's approval from the laptop session; verified afterwards (RLS on all five tables; no anon access; no TRUNCATE for signed-in users — Supabase's default ALL grants were revoked; functions callable by signed-in users only; `msg_prune` service-role only; trigger active); recorded in `schema_migrations` (20261030193500). `scripts/check-messaging-migration.mjs` runs 80 access checks against PGlite with Supabase's default privileges simulated.
+**Live in Supabase:** `migrations/2026-10-30-messaging.sql` — `msg_identities`, `msg_devices`, `msg_prekeys`, `msg_conversation_members`, `msg_inbox` with row security, the `msg_*` functions and the device guard. Applied by the owner's approval from the laptop session; verified afterwards (RLS on all five tables; no anon access; no TRUNCATE for signed-in users — Supabase's default ALL grants were revoked; functions callable by signed-in users only; `msg_prune` service-role only; trigger active); recorded in `schema_migrations` (20261030193500). `scripts/check-messaging-migration.mjs` runs 80 access checks against PGlite with Supabase's default privileges simulated.
 
 Who can message whom: people sharing a household group or business space (`msg_can_contact`). Known limit (ISSUES.md P2): in a group mixing household and business people, members who aren't contacts of each other can't see each other's devices — fine until someone joins Business.
 
@@ -361,7 +361,7 @@ Who can message whom: people sharing a household group or business space (`msg_c
 
 **Verified:**
 - `test/messaging-account.test.js` (17) and `test/messaging-engine.test.js` (19) against PGlite with the real migration and row security; every security rule confirmed by a planted bug (identity check at link time, certificate check, identity-change flag, account check, scan verification, sync-only-from-me, conversation binding, delete-only-own, member check, store-before-send, timer start).
-- `npm run qa:messaging-ui` — three Chromium profiles (Luke's phone, Luke's browser, Marijane's phone) at 390 px against a PostgREST-shaped stand-in on PGlite: setup, linking by pasted code, conversation, delivery, HTML shown as text, copy on Luke's browser, reply, read receipt, card, matching safety numbers, crypto check — 26/26, no page errors, no sideways scroll.
+- `npm run qa:messaging-ui` — three Chromium profiles (the owner's phone, the owner's browser, the partner's phone) at 390 px against a PostgREST-shaped stand-in on PGlite: setup, linking by pasted code, conversation, delivery, HTML shown as text, copy on the owner's browser, reply, read receipt, card, matching safety numbers, crypto check — 26/26, no page errors, no sideways scroll.
 - Real app (local dev): boot check passes; landing and page menu say **Message**; tabs switch and remember; Mail tab unchanged.
 - **Not verified:** anything on an iPhone (Keychain plugin, QR scanner, the web view running the crypto) — first TestFlight build; the real Supabase over the network (the stand-in runs the same SQL and policies).
 
@@ -369,7 +369,7 @@ Who can message whom: people sharing a household group or business space (`msg_c
 - **Step 6, push**: after notifications Phase 2 (APNs) is applied — then a notify function + the Notification Service Extension (sender only).
 - ~~The crypto-chunk integrity check (§2).~~ Built 2026-12-13 (see §17).
 - Daily cleanup: `msg_prune()` is now called from the daily maintenance function (`daily-briefing.js`) — live once deployed.
-- **Deploy** (Luke's OK required) + TestFlight build; then Marijane installs TestFlight, sets up on her phone, and links her browser.
+- **Deploy** (the owner's OK required) + TestFlight build; then the partner installs TestFlight, sets up on her phone, and links her browser.
 
 ---
 
@@ -425,7 +425,7 @@ a server that cleared the mark kept it in everyone's fan-out.
 
 ## 20. Photos in messages (2026-12-13)
 
-Luke asked for photos (the "later" list, §13). Built close to the design there: compressed on the device, encrypted, size-capped. The encrypted copy is not deleted the moment it's delivered (the store can't tell when every device has it); it goes after 30 days, or at once on delete-for-everyone.
+The owner asked for photos (the "later" list, §13). Built close to the design there: compressed on the device, encrypted, size-capped. The encrypted copy is not deleted the moment it's delivered (the store can't tell when every device has it); it goes after 30 days, or at once on delete-for-everyone.
 
 - **On the device** (`messaging/photos.js`): the picked picture is redrawn as a JPEG, longest side 1600 px (re-encoding drops location and camera details), under 6 MB, plus a 24 px preview. `messaging/crypto/attachments.js` encrypts it with a fresh 32-byte key (XChaCha20-Poly1305, blob = "LMA1" ‖ nonce ‖ ciphertext).
 - **Stored** encrypted in R2 at `m/<blob id>` through the doc-storage Edge Function (tier `msg`). Uploading first claims the id with `msg_blob_claim` (migration `2026-12-13-msg-photos.sql`), naming the conversation's members as its readers (each a contact or someone the sender shares a conversation with, `msg_can_see`); 60 an hour per person. Old rows are cleared by claims and by the daily `msg_prune`. Only the sender and the readers get a download link (`msg_blob_readable`), only the sender a delete link. The table holds no key.
@@ -441,9 +441,9 @@ Luke asked for photos (the "later" list, §13). Built close to the design there:
 The messaging agent's decision notes and rules as they stood on 2026-12-15, moved here verbatim (its original section headings kept). The agent now keeps a short map and the rules that still constrain a change.
 
 ## Read first
-- **MESSAGING_DESIGN.md** — every product and protocol decision (Luke,
+- **MESSAGING_DESIGN.md** — every product and protocol decision (owner,
   2026-10-29/30), the data model, egress budget and build order. Don't reopen a
-  decision there; ask Luke.
+  decision there; ask the owner.
 - Root **CLAUDE.md** (Supabase cautions — no polling loops on tables; migrations are
   gated) and **ARCHITECTURE.md** (§8 background jobs, §19 shared infra).
 
@@ -457,9 +457,9 @@ The messaging agent's decision notes and rules as they stood on 2026-12-15, move
   PQ prekeys.
 - `msg_claim_prekey` and `msg_claim_pq_prekey` reach anyone `msg_can_see` allows.
 
-## Decisions (Luke, 2026-10-29/30 — see MESSAGING_DESIGN.md §0)
+## Decisions (owner, 2026-10-29/30 — see MESSAGING_DESIGN.md §0)
 - Web and iPhone. **Phones are the trusted devices**; browsers and the laptop app are
-  linked from a phone by QR. Marijane moves to the TestFlight app.
+  linked from a phone by QR. The partner moves to the TestFlight app.
 - **One key per device; no history on newly linked devices.**
 - **Signal's protocol (X3DH + Double Ratchet) implemented here on libsodium**, not
   Signal's own library.
@@ -540,7 +540,7 @@ The messaging agent's decision notes and rules as they stood on 2026-12-15, move
 - Leaving / removal / a leave from my other device **erases** the conversation's
   messages here. Held messages: 7 days, 1000 total.
 - Only the phone removes devices; a removed phone re-registers under the same identity.
-- **Removals are identity-signed** (Luke's go-ahead 2026-11-24; migration
+- **Removals are identity-signed** (the owner's go-ahead 2026-11-24; migration
   2026-11-24-msg-device-removals.sql, `messaging/crypto/removals.js`): the phone signs
   the full list of its owner's removed devices (`msg_device_removals`, one row per
   person, generation number). `resolveDevices` skips every device on a list that
@@ -558,7 +558,7 @@ The messaging agent's decision notes and rules as they stood on 2026-12-15, move
 - Calls ride on messaging: offers/answers are a sealed `call` envelope type; a per-call
   key encrypts the fast signals on a private Realtime channel. 1:1 and groups up to 4
   (mesh), same contacts as Messages, CallKit + VoIP push on the iPhone, Cloudflare TURN.
-- **Step 0's Call Test was removed (Luke, 2026-12-13):** the Beta page, its messaging module
+- **Step 0's Call Test was removed (owner, 2026-12-13):** the Beta page, its messaging module
   and the `CallTest` plugin are gone; its two `calltest:` realtime policies are dropped by
   `migrations/2026-12-13-remove-call-test.sql` (applied 2026-12-13). Nothing calls yet;
   real calls start at CALLS_DESIGN.md step 1. What step 0 learned is in CALLS_DESIGN.md.
@@ -571,6 +571,6 @@ The messaging agent's decision notes and rules as they stood on 2026-12-15, move
   locked phone can only be rung by a VoIP push.
 
 - **Crypto-chunk integrity check (2026-12-13):** `messaging/integrity.js` + `messaging/crypto/version.js` + the `crypto-integrity` plugin in vite.config.mjs. **Any change in messaging/crypto/ (or the libsodium pin) bumps `CRYPTO_VERSION` and `SOURCE_HASH`** — test/messaging-integrity.test.js prints the new hash.
-- **Calls (2026-12-14, CALLS_DESIGN):** `messaging/calls.js` (the manager: invite over the ratchet, sealed signals on `call:<conv>:<call>`, mesh ≤ 4, 45 s ring, busy/declined/missed/answered-elsewhere), `messaging/crypto/callkey.js`, `messaging/call-ui.js` (ring + in-call screen), the 📞/🎥 buttons in a thread, envelope type `call` (never stored; the thread gets a system `call` line). Rings: `push` op `call`/`missed` (callees checked with `msg_can_see` as the caller) and `ring:<user>` pings while the page is visible (app.js `syncRingChannel`). iOS: `LivCallPlugin` in `CallCenter.swift`. Migration 2026-12-14-calls.sql (topic functions + 4 realtime.messages policies). STUN only — the TURN Worker waits for Luke's Cloudflare key; no rekey on leave, no Calls tab or Join bar yet.
+- **Calls (2026-12-14, CALLS_DESIGN):** `messaging/calls.js` (the manager: invite over the ratchet, sealed signals on `call:<conv>:<call>`, mesh ≤ 4, 45 s ring, busy/declined/missed/answered-elsewhere), `messaging/crypto/callkey.js`, `messaging/call-ui.js` (ring + in-call screen), the 📞/🎥 buttons in a thread, envelope type `call` (never stored; the thread gets a system `call` line). Rings: `push` op `call`/`missed` (callees checked with `msg_can_see` as the caller) and `ring:<user>` pings while the page is visible (app.js `syncRingChannel`). iOS: `LivCallPlugin` in `CallCenter.swift`. Migration 2026-12-14-calls.sql (topic functions + 4 realtime.messages policies). STUN only — the TURN Worker waits for the owner's Cloudflare key; no rekey on leave, no Calls tab or Join bar yet.
 - **Photos (2026-12-13, MESSAGING_DESIGN §20):** `messaging/photos.js` + `messaging/crypto/attachments.js`; encrypted blobs in R2 `m/<id>` via doc-storage tier `msg`; `msg_blobs` + `msg_blob_claim/readable/deletable` (migration 2026-12-13-msg-photos.sql); R2 lifecycle deletes `m/` after 30 days.
-- **Messages is only for Liv users** (Luke, 2026-12-13): no invite links or SMS for people outside Liv.
+- **Messages is only for Liv users** (owner, 2026-12-13): no invite links or SMS for people outside Liv.

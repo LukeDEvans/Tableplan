@@ -91,7 +91,7 @@ async function runLoop(page, creds, cfg, { maxSteps = 12 } = {}) {
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const failures = [];
-async function scenario(name, { start, route, creds = { email: "luke@example.com", password: "right" } }, expectFn) {
+async function scenario(name, { start, route, creds = { email: "alex@example.com", password: "right" } }, expectFn) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.route("**/*", (r) => {
@@ -115,7 +115,7 @@ await scenario("two-step sign-in, React-style form", { start: "https://myaccount
   must(r.result === "idle" || r.result === "after", `ended ${r.result}`);
   must(cookies.includes("NYT-S"), "session cookie not set: the page never saw the typed values");
 });
-await scenario("wrong password", { start: "https://myaccount.nytimes.com/auth/login", route: nytRoute("ok"), creds: { email: "luke@example.com", password: "nope" } }, (r) => {
+await scenario("wrong password", { start: "https://myaccount.nytimes.com/auth/login", route: nytRoute("ok"), creds: { email: "alex@example.com", password: "nope" } }, (r) => {
   must(r.result === "rejected", `ended ${r.result}`);
 });
 await scenario("code asked for → a person", { start: "https://myaccount.nytimes.com/auth/login", route: nytRoute("code") }, (r) => {

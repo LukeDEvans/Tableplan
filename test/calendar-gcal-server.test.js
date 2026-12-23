@@ -42,18 +42,18 @@ describe("gcal-callback returns to the right place", () => {
 
 describe("chooseLinks (which token reads a calendar)", () => {
   const links = [
-    { appCalendarId: "cal-a", googleCalendarId: "luke@gmail.com", userId: "luke", enabled: true },
+    { appCalendarId: "cal-a", googleCalendarId: "alex@example.com", userId: "alex", enabled: true },
     { appCalendarId: "cal-b", googleCalendarId: "fam@group", userId: "wife", enabled: true },
-    { appCalendarId: "cal-b", googleCalendarId: "fam@group", userId: "luke", enabled: true },
+    { appCalendarId: "cal-b", googleCalendarId: "fam@group", userId: "alex", enabled: true },
     { appCalendarId: "cal-c", googleCalendarId: "x@group", userId: "stranger", enabled: true },
-    { appCalendarId: "cal-d", googleCalendarId: "off@group", userId: "luke", enabled: false }
+    { appCalendarId: "cal-d", googleCalendarId: "off@group", userId: "alex", enabled: false }
   ];
-  const groups = { luke: "home", wife: "home", stranger: "other" };
+  const groups = { alex: "home", wife: "home", stranger: "other" };
   const groupOf = (u) => groups[u] || null;
 
   it("prefers the caller's own link, falls back to a household member's, never a stranger's or a disabled one", () => {
     const chosen = g.chooseLinks(["cal-a", "cal-b", "cal-c", "cal-d"], links, "wife", groupOf, new Set(["cal-a", "cal-b", "cal-c", "cal-d"]));
-    expect(chosen["cal-a"].userId).toBe("luke");      // household fallback
+    expect(chosen["cal-a"].userId).toBe("alex");      // household fallback
     expect(chosen["cal-b"].userId).toBe("wife");      // own link wins
     expect(chosen["cal-c"]).toBeUndefined();          // other household
     expect(chosen["cal-d"]).toBeUndefined();          // removed from the app
@@ -61,7 +61,7 @@ describe("chooseLinks (which token reads a calendar)", () => {
   it("never shares a calendar the household row doesn't list (one only in a member's Personal plan)", () => {
     expect(g.chooseLinks(["cal-a"], links, "wife", groupOf, new Set(["cal-b"]))["cal-a"]).toBeUndefined();
     expect(g.chooseLinks(["cal-a"], links, "wife", groupOf)["cal-a"]).toBeUndefined();
-    expect(g.chooseLinks(["cal-a"], links, "luke", groupOf)["cal-a"].userId).toBe("luke"); // own link needs no listing
+    expect(g.chooseLinks(["cal-a"], links, "alex", groupOf)["cal-a"].userId).toBe("alex"); // own link needs no listing
   });
   it("a caller with no group only reads their own links", () => {
     const chosen = g.chooseLinks(["cal-a"], links, "loner", () => null);
@@ -72,7 +72,7 @@ describe("chooseLinks (which token reads a calendar)", () => {
 describe("link input validation", () => {
   it("accepts real Google calendar ids and app ids, rejects junk", () => {
     expect(g.validLinkInput({ googleCalendarId: "en.usa#holiday@group.v.calendar.google.com", appCalendarId: "gcal-0123456789abcdef" })).toBe(true);
-    expect(g.validLinkInput({ googleCalendarId: "luke@gmail.com", appCalendarId: "3f2a1c9e-1b2c-4d5e-8f90-123456789abc" })).toBe(true);
+    expect(g.validLinkInput({ googleCalendarId: "alex@example.com", appCalendarId: "3f2a1c9e-1b2c-4d5e-8f90-123456789abc" })).toBe(true);
     expect(g.validLinkInput({ googleCalendarId: "a b", appCalendarId: "x" })).toBe(false);
     expect(g.validLinkInput({ googleCalendarId: "ok@x", appCalendarId: "bad)id" })).toBe(false);
     expect(g.validLinkInput(null)).toBe(false);
@@ -90,11 +90,11 @@ describe("gcal-events handler", () => {
       const u = String(url);
       calls.push(u);
       const ok = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
-      if (u.includes("/auth/v1/user")) return ok({ id: "luke" });
-      if (u.includes("/rest/v1/gcal_links")) return ok([{ user_id: "luke", app_calendar_id: "cal-a", google_calendar_id: "luke@gmail.com", enabled: true }]);
+      if (u.includes("/auth/v1/user")) return ok({ id: "alex" });
+      if (u.includes("/rest/v1/gcal_links")) return ok([{ user_id: "alex", app_calendar_id: "cal-a", google_calendar_id: "alex@example.com", enabled: true }]);
       if (u.includes("/rest/v1/live_group_members")) return ok([{ group_id: "home" }]);
-      if (u.includes("/rest/v1/gcal_accounts")) return ok([{ user_id: "luke", refresh_token: "r", access_token: "at", expires_at: future }]);
-      if (u.includes("googleapis.com/calendar/v3/calendars/luke%40gmail.com/events")) return ok({ items: [{ id: "e1", summary: "Shift", start: { dateTime: "2026-10-13T08:00:00-05:00" }, end: { dateTime: "2026-10-13T16:00:00-05:00" } }] });
+      if (u.includes("/rest/v1/gcal_accounts")) return ok([{ user_id: "alex", refresh_token: "r", access_token: "at", expires_at: future }]);
+      if (u.includes("googleapis.com/calendar/v3/calendars/alex%40example.com/events")) return ok({ items: [{ id: "e1", summary: "Shift", start: { dateTime: "2026-10-13T08:00:00-05:00" }, end: { dateTime: "2026-10-13T16:00:00-05:00" } }] });
       throw new Error(`unexpected fetch ${u}`);
     }));
     const { handler } = require("../netlify/functions/gcal-events.js");
@@ -122,16 +122,16 @@ describe("gcal-events reminder ownership", () => {
     vi.stubGlobal("fetch", vi.fn(async (url) => {
       const u = String(url);
       const ok = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
-      if (u.includes("/auth/v1/user")) return ok({ id: "luke" });
+      if (u.includes("/auth/v1/user")) return ok({ id: "alex" });
       if (u.includes("/rest/v1/gcal_links")) return ok([
-        { user_id: "luke", app_calendar_id: "cal-mine", google_calendar_id: "luke@gmail.com", enabled: true },
-        { user_id: "wife", app_calendar_id: "cal-hers", google_calendar_id: "wife@gmail.com", enabled: true }
+        { user_id: "alex", app_calendar_id: "cal-mine", google_calendar_id: "alex@example.com", enabled: true },
+        { user_id: "wife", app_calendar_id: "cal-hers", google_calendar_id: "partner@example.com", enabled: true }
       ]);
       if (u.includes("/rest/v1/live_group_members")) return ok([{ group_id: "home" }]);
       if (u.includes("/rest/v1/tableplan_states") && u.includes("home%3Aplan")) return ok([{ calendars: [{ id: "cal-hers" }], planCalendars: [] }]);
       if (u.includes("/rest/v1/gcal_accounts")) return ok([{ user_id: "x", refresh_token: "r", access_token: "at", expires_at: future }]);
-      if (u.includes("calendars/luke%40gmail.com/events")) return ok({ items: [], defaultReminders: [{ method: "popup", minutes: 30 }] });
-      if (u.includes("calendars/wife%40gmail.com/events")) return ok({ items: [], defaultReminders: [{ method: "popup", minutes: 10 }] });
+      if (u.includes("calendars/alex%40example.com/events")) return ok({ items: [], defaultReminders: [{ method: "popup", minutes: 30 }] });
+      if (u.includes("calendars/partner%40example.com/events")) return ok({ items: [], defaultReminders: [{ method: "popup", minutes: 10 }] });
       throw new Error(`unexpected fetch ${u}`);
     }));
     const { handler } = require("../netlify/functions/gcal-events.js");
@@ -155,11 +155,11 @@ describe("getAccessToken saves a refreshed token", () => {
       throw new Error(`unexpected fetch ${u}`);
     }));
     const past = new Date(Date.now() - 1000).toISOString();
-    const out = await g.getAccessToken({ user_id: "luke", refresh_token: "r", access_token: "old", expires_at: past });
+    const out = await g.getAccessToken({ user_id: "alex", refresh_token: "r", access_token: "old", expires_at: past });
     expect(out).toEqual({ token: "new-at" });
     const save = calls.find((c) => c.u.includes("/rest/v1/gcal_accounts"));
     expect(save.method).toBe("PATCH");
-    expect(save.u).toContain("user_id=eq.luke");
+    expect(save.u).toContain("user_id=eq.alex");
     const body = JSON.parse(save.body);
     expect(body.access_token).toBe("new-at");
     expect(body).not.toHaveProperty("user_id");

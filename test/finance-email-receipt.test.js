@@ -1,4 +1,4 @@
-// Send to Finance (Luke, 2026-11-22): an email picked in Mail becomes a receipt
+// Send to Finance (owner, 2026-11-22): an email picked in Mail becomes a receipt
 // in the one receipts list, with its text filed in Document › Receipts as a PDF.
 import { describe, it, expect } from "vitest";
 import { createRequire } from "module";

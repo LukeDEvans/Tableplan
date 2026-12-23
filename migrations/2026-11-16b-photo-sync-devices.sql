@@ -1,4 +1,4 @@
--- Photo sync devices (PHOTOS_DESIGN.md §17; Luke, 2026-11-16).
+-- Photo sync devices (PHOTOS_DESIGN.md §17; the owner, 2026-11-16).
 --
 -- Lets a phone keep adding photos to its owner's Personal Photos while Liv is closed
 -- (iOS background tasks), without holding the person's sign-in. Each phone registers

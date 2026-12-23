@@ -13,7 +13,7 @@
   --mini-player-h: 94px;
   --mini-player-gap: 10px;
   /* Apple's activity-ring colours (Exercise's Health strip): the same in every theme,
-     since they mean move / exercise / stand wherever Luke sees rings. */
+     since they mean move / exercise / stand wherever the owner sees rings. */
   --ring-move: #fa114f;
   --ring-exercise: #3ddc2f;
   --ring-stand: #1fc6e6;
@@ -188,7 +188,7 @@ body[data-palette="halloween"][data-theme="dark"] .bottom-dock {
   --dock-bg2: #0e0c0b;
 }
 
-/* Thanksgiving (Luke, 2026-11-03): the "Feast" palette — brown #4e2d0a, pumpkin #dd5705,
+/* Thanksgiving (owner, 2026-11-03): the "Feast" palette — brown #4e2d0a, pumpkin #dd5705,
    gold #ecb206, olive #5b540e, cranberry #ac2411 (warnings use a deeper #b01c2e, so they stand apart from the pumpkin).
    2026-11-24: light was almost all brown, so light now leads with a burnt pumpkin #b4470a
    (buttons, tabs), harvest-green #3f6b21 outlines, a pumpkin→cranberry dock with a gold
@@ -258,7 +258,7 @@ body[data-palette="thanksgiving"][data-theme="dark"] .bottom-dock {
   border-top-color: #ecb206;
 }
 
-/* Christmas (Luke, 2026-11-29): from a Coolors palette — red #da2c38, evergreen #226f54,
+/* Christmas (owner, 2026-11-29): from a Coolors palette — red #da2c38, evergreen #226f54,
    mint #87c38f, chocolate #43291f — with its pale yellow swapped for a vivid, sparkly gold.
    Brown stays subtle: only in the light-mode text. Light: a pale-mint page, evergreen
    buttons and tabs, red window outlines and a red dock. Dark: the evergreen itself is the
@@ -507,7 +507,7 @@ body[data-palette="urbangreens"][data-theme="dark"] .bottom-dock {
   --dock-bg2: #0a0a0a;
 }
 
-/* ── Sports themes (Luke, 2026-10-25): his favorite teams' colors. Each team's
+/* ── Sports themes (owner, 2026-10-25): his favorite teams' colors. Each team's
    own colors, with danger kept clear of the accent hue (THEMES_DESIGN.md). */
 /* Vikings: purple #4f2683 and gold #ffc62f. Purple leads in light, gold in dark. */
 /* theme:vikings:light */
@@ -1071,7 +1071,7 @@ svg {
   justify-content: center;
 }
 
-/* Cooking Now (Luke, 2026-12-08): a compact strip — one short row per recipe
+/* Cooking Now (owner, 2026-12-08): a compact strip — one short row per recipe
    being cooked (small photo, name, servings and timer, Done) — so the page
    window below keeps its room. A full-width square photo here once took the
    whole phone screen and left the meal plan no room to scroll. */
@@ -1512,7 +1512,7 @@ h3 {
   flex: 1; /* absorb the middle so the actions sit hard-right */
 }
 /* Phones: no ‹ › beside the Calendar's month — a swipe on the calendar changes
-   it (Luke, 2026-11-29). Tapping the month still opens the jump list. */
+   it (owner, 2026-11-29). Tapping the month still opens the jump list. */
 @media (max-width: 640px) {
   .week-tools.plan-mode #previousWeek,
   .week-tools.plan-mode #nextWeek { display: none; }
@@ -1597,7 +1597,7 @@ h3 {
   .auth-profile-btn:hover { background: var(--accent-dark); }
 }
 
-/* Tools panel (UTILITIES_MENU_DESIGN.md §13–15, Luke 2026-12-03): three tools to a
+/* Tools panel (UTILITIES_MENU_DESIGN.md §13–15, the owner 2026-12-03): three tools to a
    row (narrow, so a right thumb reaches every one). The icon is the button — no tile
    behind it — drawn large in the theme's accent, with a small label under it.
    Settings swaps the panel to the page's own settings, then "All settings". */
@@ -1698,8 +1698,8 @@ h3 {
   stroke: none;
 }
 
-/* The Liv button, where Settings was (Luke, 2026-12-03): tap = Chat with Liv,
-   press and hold = talk. A speech bubble with a sparkle (Luke, 2026-12-07 — the
+/* The Liv button, where Settings was (owner, 2026-12-03): tap = Chat with Liv,
+   press and hold = talk. A speech bubble with a sparkle (owner, 2026-12-07 — the
    face drawing is mothballed in mothballed/); the sparkle pulses while she
    listens. */
 .liv-btn {
@@ -2062,7 +2062,7 @@ body {
 
 /* Landing page: the settings and scan buttons float over the page instead of
    taking a row of their own, so the logo can rise into the gap between them
-   and the page list gets that height back (Luke, 2026-11-17 — with Photos added
+   and the page list gets that height back (owner, 2026-11-17 — with Photos added
    the list no longer fit and the landing page scrolled). The header collapses to
    zero height but still paints its buttons (and their menus) above the page;
    only those controls take taps, so a swipe across the logo still reaches the
@@ -2110,13 +2110,13 @@ body:has(#homeMainPage:not([hidden])) .topbar :is(button, input, .app-menu) {
   object-fit: contain;
 }
 
-/* ── Landing logo in the theme's colours (Luke, 2026-12-03) ─────────────────
+/* ── Landing logo in the theme's colours (owner, 2026-12-03) ─────────────────
    Classic shows home-logo.png as drawn. Any other theme hides the picture (kept
    for its size and alt text) and lays three masks over it — the sail, the waves
    and the cloud — each filled with a theme colour. A view's own uploaded logo
    (.is-custom, view-logo.js) is never tinted. A theme with no line below falls
    back to its tokens; every listed colour reaches 3:1 on the page
-   (test/theme-home-logo.test.js). Halloween stays all orange (Luke, 2026-10). */
+   (test/theme-home-logo.test.js). Halloween stays all orange (owner, 2026-10). */
 .home-logo-art { position: relative; display: block; line-height: 0; }
 .home-logo-tint { display: none; position: absolute; inset: 0; pointer-events: none; }
 .home-logo-tint > i {
@@ -2285,7 +2285,7 @@ body[data-palette="mnufc"][data-theme="dark"] { --logo-sail: #8cd2f4; --logo-wav
 
 .planner-column {
   width: 100%;
-  /* No buffer between the window's border and the page (Luke, 2026-11-30 — the
+  /* No buffer between the window's border and the page (owner, 2026-11-30 — the
      default for every page now; it used to be 10px, removed page by page). Bars
      and tab rows run edge to edge; each page gives its own content the gutter
      it needs. The full-screen .app-page-panel dialogs are separate and keep
@@ -2959,7 +2959,7 @@ select:focus {
 .dialog-head-title-row h2 { margin: 0; }
 .context-settings-back-btn { flex-shrink: 0; }
 /* Keep the Settings sheet clear of the status bar and home indicator on the phone
-   (Luke, 2026-11-16: a long panel scrolled under the clock). The dialog is centred
+   (owner, 2026-11-16: a long panel scrolled under the clock). The dialog is centred
    within the safe area instead of the whole screen. */
 .context-settings-dialog {
   top: var(--safe-top);
@@ -3000,7 +3000,7 @@ select:focus {
   background: color-mix(in srgb, var(--ink) 72%, transparent);
 }
 
-/* Settings › Household (Luke, 2026-10-14): read-only list + Edit; names always
+/* Settings › Household (owner, 2026-10-14): read-only list + Edit; names always
    fit (ellipsis), roles are small pills, nothing scrolls sideways. */
 .household-panel { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-x: hidden; contain: inline-size; }
 .household-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
@@ -3059,7 +3059,7 @@ select:focus {
 .dialog-head-info { display: inline-flex; align-items: center; margin-left: 4px; }
 .dialog-head-info:empty { display: none; }
 
-/* Settings windows (Luke, 2026-11-29): the title, back arrow and close button
+/* Settings windows (owner, 2026-11-29): the title, back arrow and close button
    stay pinned at the top while the window scrolls; the bottom Done is gone. */
 .settings-window > .recipe-form > .dialog-head {
   position: sticky;
@@ -3194,7 +3194,7 @@ input.live-toggle:checked::before,
   text-align: center;
 }
 
-/* The card's picture (Luke, 2026-12-11): the recipe's photo, or its first letter on
+/* The card's picture (owner, 2026-12-11): the recipe's photo, or its first letter on
    a soft tile when it has none, so every card in the grid is the same shape. */
 .recipe-card-pic {
   display: block;
@@ -9188,7 +9188,7 @@ textarea {
   padding: 6px 2px;
 }
 
-/* Restore Backup (Luke, 2026-11-29): one scrolling list grouped by day; the
+/* Restore Backup (owner, 2026-11-29): one scrolling list grouped by day; the
    preview and the restore buttons open under the backup you tap. */
 .restore-day { display: grid; gap: 0; margin-bottom: 10px; }
 .restore-dialog .restore-backup-list { max-height: none; overflow: visible; }
@@ -10352,7 +10352,7 @@ body[data-theme="dark"] .published-meal-entry .custom-meal-link {
     grid-template-columns: 1fr;
   }
 
-  /* Four recipes across on a phone (Luke, 2026-12-11): picture + name only. */
+  /* Four recipes across on a phone (owner, 2026-12-11): picture + name only. */
   .folder-recipes {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 8px;
@@ -10580,7 +10580,7 @@ body.touch-drag-active * {
   min-height: 0;
   /* The list fills the screen; pack its rows at the top. Without this the grid
      shared the spare height out between rows, so a short list started in the
-     middle of the screen and Movies / TV Shows drifted apart (Luke, 2026-10-29). */
+     middle of the screen and Movies / TV Shows drifted apart (owner, 2026-10-29). */
   align-content: start;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -10589,18 +10589,18 @@ body.touch-drag-active * {
 /* The open poster's ring sits 4px outside the poster. The list's left and right
    edges lined up with the posters and clipped it, so the list reaches 6px into
    the page's side padding and pads back by the same 6px: posters keep their
-   size and the ring shows in full (Luke, 2026-10-29). */
+   size and the ring shows in full (owner, 2026-10-29). */
 #watchPagePanel #watchPlannerGrid:not([hidden]) { margin-inline: -6px; }
 #watchPagePanel #watchPlannerGrid > .watch-category-bar,
 #watchPagePanel #watchPlannerGrid .watch-list-panel { padding-inline: 6px; }
-/* Watch › YouTube page (Luke, 2026-10-29): saved videos, or YouTube search. */
+/* Watch › YouTube page (owner, 2026-10-29): saved videos, or YouTube search. */
 .watch-yt-head { margin: 4px 0 8px; font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .watch-yt-empty { display: grid; justify-items: center; gap: 6px; padding: 40px 16px; text-align: center; color: var(--muted); font-size: .9rem; }
 .watch-yt-empty p { margin: 0; }
 .watch-yt-empty-title { font-weight: 700; color: var(--ink); font-size: 1rem; }
 .discover-card--tap { cursor: pointer; }
 #discoverResults.is-youtube .discover-svc-label { display: none; } /* "Other services" means nothing here */
-/* No scroll bars on the Watch list or its tab strip (Luke, 2026-10-29). */
+/* No scroll bars on the Watch list or its tab strip (owner, 2026-10-29). */
 #watchPagePanel #watchPlannerGrid .watch-list-panel,
 #watchPagePanel .watch-category-tabs { scrollbar-width: none; -ms-overflow-style: none; }
 #watchPagePanel #watchPlannerGrid .watch-list-panel::-webkit-scrollbar,
@@ -10910,7 +10910,7 @@ body.touch-drag-active * {
 .discover-svc-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 /* In a show's panel the services are plain links in the theme's link colour, no
    bubbles, left-aligned with "Other services" first, right under the year and
-   season count (Luke, 2026-10-31). */
+   season count (owner, 2026-10-31). */
 .watch-detail-head .watch-providers { margin: 1px 0 0; gap: 2px 14px; font-size: .84rem; }
 .watch-detail-head .watch-providers--hub { align-items: stretch; }
 .watch-detail-head .discover-svc-group { margin: 0; gap: 2px 14px; }
@@ -10931,7 +10931,7 @@ body.touch-drag-active * {
 .watch-detail-head .discover-svc:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 .watch-detail-head .watch-other-svc { order: -1; }
 .discover-svc-label { display: none; } /* "Other services" means nothing here */
-/* No scroll bars on the Watch list or its tab strip (Luke, 2026-10-29). */
+/* No scroll bars on the Watch list or its tab strip (owner, 2026-10-29). */
 #watchPagePanel #watchPlannerGrid .watch-list-panel,
 #watchPagePanel .watch-category-tabs { scrollbar-width: none; -ms-overflow-style: none; }
 #watchPagePanel #watchPlannerGrid .watch-list-panel::-webkit-scrollbar,
@@ -11241,7 +11241,7 @@ body.touch-drag-active * {
 .discover-svc-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 /* In a show's panel the services start at the right edge, where a right thumb
    reaches, with "Other services" last (furthest left); and less space above and
-   below them (Luke, 2026-10-30). */
+   below them (owner, 2026-10-30). */
 .watch-detail-inner > .watch-providers { margin-top: -5px; }
 .watch-detail-inner > .watch-providers:not(:last-child) { margin-bottom: -5px; }
 .watch-detail-inner > .watch-providers--hub { align-items: stretch; }
@@ -11347,12 +11347,12 @@ body[data-theme="dark"] .watch-type-badge.watch-type-tv {
    instead of a stack of horizontal task-cards. Tapping a poster opens a full-
    width detail row (providers + episode tracking) below it. Scoped to .watch-grid
    / .watch-card so the scheduled-item cards in day columns keep their old layout. */
-/* Four posters a row on a phone (Luke, 2026-10-22); wider screens fit more. */
+/* Four posters a row on a phone (owner, 2026-10-22); wider screens fit more. */
 .watch-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   /* dense: the posters after an open one fill the rest of its row, so the
-     full-width panel opens under the whole row (Luke, 2026-10-29). */
+     full-width panel opens under the whole row (owner, 2026-10-29). */
   grid-auto-flow: row dense;
   gap: 14px 10px;
   align-items: start;
@@ -11432,11 +11432,11 @@ body[data-theme="dark"] .watch-type-badge.watch-type-tv {
   .watch-avail { left: 4px; bottom: 4px; max-width: calc(100% - 8px); font-size: .5rem; padding: 2px 5px; }
 }
 
-/* The show's panel, under the open poster's row (Luke, 2026-10-29). Its pointer
+/* The show's panel, under the open poster's row (owner, 2026-10-29). Its pointer
    sits on the top edge at --watch-ptr-x (the poster's centre, set by
    placeWatchPanelPointer) and slides when another poster in the row opens. */
 .watch-detail-row {
-  /* The panel is the lighter surface the season menu uses (Luke, 2026-10-31). */
+  /* The panel is the lighter surface the season menu uses (owner, 2026-10-31). */
   --watch-panel-bg: var(--surface);
   position: relative;
   grid-column: 1 / -1;
@@ -11471,7 +11471,7 @@ body[data-theme="dark"] .watch-type-badge.watch-type-tv {
 .watch-detail-sub { font-size: .8rem; color: var(--muted); }
 .watch-detail-unlinked { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: .84rem; color: var(--muted); }
 
-/* Title row: the ⋯ menu (Watched · Tabs · Remove) sits top-right (Luke, 2026-10-29). */
+/* Title row: the ⋯ menu (Watched · Tabs · Remove) sits top-right (owner, 2026-10-29). */
 .watch-detail-top { display: flex; align-items: flex-start; gap: 8px; }
 .watch-detail-top .watch-detail-head { flex: 1; }
 .watch-detail-more {
@@ -11505,10 +11505,10 @@ body[data-theme="dark"] .watch-type-badge.watch-type-tv {
 }
 .watch-next-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .watch-next-label { font-size: .68rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
-/* S1 E1 sits beside NEXT, leaving the line below to the title (Luke, 2026-10-30). */
+/* S1 E1 sits beside NEXT, leaving the line below to the title (owner, 2026-10-30). */
 .watch-next-code { margin-left: 6px; color: var(--ink); letter-spacing: .02em; }
 .watch-next-ep { font-size: .9rem; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Just a check mark on a round button, no "Watched" text (Luke, 2026-10-30). */
+/* Just a check mark on a round button, no "Watched" text (owner, 2026-10-30). */
 .watch-next-tick {
   display: inline-flex;
   align-items: center;
@@ -11779,7 +11779,7 @@ body[data-theme="dark"] .watch-provider-link:hover {
 }
 
 /* The season menu and its episodes are one box: the menu is the box's header,
-   a hairline under it, the episodes below (Luke, 2026-10-31). */
+   a hairline under it, the episodes below (owner, 2026-10-31). */
 .watch-seasons {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -11800,7 +11800,7 @@ body[data-theme="dark"] .watch-provider-link:hover {
 }
 .watch-seasons .watch-season-select:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .watch-seasons .watch-episodes { border: 0; border-radius: 0; }
-/* One season at a time, picked from a menu (Luke, 2026-10-29). */
+/* One season at a time, picked from a menu (owner, 2026-10-29). */
 .watch-season-pick {
   display: flex;
   align-items: center;
@@ -11833,7 +11833,7 @@ body[data-theme="dark"] .watch-provider-link:hover {
 }
 
 /* A row is a button: tap to cross the episode off or back on; watched ones are
-   struck through (Luke, 2026-10-30 — no check boxes). */
+   struck through (owner, 2026-10-30 — no check boxes). */
 .watch-episode {
   display: flex;
   align-items: center;
@@ -11854,7 +11854,7 @@ body[data-theme="dark"] .watch-provider-link:hover {
 }
 /* The whole season shows (no scroll box inside the list), ~30px rows, one line
    each; the next episode to watch is marked; ones not out yet show their date
-   and can't be ticked (Luke, 2026-10-31). */
+   and can't be ticked (owner, 2026-10-31). */
 .watch-episode.is-next .watch-episode-num { color: var(--accent-dark, var(--accent)); font-weight: 800; }
 .watch-episode.is-next .watch-episode-name { font-weight: 700; }
 .watch-episode.is-next {
@@ -12973,13 +12973,13 @@ body[data-theme="dark"] .watch-provider-link:hover {
 }
 
 /* The calendars (☰) button wears the same ring as the bell — the plain
-   .icon-btn look (Luke, 2026-11-29). */
+   .icon-btn look (owner, 2026-11-29). */
 .plan-search-btn svg { stroke: currentColor; stroke-width: 2; fill: none; width: 20px; height: 20px; }
 .plan-search-btn, .plan-search-cancel { display: none; }
 
 /* Compact toolbar on mobile so all items fit on one line */
 @media (max-width: 560px) {
-  /* Phones (Luke, 2026-11-29): the bar moves to the foot of the window, and
+  /* Phones (owner, 2026-11-29): the bar moves to the foot of the window, and
      search becomes a magnifier button that turns the bar into the search box. */
   .plan-topbar { order: 2; }
   .plan-cal-toolbar {
@@ -13146,9 +13146,9 @@ body[data-theme="dark"] .watch-provider-link:hover {
 @media (min-width: 561px) {
   .plan-month-chip.is-desk-extra { display: none; }
 }
-/* Phones (Luke, 2026-10-26, option C): a calm grid of dots with the selected day
+/* Phones (owner, 2026-10-26, option C): a calm grid of dots with the selected day
    listed above the month (moved above 2026-11-29).
-   Cells (Luke, 2026-11-29): no circle behind the date — the selected box does
+   Cells (owner, 2026-11-29): no circle behind the date — the selected box does
    that job — and the date sits in the top-left corner. The cell is a 4-wide
    grid of 8px slots: the date takes the first two of the top row, then up to
    2 + 4 + 4 = ten dots (payday, events, the hollow task dot; a "+" in the last
@@ -14429,7 +14429,7 @@ body[data-theme="dark"] .watch-provider-link:hover {
 
 .plan-cal-name { flex: 1; font-weight: 600; font-size: 0.9rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Tap a calendar's name for its settings; long-press a row for its menu
-   (Luke, 2026-12-08) — so no text selection or iOS callout on a long press. */
+   (owner, 2026-12-08) — so no text selection or iOS callout on a long press. */
 .plan-cal-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .plan-cal-row[data-cal-id] .plan-cal-name, .plan-cal-nocal-row .plan-cal-name { cursor: pointer; }
 .plan-cal-count { flex-shrink: 0; font-size: 0.75rem; color: var(--text-muted); padding-right: 4px; }
@@ -14802,9 +14802,9 @@ body[data-theme="dark"] .watch-provider-link:hover {
   margin-bottom: 2px;
 }
 
-/* Shop's window is slimmed (Luke, 2026-10-06): the 10px buffer and the drop
+/* Shop's window is slimmed (owner, 2026-10-06): the 10px buffer and the drop
    shadow are gone and the list's own gutter is trimmed from 16px to 10px, so the
-   list gets about 36px more width. The blue window border stays (Luke,
+   list gets about 36px more width. The blue window border stays (owner,
    2026-10-11: it came back after briefly being removed with the rest). The
    store bar keeps running edge to edge, so its offsets follow the new gutter. */
 #shopMainPage.planner-column {
@@ -14888,7 +14888,7 @@ body[data-theme="dark"] .watch-provider-link:hover {
 
 /* ── Inventory page ─────────────────────────────────────────────── */
 #inventoryMainPage { overflow-y: auto; }
-/* Same window as Shop: no shadow, but the blue border (Luke, 2026-10-13 — it came
+/* Same window as Shop: no shadow, but the blue border (owner, 2026-10-13 — it came
    back on Shop on 2026-10-11, and Checklist · List · Inventory are one set of tabs,
    so the frame must not come and go between them). */
 #inventoryMainPage.planner-column {
@@ -17304,7 +17304,7 @@ body:has(#watchMainPage:not([hidden])) #watchMainPage { flex: 1; min-height: 0; 
   fill: none;
   flex-shrink: 0;
 }
-/* Listen's and Watch's menus (Watch matched to Listen, Luke 2026-10-29): larger text and taller rows, so each tab is an easy target
+/* Listen's and Watch's menus (Watch matched to Listen, the owner 2026-10-29): larger text and taller rows, so each tab is an easy target
    (17px text in a 48px row; the shared rule above is 14px in about 34px). */
 #mediaSidebar .article-sidebar-tab,
 #watchSidebar .article-sidebar-tab {
@@ -17316,7 +17316,7 @@ body:has(#watchMainPage:not([hidden])) #watchMainPage { flex: 1; min-height: 0; 
 }
 #mediaSidebar .article-sidebar-icon,
 #watchSidebar .article-sidebar-icon { width: 22px; height: 22px; }
-/* Watch list folder (Luke, 2026-11-20): its tabs nest under it like Mail's
+/* Watch list folder (owner, 2026-11-20): its tabs nest under it like Mail's
    subfolders. The chevron fills the row's 20px left indent, so "Watch list"
    lines up with YouTube and Archive; tab names line up with the parent's label. */
 .watch-side-folder { display: flex; flex-direction: column; flex-shrink: 0; }
@@ -17584,7 +17584,7 @@ body:has(#watchMainPage:not([hidden])) #watchMainPage { flex: 1; min-height: 0; 
   color: var(--ink);
 }
 .article-reader-text p { margin: 0 0 1em; }
-/* Opening like an email (Luke, 2026-12-14): the subtitle at once, then a quiet
+/* Opening like an email (owner, 2026-12-14): the subtitle at once, then a quiet
    "loading the rest" line under the text that's already in. */
 .article-reader-text .article-dek { font-size: 1.05em; color: var(--text-muted); font-style: italic; }
 .article-reader-text .article-loading-more {
@@ -17598,7 +17598,7 @@ body:has(#watchMainPage:not([hidden])) #watchMainPage { flex: 1; min-height: 0; 
 .article-reader-text .article-loading-more.is-failed::before { display: none; }
 @keyframes article-loading-pulse { from { opacity: 0.25; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .article-reader-text .article-loading-more::before { animation: none; } }
-/* The article's photos (Luke, 2026-12-13). */
+/* The article's photos (owner, 2026-12-13). */
 .article-reader-text figure { margin: 0 0 1.1em; }
 .article-reader-text img {
   display: block;
@@ -18002,7 +18002,7 @@ body:has(#watchMainPage:not([hidden])) #watchMainPage { flex: 1; min-height: 0; 
   object-fit: cover;
   flex-shrink: 0;
 }
-/* ── Listen: Podcasts' Shows and Books match the Watch page (Luke, 2026-11-11) ──
+/* ── Listen: Podcasts' Shows and Books match the Watch page (owner, 2026-11-11) ──
    Both reuse Watch's grid (.watch-grid: four covers a row on a phone), its cards
    (.watch-card / .watch-poster) and its open panel (.watch-detail-row + pointer,
    placed by placeGridPanelPointer). Only the differences live here. */
@@ -20048,7 +20048,7 @@ body.app-authed #appLockScreen { display: none; }
 .mail-new-folder-btn { color: var(--text-muted, #888); }
 .mail-new-folder-btn:hover { color: var(--ink); }
 .mail-ai-feature-list { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
-/* Mail › Automation › Blocked senders (Luke, 2026-12-20) */
+/* Mail › Automation › Blocked senders (owner, 2026-12-20) */
 .mail-blocked-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .mail-blocked-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .mail-blocked-addr { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; color: var(--ink); }
@@ -23810,9 +23810,9 @@ body:has(#overflowMainPage:not([hidden])) .travel-page { flex: 1; min-height: 0;
 .fin-review-merchant { font-size: 1.25rem; font-weight: 800; color: var(--ink); line-height: 1.25; }
 .fin-review-meta, .fin-review-facts { font-size: 0.85rem; font-weight: 600; color: var(--muted); }
 .fin-review-raw { font-size: 0.76rem; color: var(--muted); opacity: 0.85; }
-/* Choosing categories (Luke, 2026-11-23): a guess, its source, quick chips; a
+/* Choosing categories (owner, 2026-11-23): a guess, its source, quick chips; a
    receipt's lines each with their own category, or "All one category". */
-/* Who owes whom (Luke, 2026-11-23): one net row per person, the items behind it,
+/* Who owes whom (owner, 2026-11-23): one net row per person, the items behind it,
    a suggested settle-up and an inline Settle up form. */
 .fin-owed-row { gap: 8px; }
 .fin-owed-toggle { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; background: none; border: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -23858,7 +23858,7 @@ body:has(#overflowMainPage:not([hidden])) .travel-page { flex: 1; min-height: 0;
 .fin-review-field { max-width: 360px; width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); text-align: left; margin-top: 4px; }
 .fin-review-label, .fin-review-input { width: 100%; font-size: 1rem; padding: 11px 13px; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 9px; background: var(--input-bg, var(--window-bg)); color: var(--ink); font-family: inherit; text-transform: none; letter-spacing: normal; }
 .fin-review-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 360px; width: 100%; margin-top: 14px; }
-/* Approve / Skip pinned at the foot of every review card (Luke, 2026-10-26): the
+/* Approve / Skip pinned at the foot of every review card (owner, 2026-10-26): the
    details scroll above; these never move or fall below the fold. */
 .fin-review-footer { flex: 0 0 auto; flex-wrap: nowrap; align-self: center; margin-top: 0; padding: 10px 24px 4px; box-sizing: border-box; max-width: 408px; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); }
 .fin-review-footer .fin-review-approve { flex: 2 1 0; }
@@ -24568,7 +24568,7 @@ button.wx-day:hover { background: color-mix(in srgb, var(--ink) 3%, transparent)
 .wx-chart-wrap { padding: 6px 6px 14px; overflow-x: auto; }
 .wx-chart { width: 100%; min-width: 300px; height: auto; display: block; overflow: visible; }
 /* Charts: no stroke reaches the labels from an ancestor (it blurred them into
-   dark blobs — Luke, 2026-12-10/11); temperatures large and bold with a halo in the
+   dark blobs — the owner, 2026-12-10/11); temperatures large and bold with a halo in the
    card's colour so they read over the line and bars; hours a step smaller. */
 .wx-chart { stroke: none; }
 .wx-chart text { font-size: 11px; fill: var(--ink); font-weight: 650; stroke: none; }
@@ -25065,7 +25065,7 @@ button.wx-day:hover { background: color-mix(in srgb, var(--ink) 3%, transparent)
 }
 
 /* ══ Bottom dock: permanent, swipeable ticker (mini-player, weather, …) ═══════ */
-/* The dock's standard colours (Luke, 2026-10-06): one blue behind every slide,
+/* The dock's standard colours (owner, 2026-10-06): one blue behind every slide,
    white text on it — the blue the weather slide wore at night. The same in the
    light and dark themes. A new slide takes these; it sets no background of its
    own (the blue is painted once, on the dock, so it stays put during a swipe). */
@@ -25156,7 +25156,7 @@ body:not(.app-authed) .bottom-dock { display: none; }
 /* Headlines-and-scores strip (news-ticker.js): along the dock's top edge, a
    third of the dock's height, one item at a time — the next rises from below.
    Dark mode: the dock's blue, a shade deeper, with a hairline under it.
-   Light mode (Luke, 2026-10-14): white, with text in the dock's own blue. */
+   Light mode (owner, 2026-10-14): white, with text in the dock's own blue. */
 .dock-ticker {
   --tk-ink: var(--dock-ink);
   --tk-ink-soft: var(--dock-ink-soft);
@@ -25399,7 +25399,7 @@ body[data-theme="dark"] .news-page {
 .news-title { margin: 0; font-size: 1.4rem; font-weight: 800; letter-spacing: -0.01em; }
 .news-head-sub { font-size: 0.8rem; color: var(--muted); font-weight: 600; text-align: center; }
 
-/* Section header (Luke, 2026-11-20): pinned above the stories (it sits outside
+/* Section header (owner, 2026-11-20): pinned above the stories (it sits outside
    .news-scroll), the section centered on the window, its neighbours' names faint
    at the edges. Swipe it to change section; tap the title for the list. */
 .news-section-bar {
@@ -25425,7 +25425,7 @@ body[data-theme="dark"] .news-page {
 @keyframes news-section-in-prev { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
 @keyframes news-section-bump { 30% { transform: translateX(-6px); } 60% { transform: translateX(5px); } }
 @media (prefers-reduced-motion: reduce) { .news-section-btn { animation: none !important; transition: none; } }
-/* The neighbours are just small gray arrows hugging the title (Luke, 2026-11-29),
+/* The neighbours are just small gray arrows hugging the title (owner, 2026-11-29),
    the cue that the header swipes; their names live in the buttons' labels. */
 .news-section-peek {
   min-width: 0; border: 0; background: none; padding: 6px 2px; color: var(--muted); opacity: 0.6;
@@ -25460,7 +25460,7 @@ body[data-theme="dark"] .news-page {
 }
 @media (max-width: 420px) { .news-section-btn { font-size: 1.25rem; max-width: calc(100vw - 170px); } }
 
-/* The sidebar is the Saved list (Luke, 2026-11-20): closed by default on every
+/* The sidebar is the Saved list (owner, 2026-11-20): closed by default on every
    screen, the menu button slides it in over the page, a tap beside it closes it. */
 #newsMainPage .article-layout { padding-left: 0; }
 #newsMainPage .news-sidebar {
@@ -25486,7 +25486,7 @@ body[data-theme="dark"] .news-page {
 #newsMainPage .news-sidebar .article-list-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #newsMainPage .news-sidebar .article-list { flex: 1; min-height: 0; overflow-y: auto; }
 .news-empty { color: var(--muted); font-size: 0.92rem; margin: 6px 0; }
-/* Blended Front page (Luke, 2026-11-20): "Top stories" then "For you". */
+/* Blended Front page (owner, 2026-11-20): "Top stories" then "For you". */
 .news-group-head { margin-block: 4px -4px; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .news-group-head.is-split { margin-block-start: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
 .news-card-foryou { color: var(--accent-dark); }
@@ -25551,10 +25551,10 @@ body[data-theme="dark"] .news-card { box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
 .news-learned-x { flex-shrink: 0; width: 26px; height: 26px; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); font-size: 1rem; line-height: 1; cursor: pointer; }
 .news-learned-reset.is-armed { border-color: var(--tomato); color: var(--tomato); }
 
-/* News fills its window edge to edge (Luke, 2026-11-20): no margin inside the
+/* News fills its window edge to edge (owner, 2026-11-20): no margin inside the
    border; the top bar and the stories keep their own padding. */
 #newsMainPage { padding: 0; }
-/* One header row (Luke, 2026-11-29): the ☰/‹ button on the left, the search
+/* One header row (owner, 2026-11-29): the ☰/‹ button on the left, the search
    button mirroring it on the right, and the section title between them on the
    same line. The button row lies over the section header (which is rendered with
    the stories), letting swipes through everywhere but the buttons; the header
@@ -25584,7 +25584,7 @@ body[data-theme="dark"] .news-card { box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
 /* The Saved list opens below the header row, so ☰ and the title stay in view. */
 #newsMainPage .news-sidebar { top: var(--news-bar-h); height: auto; }
 #newsMainPage .article-layout:has(> .news-sidebar.is-expanded)::after { top: var(--news-bar-h); }
-/* The header row sits at the BOTTOM of the window (Luke, 2026-12-01), in both
+/* The header row sits at the BOTTOM of the window (owner, 2026-12-01), in both
    layouts: the section header follows the stories (order), the ☰ / search row
    lies over it along the foot, and the Saved list and the section list open
    upward from it. */
@@ -25609,10 +25609,10 @@ body[data-theme="dark"] .scores { --scores-live: #ff7a66; }
 .news-scores-scroll { padding-top: 0; }
 .news-scores-scroll .scores-tabs { margin-top: 4px; }
 
-/* League tabs (Luke, 2026-11-20): the Meal Plan's day tabs — plain labels, the
+/* League tabs (owner, 2026-11-20): the Meal Plan's day tabs — plain labels, the
    chosen one in the accent colour over a 2px underline, a hairline under the row. */
 .scores-tabs {
-  /* Sideways only (Luke, 2026-11-21): the row never scrolls up and down. */
+  /* Sideways only (owner, 2026-11-21): the row never scrolls up and down. */
   display: flex; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; scrollbar-width: none; overscroll-behavior: contain;
   border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
 }
@@ -25631,7 +25631,7 @@ body[data-theme="dark"] .scores { --scores-live: #ff7a66; }
 .scores-tab-star svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 .scores-tab.is-active .scores-tab-star svg { fill: currentColor; }
 
-/* The date (Luke, 2026-11-21): ‹ the chosen day › — a tap on the day opens the
+/* The date (owner, 2026-11-21): ‹ the chosen day › — a tap on the day opens the
    device's calendar. Then the filter, table and My teams squares (the ☰ style). */
 .scores-bar { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .scores-date { display: flex; align-items: center; gap: 2px; margin-right: auto; min-width: 0; }
@@ -25675,7 +25675,7 @@ body[data-theme="dark"] .scores { --scores-live: #ff7a66; }
 .scores-side { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.94rem; font-weight: 600; }
 .scores-team { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; }
 .scores-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A team's name on a scorecard opens its schedule (Luke, 2026-11-20). */
+/* A team's name on a scorecard opens its schedule (owner, 2026-11-20). */
 .scores-name.is-link { cursor: pointer; text-underline-offset: 2px; }
 .scores-name.is-link:hover { text-decoration: underline; color: var(--accent-dark); }
 .scores-rank { font-size: 0.7rem; font-weight: 700; color: var(--muted); }
@@ -25754,7 +25754,7 @@ body[data-theme="dark"] .scores { --scores-live: #ff7a66; }
 }
 
 /* Team page */
-/* A team's card stays pinned at the top while its season scrolls (Luke,
+/* A team's card stays pinned at the top while its season scrolls (owner,
    2026-11-20); its star (top right) follows the team. Opaque, so rows pass under. */
 .scores-teamhead { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); background-image: linear-gradient(135deg, color-mix(in srgb, var(--tc, var(--news-sports1)) 26%, var(--surface)), var(--surface) 70%); box-shadow: 0 6px 14px -10px color-mix(in srgb, var(--ink) 40%, transparent); }
 .scores-teamhead-star { align-self: flex-start; margin: -4px -6px 0 auto; flex-shrink: 0; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
@@ -25814,14 +25814,14 @@ button.scores-idle:hover { background: color-mix(in srgb, var(--ink) 5%, transpa
 .scores-filter-chip { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 11px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--ink); font-size: 0.8rem; font-weight: 700; }
 .scores-filter-clear { width: 22px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); font-size: 0.7rem; cursor: pointer; }
 
-/* Where to watch in an open game: text links in a row (Luke, 2026-11-21). */
+/* Where to watch in an open game: text links in a row (owner, 2026-11-21). */
 .scores-detail-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; }
 .scores-watch-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
 .scores-watch-link { padding: 2px 0; border: 0; background: none; color: var(--accent-dark, var(--accent)); font-size: 0.86rem; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; cursor: pointer; }
 .scores-watch-link:hover { text-decoration-thickness: 2px; }
 .scores-watch-sep { color: var(--muted); font-size: 0.8rem; }
 
-/* Live games (Luke, 2026-11-21): box score, the field, the diamond, goals —
+/* Live games (owner, 2026-11-21): box score, the field, the diamond, goals —
    all from the scoreboard already loaded. */
 .scores-live { display: flex; flex-direction: column; gap: 10px; --fld-grass: #2f7d3a; --fld-gain: #f2c200; --fld-los: #2f6fd6; }
 body[data-theme="dark"] .scores-live { --fld-grass: #24602d; }
@@ -25948,7 +25948,7 @@ body[data-theme="dark"] .scores-mine-dialog { --scores-live: #ff7a66; }
 }
 .display-seg-opt input:checked + span { background: var(--accent); color: var(--on-accent); }
 .display-seg-opt input:focus-visible + span { outline: 3px solid var(--accent-dark); outline-offset: -5px; }
-/* Theme rows (Luke, 2026-10-25): General / Holiday / Business / Sports, each a
+/* Theme rows (owner, 2026-10-25): General / Holiday / Business / Sports, each a
    heading over a sideways-scrolling row of cards, like the Leisure page. */
 .display-theme-group { display: grid; gap: 6px; min-width: 0; }
 .display-theme-group-title {
@@ -26036,7 +26036,7 @@ body[data-theme="dark"] .scores-mine-dialog { --scores-live: #ff7a66; }
 .display-logo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .display-logo-actions [data-display-logo-remove] { color: var(--muted); }
 #displayLogoStatus:empty { display: none; }
-/* The logo is the button (Luke, 2026-11-29): a bold outline like the app's
+/* The logo is the button (owner, 2026-11-29): a bold outline like the app's
    other buttons, a pencil badge, and the usual press feedback. */
 .display-logo-btn {
   position: relative;
@@ -26358,7 +26358,7 @@ body[data-theme="dark"] .explore-picture-preview { background: #f3ede2; }
   .view-band-header .view-band-name { min-width: 4.6em; }
 }
 
-/* Every view lists its pages flat, without group headings (Luke, 2026-10-20;
+/* Every view lists its pages flat, without group headings (owner, 2026-10-20;
    page-groups.js setFlatPageGroups): the pages take the headings' look. */
 .page-groups.is-flat .page-group-head { display: none; }
 .page-groups.is-flat .page-group-pages > button:first-child { margin-top: 0; }
@@ -26822,7 +26822,7 @@ body[data-theme="dark"] .grocery-store-app { color: var(--accent); }
 .music-show-dismiss svg { width: 18px; height: 18px; }
 .music-show-actions .music-show-dismiss { width: 34px; height: 34px; min-width: 34px; }
 
-/* Watch › a show's panel › "Other services" window (Luke, 2026-10-29). */
+/* Watch › a show's panel › "Other services" window (owner, 2026-10-29). */
 .watch-other-services-dialog { max-width: 420px; }
 .watch-other-services-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .watch-other-services-title { font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
@@ -26982,7 +26982,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .docs-add-menu { position: fixed; z-index: 1500; display: flex; flex-direction: column; min-width: 240px; padding: 6px 0; background: var(--window-bg, var(--bg)); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow, 0 8px 24px rgba(0,0,0,.18)); }
 .docs-add-menu button { border: 0; background: transparent; color: var(--ink); text-align: left; padding: 10px 16px; font: inherit; cursor: pointer; }
 .docs-add-menu button:hover, .docs-add-menu button:focus-visible { background: var(--surface); }
-/* Sort and filter (Luke, 2026-12-12): the button where + was, its menu, and the
+/* Sort and filter (owner, 2026-12-12): the button where + was, its menu, and the
    sidebar's Add items (the + menu's contents). */
 .docs-sort-btn.is-on { color: var(--accent); }
 .docs-sort-btn.is-on svg { stroke: var(--accent); }
@@ -27202,7 +27202,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   color: var(--muted);
   font-size: 0.85rem;
 }
-/* Actions on the right, where a right thumb reaches (Luke holds the phone right-handed). */
+/* Actions on the right, where a right thumb reaches (the owner holds the phone right-handed). */
 .photos-viewer-actions {
   display: flex;
   justify-content: flex-end;
@@ -27385,7 +27385,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .scan-doc-actions { display: flex; gap: 8px; justify-content: flex-end; }
 
 /* ── Calculator ─────────────────────────────────────────────────────────────── */
-/* Calculator: the iPhone's look (Luke, 2026-11-20) — always dark, whatever the theme. */
+/* Calculator: the iPhone's look (owner, 2026-11-20) — always dark, whatever the theme. */
 .utility-sheet.calculator-sheet,
 .utility-sheet.clock-sheet,
 .utility-sheet.shazam-sheet { background: #000; color: #fff; color-scheme: dark; }
@@ -27503,7 +27503,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .calc-history-empty { color: var(--muted); text-align: center; padding: 40px 0; }
 
 /* ── Clock ──────────────────────────────────────────────────────────────────── */
-/* Clock: the iPhone's look (Luke, 2026-11-20). Shared iOS-style pieces (ios-*). */
+/* Clock: the iPhone's look (owner, 2026-11-20). Shared iOS-style pieces (ios-*). */
 .ios-clock {
   --ios-orange: #ff9f0a;
   --ios-green: #30d158;
@@ -27683,7 +27683,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .wallet-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 
 /* ── Shazam ─────────────────────────────────────────────────────────────────── */
-/* Song recognizer: listens on open, History top right (Luke, 2026-11-20). */
+/* Song recognizer: listens on open, History top right (owner, 2026-11-20). */
 .shazam-sheet .utility-sheet-body { background: linear-gradient(180deg, #0a84ff 0%, #0656c9 55%, #032a6b 100%); }
 .shazam-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; }
 .shazam-wrap.is-history { background: #000; }
@@ -27781,7 +27781,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .listen-best-pill:hover { filter: brightness(1.06); }
 @media (max-width: 420px) { .listen-best .music-best-art { width: 72px; height: 72px; } .listen-best { gap: 12px; } }
 
-/* ── Finance page cleanup (Luke, 2026-11-23) ─────────────────────────────────
+/* ── Finance page cleanup (owner, 2026-11-23) ─────────────────────────────────
    Tabs as their own opaque bar across the window top with a sliding underline
    (the Meal Plan day tabs' look); Transactions without a title or a box, one
    tools row that tucks away while scrolling down, pinned day dates, a red
@@ -28217,7 +28217,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .ambient-credits { margin: 0 0 6px; padding-left: 16px; display: grid; gap: 4px; }
 .ambient-credits a { color: var(--accent-dark); }
 
-/* ══ Bottom-up layout (Luke, 2026-11-29; a permanent choice 2026-11-30) ══════
+/* ══ Bottom-up layout (owner, 2026-11-29; a permanent choice 2026-11-30) ══════
    Settings › Display › Layout › Bottom-up. On a phone, the page header
    (settings, page name, tools, and any row a page adds under it, like Meal
    Plan's week arrows) moves to the bottom of the screen and the dock
@@ -28240,7 +28240,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 @media (max-width: 640px) {
   body.app-authed[data-controls="bottom"] {
     /* The dock tucks up into the status bar's spare room under the clock and
-       camera (Luke, 2026-11-29): this much of the inset, never more than it has. */
+       camera (owner, 2026-11-29): this much of the inset, never more than it has. */
     --dock-lift: min(10px, var(--safe-top));
     --dock-top: calc(var(--safe-top) - var(--dock-lift) + var(--mini-player-h) + var(--dock-ticker-h));
     --bar-h: 64px;
@@ -28295,7 +28295,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     margin: 8px 0 0;
   }
   /* Settings and tools sit low in the bottom corners, in from the screen's
-     curve (Luke, 2026-11-29); the page name keeps the middle of the row. */
+     curve (owner, 2026-11-29); the page name keeps the middle of the row. */
   body.app-authed[data-controls="bottom"] .topbar .brand-directory,
   body.app-authed[data-controls="bottom"] .topbar .account-tools {
     position: fixed;
@@ -28307,7 +28307,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   body.app-authed[data-controls="bottom"] .topbar .account-tools { right: 22px; left: auto; }
   body.app-authed[data-controls="bottom"] .workspace { order: 1; }
   /* The page name sits in the corner buttons' own row, centred on them
-     (Luke, 2026-11-30): pinned to the same line, its letters trimmed to cap
+     (owner, 2026-11-30): pinned to the same line, its letters trimmed to cap
      height and baseline so the script face's tall ascent doesn't lift it.
      The view band takes the same box while the page menu is open, and the
      header's place in the column is a fixed height either way, so opening the
@@ -28369,7 +28369,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 
   /* Date headers (Calendar's month, Finance's month, Meal Plan's week, Shop's
      range, Exercise and Leisure's day) sit at the top of the page, under the
-     dock and over the page window (Luke, 2026-11-29 for the Calendar; every
+     dock and over the page window (owner, 2026-11-29 for the Calendar; every
      page 2026-11-30). The row spans the whole gap between the dock and the
      window, so its label sits centred in that space. The header below keeps
      only the page name and its corner buttons. */
@@ -28388,14 +28388,14 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     z-index: 30;
   }
   body.app-authed[data-controls="bottom"] .topbar > .week-tools:not([hidden]) .prep-window-copy { align-self: center; }
-  /* The calendar's window ends where every other page's does (Luke,
+  /* The calendar's window ends where every other page's does (owner,
      2026-12-01 — it used to stop 26px short, above the corner buttons). */
   body.app-authed[data-controls="bottom"] #planMainPage:not([hidden]) { box-shadow: none; }
   body.app-authed[data-controls="bottom"].has-mini-player:has(.topbar > .week-tools:not([hidden])) .app-shell {
     padding-top: calc(var(--mini-player-h) + var(--dock-ticker-h) + var(--mini-player-gap) - var(--dock-lift) + var(--bu-date-h));
   }
 
-  /* Calendar bar (Luke, 2026-11-30): ☰ and search on the left, + and the bell
+  /* Calendar bar (owner, 2026-11-30): ☰ and search on the left, + and the bell
      on the right, the view picker and Today centred between them, wearing the
      same ring and height as the square buttons. The "+" moved here from the
      day list. */
@@ -28438,7 +28438,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist .is-payday .plan-agenda-time { flex: 0 0 auto; order: -1; font-weight: 600; }
   body.app-authed[data-controls="bottom"] #planMainPage .plan-month-daylist-empty { padding: 6px 14px 14px; }
 
-  /* Finance (Luke, 2026-11-30): the month swipes — no ‹ › buttons, just the
+  /* Finance (owner, 2026-11-30): the month swipes — no ‹ › buttons, just the
      small gray arrows hugging the month (News's cue), which still step it when
      tapped (app.js bindWeekToolsSwipe) — and the Transactions · Budget ·
      Accounts tabs along the window's foot, the underline on their top edge.
@@ -28537,7 +28537,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   }
 
   /* Search boxes in a page's bar wear the same ring as the square buttons
-     beside them (Luke, 2026-11-30): Message, Listen and Watch. */
+     beside them (owner, 2026-11-30): Message, Listen and Watch. */
   body.app-authed[data-controls="bottom"] :is(#mailMainPage, #mediaMainPage) .mail-topbar .mail-search-wrap,
   body.app-authed[data-controls="bottom"] #watchMainPage .discover-head .discover-search-input {
     height: 38px;
@@ -28552,7 +28552,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   body.app-authed[data-controls="bottom"] :is(#mailMainPage, #mediaMainPage) .mail-topbar .mail-search-wrap:focus-within,
   body.app-authed[data-controls="bottom"] #watchMainPage .discover-head .discover-search-input:focus { border-color: var(--accent); box-shadow: none; }
 
-  /* Message (Luke, 2026-11-30): the Messages | Mail tabs along the window's
+  /* Message (owner, 2026-11-30): the Messages | Mail tabs along the window's
      foot, Mail's bar (☰, search, bell) just above them, and the newest mail at
      the bottom, beside the bar — the list reads oldest → newest down the
      screen (app.js scrollMailListToNewest opens it scrolled to the newest). */
@@ -28592,7 +28592,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   body.app-authed[data-controls="bottom"] #mailMainPage .msg-conv-list { flex-direction: column-reverse; margin-top: auto; }
   body.app-authed[data-controls="bottom"] #mailMainPage .msg-thread-list > :first-child { margin-top: auto; }
 
-  /* Listen (Luke, 2026-11-30): the same order — the panel's tab row (Shows /
+  /* Listen (owner, 2026-11-30): the same order — the panel's tab row (Shows /
      Recent / Saved, Discover / Saved / Library, the books' stores, Radio's
      row) at the window's foot, the bar (☰, search, bell) just above it. The
      bar floats over a gap left above the tab row, so each panel keeps its own
@@ -28626,7 +28626,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
     flex: 0 0 auto;
   }
   /* The queue starts at the bottom, by the bar, and goes up, like Mail
-     (Luke, 2026-12-01): Now Playing lowest, Up Next stacked above it. A
+     (owner, 2026-12-01): Now Playing lowest, Up Next stacked above it. A
      column-reverse scroller opens at its bottom and stays anchored there as
      the list re-renders; app.js puts each section head after its rows. */
   body.app-authed[data-controls="bottom"] #mediaMainPage #mediaAllList { display: flex; flex-direction: column-reverse; }
@@ -28634,7 +28634,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
   /* The folder menu stops at the bar. */
   body.app-authed[data-controls="bottom"] #mediaMainPage .article-sidebar { height: auto; bottom: calc(var(--bu-tabs-h) + var(--bu-pbar-h)); }
 
-  /* Watch (Luke, 2026-11-30): its bar (☰, search, filter) along the window's
+  /* Watch (owner, 2026-11-30): its bar (☰, search, filter) along the window's
      foot, staying there as the list scrolls. Watch keeps its lists in the ☰
      menu, so there's no tab row under it. */
   body.app-authed[data-controls="bottom"] #watchMainPage .watch-page-panel { padding-bottom: 0; }
@@ -28694,7 +28694,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .admin-person-role { width: auto; min-width: 0; padding: 6px 8px; }
 .admin-hh-delete { justify-self: start; }
 
-/* ── The receipt editor (Luke, 2026-12-01) ─────────────────────────────────
+/* ── The receipt editor (owner, 2026-12-01) ─────────────────────────────────
    One line per field, the label beside its box, every box starting at the same
    point. The store box carries a chain link (red and broken = not tied to a
    Shop store). Items are one line each; their windows sit inside the form. */
@@ -28766,7 +28766,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .rcpt-edit-store-opt:hover, .rcpt-edit-store-opt:focus-visible { background: color-mix(in srgb, var(--ink) 4%, transparent); outline: none; }
 .rcpt-edit-check { font-weight: 900; }
 
-/* The open transaction's evidence marks, top right (Luke, 2026-12-01): the
+/* The open transaction's evidence marks, top right (owner, 2026-12-01): the
    receipt (opens the receipt editor) and the bank account. */
 .fin-txn-marks { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: 0 0 auto; }
 .fin-txn-card-head .fin-txn-marks + .fin-txn-more { margin-left: 0; }
@@ -28777,7 +28777,7 @@ body:has(#documentsMainPage:not([hidden])) #documentsMainPage { flex: 1; min-hei
 .fin-txn-mark:hover, .fin-txn-mark:focus-visible { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); outline: none; }
 /* A long receipt scrolls in place instead of "+ N more". */
 .fin-txn-card-items.is-scroll { max-height: 15.5rem; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-right: 4px; }
-/* Items on a transaction card open that item in the receipt editor (Luke, 2026-12-01). */
+/* Items on a transaction card open that item in the receipt editor (owner, 2026-12-01). */
 button.fin-txn-card-item {
   width: 100%; min-height: 0; margin: 0; padding: 6px 2px; border: none; border-radius: 0;
   border-top: 1px solid color-mix(in srgb, var(--ink) 6%, transparent);
@@ -28786,7 +28786,7 @@ button.fin-txn-card-item {
 button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { background: color-mix(in srgb, var(--ink) 4%, transparent); outline: none; }
 .fin-txn-card-item-tag { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); font-size: 0.7rem; font-weight: 800; }
 
-/* The receipt editor's top and bottom bars stay put while it scrolls (Luke,
+/* The receipt editor's top and bottom bars stay put while it scrolls (owner,
    2026-12-01): ‹ Edit receipt ✕ pinned at the top; Delete receipt (left) and
    Save changes (right) pinned at the bottom. The panel's own top and bottom
    padding move onto the bars so nothing peeks past them. */
@@ -28807,7 +28807,7 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 #receiptEditForm > .rcpt-edit-foot > * { margin: 0; }
 .rcpt-edit-add { width: 36px; height: 36px; min-height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 
-/* Items on a transaction card: name · where it's sorted · price (Luke, 2026-12-01). */
+/* Items on a transaction card: name · where it's sorted · price (owner, 2026-12-01). */
 .fin-txn-card-item { align-items: baseline; }
 .fin-txn-card-item-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fin-txn-card-item-cat { flex: 0 1 auto; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 0.78rem; }
@@ -28821,7 +28821,7 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 #receiptEditForm { display: flex; flex-direction: column; flex: 1 0 auto; }
 #receiptEditForm > .rcpt-edit-foot { margin-top: auto; }
 
-/* "View receipt": a receipt's photos or PDF (Luke, 2026-12-01). */
+/* "View receipt": a receipt's photos or PDF (owner, 2026-12-01). */
 .rcpt-view-dialog { width: min(560px, calc(100vw - 20px)); }
 .rcpt-view-dialog .dialog-head h2 { margin: 0; font-size: 1.05rem; }
 .rcpt-view-body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; max-height: calc(100dvh - 140px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
@@ -29046,7 +29046,7 @@ button.fin-txn-card-item:hover, button.fin-txn-card-item:focus-visible { backgro
 .call-top { position: absolute; top: calc(var(--safe-top) + 16px); left: 0; right: 0; text-align: center; text-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 60%, transparent); }
 .call-controls { position: absolute; left: 0; right: 0; bottom: calc(var(--safe-bottom) + 24px); display: flex; justify-content: center; gap: 22px; }
 
-/* Liv as the home base (assistant-home-ui.js; Luke, 2026-12-22): the line under the
+/* Liv as the home base (assistant-home-ui.js; the owner, 2026-12-22): the line under the
    landing logo, the count on her button, and the Needs you tray in the chat. */
 .home-liv-line {
   max-width: min(86vw, 420px);

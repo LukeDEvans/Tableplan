@@ -1,12 +1,12 @@
 # Photos — outline
 
-Status: **OUTLINE, ALL OPEN QUESTIONS ANSWERED** (decisions from Luke, 2026-11-15). **Step 1 (count) built and run on Luke's phone (§14); step 2 (tables, thumbnails, first sync into Personal) built (§15, §16); background sync built (§17); step 3, the page, built (§18); step 4, Household, built (§19).** Items marked *check* need confirming before their step is designed in detail.
+Status: **OUTLINE, ALL OPEN QUESTIONS ANSWERED** (decisions from the owner, 2026-11-15). **Step 1 (count) built and run on the owner's phone (§14); step 2 (tables, thumbnails, first sync into Personal) built (§15, §16); background sync built (§17); step 3, the page, built (§18); step 4, Household, built (§19).** Items marked *check* need confirming before their step is designed in detail.
 
 Goal: a **Photos** page that gathers the family's photos from iCloud Photos and Google Photos into one library inside Liv, shared in Household and private in Personal, searchable by an assistant later. It should also **encourage cleaning up**: finding and removing duplicates, old screenshots and other clutter. It starts as a layer over Apple and Google and takes over the originals when the home server arrives.
 
 ---
 
-## 0. Decisions (Luke, 2026-11-15)
+## 0. Decisions (owner, 2026-11-15)
 
 | # | Question | Decision |
 |---|---|---|
@@ -14,7 +14,7 @@ Goal: a **Photos** page that gathers the family's photos from iCloud Photos and 
 | 2 | Where photos are today | **iCloud Photos and Google Photos.** Google Photos is an **old library**: nothing new is backed up there, so one import covers it. |
 | 3 | Sharing | **A shared Household library plus a private Personal library**, like Document. |
 | 4 | Privacy | **Everyday protection** (sign-in and row security) for the library, plus a **Face ID encrypted private album**. |
-| 5 | Where a camera roll lands | **Personal, then share.** Luke's roll goes to Personal and he moves or auto-shares into Household. Marijane picks albums or a start date to share, so her whole roll isn't shared. |
+| 5 | Where a camera roll lands | **Personal, then share.** The owner's roll goes to Personal and he moves or auto-shares into Household. The partner picks albums or a start date to share, so her whole roll isn't shared. |
 | 6 | Full size on the laptop (stage 1) | **Thumbnails only.** The laptop is for browsing and organizing; full size is on the phone until the home server. |
 | 7 | Videos | **In the first version**: listed with a thumbnail and length, played from the phone that has them. Nothing extra stored. |
 | 8 | Screenshots and clutter | **Shown with everything**, not hidden. The page should help clean them up (§8). |
@@ -43,7 +43,7 @@ Goal: a **Photos** page that gathers the family's photos from iCloud Photos and 
 
 | Source | How | Notes |
 |---|---|---|
-| **iPhone library** (Luke's and Marijane's phones) | A new native plugin on Apple's PhotoKit: lists the library, reads details, makes thumbnails, watches for new photos, deletes (with iOS's confirmation), opens Apple's editor. | With iCloud Photos on, this *is* the iCloud library. Full-size originals may need a download from iCloud when "Optimize iPhone Storage" is on. Needs full library permission. |
+| **iPhone library** (the owner's and the partner's phones) | A new native plugin on Apple's PhotoKit: lists the library, reads details, makes thumbnails, watches for new photos, deletes (with iOS's confirmation), opens Apple's editor. | With iCloud Photos on, this *is* the iCloud library. Full-size originals may need a download from iCloud when "Optimize iPhone Storage" is on. Needs full library permission. |
 | **Google Photos** | **One-time import**, on the laptop, from a Google Takeout export. | An old library (decision 2), so no live sync is needed. Google's API no longer lets an app read a whole library (*check* the current rules before building). Photos that also exist in iCloud are matched and not doubled (§3). In stage 1 the import stores records and thumbnails only; the originals stay in Google until stage 2. |
 | **Upload** | Web / laptop drag-and-drop; the phone's share sheet. | For camera cards, old drives, photos people send. *Check:* where an uploaded original is kept in stage 1 (it has no iCloud copy); simplest is to save it into the phone's library. |
 | **Photos already in Liv** | Recipe photos, cook-log photos, Explore trip pictures, profile photos. | Shown as albums that read from where those already live; not copied. Document scans and receipts stay out. |
@@ -71,10 +71,10 @@ Rules:
 ## 4. Views and sharing (decisions 3, 5)
 
 - **Household Photos:** the shared library.
-- **Personal Photos:** Luke's alone, with Household available as a layer.
+- **Personal Photos:** The owner's alone, with Household available as a layer.
 - Photos is added to `VIEW_PAGES` for Household and Personal, in the Media group beside Watch and Listen.
-- **Luke's camera roll lands in Personal.** He moves photos into Household by hand, or by an **auto-share rule** (for example: photos with chosen people, or taken on a trip in Explore). Rules to be designed with step 4.
-- **Marijane** has only the Household view. At setup her phone asks what to share: chosen albums, or everything from a start date. Photos she doesn't share never leave her phone: no record, no thumbnail.
+- **The owner's camera roll lands in Personal.** He moves photos into Household by hand, or by an **auto-share rule** (for example: photos with chosen people, or taken on a trip in Explore). Rules to be designed with step 4.
+- **The partner** has only the Household view. At setup her phone asks what to share: chosen albums, or everything from a start date. Photos she doesn't share never leave her phone: no record, no thumbnail.
 - If she gets a Personal view later, her unshared roll can sync there without changing anything in Household.
 
 ---
@@ -111,7 +111,7 @@ Watch's shell, as with Document.
 - Delete removes the photo from Liv **and** from the iPhone and iCloud. iOS shows its own confirmation, and Apple keeps it in its Recently Deleted for 30 days; Liv's Recently deleted mirrors that so "Put back" works.
 - A delete chosen on the **laptop** is queued and carried out the next time the owning phone opens Liv, with one iOS confirmation for the batch.
 - A photo that came only from Google (no iCloud copy) is removed from Liv; its original is skipped when stage 2 copies Google's files across.
-- *Check:* a photo on Marijane's phone that Luke deletes from Household. Suggested: it leaves Household, and her phone asks before deleting her original.
+- *Check:* a photo on the partner's phone that the owner deletes from Household. Suggested: it leaves Household, and her phone asks before deleting her original.
 
 ---
 
@@ -155,11 +155,11 @@ Photos exposes the same small set of calls every page should offer the future as
 
 | Item | Size | Volume (guess) | Where |
 |---|---|---|---|
-| Thumbnail | ~30 KB | 17,768 now ≈ 521 MB (Luke's library, counted 2026-11-16) | R2 (free tier is 10 GB, shared with Document) |
+| Thumbnail | ~30 KB | 17,768 now ≈ 521 MB (the owner's library, counted 2026-11-16) | R2 (free tier is 10 GB, shared with Document) |
 | Record | ~1 KB | 17,768 ≈ 17 MB | Supabase rows |
 | Originals, video, screen-size copies | — | — | **Not stored in stage 1** (decisions 1, 6, 7) |
 
-- **Counted (2026-11-16, §14):** Luke's library is 17,768 items, 102 GB of originals; thumbnails ≈ 521 MB, 5% of the free tier.
+- **Counted (2026-11-16, §14):** The owner's library is 17,768 items, 102 GB of originals; thumbnails ≈ 521 MB, 5% of the free tier.
 - Thumbnails download free from R2 and are cached on each device; nothing passes through a Netlify function or `tableplan_states`.
 - The first sync of a large library is the one heavy moment: do it in batches, on Wi-Fi and power, with a progress line.
 - Storage shows in the same "storage used" figure as Document, with the 7 GB warning.
@@ -170,7 +170,7 @@ Photos exposes the same small set of calls every page should offer the future as
 ## 12. Build order
 
 1. **Count and probe (phone only):** the native plugin reads the library and reports how many photos, videos and screenshots, total size, and how many originals are on the phone vs only in iCloud. Settles the cost table. TestFlight. **Built, §14.**
-2. **Tables + thumbnails:** migration (Luke's OK), storage paths, the first sync from Luke's phone into Personal.
+2. **Tables + thumbnails:** migration (the owner's OK), storage paths, the first sync from the owner's phone into Personal.
 3. **The page:** Timeline (photos, videos, screenshots), photo view, Favourites, delete everywhere with Recently deleted, Apple's editor, share sheet. TestFlight, then a batched deploy for the laptop's thumbnail view.
 4. **Household:** moving photos across, auto-share rules, the Household layer in Personal.
 5. **Clean up, first pass:** exact duplicates, screenshots, screen recordings, large videos.
@@ -178,7 +178,7 @@ Photos exposes the same small set of calls every page should offer the future as
 7. **On-device reading:** labels, text, places, search; then near duplicates and blurry shots in Clean up.
 8. **Google Takeout import** with duplicate matching.
 9. **Private album** on the Safe.
-10. **Marijane's phone** joins (chooses albums or a start date).
+10. **The partner's phone** joins (chooses albums or a start date).
 11. **People.**
 12. **Stage 2:** originals to the home server; full size and video on the laptop; turn off iCloud / Google.
 
@@ -217,7 +217,7 @@ No Photos page yet. The count lives in **Settings › Beta › Photos Check** (a
 
 ---
 
-**Result (Luke's phone, 2026-11-16):** 17,277 photos and 491 videos (3 h 1 min), May 2012 to Nov 2026; originals 88.0 GB of photos and 13.7 GB of video (102 GB); 254 screenshots (637 MB), 8,987 Live Photos, 5 bursts, 97 favourites, 87% with a place. 2022 (6,727) and 2023 (5,075) hold two-thirds of it. Counted in 144 seconds.
+**Result (the owner's phone, 2026-11-16):** 17,277 photos and 491 videos (3 h 1 min), May 2012 to Nov 2026; originals 88.0 GB of photos and 13.7 GB of video (102 GB); 254 screenshots (637 MB), 8,987 Live Photos, 5 bursts, 97 favourites, 87% with a place. 2022 (6,727) and 2023 (5,075) hold two-thirds of it. Counted in 144 seconds.
 - **"On this phone" didn't work:** every item came back unknown (`locallyAvailable` doesn't answer on this iOS). Sizes did. Not needed for step 2 (iOS supplies thumbnails either way); stage 2 needs another way to tell.
 - **Screenshots are a small part** (254), so near-duplicates are the bigger clean-up; consider moving them ahead of screenshots in Clean up.
 - **Panel bug:** the Settings sheet's top row scrolls under the status bar on the phone. Fix with step 2's build.
@@ -226,9 +226,9 @@ No Photos page yet. The count lives in **Settings › Beta › Photos Check** (a
 
 ## 15. Step 2: the tables (applied 2026-11-16)
 
-`migrations/2026-11-16-photos.sql` (§3). Additive only: two tables, their row security, a guard trigger and four functions (`photo_can_access`, `photo_purge`, `photo_blob_allowed`, `photo_usage`). **`photo-sync` deployed to Supabase 2026-11-16** (version 1, sign-in checked inside the function). The security advisor lists no `photo_sync_*` function. **Applied 2026-11-16 with Luke's OK** (schema_migrations 20261116120500). Checked live afterwards: row security on both tables, three policies each, the guard triggers, no anon access, no DELETE or TRUNCATE for signed-in users, the author column not updatable, the guard function not callable; the security advisor lists the four functions as callable by signed-in users, which is intended (each answers only for photos the caller can see).
+`migrations/2026-11-16-photos.sql` (§3). Additive only: two tables, their row security, a guard trigger and four functions (`photo_can_access`, `photo_purge`, `photo_blob_allowed`, `photo_usage`). **`photo-sync` deployed to Supabase 2026-11-16** (version 1, sign-in checked inside the function). The security advisor lists no `photo_sync_*` function. **Applied 2026-11-16 with the owner's OK** (schema_migrations 20261116120500). Checked live afterwards: row security on both tables, three policies each, the guard triggers, no anon access, no DELETE or TRUNCATE for signed-in users, the author column not updatable, the guard function not callable; the security advisor lists the four functions as callable by signed-in users, which is intended (each answers only for photos the caller can see).
 
-**Verified:** `test/photos-migration.test.js` (11) against PGlite with the real Document and messaging migrations, as Luke, his wife, a coworker, a stranger and anon: Personal private, Household shared, moves only between scopes the person uses, sources follow their photo and can't be doubled or re-pointed, no hard deletes, purge only after 30 days, thumbnails only for photos the caller can see. **Planted bugs:** six, each caught; three of them only once a second safeguard was also removed (the read policy re-checks a move; column grants and the guard both stop author and source changes).
+**Verified:** `test/photos-migration.test.js` (11) against PGlite with the real Document and messaging migrations, as the owner, his partner, a coworker, a stranger and anon: Personal private, Household shared, moves only between scopes the person uses, sources follow their photo and can't be doubled or re-pointed, no hard deletes, purge only after 30 days, thumbnails only for photos the caller can see. **Planted bugs:** six, each caught; three of them only once a second safeguard was also removed (the read policy re-checks a move; column grants and the guard both stop author and source changes).
 
 **Rest of step 2:** §16.
 
@@ -251,13 +251,13 @@ Settings › Beta › Photos Check gains **Sync to Personal** (admin; only into 
 
 **Not yet:** photos deleted or changed on the phone after syncing (step 3 with the page); Household; the page itself.
 
-**First run on Luke's phone (2026-11-16):** 100 records and sources went in, their thumbnails were made on the phone and the storage function signed every link, but **no upload landed**, and the sync stopped after the second batch with "a connection problem". Cause: Capacitor's native HTTP (CapacitorHttp, on for the app) reads a byte body as text before sending it, so each JPEG arrived changed and at a different length from the signed one. Fix: byte uploads go through the web view's own fetch (`CapacitorWebFetch`; `bytesUploadFetch` in documents/storage.js), which Document's uploads now use too. The panel now names the step a sync stopped at and why an upload failed. The second run's stop (before saving the first batch again) wasn't explained by the logs; the new message will say which step.
+**First run on the owner's phone (2026-11-16):** 100 records and sources went in, their thumbnails were made on the phone and the storage function signed every link, but **no upload landed**, and the sync stopped after the second batch with "a connection problem". Cause: Capacitor's native HTTP (CapacitorHttp, on for the app) reads a byte body as text before sending it, so each JPEG arrived changed and at a different length from the signed one. Fix: byte uploads go through the web view's own fetch (`CapacitorWebFetch`; `bytesUploadFetch` in documents/storage.js), which Document's uploads now use too. The panel now names the step a sync stopped at and why an upload failed. The second run's stop (before saving the first batch again) wasn't explained by the logs; the new message will say which step.
 
 ---
 
 ## 17. Sync with the screen closed (decided 2026-11-16; server live, iPhone side built)
 
-**Decisions (Luke, 2026-11-16):** syncing must keep going with the screen closed. Same-day photos should reach Liv the same day. A first big sync, then automatic. Build it so moving away from Apple later is as easy as possible.
+**Decisions (owner, 2026-11-16):** syncing must keep going with the screen closed. Same-day photos should reach Liv the same day. A first big sync, then automatic. Build it so moving away from Apple later is as easy as possible.
 
 **Design:**
 - **A photo-only device key.** A phone registers once while Liv is open and signed in, and gets a random secret that only it keeps (the iPhone's Keychain). The database keeps its SHA-256. The key can only add photos to its owner's Personal library and upload their thumbnails; the owner can revoke it (final). It never holds the person's sign-in, so background work can't sign them out or do anything else as them.
@@ -269,14 +269,14 @@ Settings › Beta › Photos Check gains **Sync to Personal** (admin; only into 
   3. **On its own:** a background refresh iOS runs a few times a day (usually while charging on Wi-Fi), for photos taken without opening Liv. iOS decides when.
   The Apple-specific part stays small: reading the library, making JPEGs, iOS's task scheduling, and the Keychain.
 
-**Applied 2026-11-16 with Luke's OK** (schema_migrations 20261116213000; each function locked to the server in the same step that made it). Checked live: row security and both policies, no anon access, signed-in users can't read secrets, add or delete devices, only the server runs the `photo_sync_*` functions, the 1,550 photos untouched.
+**Applied 2026-11-16 with the owner's OK** (schema_migrations 20261116213000; each function locked to the server in the same step that made it). Checked live: row security and both policies, no anon access, signed-in users can't read secrets, add or delete devices, only the server runs the `photo_sync_*` functions, the 1,550 photos untouched.
 
-**Verified so far:** `test/photos-sync-devices-migration.test.js` (11, PGlite, as Luke, his wife, a stranger, anon and the server); `test/photos-sync-function.test.js` (7: the function run against the real migration, end to end); planted bugs caught in both.
+**Verified so far:** `test/photos-sync-devices-migration.test.js` (11, PGlite, as the owner, his partner, a stranger, anon and the server); `test/photos-sync-function.test.js` (7: the function run against the real migration, end to end); planted bugs caught in both.
 
 **iPhone side (built 2026-11-16, branch `claude/photos-background-native`):**
 - `ios/App/App/PhotoSyncEngine.swift` does the whole sync natively, in batches of 50, newest first: `mine` → JPEGs on the phone → `add` → `sign` (25 at a time) → uploads straight to R2 (native `URLSession`, so no CapacitorHttp problem) → `done`. Same ids and device key as the web view sync, so the 1,550 already synced are skipped. The "listed up to" time is kept on the phone and saved only after a run with no failures.
 - **Sync now** (the panel): sets up the device key the first time (the sign-in is handed over once and not kept), then starts. On iOS 26 it's a continued processing task: lock the phone and it carries on, with iOS's own progress. Older iOS: as long as iOS lets a backgrounded app run.
-- **Sync automatically** (on by default, a switch in the panel): on opening Liv (at most every 10 minutes) and in iOS's background refresh and overnight processing. Automatic syncs use cellular too (**Use cellular** is on by default, Luke 2026-11-16: unlimited data; turn it off and they wait for Wi-Fi), and skip Low Power Mode. A sync you start uses cellular without asking.
+- **Sync automatically** (on by default, a switch in the panel): on opening Liv (at most every 10 minutes) and in iOS's background refresh and overnight processing. Automatic syncs use cellular too (**Use cellular** is on by default, the owner 2026-11-16: unlimited data; turn it off and they wait for Wi-Fi), and skip Low Power Mode. A sync you start uses cellular without asking.
 - **Turn off syncing on this iPhone** revokes the key on the server and forgets it on the phone. Signing out of Liv forgets it too (like Messages' keys). A key the server rejects (revoked) is forgotten by the phone.
 - A build without the engine still gets the web view sync.
 
@@ -286,7 +286,7 @@ Settings › Beta › Photos Check gains **Sync to Personal** (admin; only into 
 
 ## 18. Step 3: the page (built 2026-11-16)
 
-**Decisions (Luke, 2026-11-16):**
+**Decisions (owner, 2026-11-16):**
 - **Editing is Apple's Markup inside Liv.** iOS gives apps no way to open one photo in the Photos app's editor, so Edit opens Markup over the photo; saving stores the result as an edit of the photo in the library, which the Photos app can revert.
 - **Photos is Personal only until step 4**, when photos can be shared into Household.
 
@@ -297,7 +297,7 @@ Settings › Beta › Photos Check gains **Sync to Personal** (admin; only into 
 - **Deleting everywhere (decision 11):** on the phone, iOS asks and the photo goes to its Recently Deleted, and to Liv's. On the laptop, Liv marks it deleted, and the phone carries it out the next time Photos opens there (one iOS confirmation for all of them; if the person says no there, they come back in Liv). Recently deleted shows days left and Put back; a photo whose original is already in the Photos app's Recently Deleted says to put it back there too (apps can't).
 - **Phone actions:** `PhotoLibraryActions.swift` (`image`, `playVideo`, `share`, `favorite`, `deletePhotos`, `markup`). After Markup the page makes and uploads a new thumbnail itself.
 
-**Changes made in the Photos app (applied 2026-12-13, Luke "go ahead"; schema_migrations 20261214000500):** `migrations/2026-11-16c-photo-sync-changes.sql` adds `photo_sync_update` (favourites, edits, date or place changes; an edit also gets a new thumbnail) and `photo_sync_gone` (deleted on the phone → Liv's Recently deleted, unless another source still has the photo). The phone finds them with iOS's change history (iOS 16+). **Favourites:** a person's change in Liv stamps `photo_items.favorite_at`; the phone's favourite replaces Liv's only when the phone changed the photo later (`modified_at`), and the phone takes Liv's newer favourites when Photos opens there (`takeLivFavourites`), so a laptop favourite isn't undone. Live checks: only the server runs the functions, people can read but not set `favorite_at`, the trigger is in place, 17,989 photos untouched.
+**Changes made in the Photos app (applied 2026-12-13, the owner "go ahead"; schema_migrations 20261214000500):** `migrations/2026-11-16c-photo-sync-changes.sql` adds `photo_sync_update` (favourites, edits, date or place changes; an edit also gets a new thumbnail) and `photo_sync_gone` (deleted on the phone → Liv's Recently deleted, unless another source still has the photo). The phone finds them with iOS's change history (iOS 16+). **Favourites:** a person's change in Liv stamps `photo_items.favorite_at`; the phone's favourite replaces Liv's only when the phone changed the photo later (`modified_at`), and the phone takes Liv's newer favourites when Photos opens there (`takeLivFavourites`), so a laptop favourite isn't undone. Live checks: only the server runs the functions, people can read but not set `favorite_at`, the trigger is in place, 17,989 photos untouched.
 
 **Verified:** `test/photos-library.test.js` (14: paging a big library without skipping rows written together, device copy first then changes only, libraries kept apart, saving a change, thumbnails from the device or signed 25 at a time, the three tabs, the layout and what's on screen); `test/photos-sync-changes-migration.test.js` (11, with two planted bugs caught); `test/photos-sync-function.test.js` (now with update / gone); the parity test; full suite; build; boot check; the page in a 360 px browser with 5,000 fake photos (63 cells drawn at a time, thumbnails loading as it scrolls, the photo view, favourite, delete, Recently deleted, no console errors, no sideways scroll). **Not verified:** the Swift beyond the compile check, and everything on the phone (full size, video, share, Markup's save, iOS's delete prompt, scrolling 17,000 real thumbnails). That needs TestFlight.
 
@@ -320,7 +320,7 @@ Raised when asking what is left before "replacing Google and Apple"; none decide
 
 ## 19. Step 4: Household (built 2026-12-13)
 
-**Decisions (Luke, 2026-12-13, taking Claude's recommendations):** auto-share rules are "photos taken during an Explore trip" and "photos in chosen iPhone albums" (rules by person wait for step 11); removing someone else's photo from Household removes it from Household only, never from their phone.
+**Decisions (owner, 2026-12-13, taking Claude's recommendations):** auto-share rules are "photos taken during an Explore trip" and "photos in chosen iPhone albums" (rules by person wait for step 11); removing someone else's photo from Household removes it from Household only, never from their phone.
 
 - **Views:** Photos is in Household too (`views.js`). Each view opens its own library: Personal `u-<uid>`, Household the group id (`showPhotosApp`).
 - **Moving:** the photo view has **To Household** (Personal) and **To Personal** (Household, your own photos). The existing "change mine" policy already allowed it (access to both libraries). Thumbnails have no scope in their path, so nothing is copied.
@@ -331,23 +331,23 @@ Raised when asking what is left before "replacing Google and Apple"; none decide
 - Migration `2026-12-14-photos-household.sql`, applied 2026-12-13 (schema_migrations 20261214060000).
 - **Tests:** `test/photos-household-migration.test.js` (moves, the trail, who removed), `test/photos-library.test.js` (moves reach another device, stale copy, phone deletes), `test/photos-share-rules.test.js`.
 - **Not verified:** the iPhone album list (Swift; compiled by the PR's iOS check) and the page in a real browser (local dev has no photos).
-- **Not yet:** Marijane's phone sharing into Household (step 10), so for now Household holds what Luke moves or auto-shares.
+- **Not yet:** The partner's phone sharing into Household (step 10), so for now Household holds what the owner moves or auto-shares.
 
 ## Decision history (moved from .claude/agents/photos.md 2026-12-15)
 
 The Photos agent's decisions, rules and build log as they stood before the agent became a code map (verbatim).
 
-- **PHOTOS_DESIGN.md** — every decision (Luke, 2026-11-15), the two stages, sources,
+- **PHOTOS_DESIGN.md** — every decision (owner, 2026-11-15), the two stages, sources,
   data model sketch, clean-up, cost table and build order. Don't reopen a decision
-  there; ask Luke.
+  there; ask the owner.
 
-## Decisions (Luke, 2026-11-15 — see PHOTOS_DESIGN.md §0)
+## Decisions (owner, 2026-11-15 — see PHOTOS_DESIGN.md §0)
 - **Staged:** stage 1 keeps a record and a small thumbnail of every photo; originals
   stay in iCloud / Google. Stage 2 moves originals to the home server.
 - **Sources:** iCloud Photos (through the iPhone's library) and Google Photos, which
   is an old library: one import, no live sync.
 - **Sharing:** a shared Household library plus a private Personal one. A camera roll
-  lands in **Personal**, then is shared into Household. Marijane picks albums or a
+  lands in **Personal**, then is shared into Household. The partner picks albums or a
   start date; what she doesn't share never leaves her phone.
 - **Privacy:** everyday protection (sign-in + row security) plus a Face ID encrypted
   private album built on the Safe, kept out of search, clean-up and the assistant.
@@ -374,7 +374,7 @@ The Photos agent's decisions, rules and build log as they stood before the agent
   Check, admin). The result stays on the device (`live-photos-probe-v1`).
 - Sizes and "on this phone" use `PHAssetResource`'s undocumented `fileSize` and
   `locallyAvailable`, read only when present; otherwise counted as unknown.
-  On Luke's phone (2026-11-16) sizes worked; `locallyAvailable` didn't answer.
+  On the owner's phone (2026-11-16) sizes worked; `locallyAvailable` didn't answer.
 - **Step 2 (2026-11-16):** tables `photo_items` / `photo_sources`
   (`migrations/2026-11-16-photos.sql`, live). The first sync: the plugin's
   `deviceKey` / `list` / `thumbs`, `photos/sync.js` (deterministic ids from device key
@@ -388,13 +388,13 @@ The Photos agent's decisions, rules and build log as they stood before the agent
   device key (`photo_sync_devices`, `migrations/2026-11-16b-photo-sync-devices.sql`)
   and the sync protocol in `supabase/functions/photo-sync` (register / mine / add /
   sign / done). All rules are in the database functions (`photo_sync_*`, server
-  only). Luke wants it built so moving away from Apple later is easy: keep the
+  only). The owner wants it built so moving away from Apple later is easy: keep the
   protocol plain HTTP and the iPhone-only code small. See PHOTOS_DESIGN.md §17.
   Live and deployed 2026-11-16. The iPhone side is `ios/App/App/PhotoSyncEngine.swift`
   (same ids and device key as `photos/sync.js`; Keychain secret; a sync you start
   runs as an iOS 26 continued processing task; automatic syncs on open, at most
   every 10 minutes, plus `BGAppRefreshTask` / `BGProcessingTask`, ids in Info.plist),
-  cellular is on by default (Luke, 2026-11-16: unlimited data; the switch stays for
+  cellular is on by default (owner, 2026-11-16: unlimited data; the switch stays for
   other phones),
   driven through the plugin's `sync*` calls from the Photos Check panel
   (`runPhotosNativeSync`, `turnOffPhotosSyncHere`; older builds fall back to
@@ -407,14 +407,14 @@ The Photos agent's decisions, rules and build log as they stood before the agent
   (updated_at, id) cursor, thumbnails signed 25 at a time and cached),
   `photos/grid.js`, `photos/cache.js` (IndexedDB `live-photos`, cleared on
   sign-out by `purgeLocalPhotos`); app.js `showPhotosApp`. **Personal only until
-  step 4** (Luke). Phone actions are `PhotoLibraryActions.swift`: `image`,
+  step 4** (owner). Phone actions are `PhotoLibraryActions.swift`: `image`,
   `playVideo`, `share`, `favorite`, `deletePhotos`, `markup`. **Editing is Apple's
-  Markup inside Liv, saved as an edit of the photo** (Luke, 2026-11-16: iOS can't
+  Markup inside Liv, saved as an edit of the photo** (owner, 2026-11-16: iOS can't
   open one photo in the Photos app's editor). Deleting: on the phone that has it,
   iOS asks and the photo goes to its Recently Deleted; on the laptop, Liv marks it
   and the phone carries it out the next time Photos opens there (one iOS
   confirmation; saying no there puts it back in Liv).
-- **Send to Receipts** (Luke, 2026-11-20): the photo view's "Receipt" button (iPhone,
+- **Send to Receipts** (owner, 2026-11-20): the photo view's "Receipt" button (iPhone,
   photos only) reads the full-size image (`image`, 2048) and hands it to app.js's
   `sendToReceipts` dep → `scanReceiptFromHeader` (receipt scanner + Document › Receipts).
   It replaced the corner Scan menu's photo-library step.
@@ -428,9 +428,9 @@ The Photos agent's decisions, rules and build log as they stood before the agent
   "listed up to" on.
 - **Changes from the Photos app (§18):** `migrations/2026-11-16c-photo-sync-changes.sql`
   (`photo_sync_update` / `photo_sync_gone`) and the `update` / `gone` ops are written
-  applied 2026-12-13 (Luke: "go ahead"). Liv's newer favourite wins: a person's change
+  applied 2026-12-13 (the owner: "go ahead"). Liv's newer favourite wins: a person's change
   stamps `favorite_at`; the phone's wins only if changed later (`modified_at`); the phone
   takes Liv's favourites when Photos opens there (`takeLivFavourites`).
 
-- **Household (step 4, 2026-12-13, PHOTOS_DESIGN §19):** Photos is in Household too; To Household / To Personal; `photo_moves` tells other devices what left a library; a Household chip in Personal; others' photos are *removed* from Household, never deleted from their phone (`deleted_by`, Luke 2026-12-13); auto-share by Explore trip or iPhone album (`photos/share-rules.js`, `PhotoLibraryPlugin` `albums` / `albumAssets`), rules kept on the device.
+- **Household (step 4, 2026-12-13, PHOTOS_DESIGN §19):** Photos is in Household too; To Household / To Personal; `photo_moves` tells other devices what left a library; a Household chip in Personal; others' photos are *removed* from Household, never deleted from their phone (`deleted_by`, the owner 2026-12-13); auto-share by Explore trip or iPhone album (`photos/share-rules.js`, `PhotoLibraryPlugin` `albums` / `albumAssets`), rules kept on the device.
 

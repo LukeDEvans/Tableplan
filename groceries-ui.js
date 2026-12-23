@@ -774,7 +774,7 @@ function scheduleGroceryStoreSearch() {
   groceryStoreSearchTimer = window.setTimeout(() => searchGroceryStoreLocations(query), 280);
 }
 
-// Store and restaurant search ask the phone or browser for location (Luke,
+// Store and restaurant search ask the phone or browser for location (owner,
 // 2026-10-14: no in-app switch; iPhone Settings or the browser decide). If it's
 // declined or unavailable, searches fall back to Home from the profile, and we
 // don't ask again this session.
@@ -1323,7 +1323,7 @@ function closeShopReceiptsDialog() {
   elements.shopReceiptsDialog.close();
 }
 
-// ── The receipt editor (Luke, 2026-12-01) ─────────────────────────────────
+// ── The receipt editor (owner, 2026-12-01) ─────────────────────────────────
 // One field per line with its label beside it. The store is one text box with a
 // chain link at its right: whether the receipt is tied to a store on the Shop
 // list (red and broken when it isn't); tapping the link picks the store. Subtotal,
@@ -1335,7 +1335,7 @@ let editReceiptStoreAuto = false; // the store link follows the name until picke
 let editingReceiptLineId = null;
 let editingReceiptLineIsNew = false;
 // An item opened from Finance on its own (no editor behind it): closing its window
-// saves the receipt (Luke, 2026-12-01).
+// saves the receipt (owner, 2026-12-01).
 let editReceiptItemOnly = false;
 
 const RECEIPT_LINK_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/></svg>`;
@@ -1433,7 +1433,7 @@ function openReceiptEditView(receiptId, { lineId = "" } = {}) {
   const returnEl = document.getElementById("editReceiptIsReturn");
   if (returnEl) returnEl.checked = Boolean(receipt.isReturn);
   renderEditReceiptAccount(receipt);
-  // Which view the receipt is filed in (Luke, 2026-12-17): only someone with a
+  // Which view the receipt is filed in (owner, 2026-12-17): only someone with a
   // Personal view can move one between Household and Personal.
   const bookRow = document.getElementById("editReceiptBookRow");
   const bookSel = document.getElementById("editReceiptBook");
@@ -1559,7 +1559,7 @@ function renderEditReceiptLines() {
   if (!list) return;
   const title = document.getElementById("editReceiptItemsTitle");
   if (title) title.textContent = editReceiptLines.length ? `Items · ${editReceiptLines.length}` : "Items";
-  // Returns traced both ways (Luke, 2026-12-03; receipt-returns.js): a returned
+  // Returns traced both ways (owner, 2026-12-03; receipt-returns.js): a returned
   // item says where it was bought, a bought item says when it came back. Each
   // opens the other receipt.
   const traced = new Map(((tracedReceipts().find((r) => r.id === editingReceiptId) || {}).lineItems || []).map((l) => [l.id, l]));
@@ -1592,7 +1592,7 @@ function openReceiptLineEditor(lineId) {
   editingReceiptLineId = lineId;
   const row = (label, id, control) => `<div class="rcpt-edit-row"><label class="rcpt-edit-key" for="${id}">${label}</label><div class="rcpt-edit-val">${control}</div></div>`;
   const budget = receiptBudgetSelectHtml(line.budgetCategory || "").replace('class="receipt-line-budget"', 'class="receipt-line-budget" id="receiptItemBudget"');
-  // Whose it is (Luke, 2026-12-01): the household's, or one person's — anyone in the
+  // Whose it is (owner, 2026-12-01): the household's, or one person's — anyone in the
   // household, not only you. One person's item paid with household money leaves the
   // household budget and counts toward what they owe (finance-settle.js).
   const members = receiptMemberChoices();
@@ -1611,7 +1611,7 @@ function openReceiptLineEditor(lineId) {
     row("Price", "receiptItemPrice", `<input id="receiptItemPrice" data-receipt-price type="number" step="0.01" inputmode="decimal" value="${escapeHtml(String(line.totalPrice ?? ""))}" />`),
     row("Quantity", "receiptItemQty", `<span class="rcpt-edit-pair"><input id="receiptItemQty" data-receipt-quantity type="number" min="0.001" step="0.001" inputmode="decimal" value="${escapeHtml(String(line.quantity ?? 1))}" /><select data-receipt-unit aria-label="Unit">${receiptUnitOptionsHtml(line.unit)}</select></span>`),
     row("Discount", "receiptItemDiscount", `<input id="receiptItemDiscount" data-receipt-discount type="number" min="0" step="0.01" inputmode="decimal" value="${escapeHtml(String(line.discountAmount ?? 0))}" />`),
-    // One Category: the budget's (Luke, 2026-12-01).
+    // One Category: the budget's (owner, 2026-12-01).
     row("Category", "receiptItemBudget", budget || `<select id="receiptItemBudget" disabled><option>No budget categories yet</option></select>`),
     showWhose ? `<div class="rcpt-edit-row"><span class="rcpt-edit-key rcpt-edit-key-info"><label for="receiptItemWhose">Whose</label>${settingsInfoBtn("receipt-item-whose", "whose item")}</span><div class="rcpt-edit-val">${whose}</div></div>${settingsInfoPop("receipt-item-whose", "An item that belongs to one person and was paid with household money leaves the household budget, and that person pays the household back. Finance › Budget keeps the running total.")}` : "",
   ].join("");
@@ -1642,7 +1642,7 @@ function commitReceiptLineEditor() {
     rawText: val("[data-receipt-raw]").trim(),
     normalizedName: val("[data-receipt-name]").trim(),
     // The grocery category (Inventory rooms, the catalog) isn't edited here any
-    // more — one Category, the budget's (Luke, 2026-12-01) — so it's kept as read.
+    // more — one Category, the budget's (owner, 2026-12-01) — so it's kept as read.
     category: line.category || "",
     quantity,
     unit: val("[data-receipt-unit]") || line.unit || "each",
@@ -1684,7 +1684,7 @@ function addEditReceiptLine(line = {}) {
   openReceiptLineEditor(added.id);
 }
 
-// ── Possible duplicates (receipt-duplicates.js; Luke, 2026-11-22) ──────────
+// ── Possible duplicates (receipt-duplicates.js; the owner, 2026-11-22) ──────────
 // The same purchase saved twice (scanned twice, emailed and scanned, shared and
 // emailed). The app always asks: Merge or Keep both, never on its own.
 function visibleReceipts() {
@@ -1842,7 +1842,7 @@ function saveReceiptEdit(event, { pantry = true } = {}) {
   const oldLineItemIds = new Set(
     ((state.receipts || []).find((r) => r.id === editingReceiptId)?.lineItems || []).map((li) => li.id)
   );
-  // Items given a budget category here are remembered (Luke, 2026-12-01).
+  // Items given a budget category here are remembered (owner, 2026-12-01).
   const before = new Map(((state.receipts || []).find((r) => r.id === editingReceiptId)?.lineItems || []).map((li) => [li.id, li.budgetCategory || ""]));
   const placed = receipt.lineItems
     .filter((li) => li.budgetCategory && li.budgetCategory !== before.get(li.id))
@@ -1933,7 +1933,7 @@ function receiptScanIntro() {
 // Returns the id the receipt will have when the read comes back ("" when the scan
 // goes through the review dialog instead, where the id isn't known yet), so the
 // copy kept in Document can point at it.
-// view: the page picked at Scan (Luke, 2026-12-05) — "personal" makes it a
+// view: the page picked at Scan (owner, 2026-12-05) — "personal" makes it a
 // Personal purchase when the read arrives; anything else stays Household's.
 function openReceiptScanWithFiles(files, { ocrPages = null, view = "" } = {}) {
   const list = [...(files || [])].filter((f) => f && /^image\//.test(f.type || "")).slice(0, 6);
@@ -2427,7 +2427,7 @@ function refreshEditReceiptValidation() {
   const banner = elements.editReceiptReconcileBanner;
   if (!banner || !editingReceiptId) return;
   const v = LiveReceiptDomain.validateReceipt(editedReceiptFromForm());
-  // Adding up is the normal case and goes unsaid; only a problem shows (Luke, 2026-12-01).
+  // Adding up is the normal case and goes unsaid; only a problem shows (owner, 2026-12-01).
   if (!v.checked || v.ok) { banner.hidden = true; banner.className = "receipt-reconcile"; banner.textContent = ""; return; }
   banner.hidden = false;
   banner.className = "receipt-reconcile is-warn";
@@ -2651,7 +2651,7 @@ function addReceiptReviewLine(line = {}) {
 }
 
 // Whose an item is, on a new scan's review lines too — anyone in the household, as in
-// the receipt editor (Luke, 2026-12-01; ISSUES 2026-12-01). Empty = the household's.
+// the receipt editor (owner, 2026-12-01; ISSUES 2026-12-01). Empty = the household's.
 function receiptReviewWhoseHtml(owedBy = "") {
   const members = receiptMemberChoices();
   if (!members.length && !owedBy) return "";
@@ -4066,7 +4066,7 @@ function groceryRowSourceLabel(row) {
     .join(" · ");
 }
 
-// What the (i) on a shopping-list row shows (Luke, 2026-10-15): where the item
+// What the (i) on a shopping-list row shows (owner, 2026-10-15): where the item
 // came from, the recipes that call for it, how it's prepped, and the price
 // estimate. Kept off the row itself so names fit on one line.
 function groceryRowInfoLines(row) {
@@ -5383,7 +5383,7 @@ function manualCarryByRowKey() {
 //     (a stamped removal), so they can't come back unchecked.
 //  2. Everything still checked is swept into "bought", as the broom would, and the
 //     "Show N bought" reveals are closed — the list opens showing only what's left
-//     to buy (Luke, 2026-10-06).
+//     to buy (owner, 2026-10-06).
 // Saves only when something changed; opening the page with nothing to tidy writes nothing.
 function tidyGroceriesOnShopOpen() {
   groceryBoughtShownStores.clear();
@@ -6308,7 +6308,7 @@ function renderShopReceipts() {
     const lineItems = (receipt.lineItems || []).map((line) => {
       if (!Object.prototype.hasOwnProperty.call(byLineId, line.id)) return line;
       const label = String(byLineId[line.id] || "");
-      // "owe:<uid>": that person's own item, paid by the household (Luke,
+      // "owe:<uid>": that person's own item, paid by the household (owner,
       // 2026-11-23) — saved as owedBy; the line keeps its category.
       const next = label.startsWith("owe:")
         ? { ...line, owedBy: label.slice(4) }
@@ -6322,7 +6322,7 @@ function renderShopReceipts() {
     persist();
     return true;
   }
-  // A refund with no return receipt (Luke, 2026-12-03): the bought items picked
+  // A refund with no return receipt (owner, 2026-12-03): the bought items picked
   // as having come back in it carry its transaction id (returnedIn). Toggling a
   // line marks or clears it; clearReceiptReturnedIn clears every mark for a refund
   // (the link was removed).
@@ -6357,13 +6357,13 @@ function renderShopReceipts() {
     return true;
   }
   function openReceiptDetail(receiptId, opts = {}) {
-    // An item from a Finance card opens on its own, not over the editor (Luke, 2026-12-01).
+    // An item from a Finance card opens on its own, not over the editor (owner, 2026-12-01).
     if (opts.lineId) { openReceiptItemOnly(receiptId, opts.lineId); return; }
     openShopReceiptsDialog();
     openReceiptEditView(receiptId, opts);
   }
 
-  // The receipt itself (Luke, 2026-12-01): an emailed one opens its email in Mail;
+  // The receipt itself (owner, 2026-12-01): an emailed one opens its email in Mail;
   // a scan shows its photos (this device's copy, else Document's), or the PDF
   // Document keeps for a receipt sent from Mail.
   let receiptViewerUrls = [];

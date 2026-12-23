@@ -1,4 +1,4 @@
--- Passwords in the Safe (PASSWORDS_DESIGN.md §4, Luke 2026-11-21).
+-- Passwords in the Safe (PASSWORDS_DESIGN.md §4, the owner 2026-11-21).
 --
 -- One row per login, end-to-end encrypted on the device: the server holds only the
 -- ciphertext (`enc`), which vault key version made it, and when it changed. Never a

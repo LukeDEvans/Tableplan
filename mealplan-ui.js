@@ -34,16 +34,11 @@ let _appState = null;
 const groceryMealPrefix = "grocery-item::";
 const specialMealPrefix = "special-meal::";
 const mealPlanCustomOptions = ["n/a", "out", "leftovers"];
-export const defaultMealEntries = [
-  { meal: "Luke Breakfast", index: 0, value: "Tofu Scramble" },
-  { meal: "Luke Lunch", index: 0, value: "Peanut Butter & Jelly with Veggies & Hummus" }
-];
+// No built-in default meals: a household sets its own with auto rules.
+export const defaultMealEntries = [];
 const autoRuleBlankSlotValue = "__blank_auto_rule_slot__";
 export const weekdayDefaultDayIds = new Set(["monday", "tuesday", "wednesday", "thursday"]);
-export const daySpecificDefaultMealEntries = [
-  { dayId: "wednesday", meal: "MJ Dinner", index: 0, value: "leftovers" },
-  { dayId: "wednesday", meal: "Luke Dinner", index: 0, value: "leftovers" }
-];
+export const daySpecificDefaultMealEntries = [];
 
 // ── Pure normalizers (top-level exports; boot-safe) ───────────────────────
 export function defaultMealPlanConfig() {
@@ -355,7 +350,7 @@ function unflipMealPlanCard(cardEl) {
 }
 
 // Recipe Book sits left of the day tabs, the same size as the bell on their right
-// (Luke, 2026-12-11); its badge counts recipes waiting for review.
+// (owner, 2026-12-11); its badge counts recipes waiting for review.
 function recipeBookTopButtonHtml() {
   const toReview = recipeReviewCount();
   return `
@@ -629,7 +624,7 @@ function openMealSlotMenu(event) {
   const entries = slotEntries(week.slots?.[day]?.[meal]).filter(Boolean);
   const hasCopied = !!copiedMealSlot;
   // A shared meal can be deleted even when empty — deleting it splits it back into
-  // each person's own meal (Luke, 2026-12-11).
+  // each person's own meal (owner, 2026-12-11).
   const isCombined = isCombinedMealKey(meal);
   const canDelete = entries.length > 0 || isCombined;
   // Share with another person's meal in the same column (or join/extend a shared
@@ -685,7 +680,7 @@ function openMealSlotMenu(event) {
   menu.querySelector("[data-delete-meal-slot-menu]")?.addEventListener("click", runAction(() => deleteMealSection(day, meal)));
 }
 
-// "+" on a meal (Luke, 2026-12-11): a small menu picks what to add — the old
+// "+" on a meal (owner, 2026-12-11): a small menu picks what to add — the old
 // always-there row of four choices is gone. Adds at the end of the meal's list.
 function openMealAddChooser(button) {
   closeFolderMenu();
@@ -735,7 +730,7 @@ function deleteMealSection(dayId, meal) {
   renderGroceries();
 }
 
-// Press and hold (Luke, 2026-12-11) — the trash buttons are gone:
+// Press and hold (owner, 2026-12-11) — the trash buttons are gone:
 //  • on one entry → its menu (Make ahead, Copy, Delete…). A held entry may also be
 //    picked up to drag (sortable.js arms at 450ms); if it was armed, the menu waits
 //    for the finger to lift without moving, so hold-and-drag still moves it.
@@ -1789,7 +1784,7 @@ function mealEventTimeLabel(event, span) {
 }
 
 // Events shared with the meal plan that land on this meal. The Events & Notes
-// card is the only place calendar events show on the meal plan (Luke,
+// card is the only place calendar events show on the meal plan (owner,
 // 2026-12-08), so every shared event lands in one: on the meals whose mealtime
 // it takes up (see meal-plan-time.js — an 8–4 workday shows on Lunch only, an
 // evening or overnight shift on Dinner), else on the one meal whose part of the
@@ -1838,7 +1833,7 @@ function mealEventPrefill(dateKey, meal) {
 
 function mealContextCardTemplate(day, column) {
   // Keyed by the column (Breakfast/Lunch/Dinner) so a single card serves the
-  // whole meal, independent of any per-person split. Always open (Luke,
+  // whole meal, independent of any per-person split. Always open (owner,
   // 2026-10-23): events and the note are always shown; the "+" adds either.
   const key = column.label;
   const dateKey = dateKeyFromDate(addDays(getCurrentWeek(), day.offset));
@@ -2487,7 +2482,7 @@ function slotTemplate(day, meal, slotValue, options = {}) {
   const visibleEntries = mealEntryList(entries, meal);
   const filledEntries = entries.filter(Boolean);
   if (readOnly && !filledEntries.length) return "";
-  // No empty "choose" rows (Luke, 2026-12-11): only real entries are listed, each at
+  // No empty "choose" rows (owner, 2026-12-11): only real entries are listed, each at
   // its own index; "+" opens the Recipe / Ingredient / Out / Leftovers chooser.
   // A long press on an entry (or the whole meal) opens its menu, which holds Delete.
   const listedEntries = readOnly
@@ -2708,7 +2703,7 @@ function handleMealSectionDragStart(event) {
   event.stopPropagation();
   event.dataTransfer.effectAllowed = "move";
   event.dataTransfer.setData("text/plain", JSON.stringify(draggedMealSection));
-  // Meals only merge within their own column (Luke Lunch + Sophia Lunch), so
+  // Meals only merge within their own column (the owner Lunch + the child Lunch), so
   // that column is the whole drop area. On a phone the carousel is pinned to it
   // for the length of the drag — the other meals are hidden and can't scroll in.
   const column = event.currentTarget.closest(".meal-plan-column");
@@ -3277,7 +3272,7 @@ function canCombineMealSections(sourceDay, sourceMeal, targetDay, targetMeal) {
 }
 
 // The meals on this day that `meal` can be shared with, labelled by whose they
-// are: "Share with Luke" for one person's meal, "Share with Marijane & Sophia" for
+// are: "Share with the owner" for one person's meal, "Share with the partner & the child" for
 // a meal already shared. Same rule as the drag (same column, same day).
 function mealShareTargets(dayId, meal) {
   const day = prepDays.find((item) => item.id === dayId);

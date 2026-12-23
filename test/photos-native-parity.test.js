@@ -37,7 +37,7 @@ describe("native photo sync matches the web view sync", () => {
     const sent = [...swift.matchAll(/"op": "([a-z]+)"/g)].map((m) => m[1]);
     expect(new Set(sent)).toEqual(new Set(["register", "mine", "add", "sign", "done", "gone", "update"]));
     // gone / update (changes made in the Photos app, PHOTOS_DESIGN.md §18) wait for
-    // Luke's OK on their migration; until the server has them the phone must carry on.
+    // The owner's OK on their migration; until the server has them the phone must carry on.
     const held = new Set(["gone", "update"]);
     for (const op of sent) if (!held.has(op) || fn.includes(`op === "${op}"`)) expect(fn).toContain(`op === "${op}"`);
     expect(swift).toMatch(/catch SyncError\.http\(400, let op\) where op == "gone" \|\| op == "update"/);
@@ -71,7 +71,7 @@ describe("native photo sync matches the web view sync", () => {
     expect(modes).toContain("<string>audio</string>"); // still there
     expect(delegate).toMatch(/didFinishLaunchingWithOptions[\s\S]*registerBackgroundTasks\(\)[\s\S]*return true/);
     expect(swift).toContain("if #available(iOS 26.0, *)");
-    expect(swift).toContain("cellular: old?.cellular ?? true"); // Luke, 2026-11-16: cellular on by default
+    expect(swift).toContain("cellular: old?.cellular ?? true"); // The owner, 2026-11-16: cellular on by default
   });
 
   it("is compiled into the app", () => {

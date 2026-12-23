@@ -1,7 +1,7 @@
 // shazam-ui.js — the song recognizer sheet (UTILITIES_MENU_DESIGN.md §7). Loaded
 // when first opened from the utilities menu (iPhone only, decision 11).
 //
-// Opening it starts listening straight away (Luke, 2026-11-20); tapping the big
+// Opening it starts listening straight away (owner, 2026-11-20); tapping the big
 // button stops, or listens again. The song found shows with Save to Listen and
 // Play. "History" (top right) opens the person's list of songs found before
 // (decision 16), each of which can still be saved or played.

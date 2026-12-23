@@ -48,7 +48,7 @@ complete). Make focused changes to Meal-plan only.
 - `createId` / `normalize` are module-scope copies; `recomputeMealPlanLayout` reads the module-scope `_appState` — leave it.
 
 ## Verify
-- No UI tests for the planner: verify in headless Chromium at phone width (`npm run dev:local`, dev sign-in) and say so; a real finger-drag needs Luke's phone. Fixed windows size against the dock via `dock-space.js`; fit a ~360px phone.
+- No UI tests for the planner: verify in headless Chromium at phone width (`npm run dev:local`, dev sign-in) and say so; a real finger-drag needs the owner's phone. Fixed windows size against the dock via `dock-space.js`; fit a ~360px phone.
 
 ## Out of scope
 - Shared infra (auth, state/sync, boot normalizers, week/slot infra, nav, calendar readers, settings framework) and other domains' modules: flag, don't change silently.

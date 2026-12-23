@@ -1,4 +1,4 @@
--- Severe weather alerts pushed to the iPhone (WEATHER.md "Alerts on your phone", Luke 2026-12-11).
+-- Severe weather alerts pushed to the iPhone (WEATHER.md "Alerts on your phone", the owner 2026-12-11).
 --
 -- live_weather_alerts: one row per person — how much they want pushed and the places to
 --   watch (their current place, rounded to ~1 km, and their saved Weather places; at most 5).

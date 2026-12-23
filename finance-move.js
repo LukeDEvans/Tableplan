@@ -21,7 +21,7 @@
 //     rule and display name are copied so the moved transactions still label
 //     themselves.
 // The budget categories the moved transactions are labelled with are copied
-// (same ids, amounts blank) so the labels stay valid (Luke, 2026-11-11).
+// (same ids, amounts blank) so the labels stay valid (owner, 2026-11-11).
 // Month totals are derived from transactions: both sections drop theirs and the
 // app rebuilds them.
 //

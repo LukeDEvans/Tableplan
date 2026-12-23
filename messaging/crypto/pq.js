@@ -1,5 +1,5 @@
 // Post-quantum prekeys for PQXDH (Signal's "The PQXDH Key Agreement Protocol",
-// rev. 3; PQ_MIGRATION_DESIGN.md step 2, Luke 2026-12-09).
+// rev. 3; PQ_MIGRATION_DESIGN.md step 2, the owner 2026-12-09).
 //
 // WHY. X3DH's shared secret comes only from X25519. Someone who records the first
 // message of a session today (or copies it from the server and its backups) and can

@@ -1,4 +1,4 @@
--- Listen: upcoming podcast episodes (PODCAST_UPCOMING_DESIGN.md; Luke, 2026-11-19).
+-- Listen: upcoming podcast episodes (PODCAST_UPCOMING_DESIGN.md; the owner, 2026-11-19).
 --
 -- Once a day pg_cron calls the Edge Function `podcast-upcoming` through pg_net. It
 -- reads every saved show's feed URL, asks the show's catalog source (Apple, the
@@ -19,7 +19,7 @@
 -- or set the function secret PODCAST_UPCOMING_DISABLED=1.
 -- To remove the feature: unschedule, then drop the two tables and three functions.
 --
--- APPLIED to prod 2026-11-19 (Luke: "Start building now", incl. the table) through
+-- APPLIED to prod 2026-11-19 (the owner: "Start building now", incl. the table) through
 -- execute_sql, recorded as 20261119160000 podcast_upcoming. The schema's default
 -- grants had given `authenticated` write privileges; they were revoked right after
 -- (the revoke line below covers it on a re-run).

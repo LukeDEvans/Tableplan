@@ -9,7 +9,7 @@ import Capacitor
 //
 //   Listen   "Play <song / artist / album / playlist / show / station / book /
 //            sound> in Liv" — Apple's audio schemas (iOS 27). A plain "play"
-//            resumes what was last playing, else starts the queue (Luke, 2026-12-22).
+//            resumes what was last playing, else starts the queue (owner, 2026-12-22).
 //   Calendar "Add an event" and Tasks "Add a reminder" — the calendar and
 //            reminders schemas.
 //   Groceries, a new email, resume — App Shortcuts with set phrases
@@ -1114,7 +1114,7 @@ struct LivCreateTaskIntent {
         guard let target = list ?? LivTaskListEntity.all().first else { throw LivSiriError.notReady }
         if recurrence != nil { throw LivSiriError("Liv can't add a repeating task from Siri yet. Add it in Liv's Tasks.") }
         if locationTrigger != nil { throw LivSiriError("Liv's tasks can't remind you at a place.") }
-        // Task changes don't ask on the owner's phone (Luke, 2026-12-22); shared ones do elsewhere.
+        // Task changes don't ask on the owner's phone (owner, 2026-12-22); shared ones do elsewhere.
         if target.id == "household", (lib.snap["tasksFree"] as? Bool) != true {
             try await requestConfirmation(dialog: "Add the household task \(title)?")
         }

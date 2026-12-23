@@ -1,4 +1,4 @@
-// Recipe Box on a phone (Luke, 2026-12-11): 4 recipes to a row, photos on the cards,
+// Recipe Box on a phone (owner, 2026-12-11): 4 recipes to a row, photos on the cards,
 // no sideways scroll, and search that puts real matches ("bread" → breads) first.
 //
 //   node scripts/qa-recipe-box.mjs [url] [shotDir]

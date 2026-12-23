@@ -1,4 +1,4 @@
--- Personal receipts folder (Luke, 2026-11-12; FINANCE_AUDIT.md §14).
+-- Personal receipts folder (owner, 2026-11-12; FINANCE_AUDIT.md §14).
 --
 -- A receipt marked Personal belongs in its owner's Personal › Receipts in Document, not
 -- in the household's. The app copies the file into 'u-<uid>' first; this function then

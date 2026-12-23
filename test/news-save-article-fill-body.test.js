@@ -9,7 +9,7 @@ function run(existing, body) {
   vi.stubGlobal("fetch", vi.fn(async (url, init = {}) => {
     const u = String(url);
     const ok = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) });
-    if (u.includes("/auth/v1/user")) return ok({ id: "luke" });
+    if (u.includes("/auth/v1/user")) return ok({ id: "alex" });
     if (u.includes("/rest/v1/live_group_members")) return ok([{ group_id: "home" }]);
     if (u.includes("/rest/v1/tableplan_states") && (init.method || "GET") === "GET") return ok([{ state: { savedArticles: [existing] }, updated_at: "t0" }]);
     if (u.includes("/rest/v1/tableplan_states") && init.method === "PATCH") { saved = JSON.parse(init.body).state; return ok([{ id: "x" }]); }
@@ -34,6 +34,6 @@ describe("save-article on an already-saved link", () => {
     expect((await run({ ...card, text: "A long enough body already" }, { text: "Shorter" })).saved).toBe(null);
   });
   it("never writes over a body kept in the reading-content store", async () => {
-    expect((await run({ ...card, bodyRef: { cloud: { bucket: "reading-content", path: "luke/h" } } }, { text: "New body" })).saved).toBe(null);
+    expect((await run({ ...card, bodyRef: { cloud: { bucket: "reading-content", path: "alex/h" } } }, { text: "New body" })).saved).toBe(null);
   });
 });

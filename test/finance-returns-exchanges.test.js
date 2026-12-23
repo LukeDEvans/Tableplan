@@ -8,7 +8,7 @@ const line = (id, rawText, totalPrice, extra = {}) => ({ id, rawText, normalized
 const bought = {
   id: "buy", storeName: "Costco Wholesale", purchaseDate: "2026-11-02",
   lineItems: [
-    line("b1", "2009186 CK MR JEAN", 22.99, { budgetCategory: "cat:clothes", owedBy: "mj" }),
+    line("b1", "2009186 CK MR JEAN", 22.99, { budgetCategory: "cat:clothes", owedBy: "jamie" }),
     line("b2", "1111111 TOWELS", 19.99, { budgetCategory: "cat:home" }),
   ],
 };
@@ -30,7 +30,7 @@ describe("exchanges", () => {
   it("the handed-back item traces to its purchase and takes its category and owner", () => {
     const trace = traceReturns([bought, exchange]);
     const ex = applyReturnTrace(exchange, trace);
-    expect(ex.lineItems[0]).toMatchObject({ budgetCategory: "cat:clothes", owedBy: "mj", returnOf: { receiptId: "buy", lineId: "b1" } });
+    expect(ex.lineItems[0]).toMatchObject({ budgetCategory: "cat:clothes", owedBy: "jamie", returnOf: { receiptId: "buy", lineId: "b1" } });
     const buy = applyReturnTrace(bought, trace);
     expect(buy.lineItems[0].returnedBy).toMatchObject({ receiptId: "ex", lineId: "x1", date: "2026-11-20" });
     expect(buy.lineItems[1].returnedBy).toBeUndefined();
@@ -63,10 +63,10 @@ describe("exchanges", () => {
   });
   it("an exchange's handed-back personal item comes off what's owed; savings don't", () => {
     const receipts = [
-      { id: "buy", items: [{ name: "Jean", price: 22.99, owedBy: "mj" }] },
-      { id: "ex", items: [{ name: "Jean", price: -22.99, owedBy: "mj" }, { name: "Savings", price: -4, owedBy: "mj", notItem: true }] },
+      { id: "buy", items: [{ name: "Jean", price: 22.99, owedBy: "jamie" }] },
+      { id: "ex", items: [{ name: "Jean", price: -22.99, owedBy: "jamie" }, { name: "Savings", price: -4, owedBy: "jamie", notItem: true }] },
     ];
-    expect(financeOwedLedger({ receipts }).get("mj").net).toBe(0);
+    expect(financeOwedLedger({ receipts }).get("jamie").net).toBe(0);
   });
 });
 

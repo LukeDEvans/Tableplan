@@ -1,6 +1,6 @@
 // clock-ui.js — the Clock sheet (UTILITIES_MENU_DESIGN.md §6).
 //
-// Looks and works like the iPhone's Clock (Luke, 2026-11-20): black screen, a tab
+// Looks and works like the iPhone's Clock (owner, 2026-11-20): black screen, a tab
 // bar along the bottom (World Clock · Alarms · Stopwatch · Timers), large titles,
 // Edit on the left and + on the right, orange accents.
 //

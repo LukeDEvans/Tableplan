@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Headless QA for the grouped page menus and the Recreate pages (Luke, 2026-10-17):
+// Headless QA for the grouped page menus and the Recreate pages (owner, 2026-10-17):
 // the landing links and the page-title menu as six accordion groups (one open at a
 // time), Listen and Weather back in the menus, Scores as its own page, Exercise and
 // Leisure as rows of cards, and Explore's Local / State / Country / World rows.
@@ -79,7 +79,7 @@ try {
   const visibleIn = (sel) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((b) => b.offsetParent).map((b) => b.textContent.trim()), sel);
   const shot = async (name) => { if (!SHOT) return; await page.waitForTimeout(350); await page.screenshot({ path: `${SHOT}-${name}.png` }); };
 
-  // Every view lists its pages flat (Luke, 2026-10-20): no group headings.
+  // Every view lists its pages flat (owner, 2026-10-20): no group headings.
   // Personal: Calendar, News, Finance, Document, Watch, Listen, Photos, Message,
   // Exercise, Leisure — no Tasks, Weather, Scores, Meal Plan, Shop or Explore
   // (Explore is Household's since 2026-10-22).

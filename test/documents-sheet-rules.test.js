@@ -106,7 +106,7 @@ describe("data validation", () => {
     expect(v({ type: "number", op: "between", a: "1", b: "10" }, 5)).toBe(true);
     expect(v({ type: "number", op: "between", a: "1", b: "10" }, 11)).toBe(false);
     expect(v({ type: "number", op: "gt", a: "0" }, "text")).toBe(false);
-    expect(v({ type: "text", op: "email" }, "luke@example.com")).toBe(true);
+    expect(v({ type: "text", op: "email" }, "alex@example.com")).toBe(true);
     expect(v({ type: "text", op: "email" }, "not an email")).toBe(false);
     expect(v({ type: "text", op: "url" }, "example.com/page")).toBe(true);
     expect(v({ type: "text", op: "contains", a: "ab" }, "xABy")).toBe(true);

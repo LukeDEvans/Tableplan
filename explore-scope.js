@@ -1,4 +1,4 @@
-// Explore sections (Luke, 2026-10-17; renamed 2026-10-22): the Explore page groups
+// Explore sections (owner, 2026-10-17; renamed 2026-10-22): the Explore page groups
 // trips into Local, Regional, National and Global by how far the destination is
 // from home. The keys stay local / state / country / world, so trips the user
 // already moved (`trip.scope`) keep their row. The app sorts
@@ -80,7 +80,7 @@ export function placeFromNominatim(hit) {
   };
 }
 
-// Trip pictures (Luke, 2026-10-27): a trip may carry its own picture in
+// Trip pictures (owner, 2026-10-27): a trip may carry its own picture in
 // `trip.image` — a storage path in the public recipe-photos bucket
 // ("<user>/trips/<trip>/trip-<ts>.png"), never image bytes. The path changes on
 // every upload, so the service worker can cache it forever. A trip without one

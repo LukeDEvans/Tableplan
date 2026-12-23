@@ -108,7 +108,7 @@ export function dedupeRecurringTaskInstances(tasks) {
 }
 
 // Tick one task in a copy of a "do" section ({ doPlans, doBacklog, … }) without
-// touching anything else (VIEWS_DESIGN decision 20 / Luke 2026-10-26: Household
+// touching anything else (VIEWS_DESIGN decision 20 / the owner 2026-10-26: Household
 // tasks can be ticked from Personal's Tasks list). `dayId` "backlog" means the
 // chores list; otherwise the task lives in doPlans[weekKey][dayId]. Returns the
 // new section data, or null when the task isn't there (deleted elsewhere).

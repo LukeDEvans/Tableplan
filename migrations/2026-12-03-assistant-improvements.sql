@@ -1,4 +1,4 @@
--- Liv's improvement log (AI_ASSISTANT_DESIGN.md; Luke, 2026-12-03: "have the Liv
+-- Liv's improvement log (AI_ASSISTANT_DESIGN.md; the owner, 2026-12-03: "have the Liv
 -- assistant keep a log of improvements that should be made to the app (and/or
 -- its training) that can be fed to a coding assistant").
 --

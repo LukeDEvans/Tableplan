@@ -1,4 +1,4 @@
-// week-shape.js — PURE: Liv's planning week (Luke, 2026-12-11).
+// week-shape.js — PURE: Liv's planning week (owner, 2026-12-11).
 //
 // The week runs Saturday–Friday, seven full days (breakfast, lunch and dinner every
 // day) for the Meal Plan, Tasks and Exercise alike. A week's key is its Saturday's

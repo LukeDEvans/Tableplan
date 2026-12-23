@@ -3,7 +3,7 @@
 The full plan, decisions and research are in the Liv project doc `claude/AMBIENT_DESIGN.md`. This
 copy holds what the code relies on and what's built.
 
-## Decisions (Luke, 2026-12-20)
+## Decisions (owner, 2026-12-20)
 - Tab name **Ambient**, after Books in Listen.
 - **Layered:** several sounds at once, each with its own volume (max 6); save favourite mixes.
 - **Plays alongside** podcasts, books and music on its own engine; never touches the queue.
@@ -33,7 +33,7 @@ lock-screen pause during a podcast pauses the podcast only; Ambient stops from i
 the timer.
 
 ## Recordings (step 2, 2026-12-20)
-Luke, 2026-12-20: **CC BY allowed with a credit** (behind an (i) at the bottom of the tab);
+The owner, 2026-12-20: **CC BY allowed with a credit** (behind an (i) at the bottom of the tab);
 files in **R2, saved on the phone the first time each plays** ("Save all sounds for offline"
 on the phone); he **judges them in TestFlight** (any he doesn't like get swapped); the last
 five come from **Freesound with his API key**.
@@ -49,13 +49,13 @@ five come from **Freesound with his API key**.
   `prefetch`); asks for links only for files it doesn't have, so saved sounds play offline.
   Offline with an unsaved sound: that layer is left out and the rest plays.
 - Short loops (Wind 15 s, Thunderstorm and Fireplace 25 s) repeat noticeably sooner; first in
-  line to replace if Luke doesn't like them.
+  line to replace if the owner doesn't like them.
 
 ## Next
 1. The last five (Forest, Rainforest, Rain on a roof, Waterfall, Fan) from Freesound once
-   Luke has the API key.
+   The owner has the API key.
 2. Mini-player icon while Ambient plays alongside; an Ambient section in Listen search.
 3. Later: places per sound (Earth.fm partnership or CC archives), morning fade-in, Siri / Watch.
 
 **Not verified:** the Swift engine hasn't been compiled or heard here (no Xcode in the build
-sandbox) — the TestFlight build compiles it; listening on the phone is Luke's check.
+sandbox) — the TestFlight build compiles it; listening on the phone is the owner's check.

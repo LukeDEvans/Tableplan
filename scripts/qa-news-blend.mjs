@@ -1,4 +1,4 @@
-// Browser check for the blended Front page (Luke, 2026-11-20; NEWS_FRONT_PAGE_DESIGN.md
+// Browser check for the blended Front page (owner, 2026-11-20; NEWS_FRONT_PAGE_DESIGN.md
 // §12), against the local dev server (npm run dev:local) with a seeded blended feed:
 //   - "Top stories" then "For you", in the server's order; a lifted story says For you
 //   - a For you card's reason shows in its meta line

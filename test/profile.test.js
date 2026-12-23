@@ -8,8 +8,8 @@ function memStorage() {
 
 describe("profile helpers", () => {
   it("initials", () => {
-    expect(profileInitials("Luke Evans")).toBe("LE");
-    expect(profileInitials("  luke ")).toBe("L");
+    expect(profileInitials("Alex Rivera")).toBe("AR");
+    expect(profileInitials("  alex ")).toBe("A");
     expect(profileInitials("Mary Jo Smith")).toBe("MJ");
     expect(profileInitials("")).toBe("");
   });

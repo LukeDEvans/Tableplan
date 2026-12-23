@@ -152,7 +152,7 @@ export function normalizeCookLog(log) {
     .sort((a, b) => Date.parse(b.cookedAt) - Date.parse(a.cookedAt));
 }
 
-// Recently deleted (SETTINGS_AUDIT.md; Luke, 2026-10-14): a deleted recipe is kept
+// Recently deleted (SETTINGS_AUDIT.md; the owner, 2026-10-14): a deleted recipe is kept
 // for TRASH_RETENTION_DAYS, then purged for good. Pure, so it's testable.
 export const TRASH_RETENTION_DAYS = 30;
 // Recipes whose row content differs from what's stored (remoteKeys: id → stored key).
@@ -1332,7 +1332,7 @@ function renderFolders() {
   elements.folderList.innerHTML = "";
   elements.folderList.hidden = true;
   elements.recipeList.hidden = false;
-  // A search ranks what it finds (Luke, 2026-12-11): recipes that are what you typed
+  // A search ranks what it finds (owner, 2026-12-11): recipes that are what you typed
   // ("bread" → breads) first, then, under their own heading, recipes that only use it.
   const ranked = query ? rankRecipes(activeRecipes(), query, recipeSearchFields) : null;
   const visibleRecipes = ranked
@@ -1895,7 +1895,7 @@ function recipeMatchesSearch(recipe, query) {
   return scoreRecipe(recipeSearchFields(recipe), query).matched;
 }
 
-// A card leads with the recipe's photo (yours, else the website's — Luke, 2026-12-11);
+// A card leads with the recipe's photo (yours, else the website's — the owner, 2026-12-11);
 // a recipe with none gets its first letter on a soft tile so the grid stays even.
 function recipeCardPictureTemplate(recipe) {
   const img = recipePhotoImg(recipe.photoUrl, { className: "recipe-card-photo", thumb: true });
@@ -3416,7 +3416,7 @@ async function restoreWebsitePhotoFor(recipeId) {
   render();
 }
 
-// One-time backfill (Luke, 2026-10-16): recipes with a website link and no photo
+// One-time backfill (owner, 2026-10-16): recipes with a website link and no photo
 // get that website's photo. Runs once per device, a little after recipe rows load.
 // Idempotent — a recipe that has any photo is never touched — so a second device
 // only looks up what the first couldn't fill. Stops at the first failed call and

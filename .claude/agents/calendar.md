@@ -22,7 +22,7 @@ changes to the Calendar (and its sibling Tasks) domain only.
 ## Read first
 - Root **CLAUDE.md** and **ARCHITECTURE.md** (§4 boundaries, §5 data, §19 shared infra).
 - **CALENDAR_AUTHORITY_FLIP.md** — what is authoritative today and why the flip is held.
-- **GOOGLE_CALENDAR_SYNC_DESIGN.md** before anything Google-backed (Luke's decisions §8; its
+- **GOOGLE_CALENDAR_SYNC_DESIGN.md** before anything Google-backed (the owner's decisions §8; its
   "Decision history" section holds this agent's dated decisions). Update it when a phase moves.
 - **IOS_NOTIFICATIONS_DESIGN.md** before event reminders (§4 data model, §2 egress, §10 decisions).
 

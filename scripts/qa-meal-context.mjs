@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// qa-meal-context.mjs — the Meal Plan's Events & Notes cards (Luke, 2026-10-23):
+// qa-meal-context.mjs — the Meal Plan's Events & Notes cards (owner, 2026-10-23):
 // always open, no toggle; a "+" the old chevron's size offers Event (the event
 // editor timed across the meal's mealtime, ticked "Meal Plan") or Note (reveals
 // the note box). Runs against the dev server (npm run dev:local) in local dev.

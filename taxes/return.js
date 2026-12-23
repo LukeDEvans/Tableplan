@@ -5,7 +5,7 @@
 // W-2 / 1099 / payment carries `owner: "taxpayer" | "spouse" | "joint"` (default
 // "taxpayer"). For separate returns the shared items split by `allocation`:
 //   { dependents: { [index]: "taxpayer" | "spouse" }, shares: { itemized: 0.5, … } }
-// (Luke, 2026-12-04: Liv asks how shared items split — who claims Sophia, the
+// (owner, 2026-12-04: Liv asks how shared items split — who claims the child, the
 // mortgage interest, the 529 — and changes stay possible until filing.)
 //
 // computeReturns(household, { status, allocation }) →

@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The Lock Screen weather widget's picture (Luke, 2026-12-05): the condition's
+// The Lock Screen weather widget's picture (owner, 2026-12-05): the condition's
 // picture fills the circle and the temperature is cut out of it as negative
 // space. Each picture says where its solid body is (unit square), so the number
 // sits where there's ink — the cloud's belly, the sun's disc. The sun and moon

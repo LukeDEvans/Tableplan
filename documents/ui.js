@@ -1,5 +1,5 @@
 // The Documents pages (DOCUMENTS_DESIGN.md §9): Household Documents (shared) and
-// Personal Documents (Luke only). One module draws both; which one is the scope
+// Personal Documents (the owner only). One module draws both; which one is the scope
 // passed to show(). Loaded lazily the first time a Documents page opens, so
 // libsodium never touches the app's boot.
 //
@@ -43,13 +43,13 @@ import { deleteMessagingStore } from "../messaging/keystore.js";
 
 export const DOCUMENTS_DB = "live-documents";
 export { mimeForFile, displayName, pdfPageCount, sizeLabel } from "./common.js";
-// The Safe's starting folders (Luke, 2026-11-04): Household keeps only the private
+// The Safe's starting folders (owner, 2026-11-04): Household keeps only the private
 // papers; Receipts, Home and Vehicles are everyday documents now (documents/everyday.js).
 export const STARTING_FOLDERS = Object.freeze({
   household: Object.freeze(["IDs & Records", "Insurance", "Medical"]),
   personal: Object.freeze(["Work", "Personal"]),
 });
-// Folders that moved out of the Safe (Luke, 2026-11-04). A Safe that still holds
+// Folders that moved out of the Safe (owner, 2026-11-04). A Safe that still holds
 // documents in them offers to move those out once.
 export const MOVED_OUT_FOLDERS = Object.freeze(["Home", "Vehicles"]);
 export const USAGE_WARN_BYTES = 7 * 1024 ** 3; // decision 5: warn at 7 GB of the 10 GB free
@@ -75,7 +75,7 @@ export async function mountDocuments(root, deps) {
   // the page is left or the app goes to the background, so every open asks again.
   // In a browser (or an app build without the plugin) there's no lock: the store uses
   // the same key as messaging's and stays open while the page is.
-  // iPhone: Face ID (DocumentsLock). Browser: a passkey, once turned on in ⚙ (Luke,
+  // iPhone: Face ID (DocumentsLock). Browser: a passkey, once turned on in ⚙ (owner,
   // 2026-11-03); its store is a separate database encrypted with the passkey's key.
   const nativeLock = deps.nativeDocumentsLock?.() || null;
   const passkey = nativeLock || deps.isNative ? null : createPasskeyLock({ userId, userName: deps.userName || "Live" });
@@ -273,7 +273,7 @@ export async function mountDocuments(root, deps) {
       return draw();
     }
     ui.view = "library";
-    // Hand this vault to any trusted device still waiting for it (Marijane's
+    // Hand this vault to any trusted device still waiting for it (the partner's
     // phone, a newly linked browser). One pass per open; nothing loops.
     await vaults.grantPending(scope).catch(() => {});
     if (my !== gen) return;
@@ -762,7 +762,7 @@ export async function mountDocuments(root, deps) {
     });
   }
 
-  // ---- moving out of the Safe (Luke, 2026-11-04) -----------------------------------------
+  // ---- moving out of the Safe (owner, 2026-11-04) -----------------------------------------
   // Household's Receipts, Home and Vehicles are everyday documents now. Only a device
   // holding the keys can read what's in them, so the move happens here, when someone
   // asks: each file is read, added to the same folder outside the Safe (with its name,
@@ -1339,7 +1339,7 @@ export async function mountDocuments(root, deps) {
       }
     },
     // A paper's sign-in (PAPER_AUTO_SIGNIN_DESIGN.md): keep the login Liv just signed in
-    // with in the Safe of `scopes[0]` (Personal, Luke 2026-12-15) — the same site and
+    // with in the Safe of `scopes[0]` (Personal, the owner 2026-12-15) — the same site and
     // username updates the one login — and say which other sites use the same password.
     // Opens the Safe (Face ID) for this alone. Returns { saved: "added" | "updated" |
     // "same", reusedOn: [hosts] }.
@@ -1376,7 +1376,7 @@ export async function mountDocuments(root, deps) {
         if (!visible) lock();
       }
     },
-    // Shared bookmark folders (BROWSER_DESIGN, Luke 2026-12-10): a key of their own from the
+    // Shared bookmark folders (BROWSER_DESIGN, the owner 2026-12-10): a key of their own from the
     // Household Safe's vault key, so the household's members (and no one else) can read them.
     async browserSharedKey(scope) {
       await unlock();

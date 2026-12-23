@@ -48,7 +48,7 @@ Decision history (moved 2026-12-15) is at the end of **SETTINGS_AUDIT.md**.
 - **Pages lists** (Pages, Members can access, Global Pages) all come from `PAGE_ACCESS_GROUPS`, in page-menu order.
 - Connected Assistants (Beta): the connector secret is made on the device and shown once; only its SHA-256 goes to `assistant_connector_mint_mine`.
 - Cloud backups keep 24 newest + 48 hourly + 30 daily + 13 weekly (`cloud-snapshot-retention.js`).
-- **Not built yet:** the `SETTINGS_REGISTRY` and its CI check (SETTINGS_AUDIT §6). Until then, check by hand that a new or moved setting is reachable and nothing is orphaned; build it only when Luke asks.
+- **Not built yet:** the `SETTINGS_REGISTRY` and its CI check (SETTINGS_AUDIT §6). Until then, check by hand that a new or moved setting is reachable and nothing is orphaned; build it only when the owner asks.
 
 ## Verify
 `npx vitest run test/theme.test.js test/theme-contrast.test.js test/theme-layouts.test.js test/settings-sync.test.js`, `npm run qa:settings`, `npm run qa:layouts` after layout changes, `npm run qa:theme-sweep` after token changes, `npm run check:boot`, and a look at Settings at 360px. CLAUDE.md applies (UI conventions, synced settings, git & shipping).

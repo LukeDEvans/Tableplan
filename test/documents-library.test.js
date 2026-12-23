@@ -21,8 +21,8 @@ beforeAll(async () => { await loadSodium(); });
 beforeEach(async () => { db = await createDocumentsDatabase(); objects = memoryObjectStore(); }, 60_000);
 
 let clock = Date.parse("2026-11-03T12:00:00Z");
-const scopeMembers = async (scope) => (scope === GROUP ? [USERS.luke, USERS.wife] : []);
-const PERSONAL = `u-${USERS.luke}`;
+const scopeMembers = async (scope) => (scope === GROUP ? [USERS.alex, USERS.wife] : []);
+const PERSONAL = `u-${USERS.alex}`;
 const STARTING = ["IDs & Records", "Home", "Vehicles", "Insurance", "Medical"];
 
 function device(userKey) {
@@ -37,26 +37,26 @@ function device(userKey) {
 }
 
 async function household() {
-  const luke = device("luke");
-  await luke.account.setupPhone();
-  await luke.vaults.createVault(PERSONAL);
-  await luke.vaults.createVault(GROUP);
+  const alex = device("alex");
+  await alex.account.setupPhone();
+  await alex.vaults.createVault(PERSONAL);
+  await alex.vaults.createVault(GROUP);
   const her = device("wife");
   await her.account.setupPhone();
   await her.vaults.ensureBox();
-  for (const [a, b] of [[luke, her], [her, luke]]) { await a.account.resolveDevices([b.userId]); await a.account.markVerified(b.userId); }
-  await luke.vaults.grantPending(GROUP);
+  for (const [a, b] of [[alex, her], [her, alex]]) { await a.account.resolveDevices([b.userId]); await a.account.markVerified(b.userId); }
+  await alex.vaults.grantPending(GROUP);
   await her.vaults.open(GROUP);
-  return { luke, her };
+  return { alex, her };
 }
 
 const pdf = utf8("%PDF-1.7 pretend passport scan");
 
 describe("folders", () => {
-  it("starting folders: Receipts first, idempotent, shared with Marijane", async () => {
-    const { luke, her } = await household();
-    await luke.library.ensureStartingFolders(GROUP, { receipts: true, names: STARTING });
-    await luke.library.ensureStartingFolders(GROUP, { receipts: true, names: STARTING });
+  it("starting folders: Receipts first, idempotent, shared with Jamie", async () => {
+    const { alex, her } = await household();
+    await alex.library.ensureStartingFolders(GROUP, { receipts: true, names: STARTING });
+    await alex.library.ensureStartingFolders(GROUP, { receipts: true, names: STARTING });
     const names = (await her.library.folders(GROUP)).map((f) => f.name);
     expect(names).toEqual(["Receipts", ...STARTING]);
     expect((await db.query(`select count(*)::int n from public.doc_folders`)).rows[0].n).toBe(6);
@@ -66,25 +66,25 @@ describe("folders", () => {
   });
 
   it("rename; the Receipts folder can't be deleted; deleting a folder sends its files to Recently deleted", async () => {
-    const { luke } = await household();
-    await luke.library.ensureStartingFolders(GROUP, { receipts: true, names: ["Home"] });
-    const [rcpt, home] = await luke.library.folders(GROUP);
-    await luke.library.renameFolder(GROUP, home.id, "House");
-    expect((await luke.library.folders(GROUP)).map((f) => f.name)).toEqual(["Receipts", "House"]);
-    await expect(luke.library.deleteFolder(GROUP, rcpt.id)).rejects.toMatchObject({ code: "RECEIPTS" });
-    const id = await luke.library.addFile(GROUP, { content: pdf, meta: { name: "Deed", mime: "application/pdf" }, folderId: home.id });
-    await luke.library.deleteFolder(GROUP, home.id);
-    expect((await luke.library.folders(GROUP)).map((f) => f.name)).toEqual(["Receipts"]);
-    expect(await luke.library.files(GROUP)).toEqual([]);
-    expect((await luke.library.files(GROUP, { includeDeleted: true })).map((f) => f.id)).toEqual([id]);
+    const { alex } = await household();
+    await alex.library.ensureStartingFolders(GROUP, { receipts: true, names: ["Home"] });
+    const [rcpt, home] = await alex.library.folders(GROUP);
+    await alex.library.renameFolder(GROUP, home.id, "House");
+    expect((await alex.library.folders(GROUP)).map((f) => f.name)).toEqual(["Receipts", "House"]);
+    await expect(alex.library.deleteFolder(GROUP, rcpt.id)).rejects.toMatchObject({ code: "RECEIPTS" });
+    const id = await alex.library.addFile(GROUP, { content: pdf, meta: { name: "Deed", mime: "application/pdf" }, folderId: home.id });
+    await alex.library.deleteFolder(GROUP, home.id);
+    expect((await alex.library.folders(GROUP)).map((f) => f.name)).toEqual(["Receipts"]);
+    expect(await alex.library.files(GROUP)).toEqual([]);
+    expect((await alex.library.files(GROUP, { includeDeleted: true })).map((f) => f.id)).toEqual([id]);
   });
 });
 
 describe("files", () => {
   it("add, list and open on another device; parts encrypted at rest", async () => {
-    const { luke, her } = await household();
-    const [rcpt] = await luke.library.ensureStartingFolders(GROUP, { receipts: true });
-    const id = await luke.library.addFile(GROUP, {
+    const { alex, her } = await household();
+    const [rcpt] = await alex.library.ensureStartingFolders(GROUP, { receipts: true });
+    const id = await alex.library.addFile(GROUP, {
       content: pdf, thumb: utf8("jpeg-thumb"), text: "TARGET TOTAL $12.40",
       meta: { name: "Target · Nov 3", mime: "application/pdf", pages: 1, documentDate: "2026-11-03", tags: ["groceries"] },
       folderId: rcpt.id,
@@ -97,75 +97,75 @@ describe("files", () => {
     expect(fromUtf8(await her.library.thumbnail(GROUP, id))).toBe("jpeg-thumb");
     expect(await her.library.searchText(GROUP, id)).toBe("TARGET TOTAL $12.40");
     for (const [, bytes] of objects.objects) expect(new TextDecoder().decode(bytes)).not.toMatch(/PDF|TARGET|jpeg/);
-    expect(await luke.library.usage(GROUP)).toBeGreaterThan(pdf.length);
+    expect(await alex.library.usage(GROUP)).toBeGreaterThan(pdf.length);
   });
 
-  it("Personal files stay Luke's", async () => {
-    const { luke, her } = await household();
-    await luke.library.addFile(PERSONAL, { content: pdf, meta: { name: "Passport", mime: "application/pdf" } });
-    expect((await luke.library.files(PERSONAL)).map((f) => f.name)).toEqual(["Passport"]);
+  it("Personal files stay Alex's", async () => {
+    const { alex, her } = await household();
+    await alex.library.addFile(PERSONAL, { content: pdf, meta: { name: "Passport", mime: "application/pdf" } });
+    expect((await alex.library.files(PERSONAL)).map((f) => f.name)).toEqual(["Passport"]);
     await expect(her.library.files(PERSONAL)).rejects.toMatchObject({ code: "LOCKED" });
     expect((await db.query(`select count(*)::int n from public.doc_files where scope = $1`, [PERSONAL])).rows[0].n).toBe(1);
   });
 
   it("refuses types that could run script, and folders from elsewhere", async () => {
-    const { luke } = await household();
-    await expect(luke.library.addFile(GROUP, { content: pdf, meta: { name: "x", mime: "text/html" } })).rejects.toThrow(/not allowed/);
-    await expect(luke.library.addFile(GROUP, { content: pdf, meta: { name: "x", mime: "image/svg+xml" } })).rejects.toThrow(/not allowed/);
-    const personalFolder = await luke.library.addFolder(PERSONAL, "Work");
-    await expect(luke.library.addFile(GROUP, { content: pdf, meta: { name: "x", mime: "application/pdf" }, folderId: personalFolder })).rejects.toMatchObject({ code: "MISSING" });
+    const { alex } = await household();
+    await expect(alex.library.addFile(GROUP, { content: pdf, meta: { name: "x", mime: "text/html" } })).rejects.toThrow(/not allowed/);
+    await expect(alex.library.addFile(GROUP, { content: pdf, meta: { name: "x", mime: "image/svg+xml" } })).rejects.toThrow(/not allowed/);
+    const personalFolder = await alex.library.addFolder(PERSONAL, "Work");
+    await expect(alex.library.addFile(GROUP, { content: pdf, meta: { name: "x", mime: "application/pdf" }, folderId: personalFolder })).rejects.toMatchObject({ code: "MISSING" });
   });
 
   it("rename, tags, date and move each bump the revision", async () => {
-    const { luke, her } = await household();
-    const [rcpt, home] = await luke.library.ensureStartingFolders(GROUP, { receipts: true, names: ["Home"] });
-    const id = await luke.library.addFile(GROUP, { content: pdf, meta: { name: "Scan", mime: "application/pdf" } });
-    await luke.library.rename(GROUP, id, "Mortgage statement");
-    await luke.library.setTags(GROUP, id, ["mortgage"]);
-    await luke.library.setDocumentDate(GROUP, id, "2026-10-01");
-    await luke.library.move(GROUP, id, home.id);
+    const { alex, her } = await household();
+    const [rcpt, home] = await alex.library.ensureStartingFolders(GROUP, { receipts: true, names: ["Home"] });
+    const id = await alex.library.addFile(GROUP, { content: pdf, meta: { name: "Scan", mime: "application/pdf" } });
+    await alex.library.rename(GROUP, id, "Mortgage statement");
+    await alex.library.setTags(GROUP, id, ["mortgage"]);
+    await alex.library.setDocumentDate(GROUP, id, "2026-10-01");
+    await alex.library.move(GROUP, id, home.id);
     const [f] = await her.library.files(GROUP);
     expect(f).toMatchObject({ name: "Mortgage statement", tags: ["mortgage"], documentDate: "2026-10-01", folderId: home.id, rev: 5, folderMismatch: false });
-    await expect(luke.library.move(GROUP, id, "f0000000-0000-0000-0000-00000000dead")).rejects.toMatchObject({ code: "MISSING" });
+    await expect(alex.library.move(GROUP, id, "f0000000-0000-0000-0000-00000000dead")).rejects.toMatchObject({ code: "MISSING" });
     expect(rcpt.kind).toBe("receipts");
   });
 });
 
 describe("a server that lies", () => {
   it("an older copy of the metadata is refused; the device keeps the newer one", async () => {
-    const { luke } = await household();
-    const id = await luke.library.addFile(GROUP, { content: pdf, meta: { name: "Old name", mime: "application/pdf" } });
+    const { alex } = await household();
+    const id = await alex.library.addFile(GROUP, { content: pdf, meta: { name: "Old name", mime: "application/pdf" } });
     const old = (await db.query(`select enc_meta from public.doc_files where id = $1`, [id])).rows[0].enc_meta;
-    await luke.library.rename(GROUP, id, "New name");
+    await alex.library.rename(GROUP, id, "New name");
     await db.query(`update public.doc_files set enc_meta = $1 where id = $2`, [old, id]);
-    const [f] = await luke.library.files(GROUP);
+    const [f] = await alex.library.files(GROUP);
     expect(f).toMatchObject({ name: "New name", stale: true });
-    await expect(luke.library.rename(GROUP, id, "Third")).rejects.toMatchObject({ code: "STALE" });
+    await expect(alex.library.rename(GROUP, id, "Third")).rejects.toMatchObject({ code: "STALE" });
   });
 
   it("a moved row (folder_id changed by the server) is shown where the metadata says", async () => {
-    const { luke } = await household();
-    const [rcpt, home] = await luke.library.ensureStartingFolders(GROUP, { receipts: true, names: ["Home"] });
-    const id = await luke.library.addFile(GROUP, { content: pdf, meta: { name: "Deed", mime: "application/pdf" }, folderId: home.id });
+    const { alex } = await household();
+    const [rcpt, home] = await alex.library.ensureStartingFolders(GROUP, { receipts: true, names: ["Home"] });
+    const id = await alex.library.addFile(GROUP, { content: pdf, meta: { name: "Deed", mime: "application/pdf" }, folderId: home.id });
     await db.query(`update public.doc_files set folder_id = $1 where id = $2`, [rcpt.id, id]);
-    const [f] = await luke.library.files(GROUP);
+    const [f] = await alex.library.files(GROUP);
     expect(f).toMatchObject({ folderId: home.id, folderMismatch: true });
   });
 
   it("after a device is removed, a row added under the old key isn't shown; real files still open", async () => {
-    const { luke } = await household();
-    const browser = device("luke");
+    const { alex } = await household();
+    const browser = device("alex");
     const code = await browser.account.startLink({ label: "Chrome" });
-    await luke.account.approveLink(code);
+    await alex.account.approveLink(code);
     await browser.account.finishLink();
     await browser.vaults.ensureBox();
-    await luke.vaults.grantPending(GROUP);
+    await alex.vaults.grantPending(GROUP);
     await browser.vaults.open(GROUP);
-    const real = await luke.library.addFile(GROUP, { content: pdf, meta: { name: "Real", mime: "application/pdf" } });
+    const real = await alex.library.addFile(GROUP, { content: pdf, meta: { name: "Real", mime: "application/pdf" } });
     const oldKey = (await browser.vaults.keysFor(GROUP)).key;
-    await luke.vaults.removeDevice((await browser.account.me()).deviceId, [GROUP]);
+    await alex.vaults.removeDevice((await browser.account.me()).deviceId, [GROUP]);
     // The removed browser (still holding version 1) slips in a document under it.
-    const vault = await luke.server.vault(GROUP);
+    const vault = await alex.server.vault(GROUP);
     const fid = crypto.randomUUID();
     const fk = generateFileKey();
     await db.query(`insert into public.doc_files (id, scope, wrapped_key, key_version, enc_meta, size) values ($1, $2, $3, 1, $4, 10)`,
@@ -173,31 +173,31 @@ describe("a server that lies", () => {
     // ...with a real blob, so only the settled-version rule stands in the way.
     const { encryptBlob } = await import("../documents/crypto/index.js");
     await createDocumentsStorage(objects).put(GROUP, fid, { content: encryptBlob(fk, fid, "content", utf8("forged")) });
-    const list = await luke.library.files(GROUP);
+    const list = await alex.library.files(GROUP);
     expect(list.map((f) => f.name)).toEqual(["Real"]);
-    expect(fromUtf8((await luke.library.open(GROUP, real)).bytes)).toBe(fromUtf8(pdf));
-    await expect(luke.library.open(GROUP, fid)).rejects.toMatchObject({ code: "MISSING" });
+    expect(fromUtf8((await alex.library.open(GROUP, real)).bytes)).toBe(fromUtf8(pdf));
+    await expect(alex.library.open(GROUP, fid)).rejects.toMatchObject({ code: "MISSING" });
   });
 });
 
 describe("Recently deleted", () => {
   it("trash, restore, and gone after 30 days (blobs too)", async () => {
-    const { luke } = await household();
-    const id = await luke.library.addFile(GROUP, { content: pdf, thumb: utf8("t"), meta: { name: "Old bill", mime: "application/pdf" } });
-    await luke.library.trash(GROUP, id);
-    expect(await luke.library.files(GROUP)).toEqual([]);
-    await luke.library.restore(GROUP, id);
-    expect((await luke.library.files(GROUP)).length).toBe(1);
-    await luke.library.trash(GROUP, id);
-    expect(await luke.library.purgeExpired(GROUP)).toBe(0);
-    expect(await luke.library.purge(GROUP, id)).toBe(false); // too early: nothing goes
-    expect((await luke.library.files(GROUP, { includeDeleted: true })).length).toBe(1);
+    const { alex } = await household();
+    const id = await alex.library.addFile(GROUP, { content: pdf, thumb: utf8("t"), meta: { name: "Old bill", mime: "application/pdf" } });
+    await alex.library.trash(GROUP, id);
+    expect(await alex.library.files(GROUP)).toEqual([]);
+    await alex.library.restore(GROUP, id);
+    expect((await alex.library.files(GROUP)).length).toBe(1);
+    await alex.library.trash(GROUP, id);
+    expect(await alex.library.purgeExpired(GROUP)).toBe(0);
+    expect(await alex.library.purge(GROUP, id)).toBe(false); // too early: nothing goes
+    expect((await alex.library.files(GROUP, { includeDeleted: true })).length).toBe(1);
     expect([...objects.objects.keys()].filter((k) => k.includes(id)).length).toBe(2);
     clock += 31 * 24 * 3600 * 1000;
     // The database checks the 30 days by its own clock: age the row there too — older
     // than both its clock and the test's (the fixed test clock fell behind real time on 2026-12-04).
     await db.query(`update public.doc_files set deleted_at = least(now(), $1::timestamptz) - interval '31 days'`, [new Date(clock).toISOString()]);
-    expect(await luke.library.purgeExpired(GROUP)).toBe(1);
+    expect(await alex.library.purgeExpired(GROUP)).toBe(1);
     expect((await db.query(`select count(*)::int n from public.doc_files`)).rows[0].n).toBe(0);
     expect([...objects.objects.keys()].filter((k) => k.includes(id))).toEqual([]);
   });
@@ -205,34 +205,34 @@ describe("Recently deleted", () => {
 
 describe("Recently deleted: a Safe document's version and image parts", () => {
   it("purging a Live document removes its v<slot> and i<hex> parts too", async () => {
-    const { luke } = await household();
+    const { alex } = await household();
     const img = "ab".repeat(16);
     const content = encodeContent(utf8(`pretend doc with liveimg:${img} in it`));
-    const id = await luke.library.addFile(GROUP, { content, thumb: utf8("t"), meta: { name: "Plan", mime: "application/vnd.live.doc" } });
+    const id = await alex.library.addFile(GROUP, { content, thumb: utf8("t"), meta: { name: "Plan", mime: "application/vnd.live.doc" } });
     const storage = createDocumentsStorage(objects);
     await storage.putPart(GROUP, id, "vh09", utf8("sealed version"));
     await storage.putPart(GROUP, id, `i${img}`, utf8("sealed image"));
     await db.query(`insert into public.doc_sversions (file_id, scope, slot) values ($1, $2, 'h09')`, [id, GROUP]);
-    await luke.library.trash(GROUP, id);
+    await alex.library.trash(GROUP, id);
     clock += 31 * 24 * 3600 * 1000;
     await db.query(`update public.doc_files set deleted_at = least(now(), $1::timestamptz) - interval '31 days'`, [new Date(clock).toISOString()]);
-    expect(await luke.library.purge(GROUP, id)).toBe(true);
+    expect(await alex.library.purge(GROUP, id)).toBe(true);
     expect([...objects.objects.keys()].filter((k) => k.includes(id))).toEqual([]);
   });
 });
 
 describe("egress", () => {
   it("thumbnails and opening reuse the listed rows: one table read per listing, not one per file", async () => {
-    const { luke } = await household();
+    const { alex } = await household();
     const ids = [];
-    for (let i = 0; i < 8; i++) ids.push(await luke.library.addFile(GROUP, { content: pdf, thumb: utf8(`thumb ${i}`), meta: { name: `Doc ${i}`, mime: "application/pdf" } }));
+    for (let i = 0; i < 8; i++) ids.push(await alex.library.addFile(GROUP, { content: pdf, thumb: utf8(`thumb ${i}`), meta: { name: `Doc ${i}`, mime: "application/pdf" } }));
     let listReads = 0, rowReads = 0;
-    const real = { files: luke.server.files, file: luke.server.file };
-    luke.server.files = async (...a) => { listReads++; return real.files(...a); };
-    luke.server.file = async (...a) => { rowReads++; return real.file(...a); };
-    await luke.library.files(GROUP);
-    for (const id of ids) expect(fromUtf8(await luke.library.thumbnail(GROUP, id))).toMatch(/^thumb \d$/);
-    await luke.library.open(GROUP, ids[0]);
+    const real = { files: alex.server.files, file: alex.server.file };
+    alex.server.files = async (...a) => { listReads++; return real.files(...a); };
+    alex.server.file = async (...a) => { rowReads++; return real.file(...a); };
+    await alex.library.files(GROUP);
+    for (const id of ids) expect(fromUtf8(await alex.library.thumbnail(GROUP, id))).toMatch(/^thumb \d$/);
+    await alex.library.open(GROUP, ids[0]);
     expect(listReads).toBe(1);
     expect(rowReads).toBe(0);
   });
@@ -240,15 +240,15 @@ describe("egress", () => {
 
 describe("recently opened files", () => {
   it("a second open uses the device's encrypted copy; a damaged copy is downloaded again", async () => {
-    const { luke } = await household();
-    const id = await luke.library.addFile(GROUP, { content: pdf, meta: { name: "Lease", mime: "application/pdf" } });
+    const { alex } = await household();
+    const id = await alex.library.addFile(GROUP, { content: pdf, meta: { name: "Lease", mime: "application/pdf" } });
     const kept = new Map();
     const cache = { async get(k) { return kept.get(k) || null; }, async set(k, b) { kept.set(k, b); } };
     let downloads = 0;
     const storage = createDocumentsStorage(objects);
     const real = storage.get;
     storage.get = async (...a) => { downloads++; return real(...a); };
-    const lib = createDocumentsLibrary({ server: luke.server, storage, vaults: luke.vaults, store: createKeystore(memoryBackend()), userId: luke.userId, blobCache: cache });
+    const lib = createDocumentsLibrary({ server: alex.server, storage, vaults: alex.vaults, store: createKeystore(memoryBackend()), userId: alex.userId, blobCache: cache });
     await lib.files(GROUP);
     expect(fromUtf8((await lib.open(GROUP, id)).bytes)).toBe(fromUtf8(pdf));
     expect(fromUtf8((await lib.open(GROUP, id)).bytes)).toBe(fromUtf8(pdf));
@@ -260,10 +260,10 @@ describe("recently opened files", () => {
   });
 
   it("purging a file removes its kept copy from the device", async () => {
-    const { luke } = await household();
-    const id = await luke.library.addFile(GROUP, { content: pdf, meta: { name: "Old lease", mime: "application/pdf" } });
+    const { alex } = await household();
+    const id = await alex.library.addFile(GROUP, { content: pdf, meta: { name: "Old lease", mime: "application/pdf" } });
     const store = createKeystore(memoryBackend());
-    const lib = createDocumentsLibrary({ server: luke.server, storage: createDocumentsStorage(objects), vaults: luke.vaults, store, userId: luke.userId, blobCache: createBlobCache(store) });
+    const lib = createDocumentsLibrary({ server: alex.server, storage: createDocumentsStorage(objects), vaults: alex.vaults, store, userId: alex.userId, blobCache: createBlobCache(store) });
     await lib.files(GROUP);
     await lib.open(GROUP, id);
     expect((await store.keys("blob:")).length).toBe(1);

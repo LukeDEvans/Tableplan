@@ -1,13 +1,13 @@
 # Listen: upcoming podcast episodes from Apple, kept easy to remove — design & as built
 
-Status: **Built 2026-11-19 (Luke: "Start building now").** Server side live in Supabase (table, daily job, Apple adapter). App side merged, reaching the iPhone by TestFlight and the web app on the next deploy. The early-access shape was confirmed on 2026-11-25 (§6).
+Status: **Built 2026-11-19 (the owner: "Start building now").** Server side live in Supabase (table, daily job, Apple adapter). App side merged, reaching the iPhone by TestFlight and the web app on the next deploy. The early-access shape was confirmed on 2026-11-25 (§6).
 
-## 1. What Luke wants
+## 1. What the owner wants
 
-1. Apple Podcasts shows when some upcoming episodes will be released. For example, The Rest Is History's Club gets a series early, and Apple shows free listeners a "coming" date for each part. Luke wants those dates in Liv.
-2. **Bring back the series hold.** Luke doesn't want to listen to a multi-part series until every part is out.
+1. Apple Podcasts shows when some upcoming episodes will be released. For example, The Rest Is History's Club gets a series early, and Apple shows free listeners a "coming" date for each part. The owner wants those dates in Liv.
+2. **Bring back the series hold.** The owner doesn't want to listen to a multi-part series until every part is out.
 
-Decisions (Luke, 2026-11-19):
+Decisions (owner, 2026-11-19):
 - Not a Club member and doesn't want to be; membership isn't needed (Apple shows the dates to free listeners).
 - Turned down estimating dates from the release pattern.
 - **Use Apple, but in the lightest way possible**, so switching away from Apple stays easy (his standing direction, 2026-11-16).

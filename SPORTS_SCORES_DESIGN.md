@@ -1,17 +1,17 @@
 # Sports scores — Design
 
-**Status:** built 2026-10-07 (Luke: "largely operate like the Scores tab on the ESPN
+**Status:** built 2026-10-07 (the owner: "largely operate like the Scores tab on the ESPN
 app", favorites per user, and "robust, so if ESPN stops being an option it doesn't
 require a total rebuild"). This is the scores build NEWS_PAGE_DESIGN.md §1 deferred.
 
-**Back in News 2026-10-20 (Luke):** News → Sports opens on Scores again (Scores /
+**Back in News 2026-10-20 (owner):** News → Sports opens on Scores again (Scores /
 Stories tabs); `showScoresApp` and `#scores` open it there. From 2026-10-17 to 10-20
 it was its own page, **Scores**, in the
 Recreate menu group (`showScoresApp`, route `#scores`). News → Sports keeps only the
 stories; a ticker game opens on the Scores page. Everything below about the view
 itself still holds; read "News → Sports opens on Scores" as "the Scores page".
 
-**Its own News section 2026-11-20 (Luke):** Scores is a section of News one swipe
+**Its own News section 2026-11-20 (owner):** Scores is a section of News one swipe
 right of the Front page (`{ kind: "scores" }` in `headerViews`); **Sports** holds
 only the stories, in its place among the sections (after Culture). The view:
 
@@ -46,7 +46,7 @@ only the stories, in its place among the sections (after Culture). The view:
   Xfinity account app instead, which is how a Wild game "opened the wrong Xfinity
   app". The web app still opens the website.
 
-**Revised 2026-11-21 (Luke):**
+**Revised 2026-11-21 (owner):**
 
 - **Filter** (a ☰-style square left of the table button; off on ★): per league, per
   device (`live-scores-filter-v1`). Default **All games** — every league, college
@@ -63,7 +63,7 @@ only the stories, in its place among the sections (after Culture). The view:
 - **Where to watch** in an open game: text links in a row ("Xfinity Stream · Fox
   One"), no "Watch" label. (The dock's game card keeps its buttons.)
 - **Live details, from the scoreboard already fetched — no new requests, nothing
-  in Supabase** (Luke: fewer features over strain on the free tiers). The adapter
+  in Supabase** (the owner: fewer features over strain on the free tiers). The adapter
   keeps each side's per-period `lines` and a small `live` object (`cleanLive`):
   football down/distance/spot/red zone/last play; baseball count, outs, runners,
   batter, pitcher; soccer goals and red cards (also on finished matches). The open
@@ -79,7 +79,7 @@ schedule/table links, ‹ Back, the college default), these blocks win. QA: `npm
 
 ## 1. Intent
 
-News → Sports opens on **Scores**: a day's games across the leagues Luke follows
+News → Sports opens on **Scores**: a day's games across the leagues the owner follows
 (NFL, NBA, NHL, MLS, Eredivisie, college football / basketball / hockey,
 international soccer), with each person's favorite teams pinned first. **Stories**
 (the section's articles) is the second tab.
@@ -109,7 +109,7 @@ international soccer), with each person's favorite teams pinned first. **Stories
 - **Teams & leagues dialog:** favorites (add from a league's team list or from any
   game; remove), which leagues show and in what order, the college choice.
 - **Following** a soccer team follows it in every competition shown. **Each college
-  sport is its own team** (Luke, 2026-11-20): the Gophers' football, basketball and
+  sport is its own team** (owner, 2026-11-20): the Gophers' football, basketball and
   hockey teams are followed separately, each shows its own games in My Teams, and
   each idle one gets its own next/last row (§3a).
 
@@ -133,7 +133,7 @@ the function; pure; tested (`test/sports-model.test.js`).
 
 ### 3a. College teams per sport (2026-11-20)
 
-Luke: "the app only shows me the next game either of these three teams play, not
+The owner: "the app only shows me the next game either of these three teams play, not
 all three." Until then a school was one favorite in a shared `college` scope, homed
 in the league it was followed from, so My Teams asked only that league for its
 next game, and a football game hid the hockey team's.
@@ -262,7 +262,7 @@ None is sent by default (ESPN refused a custom one); `SCORES_USER_AGENT` sets on
 
 ## 8. The dock ticker (2026-10-14)
 
-Luke: a ticker above the weather and media dock, a third of the dock's height,
+The owner: a ticker above the weather and media dock, a third of the dock's height,
 scrolling through major news stories and games for followed teams.
 
 - **Where:** `#dockTicker`, the top row of `#bottomDock`; `--dock-ticker-h` is
@@ -273,11 +273,11 @@ scrolling through major news stories and games for followed teams.
   from the last ~36 h, at most 8), then each **followed team's** games: before noon
   (local) yesterday's and today's, from noon today's and tomorrow's. Today runs
   live, upcoming, finished.
-- **How (Luke's answers):** one item at a time — the next rises from below; a line
+- **How (the owner's answers):** one item at a time — the next rises from below; a line
   too long for the strip scrolls through once first. Swipe sideways to skip; hover
   or touch holds it. A tap opens the story in the reader (as on the Front page), or
   the game in News → Sports → Scores on its day, expanded.
-- **Look (Luke, 2026-10-14):** light mode is white with text in the dock's own blue; dark mode keeps the dock's blue with white text. Each
+- **Look (owner, 2026-10-14):** light mode is white with text in the dock's own blue; dark mode keeps the dock's blue with white text. Each
   team's logo sits beside its abbreviation (the feed's dark-background logo in dark
   mode); a logo that fails to load is simply left out.
 - **Data and cost:** `news-ticker.js` reads only through News (`tickerLeads`) and

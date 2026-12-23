@@ -173,9 +173,9 @@ tiles load, mode-switch + freshness labels correct. `weather-*` tests: 49 green.
 alerts existed during QA; day everywhere) — covered by unit tests + the design mockup.
 
 
-## More depth (Luke, 2026-12-10)
+## More depth (owner, 2026-12-10)
 
-Luke likes the page's layout and wanted more depth without clutter — radar movement over
+The owner likes the page's layout and wanted more depth without clutter — radar movement over
 time and tapping a forecast day for amounts were his examples.
 
 **Radar loop.** The map's Radar mode now plays the last hour: 12 frames, 5 minutes apart,
@@ -218,9 +218,9 @@ plays with "−N min" labels.
 Ideas not built (to keep the page calm): severe-alert push notifications (the Phase 2 worker),
 a future-radar/precip nowcast, temperature/snow-depth map overlays, "warmer than yesterday".
 
-## Alerts and weather elsewhere (Luke, 2026-12-11)
+## Alerts and weather elsewhere (owner, 2026-12-11)
 
-Luke picked five follow-ups: alerts on the phone, weather where he plans, tap an hour,
+The owner picked five follow-ups: alerts on the phone, weather where he plans, tap an hour,
 a moving radar preview, and wind chill guidance (Liv already has a weather widget).
 
 **Alerts on your phone.** `supabase/functions/weather-alerts` runs every 10 minutes
@@ -267,11 +267,11 @@ chill in the next 24 hours; an opened day or hour adds the same line when it rea
 
 ## Audit 2026-12-11 (after the 12-11 deploy, against live data)
 
-Checked live in Luke's Chrome and the database:
+Checked live in the owner's Chrome and the database:
 - **Data:** `weather` returns 7 `days` + 156 `gridHourly` points in 0.9 s / 43 KB; amounts match NWS's
   wording except where NWS says "little or no" (fixed below). `radar-frames` gives 12 frames with
   clock times; IEM tiles load. The hero's "what's coming" line correctly stays away on a dry day.
-- **Alerts:** the `weather-alerts` cron ran 35/35 times in 6 h, all 200s; Luke's row exists; none sent
+- **Alerts:** the `weather-alerts` cron ran 35/35 times in 6 h, all 200s; the owner's row exists; none sent
   (no active warning).
 - **Hour detail, radar loop on the full map, Calendar/Explore chips, console:** working, no errors.
 
@@ -294,13 +294,13 @@ rather than (i) text; the laptop layout's wide whitespace beside the hero.
 The weather agent's scope and contract notes as they stood before it became a short code map. Lines are verbatim; current rules live in the agent.
 
 ### Your scope (edit these)
-- **More depth (Luke, 2026-12-10):** the radar map plays the last hour (IEM NEXRAD frames,
+- **More depth (owner, 2026-12-10):** the radar map plays the last hour (IEM NEXRAD frames,
   `action=radar-frames`, device fallback `fallbackRadarFrames`); 7-day rows open in place, one
   at a time, with rain/snow/ice amounts, a 24-hour chart and NWS's worded day/night forecast
   (`snapshot.days` / `gridHourly` from `_weather-grid.js`); the hero shows a "what's coming"
   precip line only when precip is likely in 24 h. Keep additions uncluttered — detail lives
   behind a tap. See WEATHER.md "More depth".
-- **Alerts, hour details, radar preview, wind chill, weather elsewhere (Luke, 2026-12-11):**
+- **Alerts, hour details, radar preview, wind chill, weather elsewhere (owner, 2026-12-11):**
   NWS warnings push to the iPhone (`supabase/functions/weather-alerts`, every 10 min by
   pg_cron, through the `push` function; `live_weather_alerts` per person: level
   warnings/all/off + up to 5 places, current place rounded to ~1 km; `weather-alerts-sync.js`
@@ -310,7 +310,7 @@ The weather agent's scope and contract notes as they stood before it became a sh
   Calendar day headings (month list, agenda, day view) and Explore trip cards show the
   forecast via `calendarWeatherChip` / `tripWeatherText` — cached snapshots, one fetch
   per place, never a loop. See WEATHER.md "Alerts and weather elsewhere".
-- **Home place (Luke, 2026-10-13):** Profile → Home stores its picked city as the saved place
+- **Home place (owner, 2026-10-13):** Profile → Home stores its picked city as the saved place
   with `id: "home"`, always first in `state.weatherLocations`, so it's the fallback wherever the
   page/ticker/assistant use `saved[0]`. Shown as "Home" (`wxPlaceName`). The module also returns
   `searchWeatherLocations` for the Profile's city search. Removing it in Weather clears Home's
@@ -334,7 +334,7 @@ The weather agent's scope and contract notes as they stood before it became a sh
   interface changes, and keep them thin.
 - **Data:** `state.weatherLocations`, `state.weatherActiveLocationId` (JSONB config).
 - **Where it lives:** **only from the bottom
-  dock's weather ticker** — no menu entry in any view (Luke, 2026-10-20) (`renderWeatherTicker`, one of `DOCK_SLIDES` in app.js; route
+  dock's weather ticker** — no menu entry in any view (owner, 2026-10-20) (`renderWeatherTicker`, one of `DOCK_SLIDES` in app.js; route
   `#weather` still works). The dock itself (colors `--dock-bg1/2`, `--dock-ink`, slides) is
   shared infra — flag changes to it. Travel Mode reads `getCurrentConditions()`.
 ### Module contract & shared touchpoints (preserve)
@@ -354,4 +354,4 @@ The weather agent's scope and contract notes as they stood before it became a sh
   function), not a Supabase table — that's fine; do NOT add short-cadence polling of
   Supabase tables (see CLAUDE.md).
 
-- **Lock Screen weather widget (Luke, 2026-12-05):** the dock ticker hands its place and reading to the iPhone widget through the injected `onCurrentWeather` (`widgetWeatherPayload` in weather-condition.js → app.js `saveWidgetWeather` → LivWidget plugin). The widget (`ios/App/LivWidget/LivWidget.swift`, `LivWeather`) refreshes from NWS itself between app visits. Keep the payload's shape in step with `StoredWeather` there.
+- **Lock Screen weather widget (owner, 2026-12-05):** the dock ticker hands its place and reading to the iPhone widget through the injected `onCurrentWeather` (`widgetWeatherPayload` in weather-condition.js → app.js `saveWidgetWeather` → LivWidget plugin). The widget (`ios/App/LivWidget/LivWidget.swift`, `LivWeather`) refreshes from NWS itself between app visits. Keep the payload's shape in step with `StoredWeather` there.

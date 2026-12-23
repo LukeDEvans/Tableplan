@@ -19,29 +19,29 @@ drop policy if exists "Allow anon update tableplan state" on public.tableplan_st
 drop policy if exists "Signed-in users can read tableplan state" on public.tableplan_states;
 drop policy if exists "Signed-in users can create tableplan state" on public.tableplan_states;
 drop policy if exists "Signed-in users can update tableplan state" on public.tableplan_states;
-drop policy if exists "Only Luke can read tableplan state" on public.tableplan_states;
-drop policy if exists "Only Luke can create tableplan state" on public.tableplan_states;
-drop policy if exists "Only Luke can update tableplan state" on public.tableplan_states;
+drop policy if exists "Only the owner can read tableplan state" on public.tableplan_states;
+drop policy if exists "Only the owner can create tableplan state" on public.tableplan_states;
+drop policy if exists "Only the owner can update tableplan state" on public.tableplan_states;
 
 drop policy if exists "Signed-in users can read folders" on public.eat_folders;
 drop policy if exists "Signed-in users can create folders" on public.eat_folders;
 drop policy if exists "Signed-in users can update folders" on public.eat_folders;
 drop policy if exists "Signed-in users can delete folders" on public.eat_folders;
-drop policy if exists "Only Luke can read folders" on public.eat_folders;
-drop policy if exists "Only Luke can create folders" on public.eat_folders;
-drop policy if exists "Only Luke can update folders" on public.eat_folders;
-drop policy if exists "Only Luke can delete folders" on public.eat_folders;
+drop policy if exists "Only the owner can read folders" on public.eat_folders;
+drop policy if exists "Only the owner can create folders" on public.eat_folders;
+drop policy if exists "Only the owner can update folders" on public.eat_folders;
+drop policy if exists "Only the owner can delete folders" on public.eat_folders;
 
 drop policy if exists "Signed-in users can read recipes" on public.eat_recipes;
 drop policy if exists "Signed-in users can create recipes" on public.eat_recipes;
 drop policy if exists "Signed-in users can update recipes" on public.eat_recipes;
 drop policy if exists "Signed-in users can delete recipes" on public.eat_recipes;
-drop policy if exists "Only Luke can read recipes" on public.eat_recipes;
-drop policy if exists "Only Luke can create recipes" on public.eat_recipes;
-drop policy if exists "Only Luke can update recipes" on public.eat_recipes;
-drop policy if exists "Only Luke can delete recipes" on public.eat_recipes;
+drop policy if exists "Only the owner can read recipes" on public.eat_recipes;
+drop policy if exists "Only the owner can create recipes" on public.eat_recipes;
+drop policy if exists "Only the owner can update recipes" on public.eat_recipes;
+drop policy if exists "Only the owner can delete recipes" on public.eat_recipes;
 
-create policy "Only Luke can read tableplan state"
+create policy "Only the owner can read tableplan state"
 on public.tableplan_states
 for select
 to authenticated
@@ -50,7 +50,7 @@ using (
   and lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com'
 );
 
-create policy "Only Luke can create tableplan state"
+create policy "Only the owner can create tableplan state"
 on public.tableplan_states
 for insert
 to authenticated
@@ -59,7 +59,7 @@ with check (
   and lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com'
 );
 
-create policy "Only Luke can update tableplan state"
+create policy "Only the owner can update tableplan state"
 on public.tableplan_states
 for update
 to authenticated
@@ -72,51 +72,51 @@ with check (
   and lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com'
 );
 
-create policy "Only Luke can read folders"
+create policy "Only the owner can read folders"
 on public.eat_folders
 for select
 to authenticated
 using (lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com');
 
-create policy "Only Luke can create folders"
+create policy "Only the owner can create folders"
 on public.eat_folders
 for insert
 to authenticated
 with check (lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com');
 
-create policy "Only Luke can update folders"
+create policy "Only the owner can update folders"
 on public.eat_folders
 for update
 to authenticated
 using (lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com')
 with check (lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com');
 
-create policy "Only Luke can delete folders"
+create policy "Only the owner can delete folders"
 on public.eat_folders
 for delete
 to authenticated
 using (lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com');
 
-create policy "Only Luke can read recipes"
+create policy "Only the owner can read recipes"
 on public.eat_recipes
 for select
 to authenticated
 using (lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com');
 
-create policy "Only Luke can create recipes"
+create policy "Only the owner can create recipes"
 on public.eat_recipes
 for insert
 to authenticated
 with check (lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com');
 
-create policy "Only Luke can update recipes"
+create policy "Only the owner can update recipes"
 on public.eat_recipes
 for update
 to authenticated
 using (lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com')
 with check (lower(coalesce(auth.jwt() ->> 'email', '')) = 'YOUR-EMAIL@example.com');
 
-create policy "Only Luke can delete recipes"
+create policy "Only the owner can delete recipes"
 on public.eat_recipes
 for delete
 to authenticated

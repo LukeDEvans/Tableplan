@@ -1,4 +1,4 @@
-// mail-receipt-ui.js — Mail's "Send to Finance" (Luke, 2026-11-22).
+// mail-receipt-ui.js — Mail's "Send to Finance" (owner, 2026-11-22).
 // An email picked in Mail (an emailed receipt or order confirmation) is read by
 // the server (gmail.js readReceipt), shown for a check, and on Save becomes a
 // receipt in the one receipts list (state.receipts, RECEIPTS.md) through Shop's

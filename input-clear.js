@@ -1,6 +1,6 @@
 // input-clear.js — the app-wide clear button for text boxes.
 //
-// The rule (Luke, 2026-10-15): once the user has typed into a text box, an "x" on
+// The rule (owner, 2026-10-15): once the user has typed into a text box, an "x" on
 // a subtly shaded circle sits at the far right of the box; tapping it empties the
 // box. It applies to every text box, existing and future, without each page wiring
 // it up: this module listens at the document level, so fields rendered later from

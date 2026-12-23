@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { snapshotFinanceBalances } from "../netlify/functions/_finance-nightly.js";
 import { bundleFinanceNightly } from "../scripts/build-finance-nightly.mjs";
 
-const G = "7aa1feaf-4c11-4b20-a1b4-234082e90c97";
+const G = "77777777-4c11-4b20-a1b4-777777777777";
 const KEY = "k".repeat(64);
 const realFetch = globalThis.fetch;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });

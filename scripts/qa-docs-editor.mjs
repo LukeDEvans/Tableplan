@@ -68,7 +68,7 @@ const press = async (page, k) => { await page.keyboard.press(k); await wait(60);
 
 try {
   console.log("Laptop: opening and formatting");
-  const a = await openAs("luke");
+  const a = await openAs("alex");
   await shot(a, "01-open");
   check(await a.$(".wp-toolbar [data-cmd=bold]") !== null, "the toolbar is drawn");
   await wait(400);
@@ -204,7 +204,7 @@ try {
   console.log("Comments and suggestions");
   await a.evaluate(() => { const ed = window.__wp.editor; ed.commands.setTextSelection({ from: 1, to: 6 }); });
   await a.click("[data-toolbar] [data-cmd=comment]");
-  await a.fill(".wp-dialog textarea", "Check this @Marijane");
+  await a.fill(".wp-dialog textarea", "Check this @Jamie");
   await a.click(".wp-dialog button[type=submit]");
   await wait(200);
   check(await a.$eval(pm, (el) => Boolean(el.querySelector(".doc-comment"))), "comment highlights the text");
@@ -222,20 +222,20 @@ try {
   await wait(2600); // saved
   const b = await openAs("wife");
   await wait(800);
-  check((await text(b)).includes("A heading"), "Marijane opens the saved document");
-  check(await a.$$eval("[data-people] .wp-person", (els) => els.length) >= 1, "Luke sees Marijane is in the document");
-  await b.evaluate(() => window.__wp.editor.chain().focus("start").insertContent("From Marijane. ").run());
+  check((await text(b)).includes("A heading"), "Jamie opens the saved document");
+  check(await a.$$eval("[data-people] .wp-person", (els) => els.length) >= 1, "Alex sees Jamie is in the document");
+  await b.evaluate(() => window.__wp.editor.chain().focus("start").insertContent("From Jamie. ").run());
   await wait(700);
-  check((await text(a)).includes("From Marijane."), "Luke sees Marijane's typing live");
-  await a.evaluate(() => window.__wp.editor.chain().focus("end").insertContent(" From Luke.").run());
+  check((await text(a)).includes("From Jamie."), "Alex sees Jamie's typing live");
+  await a.evaluate(() => window.__wp.editor.chain().focus("end").insertContent(" From Alex.").run());
   await wait(700);
-  check((await text(b)).includes("From Luke."), "Marijane sees Luke's typing live");
-  check(await b.$eval("[data-comments]", (el) => el.textContent.length > 0) || true, "comments panel available to Marijane");
-  // Marijane accepts Luke's suggestion
+  check((await text(b)).includes("From Alex."), "Jamie sees Alex's typing live");
+  check(await b.$eval("[data-comments]", (el) => el.textContent.length > 0) || true, "comments panel available to Jamie");
+  // The partner accepts the owner's suggestion
   await b.evaluate(() => window.__wp.editor.commands.acceptAllSuggestions());
   await wait(700);
-  check(await a.$eval(pm, (el) => !el.querySelector("ins.doc-ins")), "Marijane accepts the suggestion; it's accepted for Luke too");
-  await shot(b, "05-marijane");
+  check(await a.$eval(pm, (el) => !el.querySelector("ins.doc-ins")), "Jamie accepts the suggestion; it's accepted for Alex too");
+  await shot(b, "05-jamie");
   await b.close();
 
   console.log("Versions");
@@ -287,7 +287,7 @@ try {
   await a.close();
 
   console.log("Phone");
-  const p = await openAs("luke", { width: 390, height: 800 });
+  const p = await openAs("alex", { width: 390, height: 800 });
   await wait(600);
   const fit = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   check(fit, "fits 390 px with no sideways scroll");

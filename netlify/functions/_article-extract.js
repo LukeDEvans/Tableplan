@@ -16,7 +16,7 @@
 //
 // extractArticleFromHtml(html, publication, { photos, baseUrl }) → { title, author, date, text }
 //
-// photos (Luke, 2026-12-13 — articles opened from an email showed no photos):
+// photos (owner, 2026-12-13 — articles opened from an email showed no photos):
 // the reader also gets the article's pictures as <figure><img>, in place among
 // the paragraphs when the semantic-HTML path found them, else the page's lead
 // picture (og:image) on top. Text-free markup, so the spoken text is unchanged.

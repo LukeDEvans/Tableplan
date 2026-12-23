@@ -63,7 +63,7 @@ class MainViewController: CAPBridgeViewController {
 }
 
 // The clock / battery text colour, exposed as the "StatusBarStyle" plugin
-// (native-bridge.js → nativeStatusBarStyle()). Controls at bottom (Luke,
+// (native-bridge.js → nativeStatusBarStyle()). Controls at bottom (owner,
 // 2026-11-29) runs the dock's dark colour up behind the status bar, so the text
 // goes white there; otherwise it follows the system (dark text in light mode).
 //   • set({ style: "light" | "default" })

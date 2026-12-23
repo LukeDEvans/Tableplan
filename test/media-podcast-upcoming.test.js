@@ -97,7 +97,7 @@ describe("series hold", () => {
     const done = { ...show, episodes: [...show.episodes, ep("e3", LB[2]), ep("e4", LB[3])] };
     expect(heldEpisodeIds([done], groupUpcomingByFeed(rows), { now: NOW }).size).toBe(0);
   });
-  it("holds nothing when the Apple data is stale (Luke, 2026-11-19)", () => {
+  it("holds nothing when the Apple data is stale (Alex, 2026-11-19)", () => {
     const stale = rows.map((r) => ({ ...r, fetched_at: iso(NOW - 4 * DAY) }));
     expect(heldEpisodeIds([show], groupUpcomingByFeed(stale), { now: NOW }).size).toBe(0);
   });

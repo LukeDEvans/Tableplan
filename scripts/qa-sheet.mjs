@@ -74,7 +74,7 @@ const typeIn = async (page, r, c, text) => { await clickCell(page, r, c); await 
 
 try {
   console.log("Laptop: opening, typing, formulas");
-  const a = await openAs("luke");
+  const a = await openAs("alex");
   check(await a.$(".sh-toolbar [data-act=bold]") !== null, "the toolbar is drawn");
   check(await a.$eval(".sh-tab.is-on", (el) => el.textContent) === "Sheet1", "one tab, Sheet1");
   check(await a.evaluate(() => { const c = document.querySelector(".sh-canvas"); return c.width > 300 && c.height > 300; }), "the grid canvas is drawn");
@@ -178,18 +178,18 @@ try {
   await a.evaluate(() => window.__S.session.save());
 
   console.log("Two people");
-  const b = await openAs("marijane");
-  check(await val(b, 5, 1) === 42, "Marijane opens what Luke made");
+  const b = await openAs("jamie");
+  check(await val(b, 5, 1) === 42, "Jamie opens what Alex made");
   check(await b.evaluate(() => window.__S.engine.inWorker), "formulas are computed in the worker");
   await wait(600);
   await a.bringToFront(); // keyboard focus goes to the page in front, as on a real screen
-  await typeIn(a, 30, 4, "hello from Luke");
-  await b.waitForFunction(() => window.__S.engine.valueAt(window.__S.st.tab, 30, 4) === "hello from Luke", null, { timeout: 8000 }).then(() => check(true, "Luke's typing reaches Marijane live")).catch(async () => check(false, "Luke's typing reaches Marijane live", JSON.stringify({ luke: await val(a, 30, 4), lukeTab: await a.evaluate(() => window.__S.st.tab), mjTab: await b.evaluate(() => window.__S.st.tab), mj: await val(b, 30, 4), peersA: await a.evaluate(() => window.__S.session.state.peers.length) })));
+  await typeIn(a, 30, 4, "hello from Alex");
+  await b.waitForFunction(() => window.__S.engine.valueAt(window.__S.st.tab, 30, 4) === "hello from Alex", null, { timeout: 8000 }).then(() => check(true, "Alex's typing reaches Jamie live")).catch(async () => check(false, "Alex's typing reaches Jamie live", JSON.stringify({ alex: await val(a, 30, 4), alexTab: await a.evaluate(() => window.__S.st.tab), jamieTab: await b.evaluate(() => window.__S.st.tab), jamie: await val(b, 30, 4), peersA: await a.evaluate(() => window.__S.session.state.peers.length) })));
   await b.bringToFront();
   await b.evaluate(() => window.__S.model.insertRows(window.__S.st.tab, 0, 1));
-  await a.waitForFunction(() => window.__S.model.inputText(window.__S.st.tab, 6, 1) === "=SUM(B5:B6)", null, { timeout: 8000 }).then(() => check(true, "Marijane's inserted row moves Luke's formulas the same way")).catch(async () => check(false, "Marijane's inserted row moves Luke's formulas the same way", await input(a, 6, 1)));
+  await a.waitForFunction(() => window.__S.model.inputText(window.__S.st.tab, 6, 1) === "=SUM(B5:B6)", null, { timeout: 8000 }).then(() => check(true, "Jamie's inserted row moves Alex's formulas the same way")).catch(async () => check(false, "Jamie's inserted row moves Alex's formulas the same way", await input(a, 6, 1)));
   await clickCell(b, 3, 3);
-  await a.waitForFunction(() => [...window.__S.session.awareness.getStates().values()].some((s) => s.user?.name === "Marijane" && s.sheet), null, { timeout: 8000 }).then(() => check(true, "Luke sees where Marijane is")).catch(() => check(false, "Luke sees where Marijane is"));
+  await a.waitForFunction(() => [...window.__S.session.awareness.getStates().values()].some((s) => s.user?.name === "Jamie" && s.sheet), null, { timeout: 8000 }).then(() => check(true, "Alex sees where Jamie is")).catch(() => check(false, "Alex sees where Jamie is"));
   await shot(a, "02-two-people");
   await b.close();
 
@@ -225,8 +225,8 @@ try {
   const shownRows = () => a.evaluate(() => [40, 41, 42, 43, 44, 45, 46].filter((r) => window.__S.rowShown(r)));
   check(JSON.stringify(await shownRows()) === "[40,41,43,45]", "unticking IT hides the IT rows", JSON.stringify(await shownRows()));
   await shot(a, "04-filter");
-  const mj = await openAs("marijane");
-  await mj.waitForFunction(() => !window.__S.rowShown(42) && window.__S.rowShown(41), null, { timeout: 8000 }).then(() => check(true, "the tab's filter is the same for Marijane")).catch(() => check(false, "the tab's filter is the same for Marijane"));
+  const jamie = await openAs("jamie");
+  await jamie.waitForFunction(() => !window.__S.rowShown(42) && window.__S.rowShown(41), null, { timeout: 8000 }).then(() => check(true, "the tab's filter is the same for Jamie")).catch(() => check(false, "the tab's filter is the same for Jamie"));
   await a.bringToFront(); // drawing runs in the page in front, as on a real screen
   await a.evaluate(() => window.__S.fx.newView());
   await wait(80);
@@ -235,7 +235,7 @@ try {
   await wait(150);
   check(JSON.stringify(await shownRows()) === "[40,45]", "in my filter view I hide Ops too", JSON.stringify(await shownRows()));
   await wait(600);
-  check(await mj.evaluate(() => window.__S.rowShown(41) && window.__S.rowShown(43) && !window.__S.rowShown(42)), "my filter view doesn't change what Marijane sees");
+  check(await jamie.evaluate(() => window.__S.rowShown(41) && window.__S.rowShown(43) && !window.__S.rowShown(42)), "my filter view doesn't change what Jamie sees");
   await shot(a, "05-filter-view");
   await a.evaluate(() => window.__S.fx.openPanel(1));
   await wait(60);
@@ -263,7 +263,7 @@ try {
   await a.evaluate(() => { const S = window.__S, t = S.st.tab; S.model.setInput(t, 41, 2, "100"); });
   await wait(250);
   check(JSON.stringify(await shownRows()) === "[40,41,44,46]", "the filter follows the values", JSON.stringify(await shownRows()));
-  await mj.close();
+  await jamie.close();
 
   console.log("Rules on cells");
   await a.evaluate(() => { const S = window.__S, t = S.st.tab; ["10", "40", "20", "30"].forEach((x, i) => S.model.setInput(t, 50 + i, 0, x)); S.select(50, 0, 53, 0); });
@@ -466,14 +466,14 @@ try {
   const key = await a.evaluate(() => { const S = window.__S; return `${S.model.rowIds(S.st.tab)[71]}.${S.model.colIds(S.st.tab)[2]}`; });
   check(await a.evaluate((k) => window.__S.hx.corners().has(k), key) && await a.$$eval(".sh-history .sh-cm-card", (els) => els.length) === 1, "a comment on a cell shows in the panel and marks the cell");
   await shot(a, "10-comment");
-  const mj2 = await openAs("marijane");
-  await mj2.evaluate(() => window.__S.hx.openComments());
-  await mj2.waitForSelector(".sh-history .sh-cm-card", { timeout: 8000 }).then(() => check(true, "Marijane sees the comment")).catch(() => check(false, "Marijane sees the comment"));
-  await mj2.fill(".sh-history [data-hx-reply]", "Yes, it went up");
-  await mj2.click(".sh-history [data-hx=reply]");
+  const jamie2 = await openAs("jamie");
+  await jamie2.evaluate(() => window.__S.hx.openComments());
+  await jamie2.waitForSelector(".sh-history .sh-cm-card", { timeout: 8000 }).then(() => check(true, "Jamie sees the comment")).catch(() => check(false, "Jamie sees the comment"));
+  await jamie2.fill(".sh-history [data-hx-reply]", "Yes, it went up");
+  await jamie2.click(".sh-history [data-hx=reply]");
   await a.bringToFront();
-  await a.waitForFunction(() => document.querySelector(".sh-history")?.textContent.includes("Yes, it went up"), null, { timeout: 8000 }).then(() => check(true, "her reply reaches Luke")).catch(() => check(false, "her reply reaches Luke"));
-  await mj2.close();
+  await a.waitForFunction(() => document.querySelector(".sh-history")?.textContent.includes("Yes, it went up"), null, { timeout: 8000 }).then(() => check(true, "her reply reaches Alex")).catch(() => check(false, "her reply reaches Alex"));
+  await jamie2.close();
   await a.click(".sh-history [data-hx=resolve]");
   await wait(120);
   check(!(await a.evaluate((k) => window.__S.hx.corners().has(k), key)), "resolving clears the mark");
@@ -558,7 +558,7 @@ try {
   }
 
   console.log("Dark theme");
-  const dk = await openAs("luke", { query: "&theme=dark" });
+  const dk = await openAs("alex", { query: "&theme=dark" });
   await shot(dk, "03-dark");
   const bg = await dk.evaluate(() => getComputedStyle(document.querySelector(".sh-root")).getPropertyValue("--sheet-bg").trim());
   check(Boolean(bg), "the grid follows the theme", bg);
@@ -567,7 +567,7 @@ try {
 
   for (const width of [390, 360]) {
     console.log(`Phone ${width}px`);
-    const p = await openAs("luke", { size: { width, height: 800 }, query: "&view=1" });
+    const p = await openAs("alex", { size: { width, height: 800 }, query: "&view=1" });
     const fit = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
     check(fit, `nothing runs off the side at ${width}px`);
     check(await p.$eval("[data-act=start-edit]", (el) => !el.hidden), "opens to view with the pencil showing");

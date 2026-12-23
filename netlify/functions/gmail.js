@@ -64,7 +64,7 @@ exports.handler = async (event) => {
   try { body = JSON.parse(event.body || "{}"); } catch { return json(400, { error: "Invalid JSON" }); }
   const { action } = body;
 
-  // Liv's standing jobs (AI_ASSISTANT_DESIGN.md step 3; Luke, 2026-12-06): liv-mcp
+  // Liv's standing jobs (AI_ASSISTANT_DESIGN.md step 3; the owner, 2026-12-06): liv-mcp
   // runs a job as its owner with the service key and x-liv-user, and may only READ —
   // search ("list") and open a conversation without marking it read ("get" + peek).
   // Only while that household's Mail switch is on (liv-mcp checks it first).
@@ -135,7 +135,7 @@ exports.handler = async (event) => {
   const NewsRank = require("./_news-rank");
   const saveToMedia = (record) => saveArticleToMediaSection(serviceKey, userId, record);
 
-  // One page of a view + the sidebar counts + which papers Luke is signed in to.
+  // One page of a view + the sidebar counts + which papers the owner is signed in to.
   // body: { view: { kind, key }, before?: ISO cursor, q?: title search, limit? }
   if (action === "newsFeed") {
     const v = body.view && typeof body.view === "object" ? body.view : {};
@@ -195,7 +195,7 @@ exports.handler = async (event) => {
   }
 
   // When were these stories read? body: { ids: [story id] } (≤ 50) → { readAt: { id: ISO } }.
-  // Behind "you read this on …" when an article is added again (Luke, 2026-12-13).
+  // Behind "you read this on …" when an article is added again (owner, 2026-12-13).
   if (action === "newsReadAt") {
     const ids = Array.isArray(body.ids) ? body.ids.slice(0, 50) : [];
     return json(200, { readAt: await NewsStore.loadReadDates(serviceKey, userId, ids) });
@@ -554,7 +554,7 @@ exports.handler = async (event) => {
     }
   }
 
-  // Send to Finance (Luke, 2026-11-22): read one email the user picked as a
+  // Send to Finance (owner, 2026-11-22): read one email the user picked as a
   // receipt. Unlike the inbox sweep's receiptExtract this runs only on a tap,
   // so it doesn't depend on that Mail AI switch or the subject hint. Nothing is
   // stored here: the app saves the receipt (and files the email's text in
@@ -660,7 +660,7 @@ exports.handler = async (event) => {
     return json(200, { ok: true, attached: attachments.length, skipped: namedSkips });
   }
 
-  // ── Unsubscribe / Block sender (Luke, 2026-12-20; _mail-unsubscribe.js) ──
+  // ── Unsubscribe / Block sender (owner, 2026-12-20; _mail-unsubscribe.js) ──
   // The sender and its List-Unsubscribe header are always re-read here from
   // Gmail — never taken from the client.
   if (action === "unsubscribe" || action === "blockSender") {
@@ -738,7 +738,7 @@ exports.handler = async (event) => {
     const labelId = await findFilteredLabel(gToken);
     const gr = await gFetch(gToken, `/settings/filters/${encodeURIComponent(filterId)}`);
     if (!gr.ok) return json(gr.status === 404 ? 200 : 502, gr.status === 404 ? { ok: true } : { error: "Couldn't find that filter." });
-    // Only a filter Liv made; one Luke made in Gmail is never deleted from here.
+    // Only a filter Liv made; one the owner made in Gmail is never deleted from here.
     if (!Unsub.isLivBlockFilter(await gr.json(), labelId)) return json(400, { error: "That filter wasn't made by Liv." });
     const dr = await gFetch(gToken, `/settings/filters/${encodeURIComponent(filterId)}`, "DELETE");
     if (!dr.ok && dr.status !== 404) return json(502, { error: "Couldn't remove the filter." });

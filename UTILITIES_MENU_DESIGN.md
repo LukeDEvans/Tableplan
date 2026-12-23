@@ -6,7 +6,7 @@ Goal: turn the scan button in the top-right corner into one menu of utilities: t
 
 ---
 
-## 1. Decisions (Luke, 2026-11-19)
+## 1. Decisions (owner, 2026-11-19)
 
 1. **A dropdown from the corner button** (not a bottom panel).
 2. **New icon: nine dots.** While it is held for talking, the dots morph into a sound wave.
@@ -14,15 +14,15 @@ Goal: turn the scan button in the top-right corner into one menu of utilities: t
 4. **Hold to talk:** pressing and holding the button starts a voice chat with Liv. There is also a "Talk to Liv" item in the menu, so the gesture isn't the only way in.
 5. **Chat with Liv** by text from the menu. This **replaces the landing-page search box and "Ask Liv" row** in UNIVERSAL_SEARCH_DESIGN.md: search lives inside the chat (§4).
 6. **Camera, Calculator, Clock** (alarms, timers, stopwatch), **Shazam** and **Wallet**, all as proposed.
-7. **Shazam:** Apple's ShazamKit is acceptable, built behind a swappable recognizer layer so another service can replace it (Luke prefers not to depend on Apple).
+7. **Shazam:** Apple's ShazamKit is acceptable, built behind a swappable recognizer layer so another service can replace it (the owner prefers not to depend on Apple).
 8. **Wallet:** cards, barcodes, tickets and ID photos kept in Liv, **plus links out** to Apple Wallet, Google Wallet or any other wallet app.
-9. **Minimum iOS raised to 26** (for AlarmKit). Luke is on iOS 27.2, and Marijane is expected to be too.
+9. **Minimum iOS raised to 26** (for AlarmKit). The owner is on iOS 27.2, and the partner is expected to be too.
 10. **Menu look:** a plain list in the current menu's style, with no groups or dividers and **no second line of description** under each item (the current menu's `<small>` lines go). Order: Talk to Liv, Chat with Liv, Scan, Camera, Shazam, Calculator, Clock, Wallet.
 11. **Laptop:** items that don't work there are left off the menu: no Camera, no Shazam, and no alarms inside Clock. The laptop menu is Talk, Chat, Scan (upload), Calculator, Clock (timers and stopwatch) and Wallet.
 12. **Chat history:** one running conversation per person, kept on the device (not synced), with a **New chat** button.
 13. **Voice replies:** Liv answers aloud (app's Apple voice, plus the text) only when you talked to it; a typed chat gets a written answer only.
 14. **Wallet storage:** IDs (driver's licence, passport photos) live in the Safe behind Face ID; loyalty/membership cards and tickets are everyday items so a barcode comes up instantly at checkout.
-15. **Wallet sharing:** works like Documents: a shared Household wallet (Costco card, memberships, family tickets; Marijane sees it) and a private Personal wallet.
+15. **Wallet sharing:** works like Documents: a shared Household wallet (Costco card, memberships, family tickets; the partner sees it) and a private Personal wallet.
 16. **Shazam history:** a per-person list of recognized songs, each with Save to Listen.
 17. **Build order:** (1) menu, nine-dot icon and Scan with a destination choice → (2) Chat with Liv with instant search → (3) hold to talk and the sound-wave icon → (4) Calculator and Clock (iOS minimum raised to 26; the recipe timer moves onto the new timers) → (5) Camera → (6) Shazam → (7) Wallet. Steps 1–2 ship by TestFlight, then one Netlify deploy (ask first).
 
@@ -33,7 +33,7 @@ Goal: turn the scan button in the top-right corner into one menu of utilities: t
 - **The corner button:** `#receiptScannerBtn` (index.html:189) opens `#receiptScannerMenu`, which has two items: *Camera* (take a picture of a receipt) and *Photo* (upload). It already is a dropdown (`app-menu`), so the menu work extends it rather than replacing it.
 - **Separate scanners already exist:** receipt (`receipt-scan.js`, `receipt-scan-queue.js`), document (`document-scan.js`), recipe (`recipe-scan.js`), article (`article-scan.js`, the News scan dialog) and booking (`booking-scan.js`). Scan images are stored through `scan-content.js` (content store, never in synced state).
 - **Speech is already on the phone:** `language-speech.js` plus the `LivLanguage` iOS plugin (recognition and recording for Dutch), and the Apple voice and TTS stack (`voice-service.js`, `tts-provider.js`).
-- **The in-app assistant** (chat panel, `netlify/functions/chat.js`, `assistant-tools.js`) still exists, though Luke doesn't use it yet.
+- **The in-app assistant** (chat panel, `netlify/functions/chat.js`, `assistant-tools.js`) still exists, though the owner doesn't use it yet.
 - **Link-outs to other apps** go through `link-out.js` / `LinkOutPlugin.swift` (APP_LINKS_DESIGN).
 - **The recipe timer** lives in `recipes-ui.js`.
 - **The iOS minimum is 15.0** (project.pbxproj and Podfile). Raising it to 26 also opens up the separate data stores the browser plan needed (iOS 17).
@@ -145,11 +145,11 @@ No database migration: every new key sits in an existing section.
 - **Wallet:** no `.pkpass` "Add to Apple Wallet" and no ID photos in Wallet itself (IDs stay in the Safe). A scanned PDF417 or Aztec code is redrawn as a QR code, which some scanners won't accept.
 - **Shazam's "Find in Watch"** is left for later.
 - **Chat history** stays on the device as decided, but the existing history log still records chat turns on the server (`logChatTurns`); see ISSUES.md.
-- **Luke's step:** turn on the **ShazamKit** App Service for the app's identifier in the Apple Developer account, or Shazam returns an error.
+- **The owner's step:** turn on the **ShazamKit** App Service for the app's identifier in the Apple Developer account, or Shazam returns an error.
 
 ---
 
-## 12. Changes after first use (Luke, 2026-11-20; branch `claude/utilities-polish`)
+## 12. Changes after first use (owner, 2026-11-20; branch `claude/utilities-polish`)
 
 - **"Talk to Liv" is gone from the menu.** It opened the same chat as "Chat with Liv". Chat
   stays because it covers both: type, or tap its mic. Pressing and holding the nine-dot
@@ -188,7 +188,7 @@ No database migration: every new key sits in an existing section.
 
 ---
 
-## 13. The Liv button and the tools grid (Luke, 2026-12-03; branch `claude/liv-button-tools-grid`)
+## 13. The Liv button and the tools grid (owner, 2026-12-03; branch `claude/liv-button-tools-grid`)
 
 - **Settings moved into the tools button.** The top-left gear is gone. The tools panel
   (nine dots) has **Profile** and **Settings** tiles, and under the tiles the current
@@ -200,7 +200,7 @@ No database migration: every new key sits in an existing section.
   **Tap = Chat with Liv; press and hold = talk to Liv** (release sends, slide away
   cancels). Hold-to-talk left the tools button, which is tap only now.
   `bindHoldToTalk` in utilities-ui.js; `bindLivButton` in app.js.
-- **The Liv mark** (Luke, 2026-12-07) is an outlined speech bubble with a four-point
+- **The Liv mark** (owner, 2026-12-07) is an outlined speech bubble with a four-point
   sparkle in the top-right gap, drawn in `--on-accent` on the theme's accent. **While she
   listens, the sparkle fills, pulses and turns** (this replaces the dots → sound-wave
   morph). The earlier face drawing (2026-12-03) is mothballed in `mothballed/`.
@@ -209,28 +209,28 @@ No database migration: every new key sits in an existing section.
   the phone, six tiles on a laptop (no Camera or Shazam). Chat with Liv left the list.
 - Client only: no database or server change. Reaches the iPhone by TestFlight.
 
-## 14. Three to a row (Luke, 2026-12-03 evening)
+## 14. Three to a row (owner, 2026-12-03 evening)
 
 - The tools grid has **three tiles per row** (was four), and the panel is narrower, so a
   right thumb doesn't reach as far. Eight tiles on the phone make three rows.
 - **Shazam's tile shows Shazam's own icon**: Apple's official artwork from the
-  "Shazam Main Logo Icon" pack Luke downloaded; see §15 for the colour.
+  "Shazam Main Logo Icon" pack the owner downloaded; see §15 for the colour.
 
-## 15. Icons as buttons; Settings holds the page's settings (Luke, 2026-12-03, late)
+## 15. Icons as buttons; Settings holds the page's settings (owner, 2026-12-03, late)
 
 - **No square tiles**: each icon *is* the button, drawn at the old tile's size (50px) in
   the theme's accent, with its small label under it.
 - **Shazam** uses Apple's one-colour Shazam icon ("Shazam Main Logo Icon" › Black › SVG,
-  shape unaltered) filled with the theme's accent like the other tools — Luke's choice
+  shape unaltered) filled with the theme's accent like the other tools — the owner's choice
   over Shazam's blue (`SHAZAM_ICON_SVG`).
 - **The page's settings moved inside Settings.** On a page with its own settings, the
   Settings icon swaps the panel to that list (‹ back arrow and the page's name at the
   top, the page's items, then **All settings** at the bottom). On a page with none,
   Settings opens Settings directly. Reopening the panel always starts at the icons.
 
-## 16. Timers on the Lock Screen (Luke, 2026-12-13; branch `claude/timer-live-activity`)
+## 16. Timers on the Lock Screen (owner, 2026-12-13; branch `claude/timer-live-activity`)
 
-Luke asked for running timers to show on the Lock Screen.
+The owner asked for running timers to show on the Lock Screen.
 
 - **Timers are AlarmKit countdowns** (`AlarmConfiguration.timer`), not fixed-time alarms. They have a countdown and a paused look, so iOS shows a Live Activity while each one runs. This covers every timer that `scheduleTimer` makes: Clock, the recipe timer and Liv's `set_timer`.
 - **The view** is `LivWidget/LivTimerActivity.swift`, in the existing widget extension. On the Lock Screen it shows the label, a live countdown, and Pause/Resume and Cancel buttons. In the Dynamic Island it shows an icon and the countdown when compact; expanded, it adds the label, a large countdown and the buttons. Once the timer rings there's a Stop button. The Apple Watch Smart Stack shows the same activity. Tapping it opens Clock › Timers (`liv-widget://clock`).
@@ -243,7 +243,7 @@ Luke asked for running timers to show on the Lock Screen.
 
 ## Decision history (moved from .claude/agents/utilities.md 2026-12-15)
 
-## Home (Luke, 2026-12-09 — HOME_DESIGN.md)
+## Home (owner, 2026-12-09 — HOME_DESIGN.md)
 - **Home Assistant is the hub**, on its own small box (a Home Assistant Green), not on the
   coming home server. Liv talks only to Home Assistant, over its WebSocket API, straight from
   the device — never through Netlify or Supabase. The connection is open only while the Home
@@ -258,22 +258,22 @@ Luke asked for running timers to show on the Lock Screen.
   say so. Liv's tools: `home_status` (read) and `home_control`; quick commands ("turn off
   the kitchen lights") run instantly only when they name something in the house.
 
-## Decisions (Luke, 2026-12-03 — supersede the menu/icon lines below)
+## Decisions (owner, 2026-12-03 — supersede the menu/icon lines below)
 - **Settings lives in the tools panel**: Profile and Settings tiles, then the page's own
   settings list (`#appMenu`, kept with its ids and handlers) under the page's name. No gear button.
-- **The Liv button** (Luke's drawing, traced to a theme-coloured vector) replaces Settings'
+- **The Liv button** (the owner's drawing, traced to a theme-coloured vector) replaces Settings'
   corner: **tap = Chat with Liv, hold = talk**; the speech marks pulse while listening.
   The tools button is tap only.
 - **Tools open as a grid**, tiles three to a row (changed from four, 2026-12-03, for thumb reach): an icon with a small label under it.
   Chat with Liv is no longer in the list.
 - **Icons are the buttons** (no square tiles), 50px, theme accent. **Shazam** uses Apple's
-  one-colour Shazam icon (`SHAZAM_ICON_SVG`, from the pack Luke downloaded) in the theme's
+  one-colour Shazam icon (`SHAZAM_ICON_SVG`, from the pack the owner downloaded) in the theme's
   accent — don't redraw its shape.
 - **Settings holds the page's settings**: on a page with its own, the Settings icon swaps the
   panel to that list (‹ back, page's items, then All settings); otherwise it opens Settings.
   The back arrow uses `data-tools-back` — `data-settings-back` belongs to the Settings dialog.
 
-## Decisions (Luke, 2026-11-19 — follow, don't reopen)
+## Decisions (owner, 2026-11-19 — follow, don't reopen)
 - **A dropdown** from the corner button, a **plain one-line list** in the app-menu style:
   Chat with Liv, Scan, Camera, Shazam, Calculator, Clock, Wallet. No groups, no second
   line under an item. ("Talk to Liv" was dropped 2026-11-20: it opened the same chat.)
@@ -289,7 +289,7 @@ Luke asked for running timers to show on the Lock Screen.
   Receipts from the **Photos** page's photo view ("Receipt", `sendToReceipts`).
   Then Liv suggests (on-device text, no AI call) Receipt / Document /
   Recipe / Article; Document asks the page (Household / Personal / Business — the one on
-  screen first), folder and name. **Receipt asks which page it's for** (Luke, 2026-12-05;
+  screen first), folder and name. **Receipt asks which page it's for** (owner, 2026-12-05;
   `scanPageChoices` / `showScanPageStep`): Household as before; Personal makes it a
   Personal purchase (`view: "personal"` rides on the receipt queue item) and files it
   straight into Personal › Receipts; Business files it only as a document in
@@ -307,12 +307,12 @@ Luke asked for running timers to show on the Lock Screen.
   never Apple's artwork.
 - **Clock:** alarms and timers through **AlarmKit** (iOS 26 minimum); the recipe timer
   also schedules an AlarmKit timer. Stopwatch, timers, world clocks and alarm records are
-  kept per device. **Timers show on the Lock Screen / Dynamic Island / Watch** (Luke,
+  kept per device. **Timers show on the Lock Screen / Dynamic Island / Watch** (owner,
   2026-12-13): they're AlarmKit countdowns with a Live Activity (`LivTimerActivity.swift`
   in the widget extension), with Pause/Resume/Cancel buttons; the phone's list is the
   truth for system timers (`reconcileTimers`, on open and on return to the app).
 - **Shazam:** opening it **starts listening at once** (2026-11-20); **History** (top right)
-  lists songs found before. Our own wave mark, never Shazam's logo. ShazamKit behind `song-recognizer.js` (swappable adapters — Luke prefers
+  lists songs found before. Our own wave mark, never Shazam's logo. ShazamKit behind `song-recognizer.js` (swappable adapters — the owner prefers
   not to depend on Apple); a per-person history (`state.songMatches`, the person's
   `listen` row) with Save to Listen.
 - **Wallet:** cards and tickets with barcodes; **Household** (`state.walletCards`, the

@@ -1,4 +1,4 @@
-// Phone month view QA (Luke, 2026-10-26, option C): the month grid shows only
+// Phone month view QA (owner, 2026-10-26, option C): the month grid shows only
 // dots and the tapped day is listed underneath.
 //
 // Usage: node scripts/qa-calendar-month.mjs [url]   (dev server must be running;
@@ -87,7 +87,7 @@ async function run(width) {
   }, key(busy));
   check(busyCell.dots === 6, "a busy day shows a dot per event (up to ten)", String(busyCell.dots));
   check(busyCell.titles === 0, "cells show no titles", String(busyCell.titles));
-  // Cells (Luke, 2026-11-29): no circle behind the date; ten slots with a "+"
+  // Cells (owner, 2026-11-29): no circle behind the date; ten slots with a "+"
   // when more won't fit; the day list above the grid; the bar at the window's foot.
   const layout = await page.evaluate(() => {
     const num = document.querySelector(".plan-month-day.is-today .plan-day-number");

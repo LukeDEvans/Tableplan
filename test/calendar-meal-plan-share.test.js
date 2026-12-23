@@ -11,8 +11,8 @@ const work = {
   notes: "private note", location: { name: "Clinic" }, chores: ["pack bag"]
 };
 const dentist = { id: "dentist", title: "Dentist", date: "2026-10-08", allDay: false, startTime: "12:00", endTime: "13:00", showInMealPlan: false };
-const feed = { id: "cal-mj", name: "MJ Work", url: "https://example.test/feed.ics", color: "#e91e63", enabled: true };
-const bucket = { id: "cal-luke", name: "Luke Work", url: "", color: "#0f9d58", enabled: true };
+const feed = { id: "cal-jamie", name: "Jamie Work", url: "https://example.test/feed.ics", color: "#e91e63", enabled: true };
+const bucket = { id: "cal-alex", name: "Alex Work", url: "", color: "#0f9d58", enabled: true };
 const shift = { uid: "s1", title: "Night", date: "2026-10-06", endDate: "2026-10-07", allDay: false, startTime: "19:00", endTime: "07:00" };
 const oldShift = { uid: "s0", title: "Day", date: "2026-07-01", allDay: false, startTime: "07:00", endTime: "17:00" };
 const cacheWith = (events) => (cal) => (cal.id === feed.id ? events : null);
@@ -34,7 +34,7 @@ describe("mealPlanEventsFromScope", () => {
     const scope = { planCalendars: [feed], planMealPlanCalendars: { [feed.id]: true } };
     const { events, uncachedCalendarIds } = mealPlanEventsFromScope(scope, cacheWith([shift]));
     expect(uncachedCalendarIds).toEqual([]);
-    expect(events[0]).toMatchObject({ id: "cal-mj:s1", title: "Night", external: true, calendarId: "cal-mj", color: "#e91e63" });
+    expect(events[0]).toMatchObject({ id: "cal-jamie:s1", title: "Night", external: true, calendarId: "cal-jamie", color: "#e91e63" });
   });
 
   it("leaves a feed alone when it is not switched on, is hidden, or has no copy here", () => {
@@ -42,17 +42,17 @@ describe("mealPlanEventsFromScope", () => {
     const off = { planCalendars: [{ ...feed, enabled: false }], planMealPlanCalendars: { [feed.id]: true } };
     expect(mealPlanEventsFromScope(off, cacheWith([shift])).events).toEqual([]);
     const on = { planCalendars: [feed], planMealPlanCalendars: { [feed.id]: true } };
-    expect(mealPlanEventsFromScope(on, () => null)).toEqual({ events: [], uncachedCalendarIds: ["cal-mj"] });
+    expect(mealPlanEventsFromScope(on, () => null)).toEqual({ events: [], uncachedCalendarIds: ["cal-jamie"] });
   });
 
   it("honours a feed event hidden or renamed on the Calendar", () => {
     const scope = {
       planCalendars: [feed], planMealPlanCalendars: { [feed.id]: true },
-      planExternalExclusions: [{ id: "cal-mj:s0", hidden: true }],
-      planExternalOverrides: [{ id: "cal-mj:s1", title: "MJ nights" }]
+      planExternalExclusions: [{ id: "cal-jamie:s0", hidden: true }],
+      planExternalOverrides: [{ id: "cal-jamie:s1", title: "Jamie nights" }]
     };
     const { events } = mealPlanEventsFromScope(scope, cacheWith([shift, oldShift]));
-    expect(events.map((e) => e.title)).toEqual(["MJ nights"]);
+    expect(events.map((e) => e.title)).toEqual(["Jamie nights"]);
   });
 });
 
@@ -72,7 +72,7 @@ describe("buildSharedSnapshot", () => {
     const first = buildSharedSnapshot(scope, { cacheFor: cacheWith([shift, oldShift]), now: NOW });
     const second = buildSharedSnapshot({ ...scope, planEvents: [work] }, { cacheFor: cacheWith([oldShift, shift]), now: new Date(2026, 9, 9) });
     expect(first.windowStart).toBe("2026-09-27");
-    expect(first.events.map((e) => e.id)).toEqual(["cal-mj:s1", "work"]);
+    expect(first.events.map((e) => e.id)).toEqual(["cal-jamie:s1", "work"]);
     expect(second).toEqual(first); // same week, same data → same copy
     expect(shareWindowStart(new Date(2026, 9, 11))).toBe("2026-10-04"); // the window moves on Sunday
   });
@@ -97,32 +97,32 @@ describe("mergeMealPlanSharedEvents", () => {
   const entry = (updatedAt, title) => ({ updatedAt, windowStart: "2026-09-27", events: [slimSharedEvent({ ...work, title })] });
   it("keeps every member and takes each member's later copy", () => {
     const merged = mergeMealPlanSharedEvents(
-      { luke: entry("2026-10-07T10:00:00Z", "Work (old)") },
-      { luke: entry("2026-10-07T12:00:00Z", "Work"), mj: entry("2026-10-01T00:00:00Z", "Clinic") }
+      { alex: entry("2026-10-07T10:00:00Z", "Work (old)") },
+      { alex: entry("2026-10-07T12:00:00Z", "Work"), jamie: entry("2026-10-01T00:00:00Z", "Clinic") }
     );
-    expect(merged.luke.events[0].title).toBe("Work");
-    expect(merged.mj.events[0].title).toBe("Clinic");
+    expect(merged.alex.events[0].title).toBe("Work");
+    expect(merged.jamie.events[0].title).toBe("Clinic");
   });
   it("tolerates missing or malformed input", () => {
     expect(mergeMealPlanSharedEvents(undefined, null)).toEqual({});
-    expect(normalizeMealPlanSharedEvents({ luke: { events: [{ id: "x" }, null] } }).luke.events).toEqual([]);
+    expect(normalizeMealPlanSharedEvents({ alex: { events: [{ id: "x" }, null] } }).alex.events).toEqual([]);
     expect(normalizeMealPlanCalendarFlags({ a: true, b: "yes", "": true })).toEqual({ a: true });
   });
 });
 
 describe("mealPlanDisplayEvents", () => {
   const shared = {
-    luke: { updatedAt: "t", windowStart: "2026-09-27", events: [slimSharedEvent(work), slimSharedEvent({ ...shift, id: "cal-mj:s1", external: true, calendarId: "cal-mj" })] }
+    alex: { updatedAt: "t", windowStart: "2026-09-27", events: [slimSharedEvent(work), slimSharedEvent({ ...shift, id: "cal-jamie:s1", external: true, calendarId: "cal-jamie" })] }
   };
 
   it("shows another member what was shared, marked with whose it is", () => {
-    const events = mealPlanDisplayEvents([{ events: [], uncachedCalendarIds: [] }], shared, "mj");
-    expect(events.map((e) => [e.id, e.sharedBy])).toEqual([["work", "luke"], ["cal-mj:s1", "luke"]]);
+    const events = mealPlanDisplayEvents([{ events: [], uncachedCalendarIds: [] }], shared, "jamie");
+    expect(events.map((e) => [e.id, e.sharedBy])).toEqual([["work", "alex"], ["cal-jamie:s1", "alex"]]);
   });
 
   it("shows the owner their live events, not their own snapshot", () => {
     const live = [{ events: [{ ...work, title: "Work (edited)" }], uncachedCalendarIds: [] }];
-    const events = mealPlanDisplayEvents(live, shared, "luke");
+    const events = mealPlanDisplayEvents(live, shared, "alex");
     expect(events).toHaveLength(1);
     expect(events[0].title).toBe("Work (edited)");
     expect(events[0].sharedBy).toBeUndefined();
@@ -131,14 +131,14 @@ describe("mealPlanDisplayEvents", () => {
   it("one shift once, when two members subscribe to the same feed and both share it", () => {
     const mine = { ...shift, id: "cal-mine:s1", external: true, calendarId: "cal-mine" };
     const live = [{ events: [mine], uncachedCalendarIds: [] }];
-    const events = mealPlanDisplayEvents(live, shared, "mj");
+    const events = mealPlanDisplayEvents(live, shared, "jamie");
     expect(events.filter((e) => e.title === shift.title)).toHaveLength(1);
     expect(events.find((e) => e.title === shift.title).id).toBe("cal-mine:s1"); // the device's own copy wins
   });
 
   it("fills in the owner's own feed from the snapshot only where this device has no copy", () => {
-    const live = [{ events: [work], uncachedCalendarIds: ["cal-mj"] }];
-    expect(mealPlanDisplayEvents(live, shared, "luke").map((e) => e.id)).toEqual(["work", "cal-mj:s1"]);
+    const live = [{ events: [work], uncachedCalendarIds: ["cal-jamie"] }];
+    expect(mealPlanDisplayEvents(live, shared, "alex").map((e) => e.id)).toEqual(["work", "cal-jamie:s1"]);
   });
 
   it("lists an event once when both Calendar views hold it", () => {

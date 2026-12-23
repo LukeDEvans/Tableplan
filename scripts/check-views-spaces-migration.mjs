@@ -1,7 +1,7 @@
 // Applies migrations/2026-10-20-views-spaces.sql to a PGlite database that
 // recreates today's prod shape (live_groups / members / invites, the
 // live_get_my_* helpers, tableplan_states with the 2026-08-20 policies), then
-// checks access as Luke, his wife and a stranger.
+// checks access as the owner, his partner and a stranger.
 //
 //   npm i --no-save @electric-sql/pglite@0.2
 //   node scripts/check-views-spaces-migration.mjs migrations/2026-10-20-views-spaces.sql
@@ -10,10 +10,10 @@ import { readFileSync } from "node:fs";
 
 const MIG = readFileSync(process.argv[2], "utf8");
 const db = new PGlite();
-const LUKE = "11111111-1111-1111-1111-111111111111";
+const ALEX = "11111111-1111-1111-1111-111111111111";
 const WIFE = "22222222-2222-2222-2222-222222222222";
 const STRANGER = "33333333-3333-3333-3333-333333333333";
-const GROUP = "7aa1feaf-4c11-4b20-a1b4-234082e90c97";
+const GROUP = "77777777-4c11-4b20-a1b4-777777777777";
 let pass = 0, fail = 0;
 const check = (ok, name, detail = "") => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${name}${ok || !detail ? "" : " — " + detail}`); };
 
@@ -26,7 +26,7 @@ create function auth.jwt() returns jsonb language sql stable as $$ select jsonb_
 grant usage on schema auth to anon, authenticated, service_role;
 grant execute on all functions in schema auth to anon, authenticated, service_role;
 grant usage on schema public to anon, authenticated, service_role;
-insert into auth.users values ('${LUKE}', 'mrlukedevans@gmail.com'), ('${WIFE}', 'wife@example.com'), ('${STRANGER}', 'x@example.com');
+insert into auth.users values ('${ALEX}', 'owner@example.com'), ('${WIFE}', 'wife@example.com'), ('${STRANGER}', 'x@example.com');
 
 create table public.live_groups (id uuid primary key default gen_random_uuid(), created_by uuid references auth.users not null, disabled_pages text[] not null default '{}', created_at timestamptz default now());
 create table public.live_group_members (group_id uuid references public.live_groups not null, user_id uuid references auth.users not null, display_name text not null default '', role text not null default 'member', joined_at timestamptz default now(), personal_disabled_pages text[] default '{}', primary key (group_id, user_id));
@@ -50,20 +50,20 @@ alter table public.tableplan_states enable row level security;
 grant select, insert, update on public.tableplan_states to authenticated;
 grant all on public.tableplan_states to service_role;
 create policy "state select (owner/user/group)" on public.tableplan_states for select to authenticated using (
-  (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'mrlukedevans@gmail.com')
+  (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'owner@example.com')
   or (split_part(id, ':'::text, 1) = ('u-'::text || ((select auth.uid()))::text))
   or (split_part(id, ':'::text, 1) in (select (g.g)::text from public.live_get_my_group_ids() g(g))));
 create policy "state insert (owner/user/group)" on public.tableplan_states for insert to authenticated with check (true);
 create policy "state update (owner/user/group)" on public.tableplan_states for update to authenticated using (true);
 
-insert into public.live_groups (id, created_by) values ('${GROUP}', '${LUKE}');
-insert into public.live_group_members (group_id, user_id, role, display_name) values ('${GROUP}', '${LUKE}', 'admin', 'Luke'), ('${GROUP}', '${WIFE}', 'member', 'Wife');
-insert into public.tableplan_states (id, state) values ('${GROUP}:plan', '{}'), ('${GROUP}:eat', '{}'), ('u-${LUKE}:recreate', '{}'), ('u-${WIFE}:recreate', '{}'), ('personal', '{}');
+insert into public.live_groups (id, created_by) values ('${GROUP}', '${ALEX}');
+insert into public.live_group_members (group_id, user_id, role, display_name) values ('${GROUP}', '${ALEX}', 'admin', 'Alex'), ('${GROUP}', '${WIFE}', 'member', 'Wife');
+insert into public.tableplan_states (id, state) values ('${GROUP}:plan', '{}'), ('${GROUP}:eat', '{}'), ('u-${ALEX}:recreate', '{}'), ('u-${WIFE}:recreate', '{}'), ('personal', '{}');
 `);
 
 // Run `sql` as a signed-in user (or anon when uid is null). Returns rows or an error string.
 async function as(uid, sql) {
-  const email = uid === LUKE ? "mrlukedevans@gmail.com" : uid === WIFE ? "wife@example.com" : "x@example.com";
+  const email = uid === ALEX ? "owner@example.com" : uid === WIFE ? "wife@example.com" : "x@example.com";
   try {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '${uid || ""}', false); select set_config('request.jwt.claim.email', '${uid ? email : ""}', false); set role ${uid ? "authenticated" : "anon"};`);
     const r = await db.query(sql);
@@ -84,7 +84,7 @@ console.log("Applying the migration (twice, to prove it re-runs)");
 await db.exec(MIG);
 await db.exec(MIG);
 const spaces = await db.query(`select s.kind, s.name, m.role, m.user_id from public.live_spaces s join public.live_space_members m on m.space_id = s.id`);
-check(spaces.rows.length === 1 && spaces.rows[0].user_id === LUKE && spaces.rows[0].role === "owner" && spaces.rows[0].kind === "business", "one business space, Luke as owner (not duplicated on re-run)", JSON.stringify(spaces.rows));
+check(spaces.rows.length === 1 && spaces.rows[0].user_id === ALEX && spaces.rows[0].role === "owner" && spaces.rows[0].kind === "business", "one business space, Alex as owner (not duplicated on re-run)", JSON.stringify(spaces.rows));
 const SPACE = (await db.query(`select id from public.live_spaces limit 1`)).rows[0].id;
 
 console.log("Role escalation");
@@ -94,52 +94,52 @@ const pdp = await as(WIFE, `update public.live_group_members set personal_disabl
 check(Array.isArray(pdp) && pdp.length === 1, "she can still save her own page switches (what the app PATCHes)", JSON.stringify(pdp));
 const dn = await as(WIFE, `update public.live_group_members set display_name = 'W' where user_id = '${WIFE}' returning display_name`);
 check(Array.isArray(dn) && dn.length === 1, "…and her display name");
-const lukeOther = await as(LUKE, `update public.live_group_members set personal_disabled_pages = '{}' where user_id = '${WIFE}' returning user_id`);
-check(Array.isArray(lukeOther) && lukeOther.length === 0, "nobody updates someone else's member row (unchanged)");
+const alexOther = await as(ALEX, `update public.live_group_members set personal_disabled_pages = '{}' where user_id = '${WIFE}' returning user_id`);
+check(Array.isArray(alexOther) && alexOther.length === 0, "nobody updates someone else's member row (unchanged)");
 const roleCheck = (await db.query(`select role from public.live_group_members where user_id = '${WIFE}'`)).rows[0].role;
 check(roleCheck === "member", "her role is still member");
 const anonRead = await as(null, `select * from public.live_group_members`);
 check(typeof anonRead === "string" && /permission denied/.test(anonRead), "anon has no access to group tables", JSON.stringify(anonRead));
 
 console.log("Spaces");
-check((await as(LUKE, `select id from public.live_spaces`)).length === 1, "Luke sees his business");
-check((await as(LUKE, `select user_id from public.live_space_members`)).length === 1, "Luke sees its members");
+check((await as(ALEX, `select id from public.live_spaces`)).length === 1, "Alex sees his business");
+check((await as(ALEX, `select user_id from public.live_space_members`)).length === 1, "Alex sees its members");
 check((await as(WIFE, `select id from public.live_spaces`)).length === 0, "his wife sees no business");
 check((await as(WIFE, `select * from public.live_space_members`)).length === 0, "…and no members");
 const selfAdd = await as(WIFE, `insert into public.live_space_members (space_id, user_id, role) values ('${SPACE}', '${WIFE}', 'owner')`);
 check(typeof selfAdd === "string" && /permission denied/.test(selfAdd), "she can't add herself to it", JSON.stringify(selfAdd));
 const makeSpace = await as(STRANGER, `insert into public.live_spaces (name, created_by) values ('X', '${STRANGER}')`);
 check(typeof makeSpace === "string" && /permission denied/.test(makeSpace), "nobody creates spaces from the app (service role only, for now)", JSON.stringify(makeSpace));
-const lukePromote = await as(LUKE, `update public.live_space_members set role = 'employee' returning role`);
-check(typeof lukePromote === "string" && /permission denied/.test(lukePromote), "membership changes only through the service role", JSON.stringify(lukePromote));
+const alexPromote = await as(ALEX, `update public.live_space_members set role = 'employee' returning role`);
+check(typeof alexPromote === "string" && /permission denied/.test(alexPromote), "membership changes only through the service role", JSON.stringify(alexPromote));
 const badRole = await db.query(`insert into public.live_space_members (space_id, user_id, role) values ('${SPACE}', '${WIFE}', 'admin')`).then(() => "inserted", (e) => e.message);
 check(/check constraint/.test(badRole), "roles are owner / manager / employee only", badRole);
-const badKind = await db.query(`insert into public.live_spaces (kind, name, created_by) values ('household', 'H', '${LUKE}')`).then(() => "inserted", (e) => e.message);
+const badKind = await db.query(`insert into public.live_spaces (kind, name, created_by) values ('household', 'H', '${ALEX}')`).then(() => "inserted", (e) => e.message);
 check(/check constraint/.test(badKind), "spaces are business only (Household stays live_groups)", badKind);
 
 console.log("State rows");
-const lukeIns = await as(LUKE, `insert into public.tableplan_states (id, state) values ('${SPACE}:plan', '{"planEvents":[]}') returning id`);
-check(Array.isArray(lukeIns) && lukeIns.length === 1, "Luke writes the business calendar row", JSON.stringify(lukeIns));
-const lukeUpd = await as(LUKE, `update public.tableplan_states set state = '{"planEvents":[1]}' where id = '${SPACE}:plan' returning id`);
-check(Array.isArray(lukeUpd) && lukeUpd.length === 1, "…and updates it");
+const alexIns = await as(ALEX, `insert into public.tableplan_states (id, state) values ('${SPACE}:plan', '{"planEvents":[]}') returning id`);
+check(Array.isArray(alexIns) && alexIns.length === 1, "Alex writes the business calendar row", JSON.stringify(alexIns));
+const alexUpd = await as(ALEX, `update public.tableplan_states set state = '{"planEvents":[1]}' where id = '${SPACE}:plan' returning id`);
+check(Array.isArray(alexUpd) && alexUpd.length === 1, "…and updates it");
 const wifeReadBiz = await as(WIFE, `select id from public.tableplan_states where id = '${SPACE}:plan'`);
 check(Array.isArray(wifeReadBiz) && wifeReadBiz.length === 0, "his wife can't read business rows");
 const wifeWriteBiz = await as(WIFE, `insert into public.tableplan_states (id, state) values ('${SPACE}:eat', '{}')`);
 check(typeof wifeWriteBiz === "string" && /row-level security/.test(wifeWriteBiz), "…or write them", JSON.stringify(wifeWriteBiz));
 const wifeUpdBiz = await as(WIFE, `update public.tableplan_states set state = '{}' where id = '${SPACE}:plan' returning id`);
 check(Array.isArray(wifeUpdBiz) && wifeUpdBiz.length === 0, "…or overwrite them");
-const lukeRows = (await as(LUKE, `select id from public.tableplan_states order by id`)).map((r) => r.id);
-check(JSON.stringify(lukeRows) === JSON.stringify([`${SPACE}:plan`, `${GROUP}:eat`, `${GROUP}:plan`, "personal", `u-${LUKE}:recreate`].sort()), "Luke: household, personal and business rows — not his wife's own", JSON.stringify(lukeRows));
+const alexRows = (await as(ALEX, `select id from public.tableplan_states order by id`)).map((r) => r.id);
+check(JSON.stringify(alexRows) === JSON.stringify([`${SPACE}:plan`, `${GROUP}:eat`, `${GROUP}:plan`, "personal", `u-${ALEX}:recreate`].sort()), "Alex: household, personal and business rows — not his wife's own", JSON.stringify(alexRows));
 const wifeRows = (await as(WIFE, `select id from public.tableplan_states order by id`)).map((r) => r.id);
 check(JSON.stringify(wifeRows) === JSON.stringify([`${GROUP}:eat`, `${GROUP}:plan`, `u-${WIFE}:recreate`].sort()), "his wife: household rows and her own — unchanged", JSON.stringify(wifeRows));
 const strangerRows = await as(STRANGER, `select id from public.tableplan_states`);
 check(Array.isArray(strangerRows) && strangerRows.length === 0, "a stranger sees nothing");
-const lukeInsWifeRow = await as(LUKE, `insert into public.tableplan_states (id, state) values ('u-${WIFE}:config', '{}')`);
-check(typeof lukeInsWifeRow === "string", "Luke can't write his wife's personal rows (unchanged)");
+const alexInsWifeRow = await as(ALEX, `insert into public.tableplan_states (id, state) values ('u-${WIFE}:config', '{}')`);
+check(typeof alexInsWifeRow === "string", "Alex can't write his wife's personal rows (unchanged)");
 
 console.log("Server lookups that use limit=1 on live_group_members");
-const lookup = (await db.query(`select group_id from public.live_group_members where user_id = '${LUKE}' limit 1`)).rows;
-check(lookup.length === 1 && lookup[0].group_id === GROUP, "still find only the household group for Luke");
+const lookup = (await db.query(`select group_id from public.live_group_members where user_id = '${ALEX}' limit 1`)).rows;
+check(lookup.length === 1 && lookup[0].group_id === GROUP, "still find only the household group for Alex");
 
 console.log(`\n${pass}/${pass + fail} checks passed`);
 process.exit(fail ? 1 : 0);

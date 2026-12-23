@@ -26,19 +26,19 @@ async function launch() {
   throw new Error("No Chromium available");
 }
 
-const LUKE = "luke@gmail.com";
-const WIFE = "wife@gmail.com";
+const ALEX = "alex@example.com";
+const WIFE = "partner@example.com";
 const HOLIDAYS = "en.usa#holiday@group.v.calendar.google.com";
-const LEGACY_URL = "https://calendar.google.com/calendar/ical/luke%40gmail.com/private-abc/basic.ics";
+const LEGACY_URL = "https://calendar.google.com/calendar/ical/alex%40example.com/private-abc/basic.ics";
 
 const server = { links: [], posts: [], eventCalls: [], icalCalls: 0 };
 const googleCalendars = [
-  { id: LUKE, summary: "Luke", accessRole: "owner", color: "#9fe1e7", primary: true },
+  { id: ALEX, summary: "Alex", accessRole: "owner", color: "#9fe1e7", primary: true },
   { id: WIFE, summary: "Wife", accessRole: "writer", color: "#f691b2" },
   { id: HOLIDAYS, summary: "Holidays in United States", accessRole: "reader", color: "#16a765" }
 ];
 const liveItems = {
-  [LUKE]: [
+  [ALEX]: [
     { id: "shift1", summary: "Work shift", start: { dateTime: "2026-10-13T08:00:00-05:00" }, end: { dateTime: "2026-10-13T16:00:00-05:00" } },
     { id: "soccerA", summary: "Soccer", start: { dateTime: "2026-10-13T17:00:00-05:00" }, end: { dateTime: "2026-10-13T18:00:00-05:00" } },
     { id: "soccerB", summary: "Soccer", start: { dateTime: "2026-10-13T19:00:00-05:00" }, end: { dateTime: "2026-10-13T20:00:00-05:00" } }
@@ -47,7 +47,7 @@ const liveItems = {
   [HOLIDAYS]: [{ id: "hol", summary: "Halloween", start: { date: "2026-10-31" }, end: { date: "2026-11-01" } }]
 };
 const masterItems = {
-  [LUKE]: [
+  [ALEX]: [
     { id: "s", summary: "Gym", start: { dateTime: "2026-10-12T06:00:00-05:00" }, end: { dateTime: "2026-10-12T07:00:00-05:00" }, recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR"] },
     { id: "b", summary: "Pay bills", start: { date: "2026-11-01" }, end: { date: "2026-11-02" }, recurrence: ["RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15"] }
   ],
@@ -58,7 +58,7 @@ async function mockFunctions(page) {
   await page.route("**/api/calendars**", (route) => { server.icalCalls += 1; route.fulfill({ json: { events: [{ summary: "Legacy iCal event", date: "2026-10-14" }] } }); });
   await page.route("**/.netlify/functions/gcal-calendars", async (route) => {
     const req = route.request();
-    if (req.method() === "GET") return route.fulfill({ json: { connected: true, email: LUKE, calendars: googleCalendars, links: server.links } });
+    if (req.method() === "GET") return route.fulfill({ json: { connected: true, email: ALEX, calendars: googleCalendars, links: server.links } });
     const body = JSON.parse(req.postData() || "{}");
     server.posts.push(body);
     if (body.action === "link") for (const l of body.links) if (!server.links.some((x) => x.googleCalendarId === l.googleCalendarId)) server.links.push({ ...l, enabled: true });
@@ -95,14 +95,14 @@ async function main() {
   await page.waitForFunction(() => document.body.classList.contains("app-authed"), { timeout: 10000 });
   await page.waitForTimeout(1500);
 
-  // Legacy iCal calendar for Luke's Google calendar, added the old way (a Google
+  // Legacy iCal calendar for the owner's Google calendar, added the old way (a Google
   // iCal URL in the sidebar's Add Calendar dialog lands in the linked store).
   await page.evaluate(() => document.getElementById("homePlanBtn")?.click());
   await page.waitForSelector("[data-add-cal]", { state: "attached", timeout: 8000 });
   await page.waitForTimeout(500);
   await page.evaluate(() => document.querySelector("[data-add-cal]")?.click());
   await page.evaluate((url) => {
-    document.getElementById("planNewCalName").value = "Luke (iCal)";
+    document.getElementById("planNewCalName").value = "Alex (iCal)";
     document.getElementById("planNewCalUrl").value = url;
     document.getElementById("addPlanCalBtn").click();
   }, LEGACY_URL);
@@ -115,7 +115,7 @@ async function main() {
   server.icalCalls = 0;
   const after = await page.evaluate(() => window.__liveQA.gcalSyncNow());
   const legacy = after.calendars.find((c) => c.id === legacyId);
-  check(legacy?.googleCalendarId === LUKE, "legacy iCal calendar migrated in place (same app id, now Google-backed)", JSON.stringify(legacy));
+  check(legacy?.googleCalendarId === ALEX, "legacy iCal calendar migrated in place (same app id, now Google-backed)", JSON.stringify(legacy));
   const wife = after.calendars.find((c) => c.googleCalendarId === WIFE);
   check(Boolean(wife) && /^gcal-[0-9a-f]{16}$/.test(wife.id) && wife.url === "", "editable shared calendar auto-added with a deterministic id", JSON.stringify(wife));
   check(!after.calendars.some((c) => c.googleCalendarId === HOLIDAYS), "view-only calendar NOT auto-added");
@@ -170,7 +170,7 @@ async function main() {
   const withHol = await page.evaluate(() => window.__liveQA.gcalSyncNow());
   check(withHol.calendars.some((c) => c.googleCalendarId === HOLIDAYS) && withHol.events.some((e) => e.summary === "Halloween"), "view-only calendar can be added by hand and its events load");
 
-  // Remove the wife calendar from the app → server link disabled, never re-added.
+  // Remove the partner calendar from the app → server link disabled, never re-added.
   await page.evaluate(() => document.getElementById("closePlanAddCalBtn")?.click());
   await page.waitForTimeout(300);
   await page.evaluate((id) => document.querySelector(`[data-cal-edit="${CSS.escape(id)}"]`)?.click(), wife.id);

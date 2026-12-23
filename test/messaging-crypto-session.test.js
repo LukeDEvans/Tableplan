@@ -292,19 +292,19 @@ describe("sessions", () => {
 
 describe("review regressions (2026-10-30)", () => {
   it("finding 1: a device relabelled as someone else's can't decrypt or be credited", () => {
-    const luke = makeDevice("luke-phone");
+    const alex = makeDevice("alex-phone");
     const b = makeDevice("b");
-    // The server forges "m1", Mallory's device, around BOTH of Luke's real device keys —
+    // The server forges "m1", Mallory's device, around BOTH of the owner's real device keys —
     // only the person and device id differ. (Certificates now block this with the
     // device's own signature; the AD is the second line of defence, tested here.)
-    const mallory = makeDevice("m1", { userId: "mallory", keys: luke.keys });
-    start(luke, b);
-    const w = send(luke, b, "from luke");
-    expect(() => receive(b, luke, w, undefined, mallory)).toThrow(); // AD carries luke's identity, not mallory's
-    expect(receive(b, luke, w)).toBe("from luke"); // under the true sender it's fine
+    const mallory = makeDevice("m1", { userId: "mallory", keys: alex.keys });
+    start(alex, b);
+    const w = send(alex, b, "from alex");
+    expect(() => receive(b, alex, w, undefined, mallory)).toThrow(); // AD carries alex's identity, not mallory's
+    expect(receive(b, alex, w)).toBe("from alex"); // under the true sender it's fine
     // And established sessions are per device record: a relabelled normal message has no session.
-    receive(luke, b, send(b, luke, "ok"));
-    expect(() => receive(b, luke, send(luke, b, "normal"), undefined, mallory)).toThrow();
+    receive(alex, b, send(b, alex, "ok"));
+    expect(() => receive(b, alex, send(alex, b, "normal"), undefined, mallory)).toThrow();
   });
 
   it("finding 2: sealing twice from the same (stale) record never reuses a nonce", () => {

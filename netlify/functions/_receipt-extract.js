@@ -27,7 +27,7 @@ function receiptFromModel(text, categories) {
   try { parsed = jm ? JSON.parse(jm[0]) : null; } catch { return null; }
   const r = parsed?.receipt;
   if (!r || !Number(r.total)) return null;
-  // A return / refund (Luke, 2026-12-03): kept as positive magnitudes plus a flag.
+  // A return / refund (owner, 2026-12-03): kept as positive magnitudes plus a flag.
   const isReturn = r.return === true || Number(r.total) < 0;
   const validKeys = new Set(categories.map((c) => c.key));
   const items = (Array.isArray(r.items) ? r.items : []).slice(0, 80).map((it) => ({

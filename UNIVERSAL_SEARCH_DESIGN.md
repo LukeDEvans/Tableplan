@@ -1,4 +1,4 @@
-# Universal search: one way to find anything in Liv, for Luke and the assistant
+# Universal search: one way to find anything in Liv, for the owner and the assistant
 
 Status: **Plan approved, decisions made (2026-11-19). Phases 1–2 built 2026-11-19** (see §10a). **Phases 3–4 built with the utilities menu (2026-11-19):** the in-app assistant has the `search` tool, and instant results sit under Chat with Liv's box (UTILITIES_MENU_DESIGN.md §4) — there is no landing field. Decisions are in §11. Repo facts come from `main` at `9d851f3` (2026-11-19).
 
@@ -8,7 +8,7 @@ Goal: one search layer that finds items on every page. Liv's assistant, Duet (th
 
 ## 1. Why, in one paragraph
 
-An assistant does almost everything by finding something first: "move swim class to Thursday", "what did we spend at Costco?", "send Marijane the lentil soup". Today each assistant tool does its own lookup, usually a partial title match (`complete_task` matches by title, for example), and many pages can't be searched at all. One search with one result shape fixes this for every tool at once. The landing-page box is the visible part. The layer underneath it is the main work.
+An assistant does almost everything by finding something first: "move swim class to Thursday", "what did we spend at Costco?", "send the partner the lentil soup". Today each assistant tool does its own lookup, usually a partial title match (`complete_task` matches by title, for example), and many pages can't be searched at all. One search with one result shape fixes this for every tool at once. The landing-page box is the visible part. The layer underneath it is the main work.
 
 ---
 
@@ -174,7 +174,7 @@ Start with what `search()` does now: term hits, prefix hits while typing, and a 
 | 6 | Device-only: Documents (after unlock), Messages, cached Google events | TestFlight |
 | later | Typo tolerance; search by meaning if needed | — |
 
-Phases 1 and 2 can be done and checked by Claude without Luke testing anything on the phone.
+Phases 1 and 2 can be done and checked by Claude without the owner testing anything on the phone.
 
 ### 10a. Built (2026-11-19)
 
@@ -185,7 +185,7 @@ Phases 1 and 2 can be done and checked by Claude without Luke testing anything o
 
 ---
 
-## 11. Decisions (Luke, 2026-11-19)
+## 11. Decisions (owner, 2026-11-19)
 
 1. **Views:** search covers all of his views. The current view comes first; other views' results are labelled, and tapping one switches views.
 2. **Finance and Mail for Duet:** they follow the app's assistant switches (not kept out of liv-mcp).

@@ -129,7 +129,7 @@ export function nextRunAt(schedule, tz = DEFAULT_TZ, fromMs = Date.now()) {
 }
 
 // "Fridays at 12:00 PM", "Weekdays at 7:30 AM", "Every day at 6:00 PM",
-// "When MJ Work changes".
+// "When Partner Work changes".
 export function scheduleText(schedule) {
   if (schedule?.watch === "calendar") return `When ${schedule.calendar || "a calendar"} changes`;
   const days = parseDays(schedule?.days) || [];
@@ -157,7 +157,7 @@ export function jobPrompt(job, nowMs = Date.now()) {
   ].join("\n");
 }
 
-// ── Event jobs: "when MJ Work changes" ───────────────────────────────────────
+// ── Event jobs: "when Partner Work changes" ───────────────────────────────────────
 // The runner looks every EVENT_CHECK_MS: it fetches the calendar's links, takes the
 // events in the next WATCH_DAYS days, and compares them with the last look. The
 // model runs only when something changed; the first look just remembers.

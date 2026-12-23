@@ -2,7 +2,7 @@
 -- news_articles, and one small per-person interest row.
 --
 -- ✅ APPLIED to production 2026-10-28 (project noyocjcltrenwdovqrql) via the Supabase
--- MCP execute_sql, with Luke's OK; the revoke ran separately; history row
+-- MCP execute_sql, with the owner's OK; the revoke ran separately; history row
 -- 20261028120000 "news_for_you". Verified afterwards: the three columns exist, the
 -- rank index exists, news_interest has RLS on and 0 policies, anon/authenticated
 -- have no select or update, service_role can insert; 1,612 existing stories

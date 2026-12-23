@@ -15,7 +15,7 @@ import Capacitor
 //     `callbackScheme://…` (the sheet then closes by itself), or
 //     { cancelled: true } if the user closes it.
 //   • appleSignIn({ nonce }) — Sign in with Apple, the iPhone's own sheet (Face ID),
-//     for signing in to Liv itself (Luke, 2026-12-12: native, iPhone only). `nonce`
+//     for signing in to Liv itself (owner, 2026-12-12: native, iPhone only). `nonce`
 //     is the SHA-256 (hex) of a random value the page keeps; Apple puts it in the
 //     identity token and Supabase checks it (signInWithIdToken). Resolves
 //     { idToken, givenName, familyName, email } or { cancelled: true }. Nothing is

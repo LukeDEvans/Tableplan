@@ -1,8 +1,8 @@
 // qa-messaging-ui.mjs — the Messages tab (messaging/ui.js) end to end in Chromium,
 // at phone width, against a local stand-in for Supabase: a tiny PostgREST-shaped
 // server backed by PGlite with the REAL messaging migration and row security
-// (test/messaging-pglite-harness.js). Three separate browser profiles play Luke's
-// phone, Luke's laptop browser and Marijane's phone:
+// (test/messaging-pglite-harness.js). Three separate browser profiles play the owner's
+// phone, the owner's laptop browser and the partner's phone:
 //   phone setup → link the browser (code pasted, as with Universal Clipboard) →
 //   start a conversation → send → it arrives on her phone and as a copy on his
 //   browser → she replies → read receipt → a card → verification numbers match.
@@ -96,18 +96,18 @@ const noSideScroll = async (d) => d.page.evaluate(() => document.documentElement
 
 try {
   console.log("Setting up");
-  const phone = await device("luke-phone", USERS.luke, { native: true });
-  const laptop = await device("luke-browser", USERS.luke, { native: false });
+  const phone = await device("alex-phone", USERS.alex, { native: true });
+  const laptop = await device("alex-browser", USERS.alex, { native: false });
   const wife = await device("wife-phone", USERS.wife, { native: true });
   check((await text(phone)).includes("Set up on this iPhone"), "a phone offers setup");
   check((await text(laptop)).includes("Link this browser"), "a browser offers linking");
   await shot(phone, "1-setup");
   await click(phone, "[data-act=setup-phone]");
   await phone.page.waitForSelector("[data-act=new]");
-  check(true, "Luke's phone is set up");
+  check(true, "Alex's phone is set up");
   await click(wife, "[data-act=setup-phone]");
   await wife.page.waitForSelector("[data-act=new]");
-  check(true, "Marijane's phone is set up");
+  check(true, "Jamie's phone is set up");
 
   console.log("Linking the laptop browser");
   await click(laptop, "[data-act=start-link]");
@@ -140,7 +140,7 @@ try {
   await shot(phone, "4-thread-sent");
   check(await noSideScroll(phone), "thread fits a phone-width window");
   await tick(wife);
-  check((await text(wife)).includes("Marijane") === false && (await text(wife)).includes("Luke"), "Marijane's list shows the conversation with Luke", await text(wife));
+  check((await text(wife)).includes("Jamie") === false && (await text(wife)).includes("Alex"), "Jamie's list shows the conversation with Alex", await text(wife));
   await click(wife, "[data-act=open]");
   await wife.page.waitForSelector(".msg-bubble");
   const bubble = await wife.page.locator(".msg-bubble .msg-text").first().innerText();
@@ -151,15 +151,15 @@ try {
   await tick(laptop);
   await click(laptop, "[data-act=open]");
   await laptop.page.waitForSelector(".msg-bubble.is-mine");
-  check((await laptop.page.locator(".msg-bubble.is-mine .msg-text").innerText()).startsWith("Can you grab milk?"), "Luke's browser shows a copy of what he sent from the phone");
+  check((await laptop.page.locator(".msg-bubble.is-mine .msg-text").innerText()).startsWith("Can you grab milk?"), "Alex's browser shows a copy of what he sent from the phone");
 
   await wife.page.fill(".msg-compose textarea", "Yep, on my way home");
   await click(wife, ".msg-compose button[type=submit]");
   await wife.page.waitForSelector(".msg-bubble.is-mine");
   await tick(phone);
   await phone.page.waitForFunction(() => document.querySelector("#pane").innerText.includes("on my way home"), null, { timeout: 15000 });
-  check(true, "her reply reaches Luke's phone");
-  check((await text(phone)).includes("Read"), "Luke sees his message was read (receipt)");
+  check(true, "her reply reaches Alex's phone");
+  check((await text(phone)).includes("Read"), "Alex sees his message was read (receipt)");
 
   console.log("Cards and verification");
   await click(phone, "[data-act=card-picker]");
@@ -203,10 +203,10 @@ try {
       baseUrl: () => appUrl, headers: () => ({ authorization: `Bearer ${userId}`, "content-type": "application/json" }),
       beforeDelete: async () => window.__ui.destroy(),
     });
-  }, { appUrl, userId: USERS.luke });
+  }, { appUrl, userId: USERS.alex });
   await db.exec("reset role");
   const revoked = await db.query(`select revoked_at from public.msg_devices where device_id = $1`, [laptopDevice]);
-  check(Boolean(laptopDevice) && revoked.rows[0]?.revoked_at, "signing out removes the browser from Luke's devices", String(laptopDevice));
+  check(Boolean(laptopDevice) && revoked.rows[0]?.revoked_at, "signing out removes the browser from Alex's devices", String(laptopDevice));
   const left = await laptop.page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
   check(!left.includes("live-messaging"), "…and deletes its messages and keys", left.join(","));
 

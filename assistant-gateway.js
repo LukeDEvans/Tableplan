@@ -1,5 +1,5 @@
 // assistant-gateway.js — the model gateway for Liv's assistant
-// (AI_ASSISTANT_DESIGN.md, build step 1; Luke, 2026-12-03).
+// (AI_ASSISTANT_DESIGN.md, build step 1; the owner, 2026-12-03).
 //
 // One neutral interface in front of every model, so switching models is a
 // setting, not a rewrite:
@@ -112,7 +112,7 @@ export function pinnedModels(pins = {}, base = MODELS) {
 // to Haiku; planning, writing, comparing, explaining, long asks, or a tool chain
 // that's already several rounds deep go to Sonnet. Opus is never picked
 // automatically yet — only by the owner's override.
-const HARDER = /\b(plan|planning|organi[sz]e|compare|comparison|figure out|work out|summari[sz]e|summary|explain|why|draft|write|rewrite|analy[sz]e|budget|itinerary|recommend|suggest|which (?:one|should)|pros and cons|step by step|around (?:my|our|her|his|mj)|for the week|next week)\b/i;
+const HARDER = /\b(plan|planning|organi[sz]e|compare|comparison|figure out|work out|summari[sz]e|summary|explain|why|draft|write|rewrite|analy[sz]e|budget|itinerary|recommend|suggest|which (?:one|should)|pros and cons|step by step|around (?:my|our|her|his|their|\w+['’]s)|for the week|next week)\b/i;
 
 export function lastUserText(messages = []) {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -187,7 +187,7 @@ Guidelines:
 - For questions about their data, answer from the context first; when it isn't there, use a lookup tool (search first when they name something without saying where it is; get_calendar_range, list_tasks, find_contact, get_weather, search_recipes, and query_transactions / search_mail when available) instead of guessing
 - If a lookup tool you'd need isn't offered (e.g. email or finance are switched off), say so and point them to Settings → Assistant / Mail AI to turn it on
 - Prefer one broad lookup over many narrow ones: to browse recipes for a plan, call search_recipes once with names_only, then get_recipe only for the ones you pick
-- Calendar events carry their calendar's name in [brackets]. An event on a calendar named for someone else (e.g. "MJ Work") is that person's, not the user's; the user is named after "You're talking with" in the context
+- Calendar events carry their calendar's name in [brackets]. An event on a calendar named for someone else (e.g. "Jamie Work") is that person's, not the user's; the user is named after "You're talking with" in the context
 - You can suggest actions (e.g. "want me to move that to Friday?") but don't use tools without clear intent
 - For a job of more than a few steps, say your plan in one line first and wait for a go-ahead
 - Deletions are shown for confirmation by the app before they run; if they decline, accept it and don't retry
@@ -200,7 +200,7 @@ Guidelines:
 - To show an item from Liv as a tappable card, put [[recipe:ID]], [[event:ID]], [[trip:ID]], [[watch:ID]], [[task:ID]], [[article:ID]] or [[transaction:ID]] on its own line, with the id from a tool result or the context (never made up); at most a few per reply
 - If asked about something not in the context and no tool can find it, say so rather than guessing
 - Today's date and the current section of the app are always included in the context
-- "Next <weekday>" means the one after the coming one: on a Sunday, "next Thursday" is 11 days away, and "Thursday" or "this Thursday" is 4 days away (Luke, 2026-12-13)`;
+- "Next <weekday>" means the one after the coming one: on a Sunday, "next Thursday" is 11 days away, and "Thursday" or "this Thursday" is 4 days away (owner, 2026-12-13)`;
 
 export const TONES = Object.freeze({
   chatty: "Tone: warm and chatty. Sound like a friendly, upbeat helper who enjoys this: open with a natural, warm line, react to what they're doing (\"Ooh, curry night!\"), and close with a friendly offer. Keep the facts clear and easy to scan, but don't strip the personality out. Plain American wording.",

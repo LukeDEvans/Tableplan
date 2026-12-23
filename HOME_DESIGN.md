@@ -9,7 +9,7 @@ Liv the assistant can do the same by voice or text.
 
 ---
 
-## 1. Decisions (Luke, 2026-12-09)
+## 1. Decisions (owner, 2026-12-09)
 
 1. **Home Assistant is the hub.** Devices pair to Home Assistant (Matter/Thread, Zigbee,
    Wi-Fi integrations), and Liv only talks to Home Assistant, never to a device or brand
@@ -44,7 +44,7 @@ Choices made in building (Claude, 2026-12-09; easy to change):
 - **Straight from the device.** The app opens Home Assistant's WebSocket API itself.
   Nothing goes through Netlify or Supabase, so there's no egress, no deploy and no
   server secret. (This is a deliberate exception to ARCHITECTURE §7's "external calls go
-  through a Netlify Function": the box is on Luke's own network, often unreachable from
+  through a Netlify Function": the box is on the owner's own network, often unreachable from
   Netlify, and the token is each person's own.)
 - **Open only while needed.** The connection opens when the Home sheet opens or a Liv
   home tool runs, and closes afterwards. The sheet and a tool share one connection when
@@ -133,7 +133,7 @@ window / garage / motion / occupancy / moisture / smoke / CO `binary_sensor`s.
 
 ---
 
-## 6. When the Green arrives (Luke)
+## 6. When the Green arrives (owner)
 
 1. Plug the Green into the router by Ethernet and power. Open `homeassistant.local:8123`
    and create the owner account. Name the areas the way you'd say them ("Living room",
@@ -144,14 +144,14 @@ window / garage / motion / occupancy / moisture / smoke / CO `binary_sensor`s.
    Connect.
 5. For away-from-home: install the **Tailscale** add-on on the Green, turn on HTTPS, and
    change Liv's address to the `https://…ts.net` name.
-6. Marijane makes her own Home Assistant user and token and connects the same way.
+6. The partner makes her own Home Assistant user and token and connects the same way.
 
 ---
 
 ## 7. Next steps (not built)
 
 - **Duet controlling the house** through Home Assistant's own MCP server integration
-  (Settings › Devices & services › Model Context Protocol Server), once Luke wants it.
+  (Settings › Devices & services › Model Context Protocol Server), once the owner wants it.
 - **Cameras** (snapshots and live view; recording on the home server).
 - **Favourites** on top of the "All" tab, and a Home slide in the dock.
 - **Automations and scenes made from Liv** (for now they're made in Home Assistant).

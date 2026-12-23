@@ -1,7 +1,7 @@
 // assistant-meals.js — PURE: how Liv reads a day of the household meal plan. One copy
 // for liv-mcp (get_meal_plan, liv_today) and the app's own chat context.
 //
-// A day's slots are keyed "<Person> <Meal>" ("Luke Dinner", "Marijane Lunch") — the
+// A day's slots are keyed "<Person> <Meal>" ("the owner Dinner", "the partner Lunch") — the
 // people are whoever the planner has, read from the keys, never a fixed list. A meal
 // several people share is stored once under "Combined <Meal>", and the week's
 // combinedMealSections[day]["Combined <Meal>"] lists whose meal it is (or false).
@@ -41,7 +41,7 @@ export function mealPeople(daySlots) {
   return out;
 }
 
-// → ["Breakfast: …", "Dinner: Chana masala", "Lunch: Luke: PB&J; Marijane: leftovers"]
+// → ["Breakfast: …", "Dinner: Chana masala", "Lunch: The owner: PB&J; the partner: leftovers"]
 // combined: the week's combinedMealSections[dayId].
 export function formatDayMeals(daySlots, recipesById = new Map(), mealNotes = {}, combined = {}) {
   const slots = daySlots || {};
@@ -76,8 +76,8 @@ export function formatDayMeals(daySlots, recipesById = new Map(), mealNotes = {}
 
 // The household's Auto-fill rules (eat section `autoGenerateRules`, edited in Settings ›
 // Auto-fill rules) as text Liv follows when she fills the plan — the planner's own
-// Auto-fill buttons are gone (Luke, 2026-12-11) and Liv runs the rules instead
-// (Luke, 2026-12-12). A rule targets one slot ("Luke Dinner", entry `index` 0, 1, …)
+// Auto-fill buttons are gone (owner, 2026-12-11) and Liv runs the rules instead
+// (owner, 2026-12-12). A rule targets one slot ("the owner Dinner", entry `index` 0, 1, …)
 // on some days. Same shapes as app.js normalizeAutoGenerateRule.
 const DAY_NAMES = { saturday: "Sat", sunday: "Sun", monday: "Mon", tuesday: "Tue", wednesday: "Wed", thursday: "Thu", friday: "Fri" };
 const DAY_ORDER = Object.keys(DAY_NAMES);
@@ -102,7 +102,7 @@ function ruleAction(rule, recipesById) {
   }
 }
 
-// → lines like "Luke Dinner · Mon, Wed: a recipe tagged "quick" (any)"
+// → lines like "the owner Dinner · Mon, Wed: a recipe tagged "quick" (any)"
 export function formatAutoFillRules(rules, recipesById = new Map()) {
   const list = (Array.isArray(rules) ? rules : []).filter((r) => r && r.meal);
   const lines = [];

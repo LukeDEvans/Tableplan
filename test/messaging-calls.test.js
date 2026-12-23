@@ -113,7 +113,7 @@ function channelHub() {
   };
 }
 
-function pair(users = [USERS.luke, USERS.wife], { PC = FakePC } = {}) {
+function pair(users = [USERS.alex, USERS.wife], { PC = FakePC } = {}) {
   const hub = channelHub();
   const lines = [];
   const managers = {};
@@ -141,23 +141,23 @@ function pair(users = [USERS.luke, USERS.wife], { PC = FakePC } = {}) {
       ring: (who, x) => rings.push({ who, ...x }), pushCall: async (b) => { pushes.push(b); },
     });
   }
-  return { hub, lines, pushes, rings, sentCalls, notes, managers, luke: managers[USERS.luke], wife: managers[USERS.wife] };
+  return { hub, lines, pushes, rings, sentCalls, notes, managers, alex: managers[USERS.alex], wife: managers[USERS.wife] };
 }
 const flush = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };
 
-describe("a call between Luke and Marijane", () => {
+describe("a call between Alex and Jamie", () => {
   it("rings, connects over sealed signals, and writes a line on both sides when hung up", async () => {
-    const { hub, lines, pushes, rings, luke, wife } = pair();
-    await luke.start(CONV, "video");
+    const { hub, lines, pushes, rings, alex, wife } = pair();
+    await alex.start(CONV, "video");
     await flush();
-    expect(luke.state().phase).toBe("outgoing");
-    expect(wife.state()).toMatchObject({ phase: "incoming", from: USERS.luke, kind: "video" });
-    expect(rings[0]).toEqual({ who: [USERS.wife], conv: CONV, callId: luke.state().callId });
+    expect(alex.state().phase).toBe("outgoing");
+    expect(wife.state()).toMatchObject({ phase: "incoming", from: USERS.alex, kind: "video" });
+    expect(rings[0]).toEqual({ who: [USERS.wife], conv: CONV, callId: alex.state().callId });
     expect(pushes[0]).toMatchObject({ op: "call", to: [USERS.wife], conv: CONV, video: true });
     await wife.accept();
     await flush();
-    expect(luke.state().phase).toBe("active");
-    expect(luke.state().connectedAt).toBeGreaterThan(0);
+    expect(alex.state().phase).toBe("active");
+    expect(alex.state().connectedAt).toBeGreaterThan(0);
     expect(wife.state().connectedAt).toBeGreaterThan(0);
     // Every message on the channel is sealed; none carries the SDP in the clear.
     expect(hub.sent.length).toBeGreaterThan(1);
@@ -165,64 +165,64 @@ describe("a call between Luke and Marijane", () => {
     await wife.hangup();
     await flush();
     expect(wife.state().phase).toBe("idle");
-    expect(luke.state().phase).toBe("idle"); // everyone else left
-    expect(lines.map((l) => [l.who, !!l.missed])).toEqual([[USERS.wife, false], [USERS.luke, false]]);
+    expect(alex.state().phase).toBe("idle"); // everyone else left
+    expect(lines.map((l) => [l.who, !!l.missed])).toEqual([[USERS.wife, false], [USERS.alex, false]]);
   });
 
   it("a decline ends a 1:1 call for the caller; no answer gives up after the ring time", async () => {
     let p = pair();
-    await p.luke.start(CONV, "audio");
+    await p.alex.start(CONV, "audio");
     await flush();
     await p.wife.decline();
     await flush();
-    expect(p.luke.state().phase).toBe("idle");
+    expect(p.alex.state().phase).toBe("idle");
     expect(p.wife.state().phase).toBe("idle");
 
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       p = pair();
-      await p.luke.start(CONV, "audio");
+      await p.alex.start(CONV, "audio");
       await flush();
       expect(p.wife.state().phase).toBe("incoming");
       vi.advanceTimersByTime(RING_MS + 10);
       await flush();
-      expect(p.luke.state().phase).toBe("idle");
+      expect(p.alex.state().phase).toBe("idle");
       expect(p.wife.state().phase).toBe("idle");
       expect(p.pushes.map((x) => x.op)).toEqual(["call", "missed"]);
-      expect(p.lines.filter((l) => l.missed).length).toBe(2); // "no answer" for Luke, "Missed call" for Marijane
+      expect(p.lines.filter((l) => l.missed).length).toBe(2); // "no answer" for the owner, "Missed call" for the partner
     } finally { vi.useRealTimers(); }
   });
 
   it("refuses a stale invite and answers 'busy' when already in a call", async () => {
-    const { luke, wife } = pair();
-    luke.onEngineEvent({ type: "call", conv: CONV, from: USERS.wife, body: { op: "invite", callId: CALL, kind: "video", callKey: newCallKey() }, sentAtMs: Date.now() - 120_000 });
-    expect(luke.state().phase).toBe("idle");
-    await luke.start(CONV, "video");
+    const { alex, wife } = pair();
+    alex.onEngineEvent({ type: "call", conv: CONV, from: USERS.wife, body: { op: "invite", callId: CALL, kind: "video", callKey: newCallKey() }, sentAtMs: Date.now() - 120_000 });
+    expect(alex.state().phase).toBe("idle");
+    await alex.start(CONV, "video");
     await flush();
     const ended = [];
-    wife.onEngineEvent({ type: "call", conv: CONV, from: USERS.luke, body: { op: "invite", callId: CALL, kind: "video", callKey: newCallKey() }, sentAtMs: Date.now() });
-    expect(wife.state().callId).not.toBe(CALL); // still on Luke's first call
+    wife.onEngineEvent({ type: "call", conv: CONV, from: USERS.alex, body: { op: "invite", callId: CALL, kind: "video", callKey: newCallKey() }, sentAtMs: Date.now() });
+    expect(wife.state().callId).not.toBe(CALL); // still on the owner's first call
     expect(ended).toEqual([]);
   });
 
   it("an answer on iOS's call screen before the invite arrives is kept until it does", async () => {
-    const { luke, wife } = pair();
+    const { alex, wife } = pair();
     const callId = "c0000000-0000-4000-8000-0000000000aa";
     wife.onNative({ type: "ringing", callId });
     wife.onNative({ type: "answer", callId });
     expect(wife.state().phase).toBe("idle");
-    wife.onEngineEvent({ type: "call", conv: CONV, from: USERS.luke, body: { op: "invite", callId, kind: "audio", callKey: newCallKey() }, sentAtMs: Date.now() });
+    wife.onEngineEvent({ type: "call", conv: CONV, from: USERS.alex, body: { op: "invite", callId, kind: "audio", callKey: newCallKey() }, sentAtMs: Date.now() });
     await flush();
     expect(wife.state().phase).toBe("active");
     await wife.hangup();
-    luke.destroy();
+    alex.destroy();
   });
 });
 
 describe("review fixes", () => {
   it("in a group, one person declining doesn't stop the others' ring", async () => {
-    const p = pair([USERS.luke, USERS.wife, USERS.coworker]);
-    await p.luke.start(CONV, "video");
+    const p = pair([USERS.alex, USERS.wife, USERS.coworker]);
+    await p.alex.start(CONV, "video");
     await flush();
     const cw = p.managers[USERS.coworker];
     expect(p.wife.state().phase).toBe("incoming");
@@ -230,13 +230,13 @@ describe("review fixes", () => {
     await p.wife.decline();
     await flush();
     expect(cw.state().phase).toBe("incoming");
-    expect(p.luke.state().phase).toBe("outgoing"); // a group call keeps ringing the rest
+    expect(p.alex.state().phase).toBe("outgoing"); // a group call keeps ringing the rest
     // The decline went to the caller and my own devices, and pinged them to read it now.
-    expect(p.rings.some((r) => r.who.includes(USERS.luke) && r.who.includes(USERS.wife))).toBe(true);
+    expect(p.rings.some((r) => r.who.includes(USERS.alex) && r.who.includes(USERS.wife))).toBe(true);
     await cw.accept();
     await flush();
-    expect(p.luke.state().phase).toBe("active");
-    await p.luke.hangup(); await cw.hangup();
+    expect(p.alex.state().phase).toBe("active");
+    await p.alex.hangup(); await cw.hangup();
   });
 
   it("a call that never connects ends with a note instead of hanging on 'Connecting'", async () => {
@@ -244,15 +244,15 @@ describe("review fixes", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const p = pair(undefined, { PC: NeverPC });
-      await p.luke.start(CONV, "audio");
+      await p.alex.start(CONV, "audio");
       await flush();
       await p.wife.accept();
       await flush();
-      expect(p.luke.state().phase).toBe("active"); // answered: no "missed" later
+      expect(p.alex.state().phase).toBe("active"); // answered: no "missed" later
       vi.advanceTimersByTime(31_000);
       await flush();
       expect(p.wife.state().phase).toBe("idle");
-      expect(p.luke.state().phase).toBe("idle");
+      expect(p.alex.state().phase).toBe("idle");
       expect(p.pushes.map((x) => x.op)).toEqual(["call"]);
       expect(p.notes.join(" ")).toMatch(/couldn't connect/);
     } finally { vi.useRealTimers(); }
@@ -262,7 +262,7 @@ describe("review fixes", () => {
     const made = [];
     class TrackedPC extends FakePC { constructor(...a) { super(...a); made.push(this); } }
     const p = pair(undefined, { PC: TrackedPC });
-    await p.luke.start(CONV, "video");
+    await p.alex.start(CONV, "video");
     await flush();
     await p.wife.accept();
     await flush();
@@ -270,7 +270,7 @@ describe("review fixes", () => {
     for (const pc of made) { pc.connectionState = "failed"; pc.onconnectionstatechange?.(); }
     await flush();
     expect(p.wife.state().phase).toBe("idle");
-    expect(p.luke.state().phase).toBe("idle");
+    expect(p.alex.state().phase).toBe("idle");
     expect(p.lines.length).toBe(2); // each side still gets its call line
   });
 
@@ -280,7 +280,7 @@ describe("review fixes", () => {
     p.wife.onNative({ type: "ringing", callId });
     p.wife.onNative({ type: "answer", callId });
     p.wife.onNative({ type: "end", callId });
-    p.wife.onEngineEvent({ type: "call", conv: CONV, from: USERS.luke, body: { op: "invite", callId, kind: "audio", callKey: newCallKey() }, sentAtMs: Date.now() });
+    p.wife.onEngineEvent({ type: "call", conv: CONV, from: USERS.alex, body: { op: "invite", callId, kind: "audio", callKey: newCallKey() }, sentAtMs: Date.now() });
     await flush();
     expect(p.wife.state().phase).toBe("idle"); // not auto-accepted
     expect(p.sentCalls).toContainEqual({ from: USERS.wife, op: "end", callId, reason: "declined" });
@@ -288,7 +288,7 @@ describe("review fixes", () => {
 
   it("an end for another call on iOS's screen doesn't hang up this one", async () => {
     const p = pair();
-    await p.luke.start(CONV, "audio");
+    await p.alex.start(CONV, "audio");
     await flush();
     await p.wife.accept();
     await flush();
@@ -315,25 +315,25 @@ describe("engine call envelopes", () => {
   }
 
   it("delivers an invite as an event, keeps it out of the thread, and only my own devices may say 'answered'", async () => {
-    const luke = makeDevice("luke");
-    await luke.account.setupPhone();
+    const alex = makeDevice("alex");
+    await alex.account.setupPhone();
     const wife = makeDevice("wife");
     await wife.account.setupPhone();
-    const c = await luke.engine.createConversation([USERS.wife]);
+    const c = await alex.engine.createConversation([USERS.wife]);
     await wife.engine.receive();
     const events = [];
     wife.engine.on((e) => { if (e.type === "call") events.push(e); });
     const key = newCallKey();
-    await luke.engine.sendCall(c.id, { op: "invite", callId: CALL, kind: "video", callKey: key });
-    await luke.engine.sendCall(c.id, { op: "answered", callId: CALL }); // not Marijane's own device: dropped
+    await alex.engine.sendCall(c.id, { op: "invite", callId: CALL, kind: "video", callKey: key });
+    await alex.engine.sendCall(c.id, { op: "answered", callId: CALL }); // not the partner's own device: dropped
     await wife.engine.receive();
     expect(events.map((e) => e.body.op)).toEqual(["invite"]);
-    expect(events[0]).toMatchObject({ conv: c.id, from: USERS.luke, body: { callKey: key } });
+    expect(events[0]).toMatchObject({ conv: c.id, from: USERS.alex, body: { callKey: key } });
     expect((await wife.engine.messages(c.id)).filter((m) => m.type === "call")).toEqual([]);
-    await wife.engine.addCallLine(c.id, { from: USERS.luke, kind: "video", missed: true });
+    await wife.engine.addCallLine(c.id, { from: USERS.alex, kind: "video", missed: true });
     const line = (await wife.engine.messages(c.id)).find((m) => m.type === "system" && m.body?.op === "call");
     expect(line.body).toMatchObject({ op: "call", kind: "video", missed: true });
-    await expect(luke.engine.sendCall(c.id, { op: "invite", callId: "nope", kind: "video", callKey: key })).rejects.toThrow();
+    await expect(alex.engine.sendCall(c.id, { op: "invite", callId: "nope", kind: "video", callKey: key })).rejects.toThrow();
   });
 });
 
@@ -344,26 +344,26 @@ describe("call and ring topics", () => {
     const db = await createTestDatabase();
     const sql = readFileSync(fileURLToPath(new URL("../migrations/2026-12-14-calls.sql", import.meta.url)), "utf8");
     await db.exec(sql.slice(0, sql.indexOf("do $$"))); // the policies need Supabase's realtime schema
-    const luke = createMessagingAccount({ server: createMessagingServer(pgliteTransport(db, USERS.luke)), store: createKeystore(memoryBackend()), userId: USERS.luke, now: Date.now });
-    await luke.setupPhone();
+    const alex = createMessagingAccount({ server: createMessagingServer(pgliteTransport(db, USERS.alex)), store: createKeystore(memoryBackend()), userId: USERS.alex, now: Date.now });
+    await alex.setupPhone();
     const wifeAcc = createMessagingAccount({ server: createMessagingServer(pgliteTransport(db, USERS.wife)), store: createKeystore(memoryBackend()), userId: USERS.wife, now: Date.now });
     await wifeAcc.setupPhone();
-    const engine = createMessagingEngine({ account: luke, server: createMessagingServer(pgliteTransport(db, USERS.luke)), store: createKeystore(memoryBackend()), userId: USERS.luke, now: Date.now });
+    const engine = createMessagingEngine({ account: alex, server: createMessagingServer(pgliteTransport(db, USERS.alex)), store: createKeystore(memoryBackend()), userId: USERS.alex, now: Date.now });
     const c = await engine.createConversation([USERS.wife]).catch(() => null);
     const rpc = (who, n, a) => pgliteTransport(db, USERS[who]).rpc(n, a);
     const callTopic = `call:${c?.id || CONV}:${CALL}`;
     if (c) {
-      expect(await rpc("luke", "msg_call_topic_ok", { p_topic: callTopic })).toBe(true);
+      expect(await rpc("alex", "msg_call_topic_ok", { p_topic: callTopic })).toBe(true);
       expect(await rpc("wife", "msg_call_topic_ok", { p_topic: callTopic })).toBe(true);
     }
     expect(await rpc("stranger", "msg_call_topic_ok", { p_topic: callTopic })).toBe(false);
-    expect(await rpc("luke", "msg_call_topic_ok", { p_topic: `call:${CONV}:${CALL}` })).toBe(false); // not a member
-    expect(await rpc("luke", "msg_call_topic_ok", { p_topic: "call:x:y" })).toBe(false);
+    expect(await rpc("alex", "msg_call_topic_ok", { p_topic: `call:${CONV}:${CALL}` })).toBe(false); // not a member
+    expect(await rpc("alex", "msg_call_topic_ok", { p_topic: "call:x:y" })).toBe(false);
     const ring = (u) => `ring:${USERS[u]}`;
-    expect(await rpc("luke", "msg_ring_topic_ok", { p_topic: ring("luke"), p_send: false })).toBe(true);
-    expect(await rpc("wife", "msg_ring_topic_ok", { p_topic: ring("luke"), p_send: false })).toBe(false);
-    expect(await rpc("wife", "msg_ring_topic_ok", { p_topic: ring("luke"), p_send: true })).toBe(true);
-    expect(await rpc("stranger", "msg_ring_topic_ok", { p_topic: ring("luke"), p_send: true })).toBe(false);
+    expect(await rpc("alex", "msg_ring_topic_ok", { p_topic: ring("alex"), p_send: false })).toBe(true);
+    expect(await rpc("wife", "msg_ring_topic_ok", { p_topic: ring("alex"), p_send: false })).toBe(false);
+    expect(await rpc("wife", "msg_ring_topic_ok", { p_topic: ring("alex"), p_send: true })).toBe(true);
+    expect(await rpc("stranger", "msg_ring_topic_ok", { p_topic: ring("alex"), p_send: true })).toBe(false);
   }, 30000);
 });
 

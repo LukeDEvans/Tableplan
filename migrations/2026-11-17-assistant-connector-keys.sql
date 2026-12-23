@@ -1,4 +1,4 @@
--- Assistant connector keys (DUET_CONNECTOR_DESIGN.md; Luke, 2026-11-17).
+-- Assistant connector keys (DUET_CONNECTOR_DESIGN.md; the owner, 2026-11-17).
 --
 -- Lets an outside AI assistant (Claude Duet first; any MCP client later) read Liv
 -- through the liv-mcp Edge Function, without holding the person's sign-in. Same

@@ -116,7 +116,7 @@ describe("keys from the code", () => {
 });
 
 describe("restore", () => {
-  const base = { userId: "luke", vaultId: "vault-p", scope: "u-luke" };
+  const base = { userId: "alex", vaultId: "vault-p", scope: "u-alex" };
   const ids = { vaultId: base.vaultId, scope: base.scope };
   const oldKeyCtx = (v) => contextBytes("LiveDocs/old-vault-key/v1", [["vaultId", ids.vaultId], ["scope", ids.scope], ["oldVersion", v], ["newVersion", v + 1]]);
 
@@ -236,7 +236,7 @@ describe("restore", () => {
 
   it("wraps don't move between people, vaults or versions", () => {
     const s = setup(1);
-    refuses(() => restoreVaultKey({ keys: s.keys, base: { ...base, userId: "marijane" }, anchor: s.anchor }));
+    refuses(() => restoreVaultKey({ keys: s.keys, base: { ...base, userId: "jamie" }, anchor: s.anchor }));
     refuses(() => restoreVaultKey({ keys: s.keys, base: { ...base, vaultId: "vault-h" }, anchor: s.anchor }));
     refuses(() => restoreVaultKey({ keys: s.keys, base, anchor: { ...s.anchor, keyVersion: 2 } }));
     // a sealed row relabelled to another version is rejected

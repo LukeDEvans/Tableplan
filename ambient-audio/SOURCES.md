@@ -1,6 +1,6 @@
 # Ambient recordings — sources and licences
 
-Listen › Ambient's recordings (AMBIENT_DESIGN.md). Luke, 2026-12-20: CC0 / public
+Listen › Ambient's recordings (AMBIENT_DESIGN.md). The owner, 2026-12-20: CC0 / public
 domain, or CC BY with a credit (shown behind the (i) at the bottom of the tab).
 
 Each file is fetched into R2 (`ambient/<file>`) by the doc-storage function the first time
@@ -26,4 +26,4 @@ edited them into loops; its SOUNDS_LICENSING.md lists each source.
 | birdsong-v1.m4a | Birdsong | [Birds](https://freesound.org/people/kvgarlic/sounds/156826/) | kvgarlic | Porrumentzio | CC0 |
 | fireplace-v1.m4a | Fireplace | [Fireplace](https://soundbible.com/1543-Fireplace.html) | ezwa | — | Public domain |
 
-Still to come (Freesound, with Luke's API key): Forest, Rainforest, Rain on a roof, Waterfall, Fan.
+Still to come (Freesound, with the owner's API key): Forest, Rainforest, Rain on a roof, Waterfall, Fan.

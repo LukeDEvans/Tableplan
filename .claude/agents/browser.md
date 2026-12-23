@@ -18,8 +18,8 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
 - News reader on the browser's sign-ins: `newsArticleReader` (app.js).
 
 ## Read first
-- **BROWSER_DESIGN.md** (§4 architecture, §6 privacy, §7 security, §15 build order; its "Decision history" holds what moved out of this file), **PASSWORDS_DESIGN.md** §10. Don't reopen a decision; ask Luke.
-- CLAUDE.md applies (deploys need Luke's OK, MFA policy on new tables); ARCHITECTURE.md §19.
+- **BROWSER_DESIGN.md** (§4 architecture, §6 privacy, §7 security, §15 build order; its "Decision history" holds what moved out of this file), **PASSWORDS_DESIGN.md** §10. Don't reopen a decision; ask the owner.
+- CLAUDE.md applies (deploys need the owner's OK, MFA policy on new tables); ARCHITECTURE.md §19.
 
 ## Ownership (checked by CI)
 <!-- test/architecture-agent-coverage.test.js reads the two lines below. -->
@@ -31,7 +31,7 @@ tapped in Liv. Plan, decisions and build order: **BROWSER_DESIGN.md**.
 - Pages load only in `LivBrowserViewController`'s own `WKWebView` — never Liv's web view, never an iframe in it.
 - Each Liv account has its own `WKWebsiteDataStore(forIdentifier:)` (`LivBrowserStore`), never the app's default store; Private = `.nonPersistent()` and writes nothing. Liv's agent uses its own store `liv-<account>` with none of the person's sign-ins.
 - No `WKScriptMessageHandler`s on browser web views, ever. Liv's page scripts run only in their own content worlds (`LivBrowserScripts.swift`, `LivAgent`).
-- Address bar and toolbar are native; the address shown is WebKit's. Certificate errors have no click-through; plain http only after Luke confirms per host; opening another app always asks.
+- Address bar and toolbar are native; the address shown is WebKit's. Certificate errors have no click-through; plain http only after the owner confirms per host; opening another app always asks.
 - `TRACKING_PARAMS` (browser.js) and `LivBrowserAddress.trackingParams` (Swift) are the same list; `addressToUrl` and `LivBrowserAddress.url(for:)` the same rules (test/browser.test.js).
 - Password fill comes only from the Safe (`loginsFor`), and only if the same page is still showing.
 

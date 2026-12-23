@@ -1,5 +1,5 @@
 // assistant-memory-import.js — PURE: a file of memories from Claude (or typed notes) →
-// facts to review before Liv keeps them (Luke, 2026-12-22; reverses decision #16).
+// facts to review before Liv keeps them (owner, 2026-12-22; reverses decision #16).
 //
 // Two shapes: the JSON Claude writes for Liv ({ "liv_memory": 1, "items": [{ text,
 // about, topic, core, area }] }), and plain notes — a heading is a topic, each bullet or

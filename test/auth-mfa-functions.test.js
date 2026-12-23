@@ -10,7 +10,7 @@ const { authUserFetch, mfaShortfall, jwtClaims } = require("../netlify/functions
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const token = (claims) => `${b64({ alg: "HS256" })}.${b64(claims)}.sig`;
-const user = (factors) => ({ id: "u1", email: "luke@example.com", ...(factors ? { factors } : {}) });
+const user = (factors) => ({ id: "u1", email: "alex@example.com", ...(factors ? { factors } : {}) });
 const verified = [{ id: "f1", factor_type: "totp", status: "verified" }];
 const unverified = [{ id: "f1", factor_type: "totp", status: "unverified" }];
 

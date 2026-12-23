@@ -5,7 +5,7 @@
 // No new data source: rights change every season, so this never maps team →
 // network; it only reads what the scoreboard says for that game.
 //
-// Live TV (Luke, 2026-10-26: Xfinity): when the person has a live TV service in
+// Live TV (owner, 2026-10-26: Xfinity): when the person has a live TV service in
 // their Streaming Services, games on a channel it carries open there first, with
 // the network's own app second. Streaming-only names (ESPN+, Peacock, Prime
 // Video…) always open their own app. Pure, DOM-free.

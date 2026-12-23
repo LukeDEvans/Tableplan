@@ -167,7 +167,7 @@ exports.handler = async (event) => {
 
     if (action === "guessMerchants") {
       // A first guess for merchants the app has never seen (FINANCE_JOURNEY_AUDIT.md,
-      // Luke 2026-11-23): bank text in, a budget category key (or null) out. Only
+      // The owner 2026-11-23): bank text in, a budget category key (or null) out. Only
       // asked for merchants with no history and no built-in match; the app keeps
       // the answers, so each merchant is asked once. Nothing is filed from this:
       // it only pre-fills the review card.
@@ -179,13 +179,13 @@ exports.handler = async (event) => {
       if (!merchants.length) return cors(json(200, { guesses: {} }));
       const categories = await loadFinanceCategories(serviceKey, groupId);
       if (!categories.length) return cors(json(200, { guesses: {} }));
-      // kind "items": item names from store receipts (Luke, 2026-12-01) — food,
+      // kind "items": item names from store receipts (owner, 2026-12-01) — food,
       // drinks, household goods — asked the same way, one category each.
       const items = body.kind === "items";
       const prompt = [
         items
-          ? "Each line below is an item name as printed on a store receipt (often abbreviated) from a US household (Minneapolis)."
-          : "Each line below is a card or bank charge's description from a US household's statement (Minneapolis).",
+          ? "Each line below is an item name as printed on a store receipt (often abbreviated) from a US household."
+          : "Each line below is a card or bank charge's description from a US household's statement.",
         items
           ? "Pick the budget category key the item most likely belongs to (food to eat at home, alcohol, household supplies, personal care, clothing…), or null when you can't tell what it is."
           : "Pick the budget category key it most likely belongs to, or null when you can't tell (a person's name, a generic payment, an unknown business).",

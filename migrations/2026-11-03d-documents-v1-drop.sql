@@ -1,6 +1,6 @@
 -- Cleanup: drops the first Documents tables, moved aside by
 -- 2026-11-03c-documents-v1-aside.sql (v1_ prefix, all access revoked).
--- APPLIED 2026-11-03 22:35 CT (Luke asked), through the Supabase MCP execute_sql (the
+-- APPLIED 2026-11-03 22:35 CT (the owner asked), through the Supabase MCP execute_sql (the
 -- DROP ran this time). Checked first: all nine tables empty. Afterwards: no v1_doc_*
 -- tables or functions left; the nine live doc_ tables still have row security; 14
 -- doc_ functions. Recorded in schema_migrations as 20261104043500 documents_v1_drop.

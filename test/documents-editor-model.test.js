@@ -121,26 +121,26 @@ describe("version slots", () => {
 });
 
 describe("comments", () => {
-  const luke = { id: "u1", name: "Luke" };
-  const wife = { id: "u2", name: "Marijane" };
+  const alex = { id: "u1", name: "Alex" };
+  const wife = { id: "u2", name: "Jamie" };
   it("threads, replies, edits by the author only, resolve, delete", () => {
     const d = new Y.Doc();
-    addThread(d, { id: "t1", quote: "the lease", text: "Check this @Marijane", user: luke });
+    addThread(d, { id: "t1", quote: "the lease", text: "Check this @Jamie", user: alex });
     replyTo(d, "t1", { text: "Done", user: wife });
     let [t] = listThreads(d);
-    expect(t.replies.map((r) => r.text)).toEqual(["Check this @Marijane", "Done"]);
+    expect(t.replies.map((r) => r.text)).toEqual(["Check this @Jamie", "Done"]);
     expect(editReply(d, "t1", t.replies[1].id, "Hack", "u1")).toBe(false);
     expect(editReply(d, "t1", t.replies[1].id, "Done!", "u2")).toBe(true);
     setResolved(d, "t1", true);
     [t] = listThreads(d);
     expect(t.resolved).toBe(true);
     expect(t.replies[1].text).toBe("Done!");
-    replyTo(d, "t1", { text: "Reopen", user: luke });
+    replyTo(d, "t1", { text: "Reopen", user: alex });
     expect(listThreads(d)[0].resolved).toBe(false);
     expect(deleteReply(d, "t1", t.replies[0].id, "u2")).toBe(false);
     expect(deleteReply(d, "t1", t.replies[0].id, "u1")).toBe("thread");
     expect(listThreads(d)).toEqual([]);
-    expect(mentionsIn("Check this @Marijane please", [luke, wife])).toEqual(["u2"]);
+    expect(mentionsIn("Check this @Jamie please", [alex, wife])).toEqual(["u2"]);
   });
 });
 
@@ -159,13 +159,13 @@ describe("formatting helpers", () => {
 });
 
 describe("suggesting mode", () => {
-  const luke = { id: "u1", name: "Luke" };
-  const wife = { id: "u2", name: "Marijane" };
+  const alex = { id: "u1", name: "Alex" };
+  const wife = { id: "u2", name: "Jamie" };
   const stateOf = (json, pos) => {
     const s = EditorState.create({ schema, doc: schema.nodeFromJSON(json) });
     return pos == null ? s : s.apply(s.tr.setSelection(TextSelection.create(s.doc, pos)));
   };
-  const run = (state, makeTr, user = luke) => {
+  const run = (state, makeTr, user = alex) => {
     const tr = makeTr(state);
     const swapped = suggestTransaction(state, tr, user, 1000);
     return state.apply(swapped || tr);
@@ -208,7 +208,7 @@ describe("suggesting mode", () => {
     s = run(s, (st) => st.tr.replaceWith(1, 6, schema.text("Howdy")));
     expect(html(s)).toBe("[-Hello][+Howdy] world");
     const [sg] = listSuggestions(s.doc);
-    expect(sg).toMatchObject({ deleted: "Hello", inserted: "Howdy", author: "u1", name: "Luke" });
+    expect(sg).toMatchObject({ deleted: "Hello", inserted: "Howdy", author: "u1", name: "Alex" });
   });
 
   it("another person deleting my suggestion marks it deleted (not removed)", () => {
@@ -234,15 +234,15 @@ describe("suggesting mode", () => {
   it("text with both a suggested insertion and a suggested deletion resolves cleanly (review, 2026-11-09)", () => {
     for (const at of ["end", "middle"]) {
       let s = stateOf(docJson(para(at === "end" ? "Hi" : "Hi you")), 3);
-      s = run(s, (st) => st.tr.insertText(" there", 3)); // Luke suggests " there"
-      s = run(s, (st) => st.tr.delete(3, 9), wife); // Marijane suggests deleting it
+      s = run(s, (st) => st.tr.insertText(" there", 3)); // The owner suggests " there"
+      s = run(s, (st) => st.tr.delete(3, 9), wife); // The partner suggests deleting it
       s = run(s, (st) => st.tr.insertText("!", st.doc.content.size - 1), wife); // and adds another suggestion
       for (const accept of [true, false]) {
         const tr = resolveSuggestion(s, null, accept);
         const next = s.apply(tr);
         expect(listSuggestions(next.doc)).toEqual([]);
-        // accept: Luke's insertion kept then Marijane's deletion applied → " there" gone; "!" kept
-        // reject: Luke's insertion removed, Marijane's deletion removed (its text is gone anyway), "!" removed
+        // accept: The owner's insertion kept then the partner's deletion applied → " there" gone; "!" kept
+        // reject: The owner's insertion removed, the partner's deletion removed (its text is gone anyway), "!" removed
         expect(next.doc.textContent).toBe(accept ? (at === "end" ? "Hi!" : "Hi you!") : (at === "end" ? "Hi" : "Hi you"));
       }
       // One suggestion at a time leaves the others intact.
@@ -256,8 +256,8 @@ describe("suggesting mode", () => {
   it("structural and formatting changes go through unchanged", () => {
     const s = stateOf(docJson(para("Hello")));
     const tr = s.tr.addMark(1, 3, schema.marks.bold.create());
-    expect(suggestTransaction(s, tr, luke)).toBe(null);
+    expect(suggestTransaction(s, tr, alex)).toBe(null);
     const tr2 = s.tr.insertText("x", 1).setMeta("y-sync$", { isChangeOrigin: true });
-    expect(suggestTransaction(s, tr2, luke)).toBe(null); // someone else's edit arriving
+    expect(suggestTransaction(s, tr2, alex)).toBe(null); // someone else's edit arriving
   });
 });

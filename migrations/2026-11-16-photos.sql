@@ -1,4 +1,4 @@
--- Photos, stage 1 (PHOTOS_DESIGN.md §3, build step 2; Luke, 2026-11-16).
+-- Photos, stage 1 (PHOTOS_DESIGN.md §3, build step 2; the owner, 2026-11-16).
 --
 -- A record of every photo and video, and where its original is; the thumbnail lives
 -- in R2 at 'ph/<photo id>/thumb'. No photo bytes ever go into a table, and nothing

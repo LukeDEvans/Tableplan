@@ -86,7 +86,7 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
 
     // Replaced (resetSynth) when it may have lost its place: after an
     // interruption a paused synthesizer can report "speaking" while making no
-    // sound, which is how a read stuck after a text came in (Luke, 2026-11-05).
+    // sound, which is how a read stuck after a text came in (owner, 2026-11-05).
     private var synth = AVSpeechSynthesizer()
     private var voiceId: String?
     private var rate: Float = 1.0
@@ -142,7 +142,7 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
     // Podcast stall watch. An episode can stop a few seconds short of its end
     // and never finish: the length the player shows is an estimate for some MP3
     // files, so the sound runs out before the "played to end" notice can fire,
-    // and the player waits for more for ever (Luke, 2026-11-11: stuck at 1:21:21
+    // and the player waits for more for ever (owner, 2026-11-11: stuck at 1:21:21
     // of 1:21:35, and pause / play didn't move it). Stuck in the last stretch
     // with the network up counts as finished; stuck earlier reconnects.
     private var stallTimer: Timer?
@@ -192,7 +192,7 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
     private var musicLastTime: Double = 0
     // Keep-alive while a song plays. MusicKit plays the song outside this app, so
     // with the screen locked iOS suspends the app mid-song: nothing here would
-    // notice the song ending and the next write-up would never start (Luke's
+    // notice the song ending and the next write-up would never start (the owner's
     // first test, 2026-11-03: the show stopped after song 1). A silent,
     // mixable output keeps the app running so the end is seen and speech takes
     // over. Stopped after a long pause so a forgotten paused show doesn't hold
@@ -1832,7 +1832,7 @@ public class LivTtsPlugin: CAPPlugin, CAPBridgedPlugin, AVSpeechSynthesizerDeleg
 // most podcast hosts put the ads in per request: a player that reconnects
 // part-way through a stream can be handed a file with different ads, and the
 // same spot in the file is then a few seconds earlier or later in the show
-// (Luke, 2026-11-11: episodes jumping back with the phone in his pocket).
+// (owner, 2026-11-11: episodes jumping back with the phone in his pocket).
 //
 // Everything below runs on `queue` (the URL session's delegate queue and the
 // resource loader's queue); start / cancel / makeAsset / progress are called

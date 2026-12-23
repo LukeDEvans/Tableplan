@@ -11,7 +11,7 @@ import {
 beforeAll(async () => { await loadSodium(); });
 
 function certFor(identity, device, overrides = {}) {
-  return { userId: "luke", identitySignPub: identity.signPub, deviceId: "dev-1", kind: "linked", signPub: device.signPub, dhPub: device.dhPub, createdAt: 1761800000000, ...overrides };
+  return { userId: "alex", identitySignPub: identity.signPub, deviceId: "dev-1", kind: "linked", signPub: device.signPub, dhPub: device.dhPub, createdAt: 1761800000000, ...overrides };
 }
 
 describe("device certificates", () => {
@@ -34,7 +34,7 @@ describe("device certificates", () => {
     const cert = certFor(id, dev);
     const sigs = certifyDevice(id, dev, cert);
     for (const change of [
-      { userId: "marijane" }, { deviceId: "dev-2" }, { kind: "phone" },
+      { userId: "jamie" }, { deviceId: "dev-2" }, { kind: "phone" },
       { signPub: swap.signPub }, { dhPub: swap.dhPub }, { createdAt: cert.createdAt + 1 },
       { identitySignPub: generateIdentity().signPub },
     ]) {
@@ -43,16 +43,16 @@ describe("device certificates", () => {
   });
 
   it("can't certify someone else's device keys (review finding 1: proof of possession)", () => {
-    const luke = generateIdentity();
-    const lukeDev = generateDevice();
+    const alex = generateIdentity();
+    const alexDev = generateDevice();
     const mallory = generateIdentity();
-    const forged = certFor(mallory, lukeDev, { userId: "mallory", deviceId: "m1" });
+    const forged = certFor(mallory, alexDev, { userId: "mallory", deviceId: "m1" });
     // Mallory can vouch, but can't produce the device's own signature…
     expect(() => certifyDevice(mallory, generateDevice(), forged)).toThrow(/not this device/);
     const identitySig = signCertAsIdentity(mallory, forged);
-    const deviceSig = signCertAsDevice(lukeDev, certFor(luke, lukeDev)); // a real device sig, for a different cert
+    const deviceSig = signCertAsDevice(alexDev, certFor(alex, alexDev)); // a real device sig, for a different cert
     expect(verifyDeviceCert(mallory.signPub, forged, { identitySig, deviceSig })).toBe(false);
-    expect(() => signCertAsIdentity(mallory, certFor(luke, lukeDev))).toThrow(/not this identity/);
+    expect(() => signCertAsIdentity(mallory, certFor(alex, alexDev))).toThrow(/not this identity/);
   });
 
   it("can't be re-split across fields (length-prefixed)", () => {
@@ -121,33 +121,33 @@ describe("X25519", () => {
 });
 
 describe("safety numbers", () => {
-  const luke = () => ({ userId: "luke", signPub: generateIdentity().signPub });
+  const alex = () => ({ userId: "alex", signPub: generateIdentity().signPub });
 
   it("are 60 digits and the same on both phones", () => {
-    const a = luke();
-    const b = { userId: "marijane", signPub: generateIdentity().signPub };
+    const a = alex();
+    const b = { userId: "jamie", signPub: generateIdentity().signPub };
     const n = safetyNumber(a, b);
     expect(n).toMatch(/^\d{60}$/);
     expect(safetyNumber(b, a)).toBe(n);
   });
 
   it("change when either identity key changes", () => {
-    const a = luke();
-    const b = { userId: "marijane", signPub: generateIdentity().signPub };
-    const b2 = { userId: "marijane", signPub: generateIdentity().signPub };
+    const a = alex();
+    const b = { userId: "jamie", signPub: generateIdentity().signPub };
+    const b2 = { userId: "jamie", signPub: generateIdentity().signPub };
     expect(safetyNumber(a, b2)).not.toBe(safetyNumber(a, b));
   });
 
   it("QR scan matches only when both sides hold the right keys", () => {
-    const me = luke();
-    const them = { userId: "marijane", signPub: generateIdentity().signPub };
+    const me = alex();
+    const them = { userId: "jamie", signPub: generateIdentity().signPub };
     const shownOnTheirPhone = safetyQr(them, me);
     expect(matchSafetyQr(shownOnTheirPhone, me, them)).toBe(true);
     // Their phone has a forged key for me (server swapped it):
-    const forgedMe = { userId: "luke", signPub: generateIdentity().signPub };
+    const forgedMe = { userId: "alex", signPub: generateIdentity().signPub };
     expect(matchSafetyQr(safetyQr(them, forgedMe), me, them)).toBe(false);
     // I hold a forged key for them:
-    const forgedThem = { userId: "marijane", signPub: generateIdentity().signPub };
+    const forgedThem = { userId: "jamie", signPub: generateIdentity().signPub };
     expect(matchSafetyQr(shownOnTheirPhone, me, forgedThem)).toBe(false);
     // My own QR scanned back is not a match.
     expect(matchSafetyQr(safetyQr(me, them), me, them)).toBe(false);

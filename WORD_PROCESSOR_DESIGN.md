@@ -1,8 +1,8 @@
 # Word processor — design & plan
 
-Status: **BUILT, not deployed** (decisions from Luke, 2026-11-08; built overnight 2026-11-08/09 on branch `claude/word-processor`, PR #223). On TestFlight for Luke's review. What's built, what differs from this plan and what's left: §17–§19. Builds on DOCUMENTS_DESIGN §25: everyday files already have a `kind` (`doc` reserved) and a `content` part in R2.
+Status: **BUILT, not deployed** (decisions from the owner, 2026-11-08; built overnight 2026-11-08/09 on branch `claude/word-processor`, PR #223). On TestFlight for the owner's review. What's built, what differs from this plan and what's left: §17–§19. Builds on DOCUMENTS_DESIGN §25: everyday files already have a `kind` (`doc` reserved) and a `content` part in R2.
 
-Goal: a Google Docs replacement inside the **Document** page. New → Document opens a full editor with most of Docs' formatting, live co-editing with Marijane, comments and suggestions, version history, pages or pageless, Word/PDF in and out, a one-time move of existing Google Docs, and the same editor working inside the **Safe** (end-to-end encrypted).
+Goal: a Google Docs replacement inside the **Document** page. New → Document opens a full editor with most of Docs' formatting, live co-editing with the partner, comments and suggestions, version history, pages or pageless, Word/PDF in and out, a one-time move of existing Google Docs, and the same editor working inside the **Safe** (end-to-end encrypted).
 
 ---
 
@@ -13,7 +13,7 @@ Goal: a Google Docs replacement inside the **Document** page. New → Document o
 | 1 | Page layout | **Pages by default, Pageless toggle per document** (as Docs). |
 | 2 | Editing together | **Live co-editing** with cursors, built in from the start. |
 | 3 | Extras in v1 | **Comments & suggestions, version history, Word/PDF import & export, Google Docs import.** |
-| 4 | Version history cost | Must not strain Supabase or Netlify (Luke's concern): snapshots in **R2**, thinned over time (§6). |
+| 4 | Version history cost | Must not strain Supabase or Netlify (the owner's concern): snapshots in **R2**, thinned over time (§6). |
 | 5 | iPhone | **Full editing on phone and laptop.** |
 | 6 | Fonts | **Curated ~30** (Docs' default list plus a few). |
 | 7 | Safe | **Editor works in the Safe from the start**, encrypted. |
@@ -44,7 +44,7 @@ Goal: a Google Docs replacement inside the **Document** page. New → Document o
 
 **Insert:** image (upload, camera on the phone, from Document; inline / wrap / break text; resize, crop, rotate, alt text), table (insert grid, add/remove rows and columns, merge/split cells, cell colour, borders, column widths, header row repeats on each page), link (with preview card), horizontal line, page break, special characters, emoji, equation (KaTeX), footnote, bookmark, table of contents (links or page numbers), smart chips (§11), date.
 
-**Tools:** find & replace (match case, regex), word count (with "show while typing"), spell check (the system's own, on phone and laptop), document outline sidebar, undo/redo per person (Yjs undo manager, so you never undo Marijane's typing).
+**Tools:** find & replace (match case, regex), word count (with "show while typing"), spell check (the system's own, on phone and laptop), document outline sidebar, undo/redo per person (Yjs undo manager, so you never undo the partner's typing).
 
 **Page setup** (Pages mode): Letter (default) / A4 / Legal / custom, portrait/landscape, margins, page colour; headers and footers (different first page, different odd/even), page numbers (position, start at).
 
@@ -117,7 +117,7 @@ Everyday documents use the existing tables (DOCUMENTS §25) with `kind = 'doc'`:
 - **Word export:** the `docx` library (MIT), including comments and suggestions as Word revisions.
 - **PDF export:** the Pages layout printed as is: on the iPhone through a native PDF render of the page (small plugin change, TestFlight); on the laptop through the browser's print-to-PDF of the same layout. Pageless documents are paginated for export.
 - **Google Docs import:** adds Drive (read-only) and Docs (read-only) access to your existing Google connection. In the Document page: Import → Google Drive → pick documents or folders (folders keep their names as Document folders). Each doc is read through the **Docs API** (exact styles, lists, tables, images, headers/footers, footnotes), which is more faithful than converting to .docx first; comments come from the Drive API and are re-attached to their quoted text where it still matches. Runs from your device straight to Google, a few at a time, with a progress list and a retry for any that fail. It's a one-time move, so nothing keeps syncing afterwards.
-- The Google consent screen will show the new access. Your app is in Google's testing mode, which allows it for you and Marijane; if you ever take it out of testing, Drive read access needs Google's review. Check against GOOGLE_CALENDAR_SYNC_DESIGN at build time for where the Google token lives.
+- The Google consent screen will show the new access. Your app is in Google's testing mode, which allows it for you and the partner; if you ever take it out of testing, Drive read access needs Google's review. Check against GOOGLE_CALENDAR_SYNC_DESIGN at build time for where the Google token lives.
 
 ---
 
@@ -132,7 +132,7 @@ Curated list: Arial, Times New Roman, Georgia, Verdana, Courier New, Comic Sans 
 
 ## 11. Smart chips
 
-- Type **@** for a menu: people (you, Marijane, Contacts), dates, other documents, recipes, calendar events, trips, more later.
+- Type **@** for a menu: people (you, the partner, Contacts), dates, other documents, recipes, calendar events, trips, more later.
 - A chip shows the item's current title and opens it in its page (a recipe opens in Meal Plan, an event in Calendar). If the item is deleted, the chip shows its last known title, struck through.
 - A chip stores only type + id + last title, so documents stay small. In the Safe, a chip's title is encrypted with the document; Safe documents can't be @-mentioned from everyday documents (the list never shows Safe contents outside the Safe).
 
@@ -142,7 +142,7 @@ Curated list: Arial, Times New Roman, Georgia, Verdana, Courier New, Comic Sans 
 
 Same editor, same features. What changes:
 
-- The Y.Doc state, snapshots, images and Realtime updates are **encrypted with the document's file key** (DOCUMENTS §3–4) before they leave the device. R2 and Supabase only ever see ciphertext; Realtime relays ciphertext between your devices (and Marijane's in the Household Safe).
+- The Y.Doc state, snapshots, images and Realtime updates are **encrypted with the document's file key** (DOCUMENTS §3–4) before they leave the device. R2 and Supabase only ever see ciphertext; Realtime relays ciphertext between your devices (and the partner's in the Household Safe).
 - Merging happens on the devices, as it already does for everyday documents, so encryption doesn't change how co-editing works.
 - Search uses the encrypted `text` part, written on close (as scans are).
 - Face ID still guards every open; a document open in the Safe closes when the Safe locks, after its last save finishes.
@@ -177,7 +177,7 @@ Test without Netlify deploys: TestFlight on the phone, `npm run dev:local` on th
 4. **Version history:** snapshots, thinning, panel, compare, restore, named versions.
 5. **Comments, then suggestions** (suggestions with their own review agent).
 6. **Import/export:** .docx in and out, PDF (native plugin → TestFlight), Google Drive import.
-7. **QA & deploy:** the full checks below, a TestFlight build for you and Marijane, then the batched Netlify deploy.
+7. **QA & deploy:** the full checks below, a TestFlight build for you and the partner, then the batched Netlify deploy.
 
 A `wordproc` agent in `.claude/agents/` owns `documents/editor/` (CI agent-coverage check).
 
@@ -188,7 +188,7 @@ A `wordproc` agent in `.claude/agents/` owns `documents/editor/` (CI agent-cover
 - **Unit:** every command and mark; Yjs merges of concurrent edits (incl. offline both sides); conditional-save clash; thinning rules; comment anchors surviving edits; every suggestion case (insert, delete, format, across paragraphs, in tables, accept/reject); .docx round trips (Word fixtures and Google exports); Docs API mapping with recorded responses; encryption of every part and message in the Safe.
 - **Browser QA** (Chromium at 390 / 360 px and laptop width, two profiles): co-editing with cursors, offline edits merging, Pages layout with a 50-page fixture, comments between two people, suggestions accepted by the other, restore a version, import and export, Safe doc with Face ID stand-in.
 - **Planted bugs** for the merge, save, encryption and suggestion rules, as in the Documents work.
-- **Manual (TestFlight):** phone toolbar with the keyboard, typing speed in a long doc, PDF export, co-editing between your phone and Marijane's.
+- **Manual (TestFlight):** phone toolbar with the keyboard, typing speed in a long doc, PDF export, co-editing between your phone and the partner's.
 
 ---
 
@@ -223,10 +223,10 @@ Branch `claude/word-processor` (PR #223, draft). Everything under `documents/edi
 | Document page entry points (+ menu: New document, Upload, Open a Word file, Bring over Google Docs; "Edit as a document" on .docx files; a document opens in the editor) | `host.js`, `../page.js`; Safe: `../ui.js` (New document button), `../library.js` `docKey` |
 
 **Server side (done tonight):**
-- `migrations/2026-11-09-documents-editor.sql` **applied** (Luke's OK, 2026-11-08 23:20): `doc_pversions`, `doc_sversions`, `doc_versions_guard`, two policies on `realtime.messages` for `livedoc:` channels. Checked: row security on, no anon, no DELETE for signed-in users, recorded as `20261109053000 documents_editor`.
+- `migrations/2026-11-09-documents-editor.sql` **applied** (the owner's OK, 2026-11-08 23:20): `doc_pversions`, `doc_sversions`, `doc_versions_guard`, two policies on `realtime.messages` for `livedoc:` channels. Checked: row security on, no anon, no DELETE for signed-in users, recorded as `20261109053000 documents_editor`.
 - `doc-storage` **redeployed (v7)**: accepts version-slot parts (`vh07`, `vd09`, `vw31`, `vn<hex>`) and images (`i<hex>`) in both tiers. Nothing else changed in it.
 
-**Choices made while building (tell Luke):**
+**Choices made while building (tell the owner):**
 - **Phone opens reflowed**, as the Docs app does with Print layout off; ⋯ › Print layout shows the pages (remembered on that phone). The laptop opens in pages.
 - **Version history uses fixed slots** (above) instead of thinning.
 - **Footnotes are listed at the end of the document** (in both modes), not at the bottom of each page.
@@ -235,16 +235,16 @@ Branch `claude/word-processor` (PR #223, draft). Everything under `documents/edi
 - **Safe documents** get people and dates in the @ menu but no other Live items (so nothing outside the Safe is looked up from inside it), and no Google import (import as everyday, then move).
 
 **Verified:**
-- Unit: `test/documents-editor-model.test.js` (stored form, merges incl. offline both sides, a lost write repaired, delete-only changes, settings clamped, slots, comments, suggestions incl. accept/reject), `-live` (two people converge, late joiner, cursors, ciphertext only with the Safe's hooks, big updates in pieces), `-docx` (Word round trip of formatting, lists, tables, footnotes, footer page number, page setup, comments, suggestions; junk refused; script links dropped), `-gdocs` (Docs API mapping, comments re-attached), `-safe` (every Safe piece is ciphertext bound to file and place), `-migration` (version rows and channels: Luke, Marijane, coworker, stranger, anon), edge function parts, `documents-everyday` (a purged document takes its versions and images with it).
+- Unit: `test/documents-editor-model.test.js` (stored form, merges incl. offline both sides, a lost write repaired, delete-only changes, settings clamped, slots, comments, suggestions incl. accept/reject), `-live` (two people converge, late joiner, cursors, ciphertext only with the Safe's hooks, big updates in pieces), `-docx` (Word round trip of formatting, lists, tables, footnotes, footer page number, page setup, comments, suggestions; junk refused; script links dropped), `-gdocs` (Docs API mapping, comments re-attached), `-safe` (every Safe piece is ciphertext bound to file and place), `-migration` (version rows and channels: The owner, the partner, coworker, stranger, anon), edge function parts, `documents-everyday` (a purged document takes its versions and images with it).
 - Browser: `npm run qa:docs-editor` — 51 checks in Chromium (formatting, styles, fonts, sizes, colour, lists, tables, saving, pages with no text in a gap or margin, Pageless, page numbers, find & replace, comments, suggestions, two people editing live and accepting each other's suggestions, named version + preview + restore, @ chips, footnotes, word count, Word and text export, closing keeps a version, phone at 390 and 360 px). `npm run qa:documents-ui` — 120 checks, now including New document, reopening, a Word file opened as a document, and a Safe document stored only as ciphertext.
 - Full unit suite and the boot check pass.
 
 **Not verified (needs the phone or a deploy):** the iPhone keyboard bar against the real keyboard, the native PDF, Realtime itself (the private-channel policies are checked in PGlite; the live path in the browser QA uses a stand-in), Google Docs import against Google (needs the Netlify deploy and the Google setup in §18).
 
-## 18. Google Docs import — Luke's setup steps
+## 18. Google Docs import — the owner's setup steps
 
 1. Google Cloud console → the project that holds the Calendar OAuth client → **APIs & Services › Library** → enable **Google Drive API** and **Google Docs API**.
-2. **OAuth consent screen › Data access (Scopes)** → add `…/auth/drive.readonly` and `…/auth/documents.readonly`. The app stays in Testing mode (you and Marijane are test users), so no Google review is needed.
+2. **OAuth consent screen › Data access (Scopes)** → add `…/auth/drive.readonly` and `…/auth/documents.readonly`. The app stays in Testing mode (you and the partner are test users), so no Google review is needed.
 3. The `gdocs` Netlify function and the `gcal-auth ?docs=1` change need **a Netlify deploy** (your OK).
 4. Then in Document: **+ › Bring over Google Docs › Connect Google Docs** (Google asks once more, now including Drive and Docs read-only), pick documents or folders, **Bring over**.
 
@@ -268,6 +268,6 @@ A separate agent that hadn't seen the code attacked it, confirming findings with
 6. *(P2)* A purge that couldn't list a document's versions went ahead and orphaned them. → It waits for the next purge.
 7. *(P3)* A document that failed to open kept its listeners. → Closed.
 
-**For Luke:** turn off **Realtime › Settings › Allow public access** in the Supabase dashboard (the document channels are private; nothing else in the app uses Realtime).
+**For the owner:** turn off **Realtime › Settings › Allow public access** in the Supabase dashboard (the document channels are private; nothing else in the app uses Realtime).
 
 **Logged, not fixed (ISSUES.md):** conditional writes for save races; binding a Safe document's content to a version; counting editor parts in storage use; presence not encrypted for Safe documents; no cap on named versions.

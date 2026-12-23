@@ -1,4 +1,4 @@
--- liv_health reports the podcast-upcoming job (ISSUES P3 2026-11-19; Luke 2026-11-24).
+-- liv_health reports the podcast-upcoming job (ISSUES P3 2026-11-19; the owner 2026-11-24).
 --
 -- The job (supabase/functions/podcast-upcoming) writes its run to the server-only row
 -- `podcastupcoming_status`, but assistant_health() didn't include it, so a stuck job

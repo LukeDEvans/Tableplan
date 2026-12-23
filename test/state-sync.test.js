@@ -67,7 +67,7 @@ describe("tombstoneSetFor + unionById together (mergeStates delegation path)", (
 // "Remove from the household list" must not remove the same id from Personal
 // (ISSUES.md, 2026-10-27). HH / ME / BIZ are row owners.
 describe("per-view delete lists", () => {
-  const HH = "household", ME = "u-luke", BIZ = "space-1";
+  const HH = "household", ME = "u-alex", BIZ = "space-1";
 
   it("a delete made in one view applies there and nowhere else", () => {
     const t = {};

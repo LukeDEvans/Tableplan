@@ -269,7 +269,7 @@ The Recipes agent's dated decisions and scope notes, moved here verbatim when th
 
 - **Recipe timer on system timers (2026-11-19, UTILITIES_MENU_DESIGN.md §6):** `startRecipeTimer` also schedules an AlarmKit timer through the injected `systemTimer` (`schedule/cancel/pause/resume`; a no-op off the iPhone), so a cooking timer rings with the app closed. `openRecipeScanWithFiles(files)` is exported for the utilities menu's Scan → Recipe.
 
-## Recipe Box layout and search (Luke, 2026-12-11)
+## Recipe Box layout and search (owner, 2026-12-11)
 - **Cards:** each card leads with the recipe's photo (`recipePhotoImg`, thumb), or its first
   letter on a soft tile when it has none, so the grid stays even. On a phone (≤560px)
   the box is **4 across**, picture + name only (time pills and tags hidden); ≤900px is
@@ -286,7 +286,7 @@ The Recipes agent's dated decisions and scope notes, moved here verbatim when th
   steps, ingredient rows, tag choices), **import/scan/parse** (URL/gateway/JSON-LD/scan),
   **Cook** (active-cooking widget + session + cook log — no standalone surface, it lives in
   the recipe view; the **Cooking Now** strip above the page stays compact — one short row per
-  recipe with a small photo, never a full-width image, so the page below keeps its room — Luke,
+  recipe with a small photo, never a full-width image, so the page below keeps its room — the owner,
   2026-12-08), the **recipe timer**, **AI cleanup**, **trash** UI, the **recipe
   nutrition editor** + per-recipe AI estimate dialog, and the **relational
   `eat_recipes`/`eat_folders` data layer**. 17 pure normalizers (`normalizeRecipe`,
@@ -311,7 +311,7 @@ The Recipes agent's dated decisions and scope notes, moved here verbatim when th
 - **`app.js` (glue only):** `showEatApp` nav, the `createRecipesModule({...})` instantiation +
   destructure, and the `bindEvents` wiring (which calls the exposed `onRecipeViewDialogClose`).
 
-### Decisions (Luke)
+### Decisions (owner)
 - **Recently deleted, not Trash (2026-10-14):** a deleted recipe goes to `trashedRecipes` and
   shows in the Recipe Box's "Recently deleted (N)" view (link under the list, hidden when
   empty) for `TRASH_RETENTION_DAYS` (30). Older entries are purged when a recipe is deleted

@@ -1,4 +1,4 @@
--- The authenticator code, part 3 (ISSUES.md P1, Luke's OK 2026-11-17).
+-- The authenticator code, part 3 (ISSUES.md P1, the owner's OK 2026-11-17).
 -- Security-definer functions skip row security, so the tables'
 -- require_mfa_when_enrolled policy (2026-11-17c) doesn't cover them. A sign-in
 -- that skipped the code (aal1) could still call them directly. This adds

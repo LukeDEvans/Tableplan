@@ -247,7 +247,7 @@ export function financeTxnsCoverMonth(txns, month, currentMonth) {
 }
 
 // Past months with no saved totals that stored history fully covers: filled in
-// from the stored transactions (Luke, 2026-11-23). Moving accounts to Personal
+// from the stored transactions (owner, 2026-11-23). Moving accounts to Personal
 // clears saved totals so they can be rebuilt, and the feed-window rebuild only
 // ever reached the current month. Filled months are marked { rebuilt: true } and
 // keep following stored history as charges are categorized later; a month whose

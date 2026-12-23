@@ -1,4 +1,4 @@
-// Settings › Admin › Users and Households — app owner only (Luke, 2026-11-30).
+// Settings › Admin › Users and Households — app owner only (owner, 2026-11-30).
 // Until 2026-11-30 any household admin passed this check, so the admin of a
 // second household (his brothers', his mom's) would have seen every user's
 // email. Now only a row in live_app_owners lets a caller in (_app-owner.js).

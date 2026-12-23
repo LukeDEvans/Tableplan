@@ -1,4 +1,4 @@
-// Mail › Unsubscribe and Block sender (Luke, 2026-12-20; _mail-unsubscribe.js).
+// Mail › Unsubscribe and Block sender (owner, 2026-12-20; _mail-unsubscribe.js).
 // Covers: reading List-Unsubscribe, the one-click POST and its public-https
 // guard, mailto requests, the Block filter's shape, and that Unblock only ever
 // removes a filter Liv made.
@@ -18,7 +18,7 @@ describe("parsing", () => {
     expect(U.senderAddress("github-actions[bot] <Notifications@GitHub.com>")).toBe("notifications@github.com");
     expect(U.senderAddress("a@b.co")).toBe("a@b.co");
     expect(U.senderAddress("No address here")).toBe("");
-    expect(U.senderName("\"Luke\" <l@x.com>")).toBe("Luke");
+    expect(U.senderName("\"Alex\" <l@x.com>")).toBe("Alex");
     expect(U.senderName("l@x.com")).toBe("l@x.com");
   });
 
@@ -82,7 +82,7 @@ describe("gmail.js actions", () => {
       const url = String(u);
       calls.push({ url, method: opts.method || "GET", body: opts.body });
       if (url.startsWith(`${SUPA}/auth/v1/user`)) return jsonRes({ id: "u1" });
-      if (url.startsWith(`${SUPA}/rest/v1/tableplan_states`)) return jsonRes([{ state: { refreshToken: "r", accessToken: "tok", expiresAt: Date.now() + 3600e3, email: "me@gmail.com" } }]);
+      if (url.startsWith(`${SUPA}/rest/v1/tableplan_states`)) return jsonRes([{ state: { refreshToken: "r", accessToken: "tok", expiresAt: Date.now() + 3600e3, email: "me@example.com" } }]);
       const hit = extra(url, opts);
       return hit || jsonRes({});
     });
@@ -117,7 +117,7 @@ describe("gmail.js actions", () => {
     expect(data).toMatchObject({ done: true, method: "mailto", address: "news@shop.com" });
     const sent = calls.find((c) => c.url === `${GMAIL}/messages/send`);
     const raw = Buffer.from(JSON.parse(sent.body).raw.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString();
-    expect(raw).toMatch(/^From: me@gmail\.com\r\nTo: leave@shop\.com\r\n/);
+    expect(raw).toMatch(/^From: me@example\.com\r\nTo: leave@shop\.com\r\n/);
   });
 
   it("unsubscribe with only a page hands it back; none says so", async () => {

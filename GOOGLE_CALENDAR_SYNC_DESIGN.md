@@ -1,10 +1,10 @@
 # Google Calendar two-way sync — design & plan
 
-Status: **Phase 1 merged (PR #90) and deployed 2026-10-13; TestFlight pending.** Phase 2 not started. Direction approved by Luke 2026-10-12.
+Status: **Phase 1 merged (PR #90) and deployed 2026-10-13; TestFlight pending.** Phase 2 not started. Direction approved by the owner 2026-10-12.
 
 Goal: events and calendars added in Google Calendar appear in Tableplan automatically, and events created/edited/deleted in Tableplan on a Google-backed calendar land in Google.
 
-**Why (the arc):** Luke and his wife currently use Google Calendar for everything. Through the transition, Luke experiments in the app while his wife stays exclusively on Google, and **both must see the same information.** Tying the app to Google in the mid-term is accepted. **Long term the app becomes the master copy and is severed from Google** (§9). Every phase is built so that exit stays cheap.
+**Why (the arc):** The owner and his partner currently use Google Calendar for everything. Through the transition, the owner experiments in the app while his partner stays exclusively on Google, and **both must see the same information.** Tying the app to Google in the mid-term is accepted. **Long term the app becomes the master copy and is severed from Google** (§9). Every phase is built so that exit stays cheap.
 
 ---
 
@@ -39,7 +39,7 @@ Why:
 - **No merge/tombstone exposure.** Google events never pass through `mergeStates`, so the held authority-flip problem and delete-resurrection can't occur.
 - **No echo loops and no two-master conflicts.** Each event has exactly one owner. App edits go straight to Google, then the cache refreshes.
 - **Low Supabase egress.** Event data flows Google → Netlify → device. Supabase only stores tokens and small sync metadata.
-- **Shared Google calendars come free.** If Luke's wife shares a calendar with him in Google, it shows up in his `calendarList` automatically.
+- **Shared Google calendars come free.** If the owner's wife shares a calendar with him in Google, it shows up in his `calendarList` automatically.
 
 Tradeoff: editing a Google event requires being online. Phase 2 blocks offline edits with a clear message; an offline queue is optional later (§6).
 
@@ -131,10 +131,10 @@ Real start/end times also fix meal-plan placement for Google events.
 
 ## 6. Phases
 
-**Phase 0: Google Cloud console — ✅ DONE (Luke, 2026-10-12)**
+**Phase 0: Google Cloud console — ✅ DONE (owner, 2026-10-12)**
 - ✅ Google Calendar API enabled on the existing OAuth project.
 - ✅ Scope `https://www.googleapis.com/auth/calendar` added to the consent screen. This single full scope covers Phases 1–2 (events, calendar list, and creating calendars for the automatic move). `gcal-auth` should request exactly this scope.
-- ✅ Publishing status confirmed **In production** (Luke, 2026-10-12). Keep it there: in *Testing*, refresh tokens for sensitive scopes expire after 7 days.
+- ✅ Publishing status confirmed **In production** (owner, 2026-10-12). Keep it there: in *Testing*, refresh tokens for sensitive scopes expire after 7 days.
 
 **Phase 1: Read via API (biggest immediate win) — ✅ MERGED (PR #90) and DEPLOYED 2026-10-13**
 - As built: `migrations/2026-10-12-gcal-accounts.sql` (`gcal_accounts` + `gcal_links`), `netlify/functions/_gcal.js` + `gcal-auth` / `gcal-callback` / `gcal-calendars` / `gcal-events`, `calendar/google.js` (pure mapping + severance converter), `calendar/google-client.js` (device cache + link reconciliation), app.js glue (search "Google Calendar API sync"), panel in the Calendar sidebar's Add Calendar dialog (the old Settings → Calendars dialog was removed with the settings cleanup, SETTINGS_AUDIT.md).
@@ -147,11 +147,11 @@ Real start/end times also fix meal-plan placement for Google events.
   - Google API calendars can be switched to **Show on Meal Plan** (Edit Calendar dialog). Their timed events flow through `calendar/meal-plan-share.js` like subscribed feeds, read from the device's Google cache. After a refresh, the share is re-saved only if its snapshot actually changed.
   - Originally built on `integration`, which turned out to be far behind `main`. It was ported onto `main` the same day; `main` is the real base.
 - QA: `test/calendar-google.test.js`, `test/calendar-gcal-server.test.js`, and `scripts/qa-gcal.mjs` (headless, 20 checks against the real client paths with mocked functions; run on a fresh local state).
-- **Before it works in production (Luke):**
+- **Before it works in production (owner):**
   1. ✅ Migration applied to prod (2026-10-12, via the Supabase MCP). Verified: both tables exist, RLS on, no policies, only `postgres`/`service_role` hold privileges.
   2. Redirect URI `https://effervescent-malabi-e0af55.netlify.app/.netlify/functions/gcal-callback` (see 3).
-  3. ✅ Redirect URI added to the OAuth client (Luke, 2026-10-12).
-  4. ✅ Merged to `main` (PR #90, 2026-10-13). **Remaining: a `[deploy]` (needs Luke's OK) and a TestFlight build.** No new env vars. Post-deploy steps are in `UNDEPLOYED.md`.
+  3. ✅ Redirect URI added to the OAuth client (owner, 2026-10-12).
+  4. ✅ Merged to `main` (PR #90, 2026-10-13). **Remaining: a `[deploy]` (needs the owner's OK) and a TestFlight build.** No new env vars. Post-deploy steps are in `UNDEPLOYED.md`.
 - Original Phase 1 scope:
 - Ship: `gcal_accounts` migration, `gcal-auth/callback/calendars/events`, connect UI, in-place migration, timed events, auto-discovered new calendars.
 - Also ship the **severance converter + dry-run report** (§9) now, not at the end.
@@ -160,7 +160,7 @@ Real start/end times also fix meal-plan placement for Google events.
 **Phase 2: Write-back + move to Google (automatic)**
 - Ship: `gcal-write`, editor/drag/delete wiring, instance vs. series, etag conflicts, Google calendars in the picker.
 - **Automatic move to Google on connect.**
-  - Show one confirmation screen listing every local calendar, **pre-checked to move**; Luke can uncheck any to keep it app-only.
+  - Show one confirmation screen listing every local calendar, **pre-checked to move**; the owner can uncheck any to keep it app-only.
   - Requires the full `calendar` scope (to create calendars).
   - Household calendars are created in one owner's Google and shared to the other spouse via Google ACL.
   - Copy events with idempotency keys (`extendedProperties.private.tpEventId`) so retries or a second device can't duplicate.
@@ -189,12 +189,12 @@ Real start/end times also fix meal-plan placement for Google events.
 - Manual QA (`POST_DEPLOY_CHECKS.md` additions):
   - Create, edit, and delete in both directions on phone and laptop.
   - Recurring "this event" vs "all events".
-  - Wife's meal-plan-flagged calendar is visible on Luke's device.
+  - Wife's meal-plan-flagged calendar is visible on the owner's device.
   - Revoke access in Google → "Reconnect" prompt appears.
 
 ---
 
-## 8. Decisions (Luke, 2026-10-12)
+## 8. Decisions (owner, 2026-10-12)
 
 1. **Authority model:** Google-authoritative through the transition; the app becomes master at severance (§9).
 2. **Connect flow:** a separate "Connect Google Calendar" button, independent of Gmail.
@@ -230,7 +230,7 @@ The end state: the app owns all calendar data and the Google connection is remov
 - Also lists what Google-only data would be lost (guests/RSVPs, Meet links, Google attachments).
 - Usable any time during the transition, so readiness is measured, not guessed.
 
-**The cutover (needs Luke's confirmation; irreversible in spirit):**
+**The cutover (needs the owner's confirmation; irreversible in spirit):**
 1. Run the report; resolve or accept any flagged items.
 2. Write imported events into `planEvents` through the normal local write path (ordinary merge/tombstones; no `mergeStates` changes).
 3. Flip each calendar entry from `google-api` to `local`, same id.
@@ -242,17 +242,17 @@ The end state: the app owns all calendar data and the Google connection is remov
 **Readiness criteria (what "the time is right" means):**
 - [ ] Phases 1–2 shipped and stable for ≥ 4 weeks with no "missing/duplicate event" bugs in `ISSUES.md`.
 - [ ] Dry-run report shows everything important importing cleanly.
-- [ ] Luke has used the app (not Google) as his primary calendar for ≥ 1 month.
-- [ ] His wife is willing to switch, or to use the read-only iCal feed.
+- [ ] The owner has used the app (not Google) as his primary calendar for ≥ 1 month.
+- [ ] His partner is willing to switch, or to use the read-only iCal feed.
 - [ ] Nothing Google-only (shared invites from people outside the household, work calendars) still depends on Google.
 
-A reminder to review these is set in Luke's Reminders app.
+A reminder to review these is set in the owner's Reminders app.
 
 ## Decision history (moved from .claude/agents/calendar.md 2026-12-15)
 
 The Calendar agent's scope, decisions and landmines as they stood before the agent became a code map (verbatim).
 
-- **The week runs Saturday–Friday (Luke, 2026-12-11)** — Meal Plan, Tasks and Exercise alike:
+- **The week runs Saturday–Friday (owner, 2026-12-11)** — Meal Plan, Tasks and Exercise alike:
   seven days, every one with breakfast, lunch and dinner, keyed by the Saturday; day ids are
   weekday names (`saturday` … `friday`). `week-shape.js` (pure, tested) holds the days, the
   week start (`weekStartFor` behind app.js `startOfPrepWindow`) and the **move from the old
@@ -265,7 +265,7 @@ The Calendar agent's scope, decisions and landmines as they stood before the age
 
 - Root **CLAUDE.md** and **ARCHITECTURE.md** (§4 boundaries, §5 data, §19 shared
   infra). Use existing conventions; don't invent new patterns.
-**App links (Luke, 2026-10-27; APP_LINKS_DESIGN.md):** the event detail offers Apple Maps / Google Maps directions for an event with a place, **Join meeting** and **Google Calendar** for Google events (`googleEventLinks` in `calendar/google.js`; `_gcal.js` `LIVE_FIELDS` now asks for `location,htmlLink,hangoutLink,conferenceData`, device cache only), and **Pay at …** on a Bills event (its `billName`).
+**App links (owner, 2026-10-27; APP_LINKS_DESIGN.md):** the event detail offers Apple Maps / Google Maps directions for an event with a place, **Join meeting** and **Google Calendar** for Google events (`googleEventLinks` in `calendar/google.js`; `_gcal.js` `LIVE_FIELDS` now asks for `location,htmlLink,hangoutLink,conferenceData`, device cache only), and **Pay at …** on a Bills event (its `billName`).
 
 ## Your scope (edit these)
 - **Pure modules (tested — prefer adding logic here over `app.js`):** `calendar/`
@@ -303,9 +303,9 @@ The Calendar agent's scope, decisions and landmines as they stood before the age
   a derived mirror rebuilt in `persist()`; `state.mealPlanSharedEvents`; Tasks under
   the `do` section.
 
-## Luke's decisions (keep them)
-- **Views (VIEWS_DESIGN.md, 2026-10-20):** the Calendar reads the row of the view on screen — Personal: the person's own (`u-<uid>:plan`), Household: the household's, Business: the business space's (`<spaceId>:plan`, live_spaces). Shadows are keyed by scope (`shadowData(section, scope)`); the old two-scope `shadowSections.plan` shape is gone. The Personal calendar shows Household / Business events and Household tasks as **layers** (`source: "layer"` / `"layer-task"`, opt-in per person in `state.viewLayers`), read-only; opening one switches to its view. **Personal's Tasks list** (Luke, 2026-10-26) shows a "Household" group (that day's household tasks + its chores) while the Household layer is on; ticking one is the one write Personal makes to a household row — `setHouseholdTaskDone`: fresh read, `setTaskDoneInDoData` (only that task's `done`), conditional PATCH on `updated_at`, retried twice. Never write the household `do` shadow wholesale from Personal (a stale copy would revert others' edits). Household and Business never show Personal events (the old "personal-overlay" is removed). Business events never feed the meal plan. **Tasks has no menu entry** (Luke, 2026-10-20): it's reached from inside the Calendar only. **The Business calendar shows only its own events** (Luke, 2026-10-20): none of the entries other pages add (Bills, Meal Plan, Exercise, Tasks, Birthdays — `getAppDataEvents`), and no sidebar switches for them (`planShowsAppData()`).
-- **Sidebar rows (Luke, 2026-12-08; `calendar/sidebar.js`):** tap a calendar's **name** → its Edit Calendar window (name, colour, **Outside calendars** — any non-Google calendar can pull in .ics/AMiON links; your own calendar that gains links keeps `ownEvents: true` so it stays in the new-event list — Show on Meal Plan, Delete). **Long-press** a row (phone) or **right-click** (laptop) → menu: **Show only this calendar** (that row on, every other calendar, app row, "No calendar" and layer off), **Show all calendars**, and for calendars Edit / Delete. **An event's colour follows its calendar**; the colour saved on the event is only a fallback (old events used to keep the colour they were saved with). Events with no calendar, or whose calendar was deleted, get a **"No calendar"** row (count, the colour most carry, switch `planHiddenSources.nocal`; tap its name to move them into a calendar). QA: `npm run qa:calendar-sidebar`.
+## The owner's decisions (keep them)
+- **Views (VIEWS_DESIGN.md, 2026-10-20):** the Calendar reads the row of the view on screen — Personal: the person's own (`u-<uid>:plan`), Household: the household's, Business: the business space's (`<spaceId>:plan`, live_spaces). Shadows are keyed by scope (`shadowData(section, scope)`); the old two-scope `shadowSections.plan` shape is gone. The Personal calendar shows Household / Business events and Household tasks as **layers** (`source: "layer"` / `"layer-task"`, opt-in per person in `state.viewLayers`), read-only; opening one switches to its view. **Personal's Tasks list** (owner, 2026-10-26) shows a "Household" group (that day's household tasks + its chores) while the Household layer is on; ticking one is the one write Personal makes to a household row — `setHouseholdTaskDone`: fresh read, `setTaskDoneInDoData` (only that task's `done`), conditional PATCH on `updated_at`, retried twice. Never write the household `do` shadow wholesale from Personal (a stale copy would revert others' edits). Household and Business never show Personal events (the old "personal-overlay" is removed). Business events never feed the meal plan. **Tasks has no menu entry** (owner, 2026-10-20): it's reached from inside the Calendar only. **The Business calendar shows only its own events** (owner, 2026-10-20): none of the entries other pages add (Bills, Meal Plan, Exercise, Tasks, Birthdays — `getAppDataEvents`), and no sidebar switches for them (`planShowsAppData()`).
+- **Sidebar rows (owner, 2026-12-08; `calendar/sidebar.js`):** tap a calendar's **name** → its Edit Calendar window (name, colour, **Outside calendars** — any non-Google calendar can pull in .ics/AMiON links; your own calendar that gains links keeps `ownEvents: true` so it stays in the new-event list — Show on Meal Plan, Delete). **Long-press** a row (phone) or **right-click** (laptop) → menu: **Show only this calendar** (that row on, every other calendar, app row, "No calendar" and layer off), **Show all calendars**, and for calendars Edit / Delete. **An event's colour follows its calendar**; the colour saved on the event is only a fallback (old events used to keep the colour they were saved with). Events with no calendar, or whose calendar was deleted, get a **"No calendar"** row (count, the colour most carry, switch `planHiddenSources.nocal`; tap its name to move them into a calendar). QA: `npm run qa:calendar-sidebar`.
 - **Month view title spells the month out** (2026-10-15): "October 2026", at every
   width (`planViewLabel`), never "Oct, 2026".
 - **Phone month view: dots in the grid, the tapped day listed below** (2026-10-26,
@@ -316,12 +316,12 @@ The Calendar agent's scope, decisions and landmines as they stood before the age
   `planAgendaRowTemplate`); it no longer opens the new-event dialog — the list's **+**
   does, and its date opens the day view. Opens on today (or the 1st). Wider screens
   keep titled chips and no list. QA: `npm run qa:calendar-month`.
-- **(2026-11-30) Bottom-up layout only:** the bar is ☰ 🔍 · view ▾ Today · + 🔔 (`#planBarAddBtn`, hidden in Top-down); month view's day list has no date line or + — one line per event (`.plan-agenda-start` time range, then the title with "…"; no calendar names or ↻). The header over the window shows the month's name (Luke, 2026-12-02: the selected day's full date there was confusing; it named the day from 11-30 to 12-02).
+- **(2026-11-30) Bottom-up layout only:** the bar is ☰ 🔍 · view ▾ Today · + 🔔 (`#planBarAddBtn`, hidden in Top-down); month view's day list has no date line or + — one line per event (`.plan-agenda-start` time range, then the title with "…"; no calendar names or ↻). The header over the window shows the month's name (owner, 2026-12-02: the selected day's full date there was confusing; it named the day from 11-30 to 12-02).
 
-- **iPhone calendar widget (Luke, 2026-12-03):** `calendar/widget-snapshot.js` turns `getPlanEventsForRange` (today + 13 days) into one snapshot per view, written through the `LivWidget` plugin into the shared keychain group; the widget (`ios/App/LivWidget/`) reads nothing else and never the network. Events and open tasks only — meals, workouts, bills stay off. `planRangeCache.clear()` schedules the write, so any new calendar data path that clears the cache reaches the widget for free. CAPACITOR.md → Calendar widget.
+- **iPhone calendar widget (owner, 2026-12-03):** `calendar/widget-snapshot.js` turns `getPlanEventsForRange` (today + 13 days) into one snapshot per view, written through the `LivWidget` plugin into the shared keychain group; the widget (`ios/App/LivWidget/`) reads nothing else and never the network. Events and open tasks only — meals, workouts, bills stay off. `planRangeCache.clear()` schedules the write, so any new calendar data path that clears the cache reaches the widget for free. CAPACITOR.md → Calendar widget.
 
 ## Domain landmines (do NOT change without flagging)
-- **The authority flip is NOT PLANNED — revisit only if a feature needs it (Luke, 2026-12-13).** Never make `calendarSources` authoritative or
+- **The authority flip is NOT PLANNED — revisit only if a feature needs it (owner, 2026-12-13).** Never make `calendarSources` authoritative or
   write to it directly, and don't touch the calendar tombstone handling in
   `mergeStates` — see CALENDAR_AUTHORITY_FLIP.md (delete-resurrection).
 - **Google-backed calendars are Google-authoritative.** Their events are fetched and
@@ -346,7 +346,7 @@ The Calendar agent's scope, decisions and landmines as they stood before the age
   events are copied (title, dates, times, repeat rule, color only — no notes,
   location, chores) into `mealPlanSharedEvents` for an 18-week window, merged per
   member. Re-save the share only when its snapshot actually changed (egress).
-- **Reminders are per person** (Luke, 2026-10-13): a reminder goes only to each user
+- **Reminders are per person** (owner, 2026-10-13): a reminder goes only to each user
   who asked for it. Choices live in that user's `live_notification_prefs.reminders`
   (`{min}` | `{off:true}` tombstone | key absent), **never on the shared event** — new
   code must not write `planEvents[].reminder` (older clients still do; their value is
@@ -355,7 +355,7 @@ The Calendar agent's scope, decisions and landmines as they stood before the age
   for the user whose token read them (`own` from `gcal-events`); a household member's
   Google reminders never fire for someone else; an app-side choice per Google series
   (`gcal:<appCalId>:<seriesId>`) overrides, and removing the key (null) goes back to
-  Google's. **The app, not Google, sends reminders** (Luke, 2026-10-13) — so Luke can
+  Google's. **The app, not Google, sends reminders** (owner, 2026-10-13) — so the owner can
   see what the app sends while moving off Google.
 - **Reminder egress:** the prefs row is read at most every 10 min and only when newer
   (`updated_at=gt.`); writes go through `merge_my_reminders()`; nothing touches
@@ -365,7 +365,7 @@ The Calendar agent's scope, decisions and landmines as they stood before the age
 - **Calendar settings live in the Calendar sidebar** (SETTINGS_AUDIT.md): the Google
   panel, add/edit/delete and Show on Meal Plan are in the Add/Edit Calendar dialog; the
   old Settings → Calendars dialog is gone. **Legacy iCal-linked Google calendars may be
-  dropped** (Luke, 2026-10-13: he can re-add any he still needs), so removing the
+  dropped** (owner, 2026-10-13: he can re-add any he still needs), so removing the
   `google-ics` fetch path later is approved; it hasn't been done yet.
 - **Recurrence is mature and fully tested** (`calendar/recurrence.js`, incl. Feb-29 /
   month-end SKIP semantics). Extend with tests; don't rewrite.
@@ -379,7 +379,7 @@ this domain's data shape, slot ids, tombstone keys or view rules, update write-t
 its tests (test/assistant-liv-mcp.test.js) in the same PR; then `npm run build:liv-mcp`
 and redeploy the liv-mcp Edge Function. DUET_CONNECTOR_DESIGN.md §5.
 
-**Month view day list shows the whole time range (Luke, 2026-12-02):** each row reads "1–5p", "11a–1:30p", "9:30–10:15a" (a/p written once when both ends share it) via `shortTimeRange` in `calendar/time-label.js`; the column is 6.6em so titles line up.
-**ICS times on the iPhone (2026-12-02):** the app's origin is capacitor://localhost, so `icsProxyUrl` takes its `/api/ics-proxy` branch, which the native fetch shim sends on to the deployed (UTC) function. Both branches must carry `&tz=<viewer's zone>` or every AMiON time comes back in UTC (Marijane's 1–5p shift showed 7–11p). Guarded by test/calendar-ics-proxy-timezone.test.js.
+**Month view day list shows the whole time range (owner, 2026-12-02):** each row reads "1–5p", "11a–1:30p", "9:30–10:15a" (a/p written once when both ends share it) via `shortTimeRange` in `calendar/time-label.js`; the column is 6.6em so titles line up.
+**ICS times on the iPhone (2026-12-02):** the app's origin is capacitor://localhost, so `icsProxyUrl` takes its `/api/ics-proxy` branch, which the native fetch shim sends on to the deployed (UTC) function. Both branches must carry `&tz=<viewer's zone>` or every AMiON time comes back in UTC (the partner's 1–5p shift showed 7–11p). Guarded by test/calendar-ics-proxy-timezone.test.js.
 
-**Combined calendars (Luke, 2026-12-02; CALENDAR_COMBINE_DESIGN.md in the Liv project):** any subscribed calendar can hold several outside links — `url` is the first, `moreLinks: [{ id, url, label, addedAt }]` the rest (normalizePlanCalendars keeps them; https only, no repeats). `fetchOnePlanCalendar` fetches each link and merges them with `calendar/combine.js`: an event in two links shows once (same date, start, end, title); when links disagree (same day + title, overlapping different times) both copies stay, titled "⚠ …" with a note naming the other link's times; a link that failed this time keeps its cached copy. A link is **Ended** after 3 days of failures or with nothing from today on — device-local status (`live_plan_link_status`), shown in the calendar window's Links list with a remove ✕. Google calendars can't be combined (two-way synced). Old builds drop `moreLinks` when they rewrite the plan row, so a combined calendar needs every phone on a build with this. QA: `npm run qa:calendar-combine`.
+**Combined calendars (owner, 2026-12-02; CALENDAR_COMBINE_DESIGN.md in the Liv project):** any subscribed calendar can hold several outside links — `url` is the first, `moreLinks: [{ id, url, label, addedAt }]` the rest (normalizePlanCalendars keeps them; https only, no repeats). `fetchOnePlanCalendar` fetches each link and merges them with `calendar/combine.js`: an event in two links shows once (same date, start, end, title); when links disagree (same day + title, overlapping different times) both copies stay, titled "⚠ …" with a note naming the other link's times; a link that failed this time keeps its cached copy. A link is **Ended** after 3 days of failures or with nothing from today on — device-local status (`live_plan_link_status`), shown in the calendar window's Links list with a remove ✕. Google calendars can't be combined (two-way synced). Old builds drop `moreLinks` when they rewrite the plan row, so a combined calendar needs every phone on a build with this. QA: `npm run qa:calendar-combine`.

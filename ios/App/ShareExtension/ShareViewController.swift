@@ -91,7 +91,7 @@ final class ShareViewController: UIViewController, UITextFieldDelegate {
             }
         }
         guard let key else { return }
-        // Liv works out what this is and offers one thing (Luke, 2026-12-06); when she
+        // Liv works out what this is and offers one thing (owner, 2026-12-06); when she
         // can't tell, she asks and the buttons stay as they are.
         let guess = await detect(key: key)
         await MainActor.run {

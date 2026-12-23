@@ -1,4 +1,4 @@
-// "Is this user the app owner?" (Luke, 2026-11-30). Household admins run their
+// "Is this user the app owner?" (owner, 2026-11-30). Household admins run their
 // own household; only an owner (a row in live_app_owners, written only by the
 // service role / SQL editor) sees every user and household, changes Global
 // Pages and manages other households. Fails closed: any error means "no".

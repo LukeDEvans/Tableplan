@@ -1,7 +1,7 @@
 // scores-ui.js — the Scores view (SPORTS_SCORES_DESIGN.md), its own News section
-// (one swipe right of the Front page; Luke, 2026-11-20).
+// (one swipe right of the Front page; the owner, 2026-11-20).
 //
-// A day's games, one tab at a time (Luke, 2026-11-20): a row of tabs like the Meal
+// A day's games, one tab at a time (owner, 2026-11-20): a row of tabs like the Meal
 // Plan's days — ★ (my teams' games on the day chosen), then each league the user
 // shows. A swipe sideways on the games moves to the next tab. Under it a strip of
 // days three wide (yesterday, today, tomorrow; scroll for more), the league table
@@ -123,7 +123,7 @@ export function dayRange(todayKey, selectedKey, span = 21) {
   return out;
 }
 
-// ── Filter (Luke, 2026-11-21) ──
+// ── Filter (owner, 2026-11-21) ──
 // Per league, what the games list shows: every game (the default), a conference
 // or division from the league's table, or (college) the Top 25. Ids: "all",
 // "top25", "c:<conference>", "g:<division or conference>".
@@ -150,7 +150,7 @@ export function applyGameFilter(items, filterId, standings) {
   return items.filter(({ game }) => inGroup(game.home.team) || inGroup(game.away.team));
 }
 
-// ── Live games (Luke, 2026-11-21) — all from the scoreboard already fetched ──
+// ── Live games (owner, 2026-11-21) — all from the scoreboard already fetched ──
 // The box score: one column per period with regulation always shown, then T.
 const REGULATION = { football: 4, hockey: 3, baseball: 9, soccer: 2 };
 export function periodLabels(game, count) {
@@ -211,9 +211,9 @@ const CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6
 // (STREAMING_HANDOFF_DESIGN.md §4.3). `services` = the person's Streaming
 // Services. "" when there's nothing to offer.
 // `always`: offer them for any game not yet over (Scores' open game, so where to
-// watch is a tap away — Luke, 2026-11-20), not only within the hour.
+// watch is a tap away — the owner, 2026-11-20), not only within the hour.
 // `links`: plain text links in a row, no "Watch" label (Scores' open game —
-// Luke, 2026-11-21: the buttons took too much room).
+// The owner, 2026-11-21: the buttons took too much room).
 export function gameWatchHtml(game, esc, services = [], { always = false, links = false } = {}) {
   if (always ? !(game?.state === "live" || game?.state === "pre") : !inWatchWindow(game)) return "";
   const opts = watchOptionsForGame(game, { services });
@@ -299,7 +299,7 @@ export function createScoresModule(deps) {
     tab = next;
     try { localStorage.setItem(TAB_KEY, tab); } catch { /* full */ }
   }
-  // Each league's filter (Luke, 2026-11-21): "all" unless the viewer chose one.
+  // Each league's filter (owner, 2026-11-21): "all" unless the viewer chose one.
   let filters = {};
   try { filters = JSON.parse(localStorage.getItem(FILTER_KEY)) || {}; } catch { /* private mode */ }
   const filterOf = (leagueKey) => filters[leagueKey] || "all";
@@ -472,7 +472,7 @@ export function createScoresModule(deps) {
     </span>`;
   }
 
-  // A team's name on a scorecard: a tap opens its schedule (Luke, 2026-11-20).
+  // A team's name on a scorecard: a tap opens its schedule (owner, 2026-11-20).
   // It sits inside the row's own button, so it's a span the click handler reads
   // first; without a provider id there's no schedule, so it's plain text.
   function nameHtml(team, leagueKey) {
@@ -493,7 +493,7 @@ export function createScoresModule(deps) {
     let detail = "";
     if (open) {
       // Where to watch: text links to the apps that can show it, whenever one can
-      // (Luke, 2026-11-20/21); the channels stay in the facts line.
+      // (owner, 2026-11-20/21); the channels stay in the facts line.
       const watch = gameWatchHtml(game, esc, getState().mediaServices || [], { always: true, links: true });
       const facts = [LEAGUE_BY_KEY[game.league].short, game.note, game.venue, game.broadcasts.join(", ")].filter(Boolean).map(esc).join(" · ");
       const page = game.link ? `<a class="scores-link" href="${esc(game.link)}" target="_blank" rel="noopener noreferrer">Game page</a>` : "";
@@ -590,7 +590,7 @@ export function createScoresModule(deps) {
       : `<div class="scores-idle">${inner}</div>`;
   }
 
-  // The date (Luke, 2026-11-21): ‹ the chosen day › — today by default; a tap on
+  // The date (owner, 2026-11-21): ‹ the chosen day › — today by default; a tap on
   // the day opens a calendar (the device's own date picker) to jump to any day.
   function dateNavHtml(today) {
     const l = dayLabel(selected, today);
@@ -604,7 +604,7 @@ export function createScoresModule(deps) {
     </div>`;
   }
 
-  // The tab row (Luke, 2026-11-20): the Meal Plan's day tabs' look — ★, then the
+  // The tab row (owner, 2026-11-20): the Meal Plan's day tabs' look — ★, then the
   // leagues shown, in the user's order.
   function tabsHtml(p, cur, view) {
     return scoreTabs(p).map((key) => {
@@ -644,7 +644,7 @@ export function createScoresModule(deps) {
     const cur = currentTab();
     const board = seeded ? (seeded.days ? { ...seeded, games: seeded.days[selected] || [] } : seeded) : boards.get(selected);
     const loading = inflight.has(selected);
-    // Every game in a league by default; the filter narrows it (Luke, 2026-11-21).
+    // Every game in a league by default; the filter narrows it (owner, 2026-11-21).
     const view = board ? arrangeScores(board.games, p, { showAll: LEAGUES.map((l) => l.key) }) : null;
     if (cur !== MINE && filterOf(cur).startsWith("c:") || cur !== MINE && filterOf(cur).startsWith("g:")) loadTable(cur);
     let body = "";
@@ -708,7 +708,7 @@ export function createScoresModule(deps) {
     expandedId = null;
     render();
   }
-  // A sideways swipe on the games moves one tab (Luke, 2026-11-20). Not on the
+  // A sideways swipe on the games moves one tab (owner, 2026-11-20). Not on the
   // tab row or the day strip, which scroll sideways themselves.
   let swipe = null;
   function onTouchStart(e) {
@@ -986,7 +986,7 @@ export function createScoresModule(deps) {
       if (entry.error) body = `<div class="scores-note">Showing the last schedule loaded.</div>` + body;
     }
     // The team's card stays pinned at the top while the season scrolls; its star
-    // follows and unfollows (Luke, 2026-11-20).
+    // follows and unfollows (owner, 2026-11-20).
     mountEl.innerHTML = `<div class="scores scores-page">
       <div class="scores-teamhead"${team.color ? ` style="--tc:${esc(team.color)}"` : ""}>
         ${logoHtml(team)}
@@ -1001,7 +1001,7 @@ export function createScoresModule(deps) {
     }
   }
 
-  // ── Filter window (Luke, 2026-11-21) ──
+  // ── Filter window (owner, 2026-11-21) ──
   // The league on show: every game, or a conference / division from its table,
   // or (college) the Top 25. The choice is remembered per league on this device.
   function openFilter() {
@@ -1051,7 +1051,7 @@ export function createScoresModule(deps) {
     </div>`;
   }
 
-  // ── My teams window (Luke, 2026-11-20) ──
+  // ── My teams window (owner, 2026-11-20) ──
   // The ★ button beside the days: every followed team, with today's game (start
   // time, or the score while it's on or once it's over) or, for a team that
   // doesn't play today, its next and last game. Always today, whatever day the

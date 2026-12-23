@@ -9,7 +9,7 @@
 // source and processes any matching email the sweep hasn't already filed
 // away. Recipes are queued for the Meal Plan page's notification bell;
 // NutritionFacts health links are saved straight to the Media page.
-// (There used to be a second step here that emailed a weekly digest — Luke
+// (There used to be a second step here that emailed a weekly digest — the owner
 // asked for in-app notifications instead, so recipes now surface as soon as
 // they're collected rather than waiting for this weekly run.)
 const { listGmailUsers, getValidAccessToken, gFetch, headersMap, extractBody, loadAppConfig } = require("./_gmail-shared");

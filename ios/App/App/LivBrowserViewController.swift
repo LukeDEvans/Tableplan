@@ -100,7 +100,7 @@ final class LivBrowserViewController: UIViewController, WKNavigationDelegate, WK
     private var current: LivBrowserTab? { tabs.first { $0.id == currentId } ?? tabs.last }
     private var webView: WKWebView? { current?.webView }
 
-    // The search engine (Luke, 2026-12-09: DuckDuckGo until he picks; a switch in ⋯).
+    // The search engine (owner, 2026-12-09: DuckDuckGo until he picks; a switch in ⋯).
     private var search: LivBrowserSearch {
         get { LivBrowserSearch(rawValue: UserDefaults.standard.string(forKey: "livBrowser.searchEngine") ?? "") ?? .duckduckgo }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "livBrowser.searchEngine"); refreshMenus() }

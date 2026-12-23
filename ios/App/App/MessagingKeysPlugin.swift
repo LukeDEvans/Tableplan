@@ -15,7 +15,7 @@ import Security
 //   • secretGet/secretSet/secretRemove({ name[, value] }) — a small secret in its own
 //     Keychain item (service …liv-secrets, account = name), readable only while the
 //     phone is unlocked, never synced or restored elsewhere. Names must start "ha:"
-//     (the Home Assistant address and token, HOME_DESIGN.md; Luke 2026-12-13).
+//     (the Home Assistant address and token, HOME_DESIGN.md; the owner 2026-12-13).
 @objc(MessagingKeysPlugin)
 public class MessagingKeysPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "MessagingKeysPlugin"

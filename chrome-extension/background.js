@@ -67,7 +67,7 @@ async function sessionStatus() {
 }
 
 // ---- Authenticator code (MFA) ------------------------------------------------
-// Once Luke has an authenticator set up, Liv's functions and tables refuse a token
+// Once the owner has an authenticator set up, Liv's functions and tables refuse a token
 // that hasn't passed the code step (aal1). The extension signs in with Google on its
 // own, so after Google it asks for the 6-digit code here, the way the app does, and
 // keeps the stronger (aal2) session; a refresh keeps that level.

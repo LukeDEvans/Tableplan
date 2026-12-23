@@ -15,11 +15,8 @@ const categories = [
   { id: "exercise", name: "Exercise", dailyTargetServings: 1, servingGuidance: "A daily movement session appropriate for you.", sortOrder: 120 }
 ];
 
-const familyMembers = [
-  { id: "luke", name: "Luke" },
-  { id: "marijane", name: "Marijane" },
-  { id: "sophia", name: "Sophia" }
-];
+// No built-in people: a household's own members come from its saved state.
+const familyMembers = [];
 
 const seededTags = {
   // Beans
@@ -379,8 +376,9 @@ function normalizeFamilyMembers(value) {
     .filter((member) => member.id && member.name && !seen.has(member.id) && seen.add(member.id));
 }
 
-function normalizeEntries(entries, validMembers = familyMembers, validCategories = categories) {
-  const memberIds = new Set(normalizeFamilyMembers(validMembers).map((member) => member.id));
+// `members` isn't used to drop anything: an entry for a person this device doesn't know
+// (their list hasn't loaded, or they left) is kept, never deleted.
+function normalizeEntries(entries, members = familyMembers, validCategories = categories) {
   const categoryIds = new Set(normalizeCategories(validCategories).map((category) => category.id));
   return (Array.isArray(entries) ? entries : [])
     .map((entry) => ({
@@ -393,7 +391,7 @@ function normalizeEntries(entries, validMembers = familyMembers, validCategories
       sourceId: String(entry?.sourceId || "").trim(),
       notes: String(entry?.notes || "").trim()
     }))
-    .filter((entry) => entry.id && memberIds.has(entry.familyMemberId)
+    .filter((entry) => entry.id && entry.familyMemberId
       && categoryIds.has(entry.categoryId) && /^\d{4}-\d{2}-\d{2}$/.test(entry.date)
       && entry.servingsCompleted > 0);
 }

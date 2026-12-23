@@ -44,7 +44,7 @@ console.log("Add a calendar with two links");
 await page.evaluate(() => window.__liveQA?.openAddPlanCalendarForQa?.() ?? document.querySelector("[data-plan-add-cal], #planAddCalBtn, .plan-add-cal-btn")?.click());
 await page.waitForTimeout(400);
 check(await page.evaluate(() => document.getElementById("planAddCalDialog")?.open), "Add Calendar opens");
-await page.fill("#planNewCalName", "MJ Work");
+await page.fill("#planNewCalName", "Jamie Work");
 await page.fill("#planNewCalUrl", LINK_A);
 await page.waitForTimeout(150);
 check(await page.evaluate(() => !document.getElementById("planCalLinks").hidden), "More links appears once a link is typed");
@@ -56,16 +56,16 @@ check(await page.evaluate(() => document.querySelectorAll("#planCalLinks .plan-c
 await page.click("#addPlanCalBtn");
 await page.waitForTimeout(1500);
 
-const cal = await page.evaluate(() => window.__liveQA.planCalendarsForQa?.().find((c) => c.name === "MJ Work"));
+const cal = await page.evaluate(() => window.__liveQA.planCalendarsForQa?.().find((c) => c.name === "Jamie Work"));
 check(cal && cal.url && (cal.moreLinks || []).length === 1, "saved: first link + one more", JSON.stringify(cal));
 
 const evs = await page.evaluate(([a, b]) => window.__liveQA.planEventsDetailForQa(a, b), [key(0), key(3)]);
-const mj = evs.filter((e) => e.calendarName === "MJ Work");
-check(mj.filter((e) => e.date === key(0)).length === 1, "a shift in both links shows once", JSON.stringify(mj.filter((e) => e.date === key(0))));
-const day1 = mj.filter((e) => e.date === key(1));
+const jamie = evs.filter((e) => e.calendarName === "Jamie Work");
+check(jamie.filter((e) => e.date === key(0)).length === 1, "a shift in both links shows once", JSON.stringify(jamie.filter((e) => e.date === key(0))));
+const day1 = jamie.filter((e) => e.date === key(1));
 check(day1.length === 2 && day1.every((e) => e.title.startsWith("⚠ ")), "a shift the links disagree about shows twice, marked ⚠", JSON.stringify(day1.map((e) => e.title + " " + e.startTime + "-" + e.endTime)));
 check(day1.some((e) => /also 1–6p \(AMiON 7\.1260\)/.test(e.notes || "")), "the ⚠ copy says what the other link has", JSON.stringify(day1.map((e) => e.notes)));
-check(mj.some((e) => e.date === key(2) && e.title === "Clinic") && mj.some((e) => e.date === key(3) && e.title === "Nights"), "each link's own shifts are there");
+check(jamie.some((e) => e.date === key(2) && e.title === "Clinic") && jamie.some((e) => e.date === key(3) && e.title === "Nights"), "each link's own shifts are there");
 
 console.log("Edit: the Links list");
 await page.evaluate((id) => window.__liveQA.openEditPlanCalendarForQa(id), cal.id);
@@ -77,11 +77,11 @@ await page.evaluate(() => document.querySelector("#planCalLinks [data-plan-cal-l
 await page.waitForTimeout(100);
 await page.click("#addPlanCalBtn");
 await page.waitForTimeout(1500);
-const after = await page.evaluate(() => window.__liveQA.planCalendarsForQa().find((c) => c.name === "MJ Work"));
+const after = await page.evaluate(() => window.__liveQA.planCalendarsForQa().find((c) => c.name === "Jamie Work"));
 check(after.url.includes("7.1260") && !(after.moreLinks || []).length, "removing the first link promotes the next", JSON.stringify(after));
 const evs2 = await page.evaluate(([a, b]) => window.__liveQA.planEventsDetailForQa(a, b), [key(0), key(3)]);
-const mj2 = evs2.filter((e) => e.calendarName === "MJ Work");
-check(!mj2.some((e) => e.title === "Clinic") && !mj2.some((e) => e.title.startsWith("⚠")), "with one link left, its events alone, no ⚠", JSON.stringify(mj2.map((e) => e.title)));
+const jamie2 = evs2.filter((e) => e.calendarName === "Jamie Work");
+check(!jamie2.some((e) => e.title === "Clinic") && !jamie2.some((e) => e.title.startsWith("⚠")), "with one link left, its events alone, no ⚠", JSON.stringify(jamie2.map((e) => e.title)));
 check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "no sideways scroll");
 check(errors.length === 0, "no page errors", errors.join(" | "));
 await browser.close();

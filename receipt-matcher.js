@@ -21,7 +21,7 @@
 // is "likely": shown as a match, never linked on its own.
 //
 // A return receipt (receipt.isReturn) fits money coming BACK — a credit
-// (positive amount) — by the same rules, minus the tip ones (Luke, 2026-12-03).
+// (positive amount) — by the same rules, minus the tip ones (owner, 2026-12-03).
 // A purchase receipt only ever fits a charge.
 import { financeMerchantTokens } from "./finance-transactions.js";
 

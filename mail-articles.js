@@ -1,6 +1,6 @@
 // mail-articles.js — articles linked in an email (MAIL_ARTICLE_LINKS_DESIGN.md).
 //
-// Luke, 2026-12-07: "a fast and clean way to see an article that is embedded
+// The owner, 2026-12-07: "a fast and clean way to see an article that is embedded
 // inside of an email and send it to the listen page", for every email. Two ways in:
 //   • tapping an article link opens it in Liv's reader (with Add to Listen), not Safari;
 //   • an "Articles" button on the email lists every article it links to, each with +.
@@ -96,7 +96,7 @@ function headlineLike(text) {
   return !/^https?:\/\//i.test(t);
 }
 // A short phrase linked inside a paper's own prose ("Self-interest gets results" in The
-// Economist's climate newsletter, Luke 2026-12-18): too short for a headline, but in the
+// Economist's climate newsletter, the owner 2026-12-18): too short for a headline, but in the
 // paper's own email, on the paper's own click-tracker, it points at one of its articles.
 // Two words or more, not a button label, not the paper's name.
 const PAPER_NAME_RE = /^(?:the )?(?:economist|new york times|nyt|athletic|star tribune|wall street journal|wsj|barron'?s|marketwatch)$/i;

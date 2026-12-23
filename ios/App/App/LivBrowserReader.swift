@@ -1,7 +1,7 @@
 import UIKit
 import WebKit
 
-// Liv's browser readers (BROWSER_DESIGN.md §9.1–9.2): load one list page of Luke's own
+// Liv's browser readers (BROWSER_DESIGN.md §9.1–9.2): load one list page of the owner's own
 // account in a hidden web view on the account's website data (the browser's sign-ins),
 // run Liv's fixed reader script in Liv's own content world, and hand back what it read.
 // Runs only while Liv is open; one page at a time; never on a site outside `allowedHosts`.

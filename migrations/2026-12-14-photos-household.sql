@@ -4,7 +4,7 @@
 -- "change mine" policy (it needs access to both scopes). Two things were missing:
 --
 -- 1. Who removed a photo. A person may remove someone else's photo from Household,
---    but that must never delete the original on its owner's phone (Luke,
+--    but that must never delete the original on its owner's phone (owner,
 --    2026-12-13). deleted_by records who set deleted_at (null when the phone's own
 --    sync marked it gone); the phone only carries out deletes its owner chose.
 --

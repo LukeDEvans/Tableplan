@@ -2,7 +2,7 @@
 // (state.persistentManualGroceries, a plain list of strings).
 //
 // Why: sync merges that list by UNION, so an item removed on one device came back
-// whenever an older copy that still had it merged in (Luke, 2026-09-29: fix with
+// whenever an older copy that still had it merged in (owner, 2026-09-29: fix with
 // timestamped removals, keep the plain-string list). Each item name (normalized
 // like the grocery code's normalize()) gets { added?, removed? } ISO stamps in
 // state.persistentManualGroceryStamps; after any merge or load an item stays only

@@ -93,7 +93,7 @@ export function reconcileTimers(timers = [], native = [], now = Date.now()) {
 // Common presets on the timer screen.
 export const TIMER_PRESETS = Object.freeze([60, 180, 300, 600, 900, 1800]);
 
-// ── iPhone-style Clock helpers (Luke, 2026-11-20) ───────────────────────────
+// ── iPhone-style Clock helpers (owner, 2026-11-20) ───────────────────────────
 
 // "America/Argentina/Buenos_Aires" → "Buenos Aires"
 export function cityFromZone(zone) {

@@ -1,4 +1,4 @@
-// Post-quantum hybrid sealing for vault keys (PQ_MIGRATION_DESIGN.md, Luke 2026-12-09).
+// Post-quantum hybrid sealing for vault keys (PQ_MIGRATION_DESIGN.md, the owner 2026-12-09).
 //
 // WHY. Vault keys reach each device sealed to that device's key, and the sealed
 // copies sit on the server (and in its backups). Until now that seal was X25519

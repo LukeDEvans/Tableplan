@@ -12,7 +12,7 @@
 
 export const ENVELOPE_VERSION = 1;
 export const TIMER_CHOICES = [3600, 86400, 604800, 2419200]; // 1 h, 1 day, 1 week, 4 weeks
-export const DEFAULT_TIMER_SECS = 604800; // 1 week (Luke, 2026-10-30)
+export const DEFAULT_TIMER_SECS = 604800; // 1 week (owner, 2026-10-30)
 export const LIMITS = { text: 4000, name: 80, members: 32, readIds: 500, snapshotField: 200, photoBytes: 6291456, photoSide: 10000, preview: 6000 };
 
 const TYPES = new Set(["text", "card", "photo", "call", "control", "receipt", "sync"]);

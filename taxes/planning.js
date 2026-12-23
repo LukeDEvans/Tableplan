@@ -1,6 +1,6 @@
-// taxes/planning.js — PURE: "what would change if…" (TAX_DESIGN.md; Luke 2026-12-04:
+// taxes/planning.js — PURE: "what would change if…" (TAX_DESIGN.md; the owner 2026-12-04:
 // "prepared to handle anything life throws at us" — more children, a home, his own
-// business, his wife's raise once residency ends).
+// business, a raise for one earner).
 //
 // Each scenario re-runs the household's numbers with one change, like the tips, and
 // reports the difference in the refund (positive = more back / less owed). Nothing is

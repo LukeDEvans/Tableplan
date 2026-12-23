@@ -8,7 +8,7 @@ This log summarizes the project history and recent safety work so the app can be
 - Added editable, persistent planned servings to every recipe occurrence in Meal Plan.
 - Scaled generated groceries and estimated meal-plan nutrition from planned servings without changing the recipe's saved default yield.
 - Kept legacy meal-plan recipe IDs compatible by treating them as the recipe's default serving count until edited.
-- Expanded Daily Dozen into a Family Food Health tracker for Luke, Marijane, and Sophia.
+- Expanded Daily Dozen into a Family Food Health tracker for the owner, the partner, and the child.
 - Added daily food logs for recipes, grocery items, manual foods, and leftovers, with serving multipliers and meal grouping.
 - Added immutable estimated-nutrition snapshots, optional recipe recalculation, and meal copying between family members.
 - Connected each food log entry to both estimated nutrition totals and user-confirmed checklist contributions.
@@ -16,7 +16,7 @@ This log summarizes the project history and recent safety work so the app can be
 - Migrated existing Daily Dozen progress into the generic checklist ledger without deleting the legacy data.
 - Added intentionally empty, reviewable placeholders for 21 Tweaks and Maximally LDL-Lowering checklist items.
 - Added editable custom checklist items.
-- Kept Sophia free of adult nutrition targets and adult-focused checklist defaults.
+- Kept the child free of adult nutrition targets and adult-focused checklist defaults.
 - Included Food Health logs, checklist progress, and settings in shared state and backup restore.
 - Added Food Health domain tests for serving math, immutable snapshots, copying, migration, child-safe defaults, and checklist customization.
 
@@ -44,7 +44,7 @@ This log summarizes the project history and recent safety work so the app can be
 - Preserved recipe-specific notes and incompatible quantities while summing compatible quantities under the canonical grocery item.
 - Added learned grocery merge and split preferences, including migration of checked state and remembered store placement.
 - Expanded Grocery Items into a categorized catalog of several hundred common ingredients.
-- Added an Eat Daily Dozen tracker inspired by Dr. Greger's Daily Dozen / NutritionFacts.org, with date-based progress for Luke, Marijane, and Sophia.
+- Added an Eat Daily Dozen tracker inspired by Dr. Greger's Daily Dozen / NutritionFacts.org, with date-based progress for the owner, the partner, and the child.
 - Added manual serving adjustments, category guidance, recipe contribution suggestions that require confirmation, and multi-category grocery item tags.
 - Included Daily Dozen entries and grocery tag corrections in shared state and backup restore.
 
@@ -70,7 +70,7 @@ This log summarizes the project history and recent safety work so the app can be
   - Settings -> Restore Backup
   - preview selected backup JSON
   - merge missing recipes only
-- Moved local backup folder to `/Users/luke/Desktop/Eat`.
+- Moved local backup folder to `/Users/alex/Desktop/Eat`.
 - Created Desktop `Eat` folder and moved existing backup JSON files there.
 - Removed checkboxes from the clean recipe instruction view.
 - Added `Let's cook` in clean recipe view.
@@ -94,7 +94,7 @@ This log summarizes the project history and recent safety work so the app can be
   - marking a recipe done appends a dated log entry with servings, elapsed time, and notes
 - Split recipe time into separate prep time and cook time fields in the recipe editor, recipe views, imports, and Supabase migration.
 - Added `supabase-privacy-rls-hardening.sql` to remove anonymous table grants and restrict Eat's Supabase tables to the owner account.
-- Reorganized local files under `/Users/luke/Desktop/Eat`:
+- Reorganized local files under `/Users/alex/Desktop/Eat`:
   - app project shortcut in `Project Files`
   - rotating JSON backups in `Backups`
   - older Desktop copies preserved in `Previous Project Copies`
@@ -105,7 +105,7 @@ This log summarizes the project history and recent safety work so the app can be
 ## 2026-05-10 to 2026-05-14
 
 - Added rotating local Mac backups through `server.js`.
-- Added local backup folder, initially `/Users/luke/Documents/Eat Backups`.
+- Added local backup folder, initially `/Users/alex/Documents/Eat Backups`.
 - Added Supabase-backed cloud sync for recipes and folders.
 - Added Supabase migrations for recipes and folders.
 - Added Google sign-in.
@@ -158,16 +158,16 @@ This log summarizes the project history and recent safety work so the app can be
   - Dinner
   - Extras
 - Added named meal slots:
-  - Marijane Breakfast
-  - Luke Breakfast
-  - Sophia Breakfast
-  - Marijane Lunch
-  - Luke Lunch
-  - Sophia Lunch
+  - The partner Breakfast
+  - The owner Breakfast
+  - The child Breakfast
+  - The partner Lunch
+  - The owner Lunch
+  - The child Lunch
   - Main dish
   - Side dish
-  - Sophia Dinner
-  - Marijane/Luke snack slots
+  - The child Dinner
+  - The partner/the owner snack slots
 - Added custom meal entries such as `n/a` and `leftovers`.
 - Added clickable recipe links in Meal Plan.
 - Added drag-and-drop ordering for multiple recipes in one meal.

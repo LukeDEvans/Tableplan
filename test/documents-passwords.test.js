@@ -24,7 +24,7 @@ import { createDocumentsDatabase, pgliteTransport, USERS, GROUP } from "./docume
 beforeAll(async () => { await loadSodium(); });
 
 const T = "2026-11-21T12:00:00.000Z";
-const base = (over = {}) => ({ v: 1, rev: 1, title: "Netflix", sites: ["https://www.netflix.com/login"], username: "luke@example.com", password: "hunter2-but-longer", created: T, updated: T, ...over });
+const base = (over = {}) => ({ v: 1, rev: 1, title: "Netflix", sites: ["https://www.netflix.com/login"], username: "alex@example.com", password: "hunter2-but-longer", created: T, updated: T, ...over });
 const ctx = { vaultId: "vault-1", scope: "group-1", loginId: "login-1", keyVersion: 1 };
 
 describe("crypto: logins", () => {
@@ -105,8 +105,8 @@ describe("site matching", () => {
   });
   it("uses public suffixes, private ones included", () => {
     expect(siteKey("https://a.bbc.co.uk")).toBe("bbc.co.uk");
-    expect(siteKey("https://luke.github.io")).toBe("luke.github.io");
-    expect(loginMatches({ sites: ["https://luke.github.io"] }, "https://other.github.io")).toBe(false);
+    expect(siteKey("https://alex.github.io")).toBe("alex.github.io");
+    expect(loginMatches({ sites: ["https://alex.github.io"] }, "https://other.github.io")).toBe(false);
     expect(siteKey("http://192.168.1.1:8080/")).toBe("192.168.1.1");
     expect(loginMatches({ sites: ["http://192.168.1.1"] }, "http://192.168.1.2")).toBe(false);
   });
@@ -136,8 +136,8 @@ describe("2FA codes", () => {
     expect(await hotp(s256, Math.floor(59 / 30), { digits: 8, algorithm: "SHA256" })).toBe("46119246");
   });
   it("reads otpauth addresses and bare secrets", async () => {
-    const t = parseTotp("otpauth://totp/Example:luke@example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example&digits=8");
-    expect(t).toMatchObject({ digits: 8, period: 30, issuer: "Example", account: "luke@example.com" });
+    const t = parseTotp("otpauth://totp/Example:alex@example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example&digits=8");
+    expect(t).toMatchObject({ digits: 8, period: 30, issuer: "Example", account: "alex@example.com" });
     expect(t.secret).toEqual(secret);
     expect((await totpNow(t, 59_000)).code).toBe("94287082");
     expect((await totpNow("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59_000))).toMatchObject({ code: "287082", remaining: 1 });
@@ -168,8 +168,8 @@ describe("generator and strength", () => {
 });
 
 describe("import and export", () => {
-  const icloud = 'Title,URL,Username,Password,Notes,OTPAuth\r\n"Netflix",https://www.netflix.com/,luke@example.com,"pw, with ""quotes""",,\r\nBank,https://my.bank.com/,luke,bankpw-icloud,"line1\nline2",otpauth://totp/Bank?secret=JBSWY3DPEHPK3PXP\r\n';
-  const chrome = "name,url,username,password,note\nnetflix.com,https://netflix.com/login,luke@example.com,older-chrome-pw,\nBank,https://bank.com/,luke,bankpw-chrome,\nAndroid,android://abc@com.app/,,x,\nEmpty,https://e.com,,,\n";
+  const icloud = 'Title,URL,Username,Password,Notes,OTPAuth\r\n"Netflix",https://www.netflix.com/,alex@example.com,"pw, with ""quotes""",,\r\nBank,https://my.bank.com/,alex,bankpw-icloud,"line1\nline2",otpauth://totp/Bank?secret=JBSWY3DPEHPK3PXP\r\n';
+  const chrome = "name,url,username,password,note\nnetflix.com,https://netflix.com/login,alex@example.com,older-chrome-pw,\nBank,https://bank.com/,alex,bankpw-chrome,\nAndroid,android://abc@com.app/,,x,\nEmpty,https://e.com,,,\n";
 
   it("parses quoted CSV, BOMs and line breaks in cells", () => {
     expect(parseCsv('﻿a,b\n"x\ny","z""w"\n')).toEqual([["a", "b"], ["x\ny", 'z"w']]);
@@ -188,7 +188,7 @@ describe("import and export", () => {
   });
   it("merges: iCloud wins a disagreement; the other password goes to history, tagged", () => {
     const plan = planImport([], [...readExport(chrome).entries, ...readExport(icloud).entries], T);
-    const nf = plan.add.find((l) => l.username === "luke@example.com");
+    const nf = plan.add.find((l) => l.username === "alex@example.com");
     expect(nf.password).toBe('pw, with "quotes"');
     expect(nf.history).toEqual([{ password: "older-chrome-pw", changed: T }]);
     expect(nf.tags).toContain(CHECK_TAG);
@@ -248,9 +248,9 @@ describe("Needs attention", () => {
 // ---- end to end ------------------------------------------------------------------------------
 
 describe("the data layer, against Postgres with row security", () => {
-  const PERSONAL = `u-${USERS.luke}`;
+  const PERSONAL = `u-${USERS.alex}`;
   let db;
-  const scopeMembers = async (scope) => (scope === GROUP ? [USERS.luke, USERS.wife] : []);
+  const scopeMembers = async (scope) => (scope === GROUP ? [USERS.alex, USERS.wife] : []);
 
   function device(userKey, now) {
     const userId = USERS[userKey];
@@ -265,28 +265,28 @@ describe("the data layer, against Postgres with row security", () => {
 
   async function household(now) {
     db = await createDocumentsDatabase();
-    const luke = device("luke", now);
-    await luke.account.setupPhone();
-    await luke.vaults.createVault(PERSONAL);
-    await luke.vaults.createVault(GROUP);
+    const alex = device("alex", now);
+    await alex.account.setupPhone();
+    await alex.vaults.createVault(PERSONAL);
+    await alex.vaults.createVault(GROUP);
     const her = device("wife", now);
     await her.account.setupPhone();
     await her.vaults.ensureBox();
-    await verify(luke, her);
-    await verify(her, luke);
-    await luke.vaults.grantPending(GROUP);
+    await verify(alex, her);
+    await verify(her, alex);
+    await alex.vaults.grantPending(GROUP);
     await her.vaults.open(GROUP);
-    return { luke, her };
+    return { alex, her };
   }
 
   it("saves, lists, shares Household (never Personal) and keeps password history", async () => {
-    const { luke, her } = await household();
-    const id = await luke.logins.save(GROUP, null, { title: "Netflix", sites: ["https://netflix.com/"], username: "us@example.com", password: "first-password-123" });
-    await luke.logins.save(PERSONAL, null, { title: "Work", username: "luke", password: "work-password-123" });
+    const { alex, her } = await household();
+    const id = await alex.logins.save(GROUP, null, { title: "Netflix", sites: ["https://netflix.com/"], username: "us@example.com", password: "first-password-123" });
+    await alex.logins.save(PERSONAL, null, { title: "Work", username: "alex", password: "work-password-123" });
     const [nf] = await her.logins.list(GROUP);
-    expect(nf).toMatchObject({ id, title: "Netflix", password: "first-password-123", rev: 1, createdBy: USERS.luke });
+    expect(nf).toMatchObject({ id, title: "Netflix", password: "first-password-123", rev: 1, createdBy: USERS.alex });
     await her.logins.save(GROUP, nf, { password: "second-password-456" });
-    const [nf2] = await luke.logins.list(GROUP);
+    const [nf2] = await alex.logins.list(GROUP);
     expect(nf2).toMatchObject({ rev: 2, password: "second-password-456" });
     expect(nf2.history.map((h) => h.password)).toEqual(["first-password-123"]);
     await expect(her.logins.list(PERSONAL)).rejects.toThrow();
@@ -296,50 +296,50 @@ describe("the data layer, against Postgres with row security", () => {
   });
 
   it("refuses an older copy the server replays, and only reads what changed", async () => {
-    const { luke } = await household();
-    const id = await luke.logins.save(GROUP, null, { title: "Bank", password: "v1-password-aaaa" });
+    const { alex } = await household();
+    const id = await alex.logins.save(GROUP, null, { title: "Bank", password: "v1-password-aaaa" });
     const [old] = (await db.query("select enc, key_version from public.safe_logins where id = $1", [id])).rows;
-    const [l1] = await luke.logins.list(GROUP);
-    await luke.logins.save(GROUP, l1, { password: "v2-password-bbbb" });
-    expect((await luke.logins.list(GROUP))[0].password).toBe("v2-password-bbbb");
+    const [l1] = await alex.logins.list(GROUP);
+    await alex.logins.save(GROUP, l1, { password: "v2-password-bbbb" });
+    expect((await alex.logins.list(GROUP))[0].password).toBe("v2-password-bbbb");
     await db.query("update public.safe_logins set enc = $2 where id = $1", [id, old.enc]); // replay rev 1
-    expect((await luke.logins.list(GROUP))[0]).toMatchObject({ rev: 2, password: "v2-password-bbbb" });
+    expect((await alex.logins.list(GROUP))[0]).toMatchObject({ rev: 2, password: "v2-password-bbbb" });
     // A row moved to another login's id doesn't open (its context names the old id).
-    const id2 = await luke.logins.save(GROUP, null, { title: "Other", password: "other-password-x" });
+    const id2 = await alex.logins.save(GROUP, null, { title: "Other", password: "other-password-x" });
     await db.query("update public.safe_logins set enc = $2 where id = $1", [id2, old.enc]);
-    const list = await createLoginsLibrary({ server: luke.server, vaults: luke.vaults, store: createKeystore(memoryBackend()) }).list(GROUP);
+    const list = await createLoginsLibrary({ server: alex.server, vaults: alex.vaults, store: createKeystore(memoryBackend()) }).list(GROUP);
     expect(list.map((l) => l.title)).toEqual(["Bank"]);
   });
 
   it("Recently deleted, restore, move to Personal, and import in batches", async () => {
-    const { luke, her } = await household();
-    const id = await luke.logins.save(GROUP, null, { title: "Gym", password: "gym-password-1234" });
-    await luke.logins.trash(GROUP, id);
+    const { alex, her } = await household();
+    const id = await alex.logins.save(GROUP, null, { title: "Gym", password: "gym-password-1234" });
+    await alex.logins.trash(GROUP, id);
     expect((await her.logins.list(GROUP))[0].deletedAt).toBeTruthy();
     await her.logins.restore(GROUP, id);
-    const [gym] = await luke.logins.list(GROUP);
+    const [gym] = await alex.logins.list(GROUP);
     expect(gym.deletedAt).toBe(null);
-    await luke.logins.move(GROUP, gym, PERSONAL);
-    expect((await luke.logins.list(PERSONAL)).map((l) => l.title)).toEqual(["Gym"]);
+    await alex.logins.move(GROUP, gym, PERSONAL);
+    expect((await alex.logins.list(PERSONAL)).map((l) => l.title)).toEqual(["Gym"]);
     expect((await her.logins.list(GROUP))[0].deletedAt).toBeTruthy();
     const many = Array.from({ length: 120 }, (_, i) => ({ title: `Site ${i}`, username: "u", password: `pw-${i}-xxxxxxxx` }));
-    expect(await luke.logins.addMany(PERSONAL, many)).toBe(120);
-    expect(await luke.logins.list(PERSONAL)).toHaveLength(121);
+    expect(await alex.logins.addMany(PERSONAL, many)).toBe(120);
+    expect(await alex.logins.list(PERSONAL)).toHaveLength(121);
   });
 
   it("removing a device re-seals every login under the new version; the removed device can't read them", async () => {
-    const { luke, her } = await household();
-    const br = device("luke");
+    const { alex, her } = await household();
+    const br = device("alex");
     const code = await br.account.startLink({ label: "Chrome" });
-    await luke.account.approveLink(code);
+    await alex.account.approveLink(code);
     await br.account.finishLink();
     await br.vaults.ensureBox();
-    await luke.vaults.grantPending(GROUP);
+    await alex.vaults.grantPending(GROUP);
     await br.vaults.open(GROUP);
-    await luke.logins.save(GROUP, null, { title: "Utility", password: "utility-password-1" });
+    await alex.logins.save(GROUP, null, { title: "Utility", password: "utility-password-1" });
     expect((await br.logins.list(GROUP))).toHaveLength(1);
 
-    await luke.vaults.removeDevice((await br.account.me()).deviceId, [PERSONAL, GROUP]);
+    await alex.vaults.removeDevice((await br.account.me()).deviceId, [PERSONAL, GROUP]);
     const rows = (await db.query("select key_version from public.safe_logins")).rows;
     expect(rows.map((r) => r.key_version)).toEqual([2]);
     expect(await her.vaults.open(GROUP)).toMatchObject({ state: "ready", version: 2 });
@@ -352,21 +352,21 @@ describe("the data layer, against Postgres with row security", () => {
 // A paper's sign-in saving its login (PAPER_AUTO_SIGNIN_DESIGN.md).
 import { planSiteLoginSave } from "../documents/passwords/site.js";
 describe("planSiteLoginSave", () => {
-  const L = (o) => ({ kind: "login", sites: ["https://www.wsj.com"], username: "luke@x.com", password: "a", ...o });
+  const L = (o) => ({ kind: "login", sites: ["https://www.wsj.com"], username: "alex@x.com", password: "a", ...o });
   const sites = ["https://www.wsj.com", "https://sso.accounts.dowjones.com"];
   it("adds a new login", () => {
-    expect(planSiteLoginSave([], { sites, username: "luke@x.com", password: "a" })).toEqual({ prev: null, change: "add", reusedOn: [] });
+    expect(planSiteLoginSave([], { sites, username: "alex@x.com", password: "a" })).toEqual({ prev: null, change: "add", reusedOn: [] });
   });
   it("updates the same site and username (any case), and leaves the same password alone", () => {
-    const prev = L({ sites: ["https://sso.accounts.dowjones.com/login"], username: "Luke@X.com " });
-    expect(planSiteLoginSave([prev], { sites, username: "luke@x.com", password: "b" })).toMatchObject({ prev, change: "update" });
-    expect(planSiteLoginSave([prev], { sites, username: "luke@x.com", password: "a" }).change).toBe("same");
+    const prev = L({ sites: ["https://sso.accounts.dowjones.com/login"], username: "Alex@X.com " });
+    expect(planSiteLoginSave([prev], { sites, username: "alex@x.com", password: "b" })).toMatchObject({ prev, change: "update" });
+    expect(planSiteLoginSave([prev], { sites, username: "alex@x.com", password: "a" }).change).toBe("same");
   });
   it("ignores deleted logins and notes", () => {
-    expect(planSiteLoginSave([L({ deletedAt: "2026-12-01" }), L({ kind: "note" })], { sites, username: "luke@x.com", password: "a" }).change).toBe("add");
+    expect(planSiteLoginSave([L({ deletedAt: "2026-12-01" }), L({ kind: "note" })], { sites, username: "alex@x.com", password: "a" }).change).toBe("add");
   });
   it("reports the same password on other sites only", () => {
     const list = [L({}), L({ sites: ["https://bank.example.com"] }), L({ sites: ["https://shop.example.org"], password: "zz" })];
-    expect(planSiteLoginSave(list, { sites, username: "luke@x.com", password: "a" }).reusedOn).toEqual(["bank.example.com"]);
+    expect(planSiteLoginSave(list, { sites, username: "alex@x.com", password: "a" }).reusedOn).toEqual(["bank.example.com"]);
   });
 });

@@ -1,4 +1,4 @@
-// ── Watch items: per-tick merge (WATCH_AUDIT.md decision 5; Luke, 2026-10-31) ──
+// ── Watch items: per-tick merge (WATCH_AUDIT.md decision 5; the owner, 2026-10-31) ──
 //
 // Two people (or two devices) ticking episodes of the same show must both
 // stick. The old merge kept ONE side's whole item, so a tick made on the phone

@@ -169,7 +169,7 @@ function autoscrollVelocity(pointerY, rect, band = 64, maxSpeed = 18) {
 // install, an old tab, a boot before the cloud copy arrived) holds an empty one,
 // and the moment it saved anything at all its empty list counted as newer and
 // erased the household's checklist. That happened for real on 2026-10-01: 22
-// items, gone a few hours after they were entered (Luke, 2026-10-06).
+// items, gone a few hours after they were entered (owner, 2026-10-06).
 //
 // So an item leaves the list only by being removed (its id is tombstoned), never
 // by being absent from one copy. Order follows the newer copy; items only the

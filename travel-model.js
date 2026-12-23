@@ -105,7 +105,7 @@ export function migrateIdeasToTrips(state, { now = new Date().toISOString() } = 
       destination: idea.destination || "",
       status: TRIP_STATUS.IDEA,
       startDate: "", endDate: "",
-      party: ["Luke"],
+      party: ["the person"],
       currency: "USD",
       notes: idea.description || "",
       tags: Array.isArray(idea.tags) ? idea.tags.slice() : [],

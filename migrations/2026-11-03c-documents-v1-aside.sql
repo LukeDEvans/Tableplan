@@ -6,7 +6,7 @@
 --   drop table public.v1_doc_files, public.v1_doc_folders, public.v1_doc_recovery_wraps,
 --     public.v1_doc_recovery_keys, public.v1_doc_vault_settled, public.v1_doc_vault_keys_old,
 --     public.v1_doc_vault_grants, public.v1_doc_device_boxes, public.v1_doc_vaults cascade;
--- Applied 2026-11-03 (Luke's OK).
+-- Applied 2026-11-03 (the owner's OK).
 do $$
 declare r record;
 begin

@@ -1,18 +1,18 @@
 # Media split — News reads, Watch stands alone, Listen is audio
 
-Status: **BUILT, not deployed** (Luke's direction 2026-10-12; all four phases on
+Status: **BUILT, not deployed** (the owner's direction 2026-10-12; all four phases on
 branch `claude/media-split`). Not yet checked in a real browser or on the phone.
 
 ## Why
 
 Opening a News story sent you to Media → Publications, and Back left you there.
-News now covers what Publications was for. Luke's direction:
+News now covers what Publications was for. The owner's direction:
 
 - Saved articles **and the reader** live in the **News** page, not Media.
 - **Watch** becomes its own page again.
 - What's left in Media is audio, so Media is renamed **Listen**.
 
-## Decisions (Luke, 2026-10-12)
+## Decisions (owner, 2026-10-12)
 
 1. **Books stays in Listen** for now (used mostly for audiobooks). How to organize
    non-audio books is future work; don't move Kindle/Libby out yet.
@@ -68,7 +68,7 @@ News now covers what Publications was for. Luke's direction:
   title, page-access label). Keys, `activeAppArea "media"`, and `#media` links
   are unchanged.
 
-## Follow-up decisions (Luke, 2026-10-12)
+## Follow-up decisions (owner, 2026-10-12)
 
 - **"Save", one Saved view.** A story's ⋯ menu says **Save** (then "Saved ✓").
   News's sidebar has a single **Saved** view: stories saved from News,
@@ -79,6 +79,6 @@ News now covers what Publications was for. Luke's direction:
 ## Out of scope
 
 - Moving any stored data between state sections.
-- Non-audio books (Kindle/Libby) — Luke will decide later.
+- Non-audio books (Kindle/Libby) — the owner will decide later.
 - The Playlist tiers' Publications tile stays: it orders articles in the listen
   queue, which still holds articles read aloud.

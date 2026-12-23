@@ -14,7 +14,7 @@ import { existsSync } from "node:fs";
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
 describe("catalog", () => {
-  it("has Luke's 16 sounds, every one in a known group with a unique id", () => {
+  it("has Alex's 16 sounds, every one in a known group with a unique id", () => {
     expect(AMBIENT_SOUNDS).toHaveLength(16);
     const groups = new Set(AMBIENT_GROUPS.map((g) => g.id));
     expect(AMBIENT_SOUNDS.every((s) => groups.has(s.group))).toBe(true);

@@ -1,6 +1,6 @@
 // finance-labeled.js — PURE: the Finance page's labelled transaction list, one copy
 // shared by the page (finance-ui.js financeLabeledTxns) and Liv's server
-// (liv-mcp query_transactions), so what Liv says always matches the page (Luke,
+// (liv-mcp query_transactions), so what Liv says always matches the page (owner,
 // 2026-12-06; AI_ASSISTANT_DESIGN.md step 3).
 //
 // labelFinanceTxns({ state, accounts, storeRows, receipts, receiptDuplicates, view,
@@ -41,7 +41,7 @@ export function financeSuggestedNote(counts) {
 // A merchant's charges are filed on their own only when the store is consistent:
 // approved 2+ times and never as anything else. One approval, or a store that has
 // had more than one category (Trader Joe's: food and booze), only gives a guess
-// on the review card (finance-guess.js; Luke, 2026-11-23).
+// on the review card (finance-guess.js; the owner, 2026-11-23).
 export function ruleGuess(state, desc) {
   const key = financeMemoryKey(desc);
   return merchantDecision(key ? state.financeTxnRules?.[key] : null).auto;
@@ -52,7 +52,7 @@ export function categoryChoices(state) {
   return (state.financeBudgetGroups || []).flatMap((g) => (g.categories || []).map((c) => ({ key: `cat:${g.id}:${c.id}`, name: `${g.label} · ${c.name}` })));
 }
 
-// A label's name as the page shows it ("Needs · Food", "Income · Luke", "Marijane's ·
+// A label's name as the page shows it ("Needs · Food", "Income · the owner", "the partner's ·
 // personal"); "" when it names nothing. firstName(uid) → a household member's first name.
 export function labelName(state, key, { firstName = () => "Someone" } = {}) {
   if (key === "income") return "Income";
@@ -77,7 +77,7 @@ export function catLabelResolves(state, key) {
   return Boolean(g && (g.categories || []).some((c) => c.id === cId));
 }
 
-// A receipt's priced items with a category each (Luke, 2026-12-01):
+// A receipt's priced items with a category each (owner, 2026-12-01):
 //   source "set"    chosen by hand (the receipt editor or the review card)
 //   source "yours"  where this item has gone before (mixed: more than one place)
 //   source "common" / "ai"  a suggestion only
@@ -88,7 +88,7 @@ export function receiptLines(state, receipt, { owesAllowed = true } = {}) {
   const valid = new Set(choices.map((c) => c.key));
   const rules = state.financeTxnRules || {};
   // Items only: positive lines, plus an exchange's items going the other way
-  // (negative, not savings or a fee; Luke 2026-12-03), which come off their own
+  // (negative, not savings or a fee; the owner 2026-12-03), which come off their own
   // category. Savings are absorbed into the split by scaling.
   return items.filter((i) => Number(i.price) > 0 || (Number(i.price) < 0 && !i.notItem)).map((i, n) => {
     const base = { id: i.id || `line-${n}`, name: i.name || "Item", price: Number(i.price) || 0, ...(Number(i.price) < 0 ? { opposite: true } : {}) };
@@ -196,7 +196,7 @@ export function labelFinanceTxns({ state, accounts = [], storeRows = null, recei
 
   // A purchase is listed from its first evidence (FINANCE_EVIDENCE_DESIGN.md): a
   // receipt with no bank charge yet is a row of its own, labeled like any charge
-  // and counted in the budget while the bank catches up (Luke, 2026-11-29). Once
+  // and counted in the budget while the bank catches up (owner, 2026-11-29). Once
   // linked to its charge, what was decided on the row moves to the charge. Added
   // after transfer/offset detection so a receipt can never pair as a transfer, and
   // only once bank data is on screen (no flash of every receipt on a cold start).
@@ -248,7 +248,7 @@ export function labelFinanceTxns({ state, accounts = [], storeRows = null, recei
     if (t.isReceiptOnly && t.unread) t.displayName = "Receipt · needs a read";
     const ex = explicit[t.id];
     // A purchase with an itemized receipt is categorized by its items, never as a
-    // whole by its store (Luke, 2026-12-01): each item files where you put it on
+    // whole by its store (owner, 2026-12-01): each item files where you put it on
     // the receipt or where that item has always gone; the tax goes to the taxed
     // items (splitFromLines). Built-in and AI guesses wait for a tap. A split
     // filled in automatically from the receipt before follows the items too.
@@ -318,7 +318,7 @@ export function labelFinanceTxns({ state, accounts = [], storeRows = null, recei
     const ret = byId.get(retId);
     const purchase = byId.get(purchaseId);
     if (!ret || !purchase || explicit[retId]) continue;
-    // Item by item (Luke, 2026-12-03): when the purchase has a receipt, the items
+    // Item by item (owner, 2026-12-03): when the purchase has a receipt, the items
     // picked as returned (their returnedIn is this refund) decide where the refund
     // goes — each item back off its own category, or off its owner's balance.
     const rc = receiptByTxn.get(String(purchaseId));

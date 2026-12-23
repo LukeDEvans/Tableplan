@@ -1084,14 +1084,14 @@ function financeReceiptFits() {
 // The receipt for a spend transaction: the one linked to it, else the one that
 // fits it. Used to prefill the split editor with categorized portions.
 function financeReceiptForTxn(t) {
-  // A charge's receipt, or a refund's return receipt (Luke, 2026-12-03).
+  // A charge's receipt, or a refund's return receipt (owner, 2026-12-03).
   if (!t || !(t.amount || 0)) return null;
   // A receipt's own row: the receipt is the evidence (finance-evidence.js).
   if (t.isReceiptOnly) return financeReceiptList().find((r) => r.id === t.receiptId) || null;
   return financeReceiptFits().byTxn.get(t.id)?.receipt || null;
 }
 
-// Receipts with no bank charge yet are purchases of their own (Luke, 2026-11-23,
+// Receipts with no bank charge yet are purchases of their own (owner, 2026-11-23,
 // counted from 2026-11-29; finance-evidence.js). The ones still waiting for the
 // bank are in financeLabeledTxns() — labeled, in the deck and in every total.
 // This returns only the ones the bank never matched in time ("stale"): shown in
@@ -1300,7 +1300,7 @@ const FINANCE_TABS = [
   { id: "budget", label: "Budget" },
   { id: "accounts", label: "Accounts" },
 ];
-// Insights was folded away (Luke, 2026-11-23): upcoming bills sit above the
+// Insights was folded away (owner, 2026-11-23): upcoming bills sit above the
 // transaction list, the charts and the savings/net-worth figures moved to Budget,
 // and Alerts, the bank link and Personal accounts went to Finance's gear menu.
 // Accounts › ⋯ › Edit accounts turns on the editing controls for the account list.
@@ -1341,13 +1341,13 @@ function financeSuggestedNote(counts) { return sharedSuggestedNote(counts); }
 // A merchant's charges are filed on their own only when the store is consistent:
 // approved 2+ times and never as anything else. One approval, or a store that has
 // had more than one category (Trader Joe's: food and booze), only gives a guess
-// on the review card (finance-guess.js; Luke, 2026-11-23).
+// on the review card (finance-guess.js; the owner, 2026-11-23).
 function financeTxnRuleGuess(desc) { return ruleGuess(state, desc); }
 
 // Every budget category as { key, name } ("Needs · Food"), for guesses.
 function financeCategoryChoices() { return categoryChoices(state); }
 
-// A receipt's priced items with a category each (Luke, 2026-12-01):
+// A receipt's priced items with a category each (owner, 2026-12-01):
 //   source "set"    chosen by hand (the receipt editor or the review card)
 //   source "yours"  where this item has gone before (mixed: more than one place)
 //   source "common" / "ai"  a suggestion only
@@ -1371,7 +1371,7 @@ function invalidateFinanceLabeled() { financeLabeledCache = null; }
 let financeLabeledReceiptSig = "";
 let financeStaleReceiptRows = [];
 function financeReceiptSig(list) {
-  // Items count too: their categories decide the purchase's (Luke, 2026-12-01).
+  // Items count too: their categories decide the purchase's (owner, 2026-12-01).
   return list.map((r) => `${r.id}:${r.isReturn ? "R" : ""}${r.total}:${r.tip}:${r.tax || 0}:${r.date}:${r.financeTxnId || ""}:${r.merchant || ""}:${r.unread ? 1 : 0}:${(r.notDuplicateOf || []).length}:${(r.items || []).map((i) => `${i.id}/${i.price}/${i.category || ""}/${i.owedBy || ""}/${i.returnedIn || ""}/${i.returnOf?.lineId || ""}`).join(",")}`).join("|");
 }
 
@@ -1384,7 +1384,7 @@ function financeLabeledTxns() {
   if (financeLabeledCache && receiptSig === financeLabeledReceiptSig) return financeLabeledCache;
   financeLabeledReceiptSig = receiptSig;
   // The pipeline itself is finance-labeled.js, shared with Liv's server so her
-  // answers match this page (Luke, 2026-12-06). It tidies `state` as it reads
+  // answers match this page (owner, 2026-12-06). It tidies `state` as it reads
   // (label migrations, carried annotations) and says so: saved here.
   const out = labelFinanceTxns({
     state,
@@ -1419,7 +1419,7 @@ function financeLinkedReturnsTotal(purchaseId, allTxns) {
 }
 
 // A purchase a refund can be linked to: one with a single spending category, or
-// one with an itemized receipt (its items are picked; Luke, 2026-12-03).
+// one with an itemized receipt (its items are picked; the owner, 2026-12-03).
 function financeReturnablePurchase(p) {
   if (!p?.label || p.label === "mgmt" || p.label === "income" || p.label.startsWith("income:")) return Boolean(p && !p.label && p.receiptItemized);
   if (p.label === "split") return Boolean(p.receiptItemized);
@@ -1622,7 +1622,7 @@ function deleteManualTxn(id) {
 function financeTxnPortions(t) {
   if (t.label === "split" && Array.isArray(t.split)) {
     // Split amounts are stored as positive magnitudes. On a credit (a refund
-    // split by its return receipt's items, Luke 2026-12-03) the spending
+    // split by its return receipt's items, the owner 2026-12-03) the spending
     // portions come back negative so they net against their categories, the
     // same way a single-category credit already does below.
     // A portion can itself be negative: an exchange's handed-back items
@@ -1640,7 +1640,7 @@ function financeTxnPortions(t) {
   return [{ label: t.label, amount: isIncome ? (t.amount || 0) : -(t.amount || 0) }];
 }
 
-// Household members an item can belong to (Luke, 2026-11-23: Luke and Marijane).
+// Household members an item can belong to (owner, 2026-11-23: The owner and the partner).
 function financeMembers() {
   try { return (householdMemberList?.() || []).filter((m) => m && m.id); } catch { return []; }
 }
@@ -1654,7 +1654,7 @@ const financeOwesAllowed = () => currentViewKey?.() !== "personal";
 
 function financeTxnLabelName(key) { return labelName(state, key, { firstName: financeMemberFirstName }); }
 
-// Assistant read (query_transactions — only offered when Luke has opted Finance in):
+// Assistant read (query_transactions — only offered when the owner has opted Finance in):
 // labeled transactions as plain rows with the category's display name. Loads the
 // live feed once if this session hasn't yet — refreshFinanceLive goes through the
 // server's cache (1h floor), so a question can't cause a bridge storm.
@@ -1917,12 +1917,12 @@ function financeRecurringAlerts() {
 
 // Charges still waiting for a category, one entry per charge, newest first. (Until
 // 2026-11-23 these were collapsed per merchant and one approval was meant to clear
-// the group; Luke decided a choice on one charge must never change another.) A
+// the group; the owner decided a choice on one charge must never change another.) A
 // recurring bill stops coming back once it's been approved twice the same way
 // (financeTxnRuleGuess), and "Approve suggested" clears guessed cards in one tap.
 // The merchant key is kept on each entry for skip and snooze.
 // A skipped store is stored with the day it was skipped. Skips saved before
-// 2026-11-23 were plain `true`; Luke chose to bring all of those back (the review
+// 2026-11-23 were plain `true`; the owner chose to bring all of those back (the review
 // card now arrives with a guess), so only dated skips count. Nothing is deleted,
 // so a device holding an old copy can't bring the old skips back either.
 const financeMerchantSkipped = (v) => typeof v === "string" && v.length > 0;
@@ -1941,7 +1941,7 @@ function financeUnlabeledByMerchant(txns) {
     const k = financeMemoryKey(t.description) || `id:${t.id}`;
     if (skips[k]) continue; // user chose to skip labeling this merchant's charges
     if (snoozes[k] === today) continue; // snoozed for today — returns tomorrow
-    // One card per charge (Luke, 2026-11-23): a choice on one charge never
+    // One card per charge (owner, 2026-11-23): a choice on one charge never
     // changes another, so charges are no longer grouped by merchant.
     byKey.set(t.id, { key: k, rep: t, count: 1 });
   }
@@ -2004,7 +2004,7 @@ function financeReviewGroups() {
   return financeUnlabeledByMerchant(financeDeckWindow(financeLabeledTxns()));
 }
 
-// Taxes (TAX_DESIGN.md §2 #8, Luke 2026-12-04): search became a square magnifier
+// Taxes (TAX_DESIGN.md §2 #8, the owner 2026-12-04): search became a square magnifier
 // button; the space it freed holds the Taxes button. The box opens on a tap and stays
 // while it has text.
 const FIN_SEARCH_SVG = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><line x1="16" y1="16" x2="20.5" y2="20.5"/></svg>`;
@@ -2167,7 +2167,7 @@ function openFinanceTxnReview() {
 }
 
 // Items never placed before and not on the built-in list get one small AI call
-// too (Luke, 2026-12-01: "AI may also be helpful in determining things such as
+// too (owner, 2026-12-01: "AI may also be helpful in determining things such as
 // food items"). Asked once per item, kept as ai:item:<name>; a suggestion only,
 // approved with a tap like any other.
 const financeItemAiAsked = new Set();
@@ -2201,7 +2201,7 @@ async function requestFinanceItemAiGuesses(lines) {
 }
 
 // Remembers where items were put by hand in the receipt editor, so the same item
-// sorts itself next time (Luke, 2026-12-01). lines: [{ name, label }].
+// sorts itself next time (owner, 2026-12-01). lines: [{ name, label }].
 function financeRememberItemCategories(lines) {
   if (!state.financeTxnRules || typeof state.financeTxnRules !== "object") state.financeTxnRules = {};
   let n = 0;
@@ -2223,7 +2223,7 @@ function financeRememberItemCategories(lines) {
 }
 
 // Merchants the app has never seen and the built-in list doesn't know get one
-// small AI call (Luke, 2026-11-12/23: AI is fine, your own choices come first).
+// small AI call (owner, 2026-11-12/23: AI is fine, your own choices come first).
 // The answer is kept (ai:<merchant> in the rules map) so each is asked once, and
 // it only pre-fills cards you haven't touched. Asked at most once per merchant
 // per session even when the server can't answer (before the deploy).
@@ -2557,7 +2557,7 @@ function financeTxnRowName(t, receiptFits) {
   return store + note;
 }
 
-// ── Review card: choosing categories (Luke, 2026-11-23) ─────────────────────
+// ── Review card: choosing categories (owner, 2026-11-23) ─────────────────────
 // A charge with a receipt is categorized item by item, with "All one category"
 // to mark the whole receipt instead. A charge without one gets a single choice.
 // Every choice starts from a guess (finance-guess.js); nothing is saved until
@@ -2601,7 +2601,7 @@ function financeReviewOneHtml(t, frequent) {
   const storeLabels = Object.entries(storeCounts).filter(([k, c]) => Number(c) > 0 && financeTxnLabelName(k)).sort((a, b) => b[1] - a[1]).map(([k]) => k);
   const chips = [...new Set([selected, ...storeLabels, ...frequent].filter((k) => k && !owedByLabel(k)))].slice(0, 4);
   // Whose it is: a personal item on a household card leaves the household budget
-  // and goes on that person's balance (Luke, 2026-11-23).
+  // and goes on that person's balance (owner, 2026-11-23).
   const people = financeOwesAllowed() ? financeMembers().map((m) => oweLabel(m.id)) : [];
   const hint = guess?.mixed
     ? `<div class="fin-review-guess is-mixed">Mixed store: you've used more than one category here, so check this one.</div>`
@@ -2708,7 +2708,7 @@ function renderFinanceReviewDeck() {
           ${showRaw ? `<div class="fin-review-raw">Bank: ${escapeHtml(t.description)}</div>` : ""}
           ${choose}
           <div class="fin-review-quick">${financeReviewQuickChipsHtml(t)}</div>
-          <!-- Name and note sit behind "Edit details…" (Luke, 2026-10-26) unless a
+          <!-- Name and note sit behind "Edit details…" (owner, 2026-10-26) unless a
                note is already set; the first tap shows them, the next opens the
                full transaction. -->
           <div class="fin-review-extra" data-review-extra${noteVal ? "" : " hidden"}>
@@ -2807,7 +2807,7 @@ function dismissFinanceReviewCard(card) {
 // anything was written. Called by both approve AND every close path, so a
 // picked category / typed name / typed note is never silently discarded.
 // A card's categories are saved on Approve, or on close only if you changed them
-// yourself: a guess you never touched is not a choice (Luke, 2026-11-23).
+// yourself: a guess you never touched is not a choice (owner, 2026-11-23).
 function commitFinanceReviewEdits(card, { approve = false } = {}) {
   if (!card || card.dataset.finReviewCommitted === "1" || !card.dataset.txnId) return false;
   const id = card.dataset.txnId, desc = card.dataset.desc || "";
@@ -3086,8 +3086,8 @@ function financeAccountsNeedingAttention() {
   const raw = [];
   // Connection-level messages from the bridge ("Connection to X needs attention").
   // The bridge reports every bank's problems to every book, so a message about a
-  // bank with no accounts in this book (Luke's Apple Card is Personal) is left out
-  // here (Luke, 2026-11-24). A message that names no bank stays. (A bank that
+  // bank with no accounts in this book (the person's Apple Card is Personal) is left out
+  // here (owner, 2026-11-24). A message that names no bank stays. (A bank that
   // stops sending its accounts altogether still shows: each of its accounts here
   // turns "disconnected" below.)
   const scopedOrgs = new Set((financeLive.accounts || []).map((a) => financeOrgKey(a.org)).filter(Boolean));
@@ -3138,7 +3138,7 @@ function financeOrgKey(name) {
   return String(name || "").replace(/\([^)]*\)/g, " ").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
-// "Needs your attention" at the top of the Accounts tab (Luke, 2026-11-24: the
+// "Needs your attention" at the top of the Accounts tab (owner, 2026-11-24: the
 // tab's red underline didn't say what needed fixing). Each item says what's wrong
 // in plain words and what to do; a bank connection opens SimpleFIN, where it's
 // fixed. Hide dismisses an item until it happens again.
@@ -3570,7 +3570,7 @@ function recordFinanceReceiptCategories(txnId, description, receiptId, lines) {
     return true;
   }
   // With a receipt, the items now carry the categories, so the charge follows them
-  // (Luke, 2026-12-01): stored as filled in from the receipt, it updates when an
+  // (owner, 2026-12-01): stored as filled in from the receipt, it updates when an
   // item is changed later in the receipt editor. One category still teaches the store.
   if (portions.length === 1) {
     const key = financeMemoryKey(description);
@@ -3753,7 +3753,7 @@ function financeExpensesTotal() {
 // (Settings › Finance › Accounts was removed 2026-10-14). Returns the inner HTML;
 // its data-fin-edit / data-fin-action hooks route through onFinanceGridChange /
 // onFinanceGridClick. A visible ✎ button opens each account's editor.
-// Finance's gear menu › Bank Link (Luke, 2026-11-23; was the Accounts card's
+// Finance's gear menu › Bank Link (owner, 2026-11-23; was the Accounts card's
 // "Bank link · SimpleFIN" section): connect / refresh / disconnect, the stored-
 // history switch, CSV imports, and — only when there's something to merge — the
 // "Relinked accounts" repair (the bank issued new account IDs after a relink, so
@@ -3881,8 +3881,8 @@ function renderFinanceAccountsPanel() {
     </div>` : ""}`;
   };
 
-  // Accounts are listed by kind first, then by person (Luke, 2026-11-25):
-  // Retirement › Luke, Marijane; Credit cards › Luke, Family … The data is
+  // Accounts are listed by kind first, then by person (owner, 2026-11-25):
+  // Retirement › the owner, the partner; Credit cards › the owner, Family … The data is
   // unchanged — `owner` is the person label, `sub` the category — so a category
   // is simply every account sharing that sub name, whoever owns it. Categories
   // keep the order they first appear in (walking owners in their label order);
@@ -4585,7 +4585,7 @@ function renderFinancePage() {
   // which reads as "it's gone." No query = the viewed month's ledger as before.
   // A date range likewise spans everything loaded, ignoring the month pager.
   const hasRange = Boolean(f.from || f.to);
-  // Receipts with no bank charge yet are purchases of their own (Luke, 2026-11-23;
+  // Receipts with no bank charge yet are purchases of their own (owner, 2026-11-23;
   // counted from 2026-11-29, finance-evidence.js): the ones waiting for the bank
   // are already in allTxns; these are the ones the bank never matched in time,
   // shown but counted nowhere until answered (Paid cash / Not a purchase).
@@ -4712,7 +4712,7 @@ function renderFinancePage() {
     }
     // A charge that still needs review (no category yet, or skipped in the
     // notifications deck) gets a thin red underline under its name — the same
-    // cue as a page with notifications on the landing page (Luke, 2026-11-23).
+    // cue as a page with notifications on the landing page (owner, 2026-11-23).
     // Categories aren't shown on the row: the card shows one tap away.
     const needsReview = !t.stale && !t.unread && (!t.label || financeTxnNeedsConfirm(t));
     const receiptTitle = t.unread ? "A scanned receipt that couldn't be read yet — it's being tried again"
@@ -4734,7 +4734,7 @@ function renderFinancePage() {
       const purchase = allTxns.find((x) => x.id === t.linkedPurchaseId);
       if (!purchase) return "";
       const pDate = purchase.posted ? new Date(purchase.posted).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—";
-      // The purchase's items to pick from (Luke, 2026-12-03): what came back.
+      // The purchase's items to pick from (owner, 2026-12-03): what came back.
       const rc = t.linkedReceiptId ? financeReceiptList().find((r) => r.id === t.linkedReceiptId) : null;
       const items = rc ? (rc.items || []).filter((i) => Number(i.price) > 0 && !i.notItem) : [];
       const pickedSum = items.filter((i) => i.returnedIn === t.id).reduce((n, i) => n + (Number(i.price) || 0), 0);
@@ -4806,7 +4806,7 @@ function renderFinancePage() {
       <button class="secondary-btn fin-add-btn" type="button" data-fin-action="return-link-search-start" data-id="${escapeHtml(t.id)}">Find the purchase…</button>
     </div>`;
   };
-  // The open transaction's card (Luke, 2026-11-23): a clean view first, editing
+  // The open transaction's card (owner, 2026-11-23): a clean view first, editing
   // second. The view shows the name, amount, date/account, category, and the
   // receipt; everything that changes the charge sits behind the ⋯ button at the
   // top right (Edit · Trip · Split into categories · Scan receipt). Tapping the
@@ -4815,7 +4815,7 @@ function renderFinancePage() {
   //   • An uncategorized charge shows the category dropdown right in the card;
   //     once categorized, a change goes through Edit (or the notifications deck).
   const moreSvg = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>`;
-  // The purchase's evidence, top right of the card (Luke, 2026-12-01): a receipt
+  // The purchase's evidence, top right of the card (owner, 2026-12-01): a receipt
   // mark that opens the receipt editor, and a bank mark once it's tied to an
   // account (the bank's charge, or the account picked on the receipt). The bank
   // mark filters the list to that account, like the merchant and category do.
@@ -4827,8 +4827,8 @@ function renderFinancePage() {
   };
   const receiptMarkBtn = (attrs, title) => `<button class="icon-btn fin-txn-mark" type="button" ${attrs} title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${receiptMarkSvg}</button>`;
   // Every item, in a box that scrolls once it's long (no "+ N more"). Each one
-  // opens that item in the receipt editor (Luke, 2026-12-01).
-  // Each item shows where it's sorted (Luke, 2026-12-01): its category in plain
+  // opens that item in the receipt editor (owner, 2026-12-01).
+  // Each item shows where it's sorted (owner, 2026-12-01): its category in plain
   // text, a suggestion with "?" (it waits for a tap), or "Not sorted".
   const cardItemsHtml = (items, receiptId, lineInfo = null) => items.length
     ? `<div class="fin-txn-card-items${items.length > 10 ? " is-scroll" : ""}">${items.map((i) => {
@@ -4862,7 +4862,7 @@ function renderFinancePage() {
     const day = t.posted ? new Date(t.posted).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : "";
     const src = t.source === "email" ? "From an emailed receipt" : (t.source === "extension" || t.source === "share") ? "From an online order" : "From a receipt";
     const id = escapeHtml(t.receiptId);
-    // Only a problem gets a note (Luke, 2026-12-01): waiting for the bank's charge
+    // Only a problem gets a note (owner, 2026-12-01): waiting for the bank's charge
     // is the normal case and goes unsaid.
     const note = t.unread
       ? "The photo couldn't be read yet. It's being tried again; or open the receipt and type the store and total."
@@ -4870,7 +4870,7 @@ function renderFinancePage() {
         ? `No bank charge has matched this receipt in ${t.ageDays} days, so it isn't counted. Paid in cash? Or not a purchase after all?`
         : "";
     const rcAccount = (state.receipts || []).find((r) => r.id === t.receiptId)?.accountId || "";
-    // Sorted by its items, not as a whole (Luke, 2026-12-01): no category dropdown.
+    // Sorted by its items, not as a whole (owner, 2026-12-01): no category dropdown.
     const sorting = itemSorting(t, financeReceiptForTxn(t));
     const category = t.stale || t.unread ? ""
       : t.label === "split" ? `<div class="fin-txn-card-facts">Split into ${(t.split || []).length} categories</div>`
@@ -4983,7 +4983,7 @@ function renderFinancePage() {
     </div>`;
     }
     // Category: one line, the name as plain text (a link to filter by it). With an
-    // itemized receipt the items decide it: no dropdown (Luke, 2026-12-01).
+    // itemized receipt the items decide it: no dropdown (owner, 2026-12-01).
     const sorting = spend ? itemSorting(t, rc) : null;
     const categoryRow = isSplit && t.split.length === 1 ? `
       <div class="fin-txn-card-line">
@@ -5117,7 +5117,7 @@ function renderFinancePage() {
         <button class="secondary-btn fin-add-btn" type="button" data-fin-action="manual-txn-save">Save</button>
       </div>
     </div>`;
-  // Upcoming bills (moved from Insights, Luke 2026-11-23): just above the newest
+  // Upcoming bills (moved from Insights, the owner 2026-11-23): just above the newest
   // charge, so they're a scroll up away rather than in the way. Name, due date
   // and amount only.
   const upcomingForList = isCurrentMonth && !query && !hasRange && !f.merchant && !f.kind && !f.account ? financeUpcomingBills() : { bills: [] };
@@ -5146,7 +5146,7 @@ function renderFinancePage() {
   ].filter(Boolean);
   const scopeChipsHtml = scopeChips.length ? `
       <div class="fin-scope-chips">${scopeChips.map((c) => `<button class="fin-scope-chip" type="button" data-fin-action="clear-txn-scope" data-key="${c.key}" aria-label="Stop showing only ${escapeHtml(c.text)}">${escapeHtml(c.text)}<span aria-hidden="true">×</span></button>`).join("")}</div>` : "";
-  // The Transactions tab (Luke, 2026-11-23): no title (the tab says it), no box
+  // The Transactions tab (owner, 2026-11-23): no title (the tab says it), no box
   // around the list. One row of tools — search, then Add, Filter (which holds the
   // sort) and the bell, all the same height — that tucks away while scrolling
   // down and slides back on any scroll up. Each day's date stays pinned at the
@@ -5255,7 +5255,7 @@ function renderFinancePage() {
         </span>
         <button class="secondary-btn fin-add-btn" type="button" data-fin-action="close-month">${closeChecks.every((c) => c.ok) ? "Close" : "Close anyway"}</button>
       </div>`;
-  // Who owes whom (finance-settle.js financeOwedLedger; Luke, 2026-11-23): one net
+  // Who owes whom (finance-settle.js financeOwedLedger; the owner, 2026-11-23): one net
   // balance per person — personal items paid with household money one way,
   // household things paid with a person's own money the other — with the items
   // behind it, Settle up, and a matching transfer offered as the settle-up. Kept in
@@ -5314,7 +5314,7 @@ function renderFinancePage() {
   // attention" card lists (dismissed items don't count), so it's always explained.
   const hasAcctAttention = financeAccountsNeedingAttention().length > 0;
 
-  // The section tabs are their own bar across the top of the window (Luke,
+  // The section tabs are their own bar across the top of the window (owner,
   // 2026-11-23): opaque edge to edge, so nothing shows through above or around
   // them while the page scrolls. The chosen tab is marked by an underline that
   // slides between tabs, like the Meal Plan's days. A tab with something to look
@@ -5515,12 +5515,12 @@ function renderFinancePage() {
         : `<p class="fin-hint">Nothing tagged yet. Tag a transaction as a donation, medical, childcare, a 529 contribution or a business expense from its details; categories with those names are tagged for you.</p>`}
       <button class="secondary-btn fin-add-btn" type="button" data-fin-action="export-tax-year" data-year="${taxYear}">Export ${taxYear} for taxes</button>
     </div>`;
-  // What Insights held, on the Budget tab now (Luke, 2026-11-23): the charts and
+  // What Insights held, on the Budget tab now (owner, 2026-11-23): the charts and
   // lists that explain the month. "Next 30 days", "Notable this month" and the
   // receipts list are gone (receipts live with their transactions).
   const budgetCharts = `${cashFlowCard}${reportsCard}${trendsCard}${budgetOutlookCard}${subsCard}${taxCard}`;
 
-  // Accounts tab (Luke, 2026-11-23): only the account list, with no box around
+  // Accounts tab (owner, 2026-11-23): only the account list, with no box around
   // it, and a ⋯ at the top right for Edit accounts. Savings goals were removed;
   // Alerts, the bank link and Personal accounts are in Finance's gear menu; the
   // savings figures and net worth moved to Budget.
@@ -5541,7 +5541,7 @@ function renderFinancePage() {
     : (txnsCard || connectPrompt);
 
   // Personal Finance used to open with a "Household · Net worth · Open in
-  // Household" card on every tab; Luke removed it (2026-11-24). The views band
+  // Household" card on every tab; the owner removed it (2026-11-24). The views band
   // already gets you to Household.
 
 
@@ -5754,7 +5754,7 @@ function showFinMenuAt(anchor, items, id = "finMoreMenu") {
   }, { once: true, capture: true }), 0);
 }
 
-// The ⋯ menu on an open transaction card (Luke, 2026-11-23): the editing tools,
+// The ⋯ menu on an open transaction card (owner, 2026-11-23): the editing tools,
 // kept out of the card so it reads cleanly. Most categorizing still happens in
 // the notifications deck.
 function showFinTxnMoreMenu(anchor, txnId) {
@@ -5811,7 +5811,7 @@ function financeStickyCover({ tools = !financeToolsTucked } = {}) {
 }
 // How much of the window's top the tab bar covers: none when the Bottom-up
 // layout puts the tabs along the window's foot (its CSS marks the bar with
-// --fin-bar-at-foot: 1; Luke, 2026-11-30).
+// --fin-bar-at-foot: 1; the owner, 2026-11-30).
 function financeTabBarTopHeight(bar) {
   if (!bar) return 0;
   return getComputedStyle(bar).getPropertyValue("--fin-bar-at-foot").trim() === "1" ? 0 : bar.offsetHeight;
@@ -5973,7 +5973,7 @@ function onFinanceGridClick(e) {
   if (action === "start-split") { startSplitTxn(btn.dataset.id); return; }
   if (action === "open-receipt") { openReceiptDetail(btn.dataset.id); return; }
   // The receipt mark: Edit receipt, or View receipt — the scan or the email
-  // (Luke, 2026-12-01).
+  // (owner, 2026-12-01).
   if (action === "receipt-menu") {
     const id = btn.dataset.id;
     showFinMenuAt(btn, [
@@ -6071,7 +6071,7 @@ function onFinanceGridClick(e) {
   }
   if (action === "txn-tag-trip") { financeTagTrip(btn.dataset.id, btn.dataset.trip || ""); renderFinancePage(); return; }
   if (action === "export-tax-year") { exportFinanceTaxYear(Number(btn.dataset.year) || new Date().getFullYear()); return; }
-  // Who owes whom (Luke, 2026-11-23).
+  // Who owes whom (owner, 2026-11-23).
   if (action === "toggle-owed") {
     const key = `owed:${btn.dataset.by || ""}`;
     if (financeExpanded.has(key)) financeExpanded.delete(key); else financeExpanded.add(key);
@@ -6195,7 +6195,7 @@ function onFinanceGridClick(e) {
     if (financeRenamingTxnId && financeRenamingTxnId !== financeDetailTxnId) { financeRenamingTxnId = null; financeRenameDraft = null; }
     renderFinancePage();
     // Bring the opened charge to the top of the window so its card is in full
-    // view without scrolling (Luke, 2026-11-23).
+    // view without scrolling (owner, 2026-11-23).
     if (opening) scrollFinanceTxnToTop(btn.dataset.id);
     if (opening) {
       const t = financeLabeledTxns().find((x) => x.id === btn.dataset.id);
@@ -6205,7 +6205,7 @@ function onFinanceGridClick(e) {
     return;
   }
   if (action === "txn-more") { showFinTxnMoreMenu(btn, btn.dataset.id); return; }
-  // Tapping a category or merchant in a card shows only that one (Luke, 2026-11-23).
+  // Tapping a category or merchant in a card shows only that one (owner, 2026-11-23).
   if (action === "filter-category" || action === "filter-merchant" || action === "filter-account") {
     if (action === "filter-category") financeTxnFilter.kind = btn.dataset.label || "";
     else if (action === "filter-account") financeTxnFilter.account = btn.dataset.account || "";
@@ -6547,7 +6547,7 @@ function onFinanceGridChange(e) {
     return;
   }
   if (kind === "return-item") {
-    // An item that came back in this refund (Luke, 2026-12-03; receipt-returns.js).
+    // An item that came back in this refund (owner, 2026-12-03; receipt-returns.js).
     try { setReceiptLineReturnedIn(el.dataset.receiptId, el.dataset.lineId, el.checked ? el.dataset.id : ""); } catch { /* receipt gone */ }
     invalidateFinanceLabeled();
     setPageNotifCount("finance", financeBellCount());
@@ -6755,7 +6755,7 @@ function jumpToFinanceMonth(key) {
   renderFinancePage();
 }
 
-// ── Finance's gear menu windows (Luke, 2026-11-23) ─────────────────────────
+// ── Finance's gear menu windows (owner, 2026-11-23) ─────────────────────────
 // Alerts, Bank Link and Personal Accounts moved off the Accounts tab into the
 // gear menu. Each opens in the notifications window's frame; the controls inside
 // are the same ones the page used, handled by the page's own click/change code.

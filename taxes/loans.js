@@ -1,6 +1,5 @@
 // taxes/loans.js — PURE: federal student loan payments by filing status
-// (TAX_DESIGN.md, Luke 2026-12-04: "my wife is a resident pediatrician, so she has a
-// lot of student loans").
+// (TAX_DESIGN.md, 2026-12-04).
 //
 // Filing separately can cost tax but lower an income-driven loan payment, because a
 // separate return's AGI leaves the other spouse's income out. Liv shows both so the

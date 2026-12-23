@@ -1,5 +1,5 @@
 // assistant-memory-recall.js — PURE: what Liv has in front of her, and what she looks up
-// (AI_ASSISTANT_DESIGN.md "Third round"; Luke, 2026-12-22: "a much more expansive memory").
+// (AI_ASSISTANT_DESIGN.md "Third round"; the owner, 2026-12-22: "a much more expansive memory").
 //
 //   core      who they are and what always matters: in every chat
 //   topics    everything else, filed under a topic; listed by name, opened with

@@ -1,4 +1,4 @@
--- Photo sync: changes and deletions from the phone (PHOTOS_DESIGN.md §18; Luke, 2026-11-16).
+-- Photo sync: changes and deletions from the phone (PHOTOS_DESIGN.md §18; the owner, 2026-11-16).
 --
 -- The first two migrations let a phone ADD its photos. This lets it keep them matched
 -- afterwards, so Liv shows what the phone's library shows:

@@ -1,8 +1,8 @@
 # Post-quantum migration: design and plan
 
-Status: **Step 1 (the Safe's vault keys) built, PR #485, 2026-12-09. Migration applied 2026-12-09. Step 3 (Liv's memory) built 2026-12-12, migration applied.** Step 2 (Messaging) built 2026-12-12. Step 5 (hybrid signatures) designed 2026-12-14, not built — waiting on Luke. Step 4 not started.
+Status: **Step 1 (the Safe's vault keys) built, PR #485, 2026-12-09. Migration applied 2026-12-09. Step 3 (Liv's memory) built 2026-12-12, migration applied.** Step 2 (Messaging) built 2026-12-12. Step 5 (hybrid signatures) designed 2026-12-14, not built — waiting on the owner. Step 4 not started.
 
-## Why (Luke, 2026-12-09)
+## Why (owner, 2026-12-09)
 
 In early December 2026 the NSA told national-security operators to speed up their move to post-quantum cryptography. Anthropic and OpenAI then said their researchers had found mathematical weaknesses in some classical public-key cryptography. NIST's post-quantum standards weren't affected. The algorithm hasn't been named, and EFF warned that data collected now may be decryptable soon.
 
@@ -26,7 +26,7 @@ The risk to Liv is **harvest now, decrypt later**: someone copies encrypted rows
 1. **The Safe's vault keys: hybrid X-Wing.** ← built 2026-12-09
 2. Messaging and Calls: PQXDH (Signal's spec), using the same library. ← built 2026-12-12 (below)
 3. Liv's memory facts: seal to an X-Wing key. ← built 2026-12-12
-4. Add all of this to the independent security review that comes before Marijane gets Household passwords.
+4. Add all of this to the independent security review that comes before the partner gets Household passwords.
 5. **Hybrid signatures (Ed25519 + ML-DSA-65)** on identities, device certificates and everything they sign. ← designed 2026-12-14 (below), not built
 
 ## Step 1: what was built
@@ -37,7 +37,7 @@ The risk to Liv is **harvest now, decrypt later**: someone copies encrypted rows
 - **Hybrid grants** (`doc_vault_pq_grants`): same checks as classic grants, with their own labels, so one can never pass for the other. A device with a verified hybrid key counts as granted **only** by a hybrid grant. Every Safe visit runs `grantPending`, so each device is upgraded in place, the phone included (it grants itself).
 - **Retiring classic grants:** once a device opens a hybrid grant at its version, it deletes its own classic grants **up to that version** (never above it, which it may still need). It re-checks on every visit while one is there, because an older build can add one again. Copies already in Supabase backups age out with the backups. They can't be recalled.
 - **No classic grants without a yes:** once the hybrid tables exist, an updated build never gives a new X25519-only copy of a vault key by itself. Any device without a verified hybrid key goes on the Allow list with its own wording ("on an older version of Liv… Update Liv there, or allow it…"). That covers an older app, and a device whose key the server hid. Only when the tables are missing altogether (a 404 or schema-cache error) does it grant as before. Any other error stops `grantPending`, so a network blip can't become a downgrade.
-- **Finishing the upgrade:** upgrading grants doesn't change the vault **key**, and classic copies of it may already be in backups. When every device of a scope holds a hybrid grant and the recovery code is hybrid, the phone shows **Finish**. That's one rotation to a key that was only ever sealed the hybrid way, and it protects everything added afterwards. `pqUpgradeStatus` / `finishPqUpgrade`. It's Luke's tap, not automatic: two phones rotating the same Household vault at once isn't safe.
+- **Finishing the upgrade:** upgrading grants doesn't change the vault **key**, and classic copies of it may already be in backups. When every device of a scope holds a hybrid grant and the recovery code is hybrid, the phone shows **Finish**. That's one rotation to a key that was only ever sealed the hybrid way, and it protects everything added afterwards. `pqUpgradeStatus` / `finishPqUpgrade`. It's the owner's tap, not automatic: two phones rotating the same Household vault at once isn't safe.
 - **Recovery:** the code's Argon2 output also derives an X-Wing seed (labelled hash of the X25519 seed half), so **existing codes derive the same keys as before**. Each new code publishes an identity-signed hybrid recovery key at its generation (`doc_recovery_kems`). Later vault keys are sealed to it (`doc_recovery_pq_wraps`), and the classic sealed rows for that vault are deleted. A code printed before this keeps working. Until a new one is printed, top-ups stay classic and the phone shows a gentle banner (`needsPqCode`).
 - **Older builds keep working:** the classic tables are unchanged and still read. An updated build on a database **without** the new tables behaves exactly like an older build (tested), so the order of TestFlight and the migration can't lock the Safe.
 
@@ -102,7 +102,7 @@ A separate reviewer attacked the first version. Fixed: no key rotation after the
 
 ### Why now
 
-Steps 1–3 protect what is *encrypted* against harvest-now-decrypt-later. They don't protect *who may hold keys*: every KEM public key, grant and prekey is trusted because an Ed25519 signature says so, and every Ed25519 device key is trusted because the person's Ed25519 identity certified it. Since this plan was written, reporting has put the Anthropic/OpenAI weakness in elliptic curves, and industry moves point at 256-bit curves. Chrome and Edge stop trusting P-256 CAs on 15 March 2027. Mozilla is moving off P-256 and X25519. OpenSSH dev code demotes Ed25519. None of this is official (security watch, 2026-12-14; improvement log). If Ed25519 forgery became practical, an attacker who also controls the server could certify a device of their own under Luke's or Marijane's identity and be handed new vault keys and message sessions.
+Steps 1–3 protect what is *encrypted* against harvest-now-decrypt-later. They don't protect *who may hold keys*: every KEM public key, grant and prekey is trusted because an Ed25519 signature says so, and every Ed25519 device key is trusted because the person's Ed25519 identity certified it. Since this plan was written, reporting has put the Anthropic/OpenAI weakness in elliptic curves, and industry moves point at 256-bit curves. Chrome and Edge stop trusting P-256 CAs on 15 March 2027. Mozilla is moving off P-256 and X25519. OpenSSH dev code demotes Ed25519. None of this is official (security watch, 2026-12-14; improvement log). If Ed25519 forgery became practical, an attacker who also controls the server could certify a device of their own under the owner's or the partner's identity and be handed new vault keys and message sessions.
 
 **The cheapest moment is before any break.** The new post-quantum identity keys have to be introduced to the other person's devices with an Ed25519 signature. That introduction is only trustworthy while Ed25519 still is. Done now, each device pins the new key once and needs both signatures from then on. Done after a break, it needs an in-person safety-number check.
 
@@ -128,13 +128,13 @@ One-time X25519 prekeys aren't signed today and don't need to be.
 - **The certificate gains the device's ML-DSA public key** (cert v2). Both the identity's and the device's own signatures are hybrid. So a device's ML-DSA key is trusted exactly the way its Ed25519 key is today.
 - **Identity upgrade statement:** the phone publishes `LiveMsg/identity-pq/v1 ‖ userId ‖ ed25519 identity pub ‖ ML-DSA identity pub`. The Ed25519 identity key signs it, and the ML-DSA key signs it too as proof of possession.
 - **Pinning:** a device that has pinned someone's Ed25519 identity accepts their ML-DSA identity the first time it sees a valid statement, and then **never accepts a different one or a classic-only signature from that person again**. This is the same rule as step 2's `pqPeers`. The phone that owns the identity pins its own key at creation.
-- **Safety numbers v2** take in the ML-DSA identity key, so Luke's and Marijane's numbers change once. They compare them once (QR scan), and that closes the gap if the server ever hid the statement from first contact.
+- **Safety numbers v2** take in the ML-DSA identity key, so the owner's and the partner's numbers change once. They compare them once (QR scan), and that closes the gap if the server ever hid the statement from first contact.
 
 ### Rollout (no flag day)
 
 1. **Publish.** A build that has step 5 creates the ML-DSA keys, publishes the identity statement, re-certifies its own devices with v2 certificates and re-signs its box key, KEM key and prekeys as v2. Linked devices need to be online once so they can make their key and self-sign. New certificates, grants and statements are hybrid from then on. Devices still read v1.
 2. **Re-sign what's stored.** Each device re-signs the live grants it issued. A device that receives a grant keeps the vault key in its locked store, so a grant only matters while it is waiting to be opened. Check this in `vaults.js` before building, because it decides how many grants need re-signing.
-3. **Require.** Once all of Luke's and Marijane's devices show v2, the phone signs a "signatures v2 required" statement under both keys, and devices refuse v1 from then on. The phone signs it, not a server setting, so the server can't downgrade anyone. Older builds stop working with the Safe and Messages until they update. That only affects the two of them.
+3. **Require.** Once all of the owner's and the partner's devices show v2, the phone signs a "signatures v2 required" statement under both keys, and devices refuse v1 from then on. The phone signs it, not a server setting, so the server can't downgrade anyone. Older builds stop working with the Safe and Messages until they update. That only affects the two of them.
 
 ### Server and storage
 
@@ -154,8 +154,8 @@ One-time X25519 prekeys aren't signed today and don't need to be.
 - Engine (PGlite with real migrations): publish → re-certify → a linked device upgrades → a grant made and opened as v2 → the "required" statement switches v1 off. An older build keeps working until then.
 - Self-test on the phone (WebKit timing). Then an **independent review** by a fresh agent, as for step 1, and fold the result into step 4's review.
 
-### Decisions for Luke
+### Decisions for the owner
 
 1. Build now, or wait for the algorithm to be named? The recommendation is now, for the "cheapest moment" reason above.
-2. Compare safety numbers with Marijane once after both phones update (step 3 of the rollout needs it).
+2. Compare safety numbers with the partner once after both phones update (step 3 of the rollout needs it).
 3. When to require v2 (rollout step 3). The suggestion is a week after both phones are on the new build.

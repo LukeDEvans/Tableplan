@@ -1,6 +1,6 @@
 // Dutch starter course — PROVISIONAL (LANGUAGE_PRACTICE.md §4).
 //
-// This is NOT the Rosetta Stone list. Luke's course is the "November 2026"
+// This is NOT the Rosetta Stone list. The owner's course is the "November 2026"
 // Rosetta Stone Dutch list, which wasn't available on 2026-10-20 (not in the
 // repo, Drive or Gmail; Rosetta Stone's public course-contents PDFs are the 2011
 // Classic edition and give unit/lesson titles only). Until that list arrives,

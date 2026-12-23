@@ -8,7 +8,7 @@
 //   2. a write tool (add_event) applies and its bubble offers Undo; Undo restores
 //      state and tombstones the added event so a sync can't re-add it
 //   3. a removal (delete_event) shows a Confirm/Cancel card; Cancel changes nothing
-//      and tells the model Luke declined; Confirm deletes + tombstones, and Undo
+//      and tells the model the owner declined; Confirm deletes + tombstones, and Undo
 //      restores the event under a fresh id
 //   4. a gated tool (search_mail) is refused while email access is off
 //   5. a trip starting soon with nothing packed shows a suggestion when the panel opens
@@ -147,7 +147,7 @@ async function main() {
   st = await storedState();
   if (!(st.planEvents || []).some((e) => e.title === "Assistant check keep me")) fail("Cancel still deleted the event");
   const declined = requests.at(-1)?.messages?.at(-1)?.content?.[0]?.content || "";
-  if (!/declined/.test(declined)) fail(`model wasn't told Luke declined (got: ${declined})`);
+  if (!/declined/.test(declined)) fail(`model wasn't told Alex declined (got: ${declined})`);
   ok("delete_event asked first; Cancel kept the event and told the model");
 
   // 3b: delete_event → Confirm → Undo brings it back under a fresh id (tombstones

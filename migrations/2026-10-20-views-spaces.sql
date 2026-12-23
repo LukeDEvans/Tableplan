@@ -1,6 +1,6 @@
 -- Views: spaces for Business, and a locked-down admin role (VIEWS_DESIGN.md §2, build step 1).
 --
--- Applied to prod 2026-10-20 by Luke in the Supabase SQL editor (PR #142).
+-- Applied to prod 2026-10-20 by the owner in the Supabase SQL editor (PR #142).
 -- Idempotent: safe to re-run.
 --
 -- What each view maps to:
@@ -34,7 +34,7 @@
 --    someone else's role — already fails under RLS today; unchanged.)
 --    Also revokes anon's table privileges on all three group tables (RLS already
 --    blocked anon; this is hygiene).
--- 4. Seed: Luke's business space, Luke as owner.
+-- 4. Seed: The owner's business space, the owner as owner.
 
 -- ── 1. Spaces ────────────────────────────────────────────────────────────────
 create table if not exists public.live_spaces (
@@ -107,7 +107,7 @@ drop policy if exists "state update (owner/user/group/space)" on public.tablepla
 create policy "state select (owner/user/group/space)" on public.tableplan_states
   for select to authenticated
   using (
-    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'mrlukedevans@gmail.com')
+    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'owner@example.com')
     or (split_part(id, ':'::text, 1) = ('u-'::text || ((select auth.uid()))::text))
     or (split_part(id, ':'::text, 1) in (select (g.g)::text from public.live_get_my_group_ids() g(g)))
     or (split_part(id, ':'::text, 1) in (select (s.s)::text from public.live_get_my_space_ids() s(s)))
@@ -116,7 +116,7 @@ create policy "state select (owner/user/group/space)" on public.tableplan_states
 create policy "state insert (owner/user/group/space)" on public.tableplan_states
   for insert to authenticated
   with check (
-    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'mrlukedevans@gmail.com')
+    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'owner@example.com')
     or (split_part(id, ':'::text, 1) = ('u-'::text || ((select auth.uid()))::text))
     or (split_part(id, ':'::text, 1) in (select (g.g)::text from public.live_get_my_group_ids() g(g)))
     or (split_part(id, ':'::text, 1) in (select (s.s)::text from public.live_get_my_space_ids() s(s)))
@@ -125,13 +125,13 @@ create policy "state insert (owner/user/group/space)" on public.tableplan_states
 create policy "state update (owner/user/group/space)" on public.tableplan_states
   for update to authenticated
   using (
-    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'mrlukedevans@gmail.com')
+    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'owner@example.com')
     or (split_part(id, ':'::text, 1) = ('u-'::text || ((select auth.uid()))::text))
     or (split_part(id, ':'::text, 1) in (select (g.g)::text from public.live_get_my_group_ids() g(g)))
     or (split_part(id, ':'::text, 1) in (select (s.s)::text from public.live_get_my_space_ids() s(s)))
   )
   with check (
-    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'mrlukedevans@gmail.com')
+    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'owner@example.com')
     or (split_part(id, ':'::text, 1) = ('u-'::text || ((select auth.uid()))::text))
     or (split_part(id, ':'::text, 1) in (select (g.g)::text from public.live_get_my_group_ids() g(g)))
     or (split_part(id, ':'::text, 1) in (select (s.s)::text from public.live_get_my_space_ids() s(s)))
@@ -144,28 +144,28 @@ revoke all on public.live_groups        from anon;
 revoke all on public.live_group_members from anon;
 revoke all on public.live_group_invites from anon;
 
--- ── 4. Seed: Luke's business, Luke as owner ──────────────────────────────────
--- The name is a placeholder until Luke names it (Admin › Spaces, later).
+-- ── 4. Seed: The owner's business, the owner as owner ──────────────────────────────────
+-- The name is a placeholder until the owner names it (Admin › Spaces, later).
 do $$
 declare
-  luke  uuid;
+  alex  uuid;
   space uuid;
 begin
-  select id into luke from auth.users where lower(email) = 'mrlukedevans@gmail.com' limit 1;
-  if luke is null then
+  select id into alex from auth.users where lower(email) = 'owner@example.com' limit 1;
+  if alex is null then
     raise notice 'views-spaces: owner account not found; no business space created';
     return;
   end if;
   select s.id into space
     from public.live_spaces s
     join public.live_space_members m on m.space_id = s.id
-   where s.kind = 'business' and m.user_id = luke and m.role = 'owner'
+   where s.kind = 'business' and m.user_id = alex and m.role = 'owner'
    limit 1;
   if space is null then
     insert into public.live_spaces (kind, name, created_by)
-      values ('business', 'Business', luke)
+      values ('business', 'Business', alex)
       returning id into space;
     insert into public.live_space_members (space_id, user_id, role, display_name)
-      values (space, luke, 'owner', 'Luke');
+      values (space, alex, 'owner', 'the owner');
   end if;
 end $$;

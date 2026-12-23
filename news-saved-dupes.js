@@ -1,4 +1,4 @@
-// The same article saved twice (Luke, 2026-12-21: one Economist story played back to
+// The same article saved twice (owner, 2026-12-21: one Economist story played back to
 // back in Listen). Two newsletters link a story with different tags (`etear=nl_today_2`
 // vs `nl_candb_6`), and a click-tracker's real address shows only once it's followed, so
 // comparing addresses at save time alone let copies through.

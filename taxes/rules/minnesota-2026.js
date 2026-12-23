@@ -242,7 +242,7 @@ export function minnesotaRules(P, YEAR) {
     amtCreditCarry: W({ default: 0 }),       // Minnesota AMT credit carried in (Schedule M1MTC)
     bonusHistory: W({ default: [] }),        // [{ year, addition }] from earlier returns   // [{ band: "k6"|"7-12", expenses (credit-eligible), tuition }]
     mnUnsupported: W({ default: {} }), // { workingFamilyCredit, dependentCare, k12, mnItemized }
-    // Home (Luke, 2026-12-04): renters claim M1RENT on the M1; owners file M1PR apart.
+    // Home (owner, 2026-12-04): renters claim M1RENT on the M1; owners file M1PR apart.
     housing: W({ default: { type: "none" } }), // { type: "rent"|"own"|"none", rentPaid, crpLineA, propertyTax, priorPropertyTax, nontaxableIncome, pretaxRetirement, retirementContributions, disabled }
 
     agi: { compute: (g) => round2(g("fromFederal").agi) },                                   // M1 line 1

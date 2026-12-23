@@ -6,12 +6,12 @@
 
 -- ── Stage 1: immediate tripwire (safe to apply before any deploy) ────────────
 -- Blocks the one signature every stale client carries: the legacy hardcoded
--- "MJ" default household member, which current code can never produce.
+-- "The partner" default household member, which current code can never produce.
 create or replace function public.block_stale_client_signature()
 returns trigger language plpgsql as $$
 begin
   if new.id like '%:eat'
-     and new.state->'mealPlanConfig'->'members' @> '[{"label":"MJ"}]'::jsonb then
+     and new.state->'mealPlanConfig'->'members' @> '[{"label":"the partner"}]'::jsonb then
     raise exception 'stale client write rejected (legacy default household)';
   end if;
   return new;
@@ -23,7 +23,7 @@ before insert or update on public.tableplan_states
 for each row execute function public.block_stale_client_signature();
 
 -- ── Stage 2: writer-version gate (apply ONLY AFTER the x-live-writer deploy
---    is live and Luke's devices have reloaded — otherwise current clients
+--    is live and the owner's devices have reloaded — otherwise current clients
 --    would be locked out of writing) ─────────────────────────────────────────
 -- Current app + server functions stamp every PostgREST write with the header
 -- x-live-writer: 2. Any PostgREST write to a per-user section row without the

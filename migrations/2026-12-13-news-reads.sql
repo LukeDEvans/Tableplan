@@ -1,4 +1,4 @@
--- A slim record of the News stories each person read (Luke, 2026-12-13):
+-- A slim record of the News stories each person read (owner, 2026-12-13):
 -- id, date, address and headline only, kept for good, so "you read this on …"
 -- works long after the story itself is pruned from news_articles (~5 days).
 -- Service role only (no client policies); the MFA policy per CLAUDE.md.

@@ -33,7 +33,7 @@ describe("LivTts plugin contract", () => {
     expect(resume).not.toMatch(/var resumed = synth\.isSpeaking && !synth\.isPaused/);
   });
   it("finishes an episode that sticks just short of its end, and reopens a stuck player on resume", () => {
-    // Luke, 2026-11-11: an episode stopped at 1:21:21 of 1:21:35 and pause / play
+    // The owner, 2026-11-11: an episode stopped at 1:21:21 of 1:21:35 and pause / play
     // didn't move it. The player was waiting for sound the file doesn't have.
     const watch = swift.slice(swift.indexOf("private func checkAudioStall"), swift.indexOf("// Live only: keep a short"));
     expect(watch).toMatch(/nearEnd/);
@@ -45,7 +45,7 @@ describe("LivTts plugin contract", () => {
   });
 
   it("plays a podcast from its download, and keeps streaming only as the fallback", () => {
-    // Luke, 2026-11-11: episodes jumped back mid-episode in his pocket. A stream that
+    // The owner, 2026-11-11: episodes jumped back mid-episode in his pocket. A stream that
     // reconnects can be handed a file with different ads; a downloaded file can't.
     const source = swift.slice(swift.indexOf("private func episodeSource"), swift.indexOf("private func ensureDownload"));
     expect(source).toMatch(/downloadedEpisode\(item\.id\)/); // the file first

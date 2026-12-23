@@ -97,7 +97,7 @@ async function run(width) {
   const banner = () => page.evaluate(() => { const b = document.getElementById("editReceiptReconcileBanner"); return { hidden: b.hidden, cls: b.className, text: b.textContent }; });
   let b = await banner();
   check("ALDI's edit view explains the $1.17 gap", !b.hidden && /is-warn/.test(b.cls) && /\$1\.17 less/.test(b.text), b.text);
-  // The editor's layout (Luke, 2026-12-01): one line per field, every box at the
+  // The editor's layout (owner, 2026-12-01): one line per field, every box at the
   // same left edge, no Subtotal/Tax/Card boxes on the page, items one line each.
   const layout = await page.evaluate(() => {
     const view = document.getElementById("shopReceiptsEditView");

@@ -1,6 +1,6 @@
 // finance-tags.js — PURE: tax-time tags and trip tags on transactions.
 //
-// Tax tags (Luke 2026-11-12: rules first, by hand where the app can't know):
+// Tax tags (owner 2026-11-12: rules first, by hand where the app can't know):
 //   a transaction's tag is what was picked by hand (financeTxnTax[id]), else what
 //   its category's name says (a "Childcare" category → childcare), else none.
 //   "none" picked by hand clears a rule's tag.
@@ -17,7 +17,7 @@ export const TAX_KINDS = [
   { key: "propertyTax", label: "Property tax", words: [] }, // by payee or by hand ("property" alone could be insurance)
 ];
 
-// Payees that say what a charge is whatever its category (taxes/, Luke 2026-12-04:
+// Payees that say what a charge is whatever its category (taxes/, the owner 2026-12-04:
 // "much of it taken care of preemptively"): student loan servicers, county property
 // tax, and tax payments to the IRS and Minnesota.
 const PAYEES = [

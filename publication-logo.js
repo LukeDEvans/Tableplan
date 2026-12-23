@@ -1,7 +1,7 @@
 // publication-logo.js — the logo shown for a publication or an emailed article
 // (Listen queue rows, the mini-player, News's publication tiles and sidebar).
 //
-// Luke, 2026-12-08: the Star Tribune logo looked pixelated in Listen, and emails
+// The owner, 2026-12-08: the Star Tribune logo looked pixelated in Listen, and emails
 // sent to Listen showed a small newspaper emoji instead of the sender's logo.
 //
 // - Every logo comes from the publication's own site icon through Google's

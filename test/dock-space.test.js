@@ -30,7 +30,7 @@ describe("dock-space", () => {
     expect(usableViewportBottom()).toBe(640);
   });
 
-  // Controls at bottom (Luke, 2026-11-29): dock along the top, header along the bottom.
+  // Controls at bottom (owner, 2026-11-29): dock along the top, header along the bottom.
   function stubFlipped({ phone = true } = {}) {
     vi.stubGlobal("window", { innerHeight: 844, matchMedia: () => ({ matches: phone }) });
     vi.stubGlobal("document", {

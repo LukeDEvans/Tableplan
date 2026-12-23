@@ -116,7 +116,7 @@ describe("scan route", () => {
     expect(suggestDestination("").id).toBe("receipt");
     expect(suggestDestination("TARGET\nMilk 3.49\nBread 2.99\nEggs 4.19\nSUBTOTAL 10.67\nTAX 0.80\nTOTAL 11.47\nVISA").id).toBe("receipt");
     expect(suggestDestination("Ingredients\n2 cups flour\n1 tsp salt\nDirections\nPreheat oven, whisk and bake. Serves 4").id).toBe("recipe");
-    expect(suggestDestination("Dear Luke,\nYour insurance policy statement and member id are enclosed. Sincerely").id).toBe("document");
+    expect(suggestDestination("Dear Alex,\nYour insurance policy statement and member id are enclosed. Sincerely").id).toBe("document");
   });
   it("names documents and flattens recognized text", () => {
     expect(scanDocumentName("  \nBlue Cross statement\nmore")).toBe("Blue Cross statement");
@@ -146,7 +146,7 @@ describe("liv search", () => {
 describe("utilities menu", () => {
   it("keeps the agreed order and hides phone-only tools on a laptop", () => {
     // Chat with Liv has its own button (where Settings was); Profile and Settings
-    // moved in as tiles (Luke, 2026-12-03).
+    // moved in as tiles (owner, 2026-12-03).
     // Home first (HOME_DESIGN.md, 2026-12-09): the Home Assistant control center.
     expect(UTILITY_ITEMS.map((i) => i.label)).toEqual(["Home", "Browse", "Scan", "Camera", "Shazam", "Calculator", "Clock", "Wallet", "Profile", "Settings"]);
     expect(visibleUtilityItems({}).map((i) => i.id)).toEqual(["home", "scan", "calculator", "clock", "wallet", "profile", "settings"]);
@@ -166,7 +166,7 @@ describe("utilities menu", () => {
     expect((html.match(/is-shazam/g) || []).length).toBe(1);
     expect(html).toContain(SHAZAM_ICON_SVG);
     expect(SHAZAM_ICON_SVG).toContain('viewBox="63.2 63.7 72 72"');
-    expect(SHAZAM_ICON_SVG).not.toContain("M50.0024691,0"); // no circle (Luke, 2026-12-07)
+    expect(SHAZAM_ICON_SVG).not.toContain("M50.0024691,0"); // no circle (owner, 2026-12-07)
     expect(SHAZAM_ICON_SVG).toContain('fill="currentColor"');
     expect(SHAZAM_ICON_SVG).not.toMatch(/<script|on\w+=/i);
   });

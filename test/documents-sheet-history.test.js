@@ -14,14 +14,14 @@ function sheet() {
   model.init({ rows: 20, cols: 6 });
   return { ydoc, model, t: model.tabIds()[0] };
 }
-const me = { id: "u1", name: "Luke" };
+const me = { id: "u1", name: "Alex" };
 
 describe("comments on cells", () => {
   it("anchor to a cell by id, follow it, and say when it's gone", () => {
     const s = sheet();
     const rows = s.model.rowIds(s.t), cols = s.model.colIds(s.t);
     addCellThread(s.ydoc, { id: "c1", tab: s.t, row: rows[3], col: cols[1], quote: "42", text: "Is this right?", user: me });
-    replyTo(s.ydoc, "c1", { text: "Yes", user: { id: "u2", name: "Marijane" } });
+    replyTo(s.ydoc, "c1", { text: "Yes", user: { id: "u2", name: "Jamie" } });
     let [t] = cellThreads(s.ydoc, s.model);
     expect(t.cell).toEqual({ tab: s.t, row: rows[3], col: cols[1] });
     expect(t.replies.map((r) => r.text)).toEqual(["Is this right?", "Yes"]);

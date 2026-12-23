@@ -1,5 +1,5 @@
 // assistant-web.js — Liv's read-only web: search the public web and read a page
-// (AI_ASSISTANT_DESIGN.md decision 19; Luke, 2026-12-05: "as fully enclosed in
+// (AI_ASSISTANT_DESIGN.md decision 19; the owner, 2026-12-05: "as fully enclosed in
 // the app as possible — build everything we can, import only what we must", and
 // keep models portable).
 //

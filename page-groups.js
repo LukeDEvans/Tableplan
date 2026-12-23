@@ -1,4 +1,4 @@
-// Page groups — the landing page's links and the page-title menu (Luke, 2026-10-17).
+// Page groups — the landing page's links and the page-title menu (owner, 2026-10-17).
 //
 // Pages are grouped under six headings that open like an accordion: tapping a
 // heading shows its pages and closes whichever group was open, so only one is
@@ -37,7 +37,7 @@ const groupsIn = (root) => [...(root?.querySelectorAll(".page-group[data-page-gr
 
 // Open one group (or none with key null), closing the rest. With `animate`
 // (taps on a heading), the closing group slides shut while the new one slides
-// open, both at once (Luke, 2026-10-18). Without it (the page menu opening on
+// open, both at once (owner, 2026-10-18). Without it (the page menu opening on
 // the current page's group), it just shows. Reduced motion skips the slide.
 const SLIDE_MS = 200;
 const reducedMotion = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;

@@ -4,7 +4,7 @@
 // mixes and the sleep-timer arithmetic. The player (ambient-player.js) and the
 // tab (ambient-ui.js) build on this.
 //
-// Decisions (Luke, 2026-12-20): sounds layer, each with its own volume; mixes are
+// Decisions (owner, 2026-12-20): sounds layer, each with its own volume; mixes are
 // per person (the person's own `listen` row); Ambient plays alongside podcasts,
 // books and music and never touches the queue; the sleep timer fades everything
 // out and stops it. One generic recording per sound to start — every sound is a
@@ -24,7 +24,7 @@ export const AMBIENT_GROUPS = Object.freeze([
 // object under ambient/ in R2 (from the repo's ambient-audio/, see its SOURCES.md);
 // a new recording gets a new file name (…-v2.m4a) so phones fetch it afresh. A
 // file sound with no variant yet shows as "Soon" and can't be turned on.
-// Licences (Luke, 2026-12-20): CC0 / public domain, or CC BY with a credit.
+// Licences (owner, 2026-12-20): CC0 / public domain, or CC BY with a credit.
 export const AMBIENT_SOUNDS = Object.freeze([
   { id: "forest", name: "Forest", group: "nature", kind: "file", variants: [] },
   { id: "rainforest", name: "Rainforest", group: "nature", kind: "file", variants: [] },

@@ -147,7 +147,7 @@ export function createBrowserSync(deps) {
   return { setUp, enabled, push, pull };
 }
 
-// ── Shared bookmark folders (Luke, 2026-12-10) ────────────────────────────────
+// ── Shared bookmark folders (owner, 2026-12-10) ────────────────────────────────
 // No permanent shared folder: a new folder can be made "shared with household". Each
 // shared folder (with its bookmarks, tombstones included) is one row of
 // live_browser_shared (group_id, folder_id), sealed with a key derived from the

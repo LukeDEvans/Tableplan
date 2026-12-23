@@ -27,7 +27,7 @@ Prompted by a Costco return scanned on 2026-11-21. The reader took it for a $117
 ## Data fixed
 The 2026-11-21 Costco receipt is marked a return and linked to its credit (`TRN-d7cccea3…`) in `fin_receipts` and the household state copy.
 
-## Decided (Luke, 2026-12-03) and built (second PR)
+## Decided (owner, 2026-12-03) and built (second PR)
 1. **Exchanges net per category.** A purchase receipt's negative item lines (not savings or fees) are items handed back. They're traced like a return receipt's items and come off their own category and owner. A category can end up negative in the split (`splitFromLines` `opposite` lines; negative split portions are allowed in `financeTxnPortions` and the owed ledger). The reader gives handed-back items negative prices on a mixed receipt.
 2. **A refund with no return receipt: pick the returned items.** "Link as return" can now link to an itemized purchase, which was impossible before because split purchases were excluded. The linked box lists the purchase's items as switches ("What came back?"). A picked line saves `returnedIn: <refund txn id>` on the purchase receipt's line, and the refund is split by those items (category or `owe:` owner). Unlinking clears the marks. With nothing picked, it falls back to the purchase's single category as before.
 3. **Trace shown both ways.** In the receipt editor, a returned item shows "Bought Nov 2 · Costco ›" and a bought item that came back shows "Returned Nov 21 ›". Each opens the other receipt. An item marked from a refund shows "Returned · refunded".

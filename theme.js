@@ -8,7 +8,7 @@
 //           seasonal = the theme of the current season (Halloween in October),
 //           Classic the rest of the year. Opt-in: the default is classic.
 //   icon  — true: on the iPhone, the home-screen icon follows the active theme.
-//   controls — "top" | "bottom" (Luke, 2026-11-29, a trial): "bottom" puts the
+//   controls — "top" | "bottom" (owner, 2026-11-29, a trial): "bottom" puts the
 //           page header (settings, page name, tools) along the bottom of a phone
 //           screen and the dock (mini-player, ticker) along the top. Phone
 //           widths only; one switch, so going back is a tap.
@@ -35,14 +35,14 @@ export const THEMES = Object.freeze({
     themeColor: Object.freeze({ light: "#1a1714", dark: "#0e0c0b" }),
     swatch: Object.freeze(["#0e0c0b", "#ff8a1f", "#a77bff"]),
   }),
-  // Luke, 2026-10-20: navy, dusty blue, blush pink, sage green.
+  // The owner, 2026-10-20: navy, dusty blue, blush pink, sage green.
   household: Object.freeze({
     label: "Household",
     icon: "",
     themeColor: Object.freeze({ light: "#24395e", dark: "#121826" }),
     swatch: Object.freeze(["#24395e", "#8aa6c1", "#e8b4b8", "#a9c4a6"]),
   }),
-  // Luke, 2026-10-20: from the Urban Greens logo (green #78bb34, gray #7e7e7e)
+  // The owner, 2026-10-20: from the Urban Greens logo (green #78bb34, gray #7e7e7e)
   // plus black and white.
   urbangreens: Object.freeze({
     label: "Urban Greens",
@@ -50,7 +50,7 @@ export const THEMES = Object.freeze({
     themeColor: Object.freeze({ light: "#111111", dark: "#0a0a0a" }),
     swatch: Object.freeze(["#111111", "#78bb34", "#7e7e7e", "#ffffff"]),
   }),
-  // Luke, 2026-11-03: the "Feast" harvest palette — brown #4e2d0a, pumpkin
+  // The owner, 2026-11-03: the "Feast" harvest palette — brown #4e2d0a, pumpkin
   // #dd5705, gold #ecb206, olive #5b540e, cranberry #ac2411.
   thanksgiving: Object.freeze({
     label: "Thanksgiving",
@@ -58,7 +58,7 @@ export const THEMES = Object.freeze({
     themeColor: Object.freeze({ light: "#4e2d0a", dark: "#1a1208" }),
     swatch: Object.freeze(["#b4470a", "#ecb206", "#3f6b21", "#ac2411", "#4e2d0a"]),
   }),
-  // Luke, 2026-11-29: red #da2c38, evergreen #226f54, mint #87c38f, a subtle
+  // The owner, 2026-11-29: red #da2c38, evergreen #226f54, mint #87c38f, a subtle
   // chocolate #43291f, and a vivid sparkly gold in place of the palette's pale yellow.
   christmas: Object.freeze({
     label: "Christmas",
@@ -67,7 +67,7 @@ export const THEMES = Object.freeze({
     themeColor: Object.freeze({ light: "#226f54", dark: "#226f54" }),
     swatch: Object.freeze(["#da2c38", "#226f54", "#f5c400", "#87c38f"]),
   }),
-  // Sports (Luke, 2026-10-25): his favorite teams, in their official colors.
+  // Sports (owner, 2026-10-25): his favorite teams, in their official colors.
   vikings: Object.freeze({
     label: "Vikings",
     icon: "",
@@ -112,7 +112,7 @@ export const THEMES = Object.freeze({
   }),
 });
 
-// The Display screen's rows (Luke, 2026-10-25), each a heading over a sideways
+// The Display screen's rows (owner, 2026-10-25), each a heading over a sideways
 // row of theme cards, like Leisure. Every theme belongs to exactly one group;
 // "seasonal" sits with the holiday themes it switches between.
 export const THEME_GROUPS = Object.freeze([
@@ -182,7 +182,7 @@ export function cleanDisplayPrefs(prefs) {
   return out;
 }
 
-// Per view (Luke, 2026-11-04), stored beside mode/theme:
+// Per view (owner, 2026-11-04), stored beside mode/theme:
 //   name      the view's own name ("The Evanses" for Household); "" = default
 //   holidays  true: a holiday's theme shows all day on the holiday
 //   gameday   true: a chosen team's colors show while it plays (theme-dynamic.js)
@@ -249,7 +249,7 @@ export function resolveTheme(prefs, { systemDark = false, now = new Date() } = {
   };
 }
 
-// The layout (prefs.controls), a permanent choice of two (Luke, 2026-11-30):
+// The layout (prefs.controls), a permanent choice of two (owner, 2026-11-30):
 // "top" = Top-down (the original, the base styles), "bottom" = Bottom-up —
 // data-controls="bottom" on <body> switches on the block in styles.css
 // ("Bottom-up layout"); top removes it.

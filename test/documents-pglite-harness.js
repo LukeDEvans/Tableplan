@@ -30,8 +30,8 @@ const SQL = DOC_MIGRATIONS
   .map((f) => readFileSync(fileURLToPath(new URL(`../migrations/${f}`, import.meta.url)), "utf8"))
   .join("\n");
 
-export const GROUP = "7aa1feaf-4c11-4b20-a1b4-234082e90c97";
-// The business space Luke and the coworker share (messaging harness).
+export const GROUP = "77777777-4c11-4b20-a1b4-777777777777";
+// The business space the owner and the coworker share (messaging harness).
 export const SPACE = "55555555-5555-5555-5555-555555555555";
 
 export async function createDocumentsDatabase() {

@@ -1,4 +1,4 @@
--- Liv in the iPhone share sheet (AI_ASSISTANT_DESIGN.md #26; Luke, 2026-12-06: a
+-- Liv in the iPhone share sheet (AI_ASSISTANT_DESIGN.md #26; the owner, 2026-12-06: a
 -- Liv share key, chat-only, revocable). One key per phone, minted by the
 -- signed-in app through liv-assistant; only the SHA-256 of its secret is stored.
 -- The person sees and revokes their own keys (Settings › Assistant); the hash is

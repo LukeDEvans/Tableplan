@@ -69,7 +69,7 @@ const VIEW_WRITES = Object.freeze({
   change_tasks: "personal", add_recurring_task: "personal", update_recurring_task: "personal",
 });
 
-// Task changes (never deleting — that always asks). Luke, 2026-12-22: Liv may make any
+// Task changes (never deleting — that always asks). The owner, 2026-12-22: Liv may make any
 // of them without asking, on his own and the shared list. `access.tasks` says how:
 //   "free"   no asking (the app owner's own chats and jobs)
 //   "ask"    every one waits as an Approve card (the nightly check-in: Liv's own ideas)

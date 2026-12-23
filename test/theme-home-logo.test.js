@@ -1,4 +1,4 @@
-// The landing sailboat in the theme's colours (Luke, 2026-12-03). Outside
+// The landing sailboat in the theme's colours (owner, 2026-12-03). Outside
 // Classic, three masks (sail, waves, cloud) are filled from --logo-* colours
 // set per theme in styles.css. Guards: every theme has its colours in both
 // modes, each part stays visible on its page (3:1, the non-text contrast bar),

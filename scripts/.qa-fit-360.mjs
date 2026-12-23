@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Layouts (Luke, 2026-11-29; both permanent 2026-11-30): Settings › Display ›
+// Layouts (owner, 2026-11-29; both permanent 2026-11-30): Settings › Display ›
 // Layout picks Top-down (header at the top, dock at the bottom — the original)
 // or Bottom-up (header along the bottom of a phone screen, dock at the top).
 // Checks Top-down on every page first, then Bottom-up: where the bars land, that

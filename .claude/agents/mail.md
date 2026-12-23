@@ -50,7 +50,7 @@ changes to Mail only.
   The viewer reaches other pages only through `showMailAttachment`. **Security:** never render
   sender HTML/SVG, never make a blob with the sender's type, put file values in via `textContent`,
   contact photos only as inline bitmaps.
-- **Unsubscribe / Block sender** (Luke, 2026-12-20): Unsubscribe re-reads List-Unsubscribe on the server and does one-click (public https only, no redirects) or mailto, else hands back the page. Block sender = a Gmail filter `from:` → label **Filtered**, out of the inbox (archive, never Trash); Unblock deletes only filters of that exact shape. Undo in Automation › Blocked senders.
+- **Unsubscribe / Block sender** (owner, 2026-12-20): Unsubscribe re-reads List-Unsubscribe on the server and does one-click (public https only, no redirects) or mailto, else hands back the page. Block sender = a Gmail filter `from:` → label **Filtered**, out of the inbox (archive, never Trash); Unblock deletes only filters of that exact shape. Undo in Automation › Blocked senders.
 - **Send to Finance is manual only** (no Automation toggle); receipt id = Gmail message id, saved
   through Shop's `importFinanceInboxReceipts`.
 - **Thread menus** close on outside `pointerdown`, a tap on the email, a second tap of their button,
@@ -62,7 +62,7 @@ changes to Mail only.
   iPhone/Mac app they go through LinkOut (`mail-article.liv.invalid`), never a click handler.
   No automatic adds to Listen.
 - **liv-mcp standing jobs** may call `gmail.js` only for `list` / `get` with `peek: true` (service
-  key + `x-liv-user`); don't widen without Luke (`test/mail-liv-jobs.test.js`).
+  key + `x-liv-user`); don't widen without the owner (`test/mail-liv-jobs.test.js`).
 - Removed and not to be rebuilt: the weekly review email (`scheduled-email.js` keeps only the
   snooze wake), Settings › Mail Reading. "Save to News" is Mail's name for saving an article.
 - Bottom-up layout: list oldest → newest, opens at the newest (`scrollMailListToNewest`).

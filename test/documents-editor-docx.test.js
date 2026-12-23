@@ -36,14 +36,14 @@ const source = {
       { type: "tableRow", content: [{ type: "tableCell", content: [p(t("A2"))] }, { type: "tableCell", content: [p(t("B2"))] }] },
     ] },
     { type: "pageBreak" },
-    p(t("Kept "), t("commented", [{ type: "comment", attrs: { id: "th1" } }]), t(" and "), t("added", [{ type: "insertion", attrs: { id: "s1", author: "u1", name: "Luke", at: 1700000000000 } }]), t("gone", [{ type: "deletion", attrs: { id: "s2", author: "u1", name: "Luke", at: 1700000000000 } }])),
+    p(t("Kept "), t("commented", [{ type: "comment", attrs: { id: "th1" } }]), t(" and "), t("added", [{ type: "insertion", attrs: { id: "s1", author: "u1", name: "Alex", at: 1700000000000 } }]), t("gone", [{ type: "deletion", attrs: { id: "s2", author: "u1", name: "Alex", at: 1700000000000 } }])),
   ],
 };
 
 async function roundTrip() {
   const ydoc = prosemirrorJSONToYDoc(schema, source, "default");
   prosemirrorJSONToYXmlFragment(schema, { type: "doc", content: [{ type: "paragraph", attrs: { textAlign: "right" }, content: [t("Page "), { type: "pageNumber" }] }] }, ydoc.getXmlFragment("footer"));
-  addThread(ydoc, { id: "th1", quote: "commented", text: "Is this right?", user: { id: "u2", name: "Marijane" } });
+  addThread(ydoc, { id: "th1", quote: "commented", text: "Is this right?", user: { id: "u2", name: "Jamie" } });
   const settings = { ...DEFAULT_SETTINGS, pageSize: "a4", landscape: true, marginLeft: 0.75, headerFooter: true };
   const blob = await docToDocx({ json: source, settings, ydoc, schema, imageSize: async () => ({ w: 10, h: 10 }) });
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -86,10 +86,10 @@ describe("docx round trip", () => {
     expect(r.settings).toMatchObject({ pageSize: "a4", landscape: true, marginLeft: 0.75, headerFooter: true });
     expect(find(r.footer, "pageNumber").length).toBe(1);
     expect(r.threads.length).toBe(1);
-    expect(r.threads[0].replies[0]).toMatchObject({ name: "Marijane", text: "Is this right?" });
+    expect(r.threads[0].replies[0]).toMatchObject({ name: "Jamie", text: "Is this right?" });
     expect(r.threads[0].quote).toBe("commented");
     const added = flat(r.doc).find((x) => x.text === "added");
-    expect(added.marks.find((m) => m.type === "insertion").attrs.name).toBe("Luke");
+    expect(added.marks.find((m) => m.type === "insertion").attrs.name).toBe("Alex");
     expect(flat(r.doc).find((x) => x.text === "gone").marks.find((m) => m.type === "deletion")).toBeTruthy();
   });
 });

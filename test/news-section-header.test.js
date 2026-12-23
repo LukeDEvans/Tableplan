@@ -1,4 +1,4 @@
-// News section header (Luke, 2026-11-20): the swipe order, stepping, and what
+// News section header (owner, 2026-11-20): the swipe order, stepping, and what
 // counts as a swipe. news-ui.js headerViews / stepView / swipeStep / viewLabel.
 import { describe, it, expect } from "vitest";
 import { headerViews, stepView, swipeStep, viewLabel, NEWS_SECTIONS } from "../news-ui.js";
@@ -13,7 +13,7 @@ describe("headerViews", () => {
     expect(list.indexOf("section:sports")).toBe(list.indexOf("section:culture") + 1);
     expect(new Set(list).size).toBe(list.length);
   });
-  it("Scores, its own section, sits one swipe right of the Front page (Luke, 2026-11-20)", () => {
+  it("Scores, its own section, sits one swipe right of the Front page (Alex, 2026-11-20)", () => {
     expect(headerViews({ scores: true }).slice(0, 3).map(name)).toEqual(["scores", "front", "section:world"]);
   });
   it("For you, while it is its own view, sits left of Scores so Scores stays next to the Front page", () => {
@@ -29,7 +29,7 @@ describe("stepView", () => {
     expect(name(stepView(list, { kind: "front" }, -1))).toBe("scores");
     expect(name(stepView(list, { kind: "scores" }, -1))).toBe("foryou");
   });
-  it("is a cycle: past either end it wraps to the other (Luke, 2026-12-01)", () => {
+  it("is a cycle: past either end it wraps to the other (Alex, 2026-12-01)", () => {
     expect(name(stepView(list, { kind: "foryou" }, -1))).toBe(name(list[list.length - 1]));
     expect(name(stepView(list, list[list.length - 1], 1))).toBe("foryou");
     let v = { kind: "front" };

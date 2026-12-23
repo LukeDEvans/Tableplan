@@ -1,6 +1,6 @@
 // taxes/mask.js — PURE: identifiers out before any AI call (TAX_DESIGN.md §2 #9).
 //
-// Luke, 2026-12-04: the AI sees every tax document and amount, but SSNs / ITINs and
+// The owner, 2026-12-04: the AI sees every tax document and amount, but SSNs / ITINs and
 // bank account and routing numbers are swapped for placeholders ("SSN-1",
 // "ACCOUNT-2") before text reaches a model, and only Liv puts the real values back
 // (into the filled PDFs, on Liv's side). The map never leaves the device/server that

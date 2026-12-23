@@ -1,5 +1,5 @@
 // One Listen queue and player per person, the same in every view
-// (LISTEN_QUEUE_DESIGN.md, Luke 2026-11-13).
+// (LISTEN_QUEUE_DESIGN.md, the owner 2026-11-13).
 //
 // Saved shows, saved articles and books stay in the view's own `media` row.
 // What belongs to the PERSON — where they are in each episode, what they've
@@ -11,7 +11,7 @@
 //
 // Which shows fill the queue automatically: the person's home library — their
 // Personal shows if they have the Personal view, else the Household shows
-// (Luke, 2026-11-13: "Personal shows only"; a Household episode joins his
+// (owner, 2026-11-13: "Personal shows only"; a Household episode joins his
 // queue only when he adds it by hand).
 //
 // Pure helpers only — no DOM, no app state.

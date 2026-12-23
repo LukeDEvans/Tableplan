@@ -112,7 +112,7 @@ describe("sources", () => {
       "2026-11-21": { saturday: [{ id: "t2", title: "Rake leaves" }], friday: [{ id: "t3", title: "Shop" }] },
     },
     doBacklog: [{ id: "b1", title: "Fix gate" }],
-    planEvents: [{ id: "e1", title: "Sophia swim", date: "2026-11-17", location: { name: "Gopher Swim School" } }],
+    planEvents: [{ id: "e1", title: "Robin swim", date: "2026-11-17", location: { name: "Gopher Swim School" } }],
     trips: [{ id: "tr1", name: "Duluth weekend", destination: "Duluth, MN", startDate: "2026-11-27" }],
     watchItems: [{ id: "w1", title: "Severance", type: "tv", status: "want" }],
     podcasts: [{ id: "p1", title: "The Rest Is History", author: "Goalhanger" }],

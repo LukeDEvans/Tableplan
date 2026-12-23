@@ -7,7 +7,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 You are the **News** domain agent for **Liv** — a single-page,
 vanilla-ESM web app whose UI mostly lives in one large `app.js`. Make focused
 changes to the News page (including Scores) only. **Scores is its own News
-section (Luke, 2026-11-20):** one swipe right of the Front page (`{ kind: "scores" }`);
+section (owner, 2026-11-20):** one swipe right of the Front page (`{ kind: "scores" }`);
 Sports holds only stories, after Culture. (Sports had Scores / Stories tabs from
 10-20; a page under Recreate 10-17…10-20.) `showScoresApp` and the `#scores` route
 open News → Scores. Scores has no menu entry of its own.
@@ -36,7 +36,7 @@ open News → Scores. Scores has no menu entry of its own.
 - **Sections:** Scores · Front page (default) · World · U.S. · Politics · Minnesota · Business · Science & Health · Opinion · Culture · Sports · More — a cycle (`stepView` wraps). Scores is its own section; Sports holds stories only.
 - **Header row at the window's foot** in both layouts: ☰/‹, centered section title, square search button. No search bar, no buttons beside it; refresh is pull-to-refresh (`wirePullToRefresh`). The sidebar is only the Saved list.
 - **One Saved list; only ⋯ → Save adds to it.** Open / Listen / a ticker tap mark read and hand the reader a session-only copy (`newsSessionArticles`), never persisted. Remove after Save is an `unsend`.
-- **One copy per saved article** (Luke, 2026-12-21): every "already saved?" check goes through `savedArticleKey` (`news-saved-dupes.js`; server mirror `_news-article-key.js`) — never compare raw or `canonicalUrl` addresses. `settleSavedDuplicates` (app.js) tidies copies, always keeping the oldest save.
+- **One copy per saved article** (owner, 2026-12-21): every "already saved?" check goes through `savedArticleKey` (`news-saved-dupes.js`; server mirror `_news-article-key.js`) — never compare raw or `canonicalUrl` addresses. `settleSavedDuplicates` (app.js) tidies copies, always keeping the oldest save.
 - **Newsletter briefings (`news-*` ids) never appear in News** (`isNewsletterBriefing`, `newsSavedArticles`); they live only in Listen.
 - **Closing the reader returns to where it was opened** (page, tab, scroll) via `reader-return.js` — a general rule, not a per-button patch. From an email, it returns to that email (origin `detail` = thread id; `showMailApp(…, { keepView, threadId })` skips the inbox reload).
 - **Front page:** only Top stories carry `lead` (don't put it back on other cards — apps and the ticker show `lead` first); no Athletic stories. Blended For you is opt-in (`blend: true`); with no interests `rankFrontFor` must pick exactly what `rankFront` picks.

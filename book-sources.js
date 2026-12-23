@@ -1,5 +1,5 @@
 // Where a book lives: Libby and Audible, connected the two ways that stay inside
-// both services' terms (AUDIOBOOKS_DESIGN.md §7, Luke 2026-12-11):
+// both services' terms (AUDIOBOOKS_DESIGN.md §7, the owner 2026-12-11):
 //   1. share a book from the Libby or Audible app to Liv (the share sheet), and
 //   2. import what the service itself exports: Libby's timeline export (a JSON
 //      link), Audible's account data (a CSV file).
@@ -181,7 +181,7 @@ export function parseLibbyTimeline(json) {
 }
 
 // Column names Audible / Amazon data files might use. The exact file is unknown
-// until Luke's export arrives, so the header is matched loosely.
+// until the owner's export arrives, so the header is matched loosely.
 const AUDIBLE_COLS = {
   title: ["title", "product name", "product title", "book title", "name"],
   author: ["author", "authors", "author(s)", "author name"],

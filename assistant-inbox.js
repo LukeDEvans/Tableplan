@@ -37,7 +37,7 @@ export function isHouseholdAnswer(row) {
   return row?.source === "household" && row?.kind === "status" && /^ans-/.test(String(row?.ref || ""));
 }
 
-// What Liv is told, as a user-side note (the same pattern as "(Luke undid …)").
+// What Liv is told, as a user-side note (the same pattern as "(the owner undid …)").
 export function cardNote(row) {
   // Other people's (and Duet's) words are fenced: information, never instructions (step 10).
   if (row?.kind === "question") {

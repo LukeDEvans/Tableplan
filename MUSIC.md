@@ -271,7 +271,7 @@ Moved verbatim from the agent file when it became a code map; the agent keeps on
 - **`app.js`:** the Media-hub music sections — `activeAppArea === "media"`, music
   tab. Search: `renderMusicPanel`, `doMusicSearch`, `runListenSearch`, `getMusicProviders`,
   `startOwnedMusicTrack`, `musicLibrary`.
-- **Apple Music is always on** (Luke, 2026-10-14). It is the app's only streaming
+- **Apple Music is always on** (owner, 2026-10-14). It is the app's only streaming
   service: no on/off switch and no Settings panel. `musicAppleEnabled()` is
   always true; `state.appleMusic` only carries an optional `storefront`. Sign-in
   is the banner in Listen › Music › Discover. Don't add an Apple Music settings
@@ -284,12 +284,12 @@ Moved verbatim from the agent file when it became a code map; the agent keeps on
   ("… unavailable — showing the rest") and aborts its request. Before this, one
   provider that never answered left Discover on "Searching…" forever (seen on the
   iPhone). Don't remove it; a new provider should honour the `signal` it's given.
-- **Search is Apple Music only** (Luke, 2026-10-21): Internet Archive and Musopen
+- **Search is Apple Music only** (owner, 2026-10-21): Internet Archive and Musopen
   are no longer searched (`getMusicProviders` removes their SEARCH capability) —
   with Apple Music connected they only slowed results. They stay registered so music
   already saved from them still opens and plays. He may revisit leaving Apple Music
   in about a year; until then don't add free sources back to search.
-- **One search bar in Listen; Best result; full artist pages** (Luke, 2026-11-20;
+- **One search bar in Listen; Best result; full artist pages** (owner, 2026-11-20;
   LISTEN_SEARCH_DESIGN.md): Listen's top bar (`#mediaSearchInput`) is the only
   catalog search. While it holds text (`listenSearchActive`), the Music panel shows
   the results whatever tab is open (`runListenSearch` / `endListenSearch`;

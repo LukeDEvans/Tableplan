@@ -1,4 +1,4 @@
-// The Document page (DOCUMENTS_DESIGN.md §25; Luke, 2026-11-04). Household's and
+// The Document page (DOCUMENTS_DESIGN.md §25; the owner, 2026-11-04). Household's and
 // Personal's everyday documents, kept like the rest of Live (documents/everyday.js):
 // they open at once on any signed-in device, with no Face ID and no linking. The
 // Safe, the end-to-end encrypted part with Face ID on every open (documents/ui.js),
@@ -9,7 +9,7 @@
 //   page's library, for moving folders out), and fileReceipts(scope) → files the
 //   receipts waiting in this device's outbox into this household's Receipts.
 //
-// Later (Luke, 2026-11-04): a word processor, spreadsheets and slides live here too;
+// Later (owner, 2026-11-04): a word processor, spreadsheets and slides live here too;
 // each file row has a kind ("file" now; "doc", "sheet", "slides" to come).
 //
 // Rules: everything a person typed and every name is escaped; a document opens with
@@ -31,7 +31,7 @@ const SEARCH_DELAY_MS = 300;
 
 const DOC_MIME = "application/vnd.live.doc";
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-// The sidebar's Add items (Luke, 2026-12-12: the + button's menu moved into the sidebar)
+// The sidebar's Add items (owner, 2026-12-12: the + button's menu moved into the sidebar)
 // and the sort-and-filter button that took the +'s place.
 const SVG = (d, cls = "article-sidebar-icon") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ADD_ICON = {
@@ -51,7 +51,7 @@ const ADD_ITEMS = [
   ["add-google", ADD_ICON.google, "Import from Google", "Bring over Google Docs and Sheets"],
 ];
 const SORT_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
-// Sort: Receipts open newest-first by the receipt's date (Luke, 2026-12-12); other
+// Sort: Receipts open newest-first by the receipt's date (owner, 2026-12-12); other
 // folders keep the old order (most recently added first) until changed.
 const SORTS = [["date-desc", "Date, newest first"], ["date-asc", "Date, oldest first"], ["added", "Recently added"], ["name", "Name"]];
 const FILTERS = [["all", "Everything"], ["doc", "Documents"], ["sheet", "Spreadsheets"], ["pdf", "PDFs"], ["image", "Images"]];
@@ -159,7 +159,7 @@ export async function mountDocumentPage(root, deps) {
     ui.view = "library";
     draw();
     library.purgeExpired(scope).catch(() => {});
-    // Scan files a receipt into the page picked for it (Luke, 2026-12-05), so any
+    // Scan files a receipt into the page picked for it (owner, 2026-12-05), so any
     // page's Receipts may have scans waiting on this device.
     await fileWaitingReceipts(my, scope);
     if (ui.kind === "personal") deps.movePersonalReceipts?.(); // reloads this page if anything moved
@@ -173,7 +173,7 @@ export async function mountDocumentPage(root, deps) {
   async function refresh(my = gen, scope = ui.scope) {
     let [folders, files] = await Promise.all([library.folders(scope), library.files(scope, { includeDeleted: true })]);
     if (my !== gen || scope !== ui.scope) return;
-    // Household's Receipts, and Personal's for receipts marked Personal (Luke, 2026-11-12).
+    // Household's Receipts, and Personal's for receipts marked Personal (owner, 2026-11-12).
     const wantReceipts = ui.kind === "household" || ui.kind === "personal" || ui.kind === "business";
     if (!folders.length || (wantReceipts && !folders.some((f) => f.kind === "receipts"))) {
       folders = await library.ensureStartingFolders(scope, { receipts: wantReceipts, names: folders.length ? [] : EVERYDAY_STARTING_FOLDERS[ui.kind] || [] });
@@ -681,7 +681,7 @@ export async function mountDocumentPage(root, deps) {
   // The phone's drawer of folders closes once an Add item in it is picked.
   function closeSidebar() { view.querySelector("#docsSidebar")?.classList.remove("is-expanded"); }
 
-  // Sort and filter (Luke, 2026-12-12): where the + button was.
+  // Sort and filter (owner, 2026-12-12): where the + button was.
   let sortMenu = null;
   function closeSortMenu() { sortMenu?.remove(); sortMenu = null; }
   function toggleSortMenu(anchor) {

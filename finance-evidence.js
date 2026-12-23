@@ -5,7 +5,7 @@
 // (receipt-matcher.js) and the row gives way to the charge, carrying with it
 // whatever was decided on the row (category, note, trip, tax tag…).
 //
-// Counting (Luke, 2026-11-29): a receipt-only purchase counts in the budget right
+// Counting (owner, 2026-11-29): a receipt-only purchase counts in the budget right
 // away, while it's reasonable for the bank to still be catching up ("waiting").
 // Past that window with no charge found it stops counting and asks (Paid cash /
 // Not a purchase), because by then a missing match more likely means the charge

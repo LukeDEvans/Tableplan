@@ -203,7 +203,7 @@ describe("localStorage key completeness (app.js)", () => {
 import { signOutWasExplicit, SIGN_OUT_INTENT_KEY } from "../auth-account-reset.js";
 import { readFileSync as readAppForSignOut } from "node:fs";
 
-describe("a sign-out from elsewhere keeps this device's secure stores (Luke, 2026-11-03)", () => {
+describe("a sign-out from elsewhere keeps this device's secure stores (Alex, 2026-11-03)", () => {
   const store = (v) => ({ getItem: (k) => (k === SIGN_OUT_INTENT_KEY ? v : null) });
   const now = Date.parse("2026-11-04T06:00:00Z");
   it("only a recent Sign out stamp counts as the person's own sign-out", () => {

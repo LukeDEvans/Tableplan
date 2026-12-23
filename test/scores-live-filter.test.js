@@ -1,4 +1,4 @@
-// Scores (Luke, 2026-11-21): the league filter, the box score, the football field
+// Scores (owner, 2026-11-21): the league filter, the box score, the football field
 // spot, and the live details the ESPN adapter keeps from the scoreboard it already
 // fetches (no extra requests).
 import { describe, it, expect } from "vitest";

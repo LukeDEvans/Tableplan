@@ -1,4 +1,4 @@
-// Views: Personal, Household, Business (VIEWS_DESIGN.md, Luke 2026-10-20).
+// Views: Personal, Household, Business (VIEWS_DESIGN.md, the owner 2026-10-20).
 //
 // The app splits into three views. Each shows its own pages and its own look;
 // you move between them by swiping on the view band (the cursive name under the
@@ -24,12 +24,12 @@ export const VIEW_LABELS = Object.freeze({
 
 // Which pages each view holds, by the page keys app.js uses in pageNavButtons()
 // (plan = Calendar, eat = Meal Plan, read = Listen, play = Exercise, recreate =
-// Leisure). Every view lists its pages flat, with no group headings (Luke,
+// Leisure). Every view lists its pages flat, with no group headings (owner,
 // 2026-10-20). Meal Plan, Shop and Explore are Household's only (Explore moved
-// from Personal, Luke 2026-10-22); Tasks lives inside the
+// from Personal, the owner 2026-10-22); Tasks lives inside the
 // Calendar, Weather opens from the dock, and Scores is News → Sports — none of
-// those three has a menu entry. Document (Luke, 2026-11-03; renamed 2026-11-04) is in Household
-// (shared) and Personal (Luke only), each with its own encrypted vault. Photos
+// those three has a menu entry. Document (owner, 2026-11-03; renamed 2026-11-04) is in Household
+// (shared) and Personal (the owner only), each with its own encrypted vault. Photos
 // (PHOTOS_DESIGN.md) is in Personal and, since step 4 (2026-12-13), Household: the
 // shared library photos are moved or auto-shared into.
 export const VIEW_PAGES = Object.freeze({
@@ -100,7 +100,7 @@ export function viewForPage(page, current, available) {
   return list.find((v) => viewHasPage(v, page)) || null;
 }
 
-// Every view's menu is a flat list (Luke, 2026-10-20: "going back to not having
+// Every view's menu is a flat list (owner, 2026-10-20: "going back to not having
 // the tabs"). The group markup stays, so headings could come back in one place.
 export function isFlatView() {
   return true;
@@ -201,7 +201,7 @@ export function scopeForView(view, section, { hasBusiness = false, hasPersonalFi
   // but only once they have any (accounts marked Personal). Until then Personal
   // keeps showing the household's Finance, exactly as before.
   if (section === "finance") return view !== "household" && hasPersonalFinance ? "personal" : "household";
-  // Explore is a Household page (Luke, 2026-10-22): its trips are the
+  // Explore is a Household page (owner, 2026-10-22): its trips are the
   // household's, shared by everyone in it, in every view — so booking emails
   // and the calendar's trip bars always reach the same list Explore shows.
   // (The person's own travel rows were copied into the household row once, on

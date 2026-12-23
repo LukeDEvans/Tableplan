@@ -1,4 +1,4 @@
-// The blended Front page (Luke, 2026-11-20; NEWS_FRONT_PAGE_DESIGN.md §12):
+// The blended Front page (owner, 2026-11-20; NEWS_FRONT_PAGE_DESIGN.md §12):
 // _news-front.js rankFrontFor (angle, lift, muted) and _news-store.js
 // arrangeBlendedFront (the river below the top stories, and seen stories sinking).
 import { describe, it, expect } from "vitest";

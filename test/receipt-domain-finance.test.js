@@ -16,7 +16,7 @@ const scanned = () => D.normalizeReceipt({
   ]
 });
 
-describe("receipt record — the paying account (Luke, 2026-12-01)", () => {
+describe("receipt record — the paying account (Alex, 2026-12-01)", () => {
   it("keeps the account picked in the editor and hands it to Finance's matcher", () => {
     const r = D.normalizeReceipt({ storeName: "Aldi", purchaseDate: "2026-11-03", total: 20, accountId: "acct-sofi", paymentLast4: "4417" });
     expect(r.accountId).toBe("acct-sofi");

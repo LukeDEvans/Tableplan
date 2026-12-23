@@ -1,5 +1,5 @@
 // taxes/depreciation.js — PURE: depreciation of things a business, farm or rental uses
-// (Form 4562), and selling them (Form 4797). Luke, 2026-12-05: a farm business is likely,
+// (Form 4562), and selling them (Form 4797). The owner, 2026-12-05: a farm business is likely,
 // so the asset classes include the common farm ones (Pub. 225 table 7-1).
 //
 // An asset: { id, name, owner, activity: "business:0" | "farm:0" | "rental:0", kind (a

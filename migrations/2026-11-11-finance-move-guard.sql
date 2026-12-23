@@ -1,6 +1,6 @@
 -- Finance: the move guard (FINANCE_SPLIT_DESIGN.md §8, step 3).
 --
--- Applied to prod 2026-11-12 (Luke's OK). The function it replaced is kept in
+-- Applied to prod 2026-11-12 (the owner's OK). The function it replaced is kept in
 -- the database as public.tp_protect_finance_merge_before_move_guard (not
 -- attached to any trigger) so it can be put back.
 --

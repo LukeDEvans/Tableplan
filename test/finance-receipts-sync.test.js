@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { createReceiptsSync, planReceiptPush, applyReceiptRows, receiptScope, receiptSig } from "../receipts-sync.js";
 
-const G = "7aa1feaf-4c11-4b20-a1b4-234082e90c97";
+const G = "77777777-4c11-4b20-a1b4-777777777777";
 const U = "11111111-1111-1111-1111-111111111111";
 const scopes = { groupId: G, userId: U };
 
@@ -112,17 +112,17 @@ describe("createReceiptsSync", () => {
 
   it("a change on one phone reaches the other; a deletion too", async () => {
     const server = fakeServer([G, `u-${U}`]);
-    const luke = device(server, [{ id: "a", total: 1 }]);
-    await luke.sync.sync();
+    const alex = device(server, [{ id: "a", total: 1 }]);
+    await alex.sync.sync();
     const wife = device(fakeServerView(server, [G]), []);
     await wife.sync.sync();
     expect(wife.app.receipts).toEqual([{ id: "a", total: 1 }]);
-    luke.app.receipts = [{ id: "a", total: 2 }];
-    await luke.sync.sync({ pull: false });
+    alex.app.receipts = [{ id: "a", total: 2 }];
+    await alex.sync.sync({ pull: false });
     await wife.sync.sync();
     expect(wife.app.receipts).toEqual([{ id: "a", total: 2 }]);
-    luke.app.receipts = []; luke.app.tombstones.push("a");
-    await luke.sync.sync({ pull: false });
+    alex.app.receipts = []; alex.app.tombstones.push("a");
+    await alex.sync.sync({ pull: false });
     await wife.sync.sync();
     expect(wife.app.receipts).toEqual([]);
     expect(wife.app.tombstones).toContain("a");
@@ -130,10 +130,10 @@ describe("createReceiptsSync", () => {
 
   it("a receipt marked Personal leaves the household: the other person stops seeing it", async () => {
     const server = fakeServer([G, `u-${U}`]);
-    const luke = device(server, [{ id: "a", total: 1 }]);
-    await luke.sync.sync();
-    luke.app.receipts = [{ id: "a", total: 1, view: "personal" }];
-    await luke.sync.sync({ pull: false });
+    const alex = device(server, [{ id: "a", total: 1 }]);
+    await alex.sync.sync();
+    alex.app.receipts = [{ id: "a", total: 1, view: "personal" }];
+    await alex.sync.sync({ pull: false });
     expect(server.rows.get("a").scope).toBe(`u-${U}`);
     const wife = device(fakeServerView(server, [G]), []);
     await wife.sync.sync();

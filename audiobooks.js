@@ -1,7 +1,7 @@
-// Audiobooks Luke owns as DRM-free files (Libro.fm, Downpour) — AUDIOBOOKS_DESIGN.md §4.
+// Audiobooks the owner owns as DRM-free files (Libro.fm, Downpour) — AUDIOBOOKS_DESIGN.md §4.
 //
 // The files live only on the iPhone (LivAudiobooksPlugin.swift keeps them in the
-// app's Application Support folder, which the iPhone backup includes — Luke,
+// app's Application Support folder, which the iPhone backup includes — the owner,
 // 2026-12-10). This module is the pure model the page uses:
 //   • a book = { id, title, author, narrator, cover, files: [{ url, name, duration }],
 //                chapters: [{ title, start, fileIndex }], duration, addedAt }

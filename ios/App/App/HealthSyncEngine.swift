@@ -4,7 +4,7 @@ import UIKit
 import CryptoKit
 import Security
 
-// The Apple Health sync (HEALTH_DESIGN.md §3; Luke, 2026-11-24): workout summaries and
+// The Apple Health sync (HEALTH_DESIGN.md §3; the owner, 2026-11-24): workout summaries and
 // daily activity rings from Health into the owner's Liv account, with the screen closed.
 //
 // Only what is Apple's lives here: reading HealthKit, its background delivery and the

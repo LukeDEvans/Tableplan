@@ -1,4 +1,4 @@
-// ── Episode lists live on the device (WATCH_AUDIT.md D3 / decision 6; Luke, 2026-10-31) ──
+// ── Episode lists live on the device (WATCH_AUDIT.md D3 / decision 6; the owner, 2026-10-31) ──
 //
 // A season's episode list (names, numbers, lengths, air dates) is TMDB data
 // that anyone can fetch again, so it never belongs in the synced Watch row: it

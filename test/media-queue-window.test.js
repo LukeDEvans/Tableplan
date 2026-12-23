@@ -1,4 +1,4 @@
-// Queue windows stop at a month (Luke, 2026-10-26): episodes are kept 30 days, so
+// Queue windows stop at a month (owner, 2026-10-26): episodes are kept 30 days, so
 // "Past 2/3 months" couldn't work; stored values move to "month".
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";

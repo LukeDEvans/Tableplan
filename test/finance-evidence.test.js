@@ -99,8 +99,8 @@ describe("a failed read still makes a receipt", () => {
   const failed = { id: "3bbf761d-bfda-4159-a383-e03980d8fe20", state: "failed", at: "2026-11-29T05:08:28.000Z", error: "Could not process image", refs: [{ index: 0, hash: "h", cloud: { bucket: "reading-content", path: "u/h" } }], fileRef: "IMG_1.jpg" };
 
   it("an unread receipt dated the day it was scanned, with its photos", () => {
-    const r = unreadReceiptFromQueueItem(failed, { scannedBy: "luke" });
-    expect(r).toMatchObject({ id: failed.id, source: "scan", total: 0, scannedBy: "luke", imageRefs: failed.refs, extraction: { status: "unread" } });
+    const r = unreadReceiptFromQueueItem(failed, { scannedBy: "alex" });
+    expect(r).toMatchObject({ id: failed.id, source: "scan", total: 0, scannedBy: "alex", imageRefs: failed.refs, extraction: { status: "unread" } });
     expect(r.purchaseDate).toMatch(/^2026-11-2[89]$/); // the scan's local day
     expect(isUnreadReceipt(r)).toBe(true);
     expect(receiptStatus({ unread: true, total: 0 })).toBe("unread");
@@ -124,7 +124,7 @@ describe("a failed read still makes a receipt", () => {
     expect(kept.imports).toEqual([]);
   });
 });
-describe("the page picked at Scan (Luke, 2026-12-05)", () => {
+describe("the page picked at Scan (Alex, 2026-12-05)", () => {
   it("an unread receipt from a scan sorted into Personal is a Personal purchase", () => {
     const at = "2026-12-05T18:00:00.000Z";
     expect(unreadReceiptFromQueueItem({ id: "r1", at, state: "failed", view: "personal" }).view).toBe("personal");

@@ -198,7 +198,7 @@ function memoryStorage() {
 const resp = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
 describe("reminder prefs store", () => {
-  function setup({ userId = "luke", fetchImpl } = {}) {
+  function setup({ userId = "alex", fetchImpl } = {}) {
     let uid = userId;
     let clock = 1_000_000;
     const storage = memoryStorage();
@@ -241,7 +241,7 @@ describe("reminder prefs store", () => {
     const { store, fetchMock, tick } = setup({ fetchImpl: async () => resp(200, rows.shift() || []) });
     expect(await store.refresh()).toBe(true);
     expect(store.get("a")).toEqual({ min: 5 });
-    expect(fetchMock.mock.calls[0][0]).toContain("live_notification_prefs?user_id=eq.luke&select=reminders,updated_at");
+    expect(fetchMock.mock.calls[0][0]).toContain("live_notification_prefs?user_id=eq.alex&select=reminders,updated_at");
     expect(await store.refresh()).toBe(false); // throttled: no request
     expect(fetchMock).toHaveBeenCalledTimes(1);
     tick(10 * 60 * 1000);
@@ -311,7 +311,7 @@ describe("reminder prefs store", () => {
     expect(store.get("e1")).toBeUndefined();
     setUser(null);
     expect(store.set("e1", { min: 5 })).toBe(false); // signed out → nothing stored
-    setUser("luke");
+    setUser("alex");
     expect(store.get("e1")).toEqual({ min: 10 });
   });
 });

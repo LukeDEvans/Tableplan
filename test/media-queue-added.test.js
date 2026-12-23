@@ -156,7 +156,7 @@ describe("queue-added items in the Media queue (real app.js functions)", () => {
     expect(build(state).getAllListenList().map((i) => i.id)).toEqual(["q1", "new", "new2"]);
   });
 
-  // LISTEN_QUEUE_DESIGN.md (Luke, 2026-11-13): one queue per person in every
+  // LISTEN_QUEUE_DESIGN.md (owner, 2026-11-13): one queue per person in every
   // view, filled from their home library (Personal) even while Household shows.
   it("in another view, the queue fills from the home library, with this person's played marks", () => {
     const household = { ...base(), podcasts: [{ id: "h", title: "Household show", episodes: [{ id: "hEp", title: "H", pubDate: recent }] }] };

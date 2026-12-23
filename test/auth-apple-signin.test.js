@@ -14,7 +14,7 @@ describe("Sign in with Apple (native)", () => {
 
   it("hands Apple's token and the raw nonce to Supabase", async () => {
     let sentHash = "";
-    const webAuth = { appleSignIn: vi.fn(async ({ nonce }) => { sentHash = nonce; return { idToken: "tok", givenName: "Luke", familyName: "Evans" }; }) };
+    const webAuth = { appleSignIn: vi.fn(async ({ nonce }) => { sentHash = nonce; return { idToken: "tok", givenName: "Alex", familyName: "Rivera" }; }) };
     const supabase = { auth: { signInWithIdToken: vi.fn(async () => ({ error: null })), updateUser: vi.fn(async () => ({})) } };
     const r = await signInWithAppleNative({ webAuth, supabase, cryptoImpl: webcrypto });
     expect(r).toEqual({ ok: true });
@@ -22,7 +22,7 @@ describe("Sign in with Apple (native)", () => {
     expect(arg.provider).toBe("apple");
     expect(arg.token).toBe("tok");
     expect(sha(arg.nonce)).toBe(sentHash);
-    expect(supabase.auth.updateUser).toHaveBeenCalledWith({ data: { full_name: "Luke Evans" } });
+    expect(supabase.auth.updateUser).toHaveBeenCalledWith({ data: { full_name: "Alex Rivera" } });
   });
 
   it("cancel, an old build and errors come back without signing in", async () => {

@@ -1,5 +1,5 @@
 // publication-logo.js — sharp publication logos and sender logos for emailed
-// articles in Listen (Luke, 2026-12-08).
+// articles in Listen (owner, 2026-12-08).
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import {

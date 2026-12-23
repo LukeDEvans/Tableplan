@@ -16,7 +16,7 @@ files in the Document page (and the Safe), edited in `documents/sheet/`.
 - In/out: `toXlsx` (`documents/sheet/xlsx-export.js`), `readXlsx`, `workbookIntoModel` (`documents/sheet/xlsx-import.js`), `gsheetToWorkbook` (`documents/sheet/gsheets-import.js`) fed by `netlify/functions/gdocs.js` (actions sheetMeta / sheetRows).
 
 ## Read first
-- **SPREADSHEET_DESIGN.md** (decisions and build order; its "Decision history" holds what moved out of this file) and **WORD_PROCESSOR_DESIGN.md** (saving, version slots, live channel and Safe encryption are reused from `documents/editor/`). Don't reopen a decision; ask Luke.
+- **SPREADSHEET_DESIGN.md** (decisions and build order; its "Decision history" holds what moved out of this file) and **WORD_PROCESSOR_DESIGN.md** (saving, version slots, live channel and Safe encryption are reused from `documents/editor/`). Don't reopen a decision; ask the owner.
 - The **documents** agent owns the Document page, the Safe and storage. CLAUDE.md applies.
 
 ## Ownership (checked by CI)

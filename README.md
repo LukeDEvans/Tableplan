@@ -15,15 +15,15 @@ The app is intentionally lightweight: it is mostly static HTML/CSS/JavaScript, w
 The convenient local home for Eat is:
 
 ```text
-/Users/luke/Desktop/Eat
+/Users/alex/Desktop/Eat
 ```
 
 It is organized as:
 
 ```text
-/Users/luke/Desktop/Eat/Project Files
-/Users/luke/Desktop/Eat/Backups
-/Users/luke/Desktop/Eat/Previous Project Copies
+/Users/alex/Desktop/Eat/Project Files
+/Users/alex/Desktop/Eat/Backups
+/Users/alex/Desktop/Eat/Previous Project Copies
 ```
 
 Use `Project Files` for the app code, Git repo, SQL files, Chrome extension, and docs. It is a shortcut to the active Codex project folder, so there is still one true project. Use `Backups` for rotating local JSON backups. `Previous Project Copies` holds older Desktop copies kept only as a rollback cushion.
@@ -47,7 +47,7 @@ Use `Project Files` for the app code, Git repo, SQL files, Chrome extension, and
 From this project folder:
 
 ```sh
-cd "/Users/luke/Desktop/Eat/Project Files"
+cd "/Users/alex/Desktop/Eat/Project Files"
 node server.js
 ```
 
@@ -68,7 +68,7 @@ The local helper must be running for:
 Localhost writes rotating JSON backups to:
 
 ```text
-/Users/luke/Desktop/Eat/Backups
+/Users/alex/Desktop/Eat/Backups
 ```
 
 The helper keeps the 5 newest `eat-backup-*.json` files. New backups include a checksum. In the app, use:
@@ -87,7 +87,7 @@ Use:
 Settings -> Restore Backup
 ```
 
-Choose a backup JSON from `/Users/luke/Desktop/Eat/Backups`. The current restore mode is intentionally conservative: it previews the backup and merges missing recipes only. It does not replace current data.
+Choose a backup JSON from `/Users/alex/Desktop/Eat/Backups`. The current restore mode is intentionally conservative: it previews the backup and merges missing recipes only. It does not replace current data.
 
 ## Trash
 
@@ -166,11 +166,11 @@ Grocery generation matches with a canonical item name while displaying a friendl
 
 ## Family Food Health
 
-Eat includes a date-based Food Health dashboard for Luke, Marijane, and Sophia. One food-log entry feeds both estimated daily nutrition totals and the selected health checklist. Foods can come from recipes, grocery items, manual entries, or leftovers and can be logged as a full, half, or custom serving. Recipe nutrition is copied into an immutable snapshot when logged, so editing a recipe later does not silently rewrite prior days; a logged recipe can be recalculated manually when desired.
+Eat includes a date-based Food Health dashboard for the owner, the partner, and the child. One food-log entry feeds both estimated daily nutrition totals and the selected health checklist. Foods can come from recipes, grocery items, manual entries, or leftovers and can be logged as a full, half, or custom serving. Recipe nutrition is copied into an immutable snapshot when logged, so editing a recipe later does not silently rewrite prior days; a logged recipe can be recalculated manually when desired.
 
 The built-in Daily Dozen template is inspired by Dr. Greger's Daily Dozen / NutritionFacts.org and is presented as a personal tracker, not medical advice. Recipe pages can suggest possible categories from tagged ingredients, but uncertain servings are never finalized without confirmation. Right-click a Grocery Items catalog entry or generated grocery item and choose `Daily Dozen tags` to attach one or more categories with confidence and notes.
 
-`Settings -> Food Health Settings` selects a checklist per family member, enables or hides items, changes targets, and optionally adds personal estimated-nutrition targets. Sophia has no adult nutrition targets by default. The 21 Tweaks and Maximally LDL-Lowering templates are deliberately empty placeholders until their exact items are reviewed; the app does not invent or auto-fill those checklists. Custom checklist items can be added directly in settings.
+`Settings -> Food Health Settings` selects a checklist per family member, enables or hides items, changes targets, and optionally adds personal estimated-nutrition targets. The child has no adult nutrition targets by default. The 21 Tweaks and Maximally LDL-Lowering templates are deliberately empty placeholders until their exact items are reviewed; the app does not invent or auto-fill those checklists. Custom checklist items can be added directly in settings.
 
 Food logs, nutrition snapshots, generic checklist entries, per-person settings, legacy Daily Dozen progress, and grocery tag corrections are stored in shared state and included in JSON backup restore.
 
@@ -304,4 +304,4 @@ Do not treat Eat as the only archive until these are true:
 - Backup Health shows the latest backup is readable.
 - Restore Backup has been tested with a backup file.
 - Recipes added from live app, localhost, iPhone, and Chrome extension all appear in the same Recipe Box.
-- Several days of backups exist in `/Users/luke/Desktop/Eat/Backups`.
+- Several days of backups exist in `/Users/alex/Desktop/Eat/Backups`.

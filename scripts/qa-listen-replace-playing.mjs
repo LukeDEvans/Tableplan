@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Headless QA (Luke, 2026-12-12): an item in the Listen queue that is marked
+// Headless QA (owner, 2026-12-12): an item in the Listen queue that is marked
 // played or removed while it plays stops, and the next item in the queue plays
 // in its place; one that is paused just stops.
 //
@@ -77,7 +77,7 @@ try {
   await tap('[data-all-played="e1"]');
   check(await waitPlaying("e2"), "marking the playing e1 played → e2 plays in its place", JSON.stringify(await now()));
   check((await qa("listenProgressForQa"))?.e1?.played === true, "e1 stays played");
-  // The bar and the queue show e2 as playing, not as "Up next" (Luke, 2026-12-16).
+  // The bar and the queue show e2 as playing, not as "Up next" (owner, 2026-12-16).
   await page.waitForTimeout(500);
   const shown = await page.evaluate(() => ({
     idle: document.getElementById("miniPlayer")?.classList.contains("is-idle"),

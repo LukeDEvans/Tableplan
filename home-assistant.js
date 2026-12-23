@@ -1,7 +1,7 @@
 // home-assistant.js — Liv's link to Home Assistant (HOME_DESIGN.md).
 //
 // Liv never talks to a light or a lock itself: Home Assistant (on its own small box
-// at home, Luke 2026-12-09) talks to the devices, and Liv talks to Home Assistant
+// at home, the owner 2026-12-09) talks to the devices, and Liv talks to Home Assistant
 // over its WebSocket API — one connection, opened only while the Home sheet is open
 // or Liv is running a home tool, closed again afterwards. Nothing here touches
 // Supabase or Netlify: the phone goes straight to the box (at home, or through the

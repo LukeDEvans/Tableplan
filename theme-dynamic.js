@@ -1,4 +1,4 @@
-// Dynamic display (Luke, 2026-11-04): the look changes by itself
+// Dynamic display (owner, 2026-11-04): the look changes by itself
 //   • on a holiday — the whole day — to that holiday's theme, and
 //   • while one of the person's chosen favorite teams is playing — to that team's
 //     colors. When two chosen teams play at once, the higher-ranked one wins

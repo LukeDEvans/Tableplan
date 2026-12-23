@@ -19,7 +19,7 @@ export const SCORES_MODEL_VERSION = 1;
 // ── League catalog ───────────────────────────────────────────────────────────
 // `scope` is the namespace a team's identity lives in. A soccer club or national
 // side is one team across every competition ("soccer"); the pro leagues are their
-// own. Each college sport is its own scope (Luke, 2026-11-20): the Gophers'
+// own. Each college sport is its own scope (owner, 2026-11-20): the Gophers'
 // football, basketball and hockey teams are three teams, each followed, shown and
 // scheduled on its own. (Until then a school was one "college" team across every
 // sport; normalizeSportsPrefs migrates those favorites.) `teamSport` names the

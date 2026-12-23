@@ -210,8 +210,8 @@ describe("attachmentText", () => {
 
 describe("parseDelimited — CSV rows", () => {
   it("reads quoted fields, doubled quotes and line breaks inside quotes", () => {
-    const { rows, cols, more } = parseDelimited('Name,Note\r\n"Evans, Luke","said ""hi""\nthen left"\nSam,\n');
-    expect(rows).toEqual([["Name", "Note"], ["Evans, Luke", 'said "hi"\nthen left'], ["Sam", ""]]);
+    const { rows, cols, more } = parseDelimited('Name,Note\r\n"Rivera, Alex","said ""hi""\nthen left"\nSam,\n');
+    expect(rows).toEqual([["Name", "Note"], ["Rivera, Alex", 'said "hi"\nthen left'], ["Sam", ""]]);
     expect(cols).toBe(2);
     expect(more).toBe(false);
   });

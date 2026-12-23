@@ -1,7 +1,7 @@
 // AGENT MAPS. Each domain agent in .claude/agents/ opens with a short
 // "## Where to look" section — a code map, so a session working on a page goes
 // straight to the right functions instead of grepping the ~55k-line app.js blind
-// (Luke, 2026-12-15). This guard keeps the maps true as the code moves:
+// (owner, 2026-12-15). This guard keeps the maps true as the code moves:
 //
 //   1. every domain agent has "## Where to look" within its first 40 lines, and the
 //      section is at most 20 lines long;

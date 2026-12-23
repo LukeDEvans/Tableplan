@@ -2,7 +2,7 @@
 
 > **2026-11-30:** the search now covers podcasts, episodes, radio and books as well as music, and the Best result is picked across all of them — see §5, which supersedes §2.2 ("music first") and the Best result part of §3.2.
 
-Status: **Built on branch `claude/listen-one-search` (2026-11-20). Asked for by Luke, 2026-11-20.** Ships with a TestFlight build; the laptop web app follows in the next batched Netlify deploy. No database change, no Swift change, no `STATE_SCHEMA_VERSION` bump.
+Status: **Built on branch `claude/listen-one-search` (2026-11-20). Asked for by the owner, 2026-11-20.** Ships with a TestFlight build; the laptop web app follows in the next batched Netlify deploy. No database change, no Swift change, no `STATE_SCHEMA_VERSION` bump.
 
 ## 1. The problem (confirmed in code)
 
@@ -10,7 +10,7 @@ Status: **Built on branch `claude/listen-one-search` (2026-11-20). Asked for by 
 - **Fixed order.** Apple Music `search()` returned songs, then albums, artists, playlists, so "Olivia Rodrigo" put her artist page after 25 songs and 25 albums.
 - **Short artist pages.** An artist page fetched only `view/top-songs` (20), so Mumford & Sons showed only their most popular songs.
 
-## 2. Decisions (Luke, 2026-11-20)
+## 2. Decisions (owner, 2026-11-20)
 
 1. One search bar at the top of Listen; it searches everything as you type.
 2. Music results come before your own podcasts and books, on every tab.
@@ -47,11 +47,11 @@ Status: **Built on branch `claude/listen-one-search` (2026-11-20). Asked for by 
 - Full suite, `npm run check:boot`, `qa:listen-grid`, `qa:listen-queue`, `qa:music-shows`.
 - **Not verified:** the real Apple Music API (`results.top`, the artist views) and the iPhone build — see ISSUES.md.
 
-## 5. One search for everything (Luke, 2026-11-30)
+## 5. One search for everything (owner, 2026-11-30)
 
 Status: **Built on branch `claude/listen-search-everything` (2026-11-30).** Client only: TestFlight, then the next batched Netlify deploy. No database change, no Swift change, no state key added.
 
-### 5.1 What Luke asked for
+### 5.1 What the owner asked for
 1. Podcasts, Radio and Books lose their own search buttons; anything they did moves into the one **Search Listen** bar.
 2. Results come from music, podcasts, radio stations and books, and the **Best result** is the best match among all of them. Typing "This American Life" showed only music, because only Apple Music was asked and the podcasts were one more tap away.
 

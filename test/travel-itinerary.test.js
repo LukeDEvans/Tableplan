@@ -34,7 +34,7 @@ describe("collectDayStops", () => {
   it("normalizes activities, food and lodging into stops", () => {
     const t = trip({
       [D1]: {
-        activities: [{ id: "a1", itemType: "activity", name: "Hagia Sophia", activityTime: "10:00", duration: "120", startLocation: "Hagia Sophia" }],
+        activities: [{ id: "a1", itemType: "activity", name: "Hagia Robin", activityTime: "10:00", duration: "120", startLocation: "Hagia Robin" }],
         food: [{ id: "f1", itemType: "food", name: "Lunch", reservationTime: "12:30", address: "Sultanahmet" }],
         lodging: [{ id: "l1", itemType: "lodging", name: "Hotel", checkInDate: D1, checkInTime: "15:00", address: "Hotel Istanbul" }],
       },
@@ -43,7 +43,7 @@ describe("collectDayStops", () => {
     expect(stops.map(s => s.type)).toContain("activity");
     const a = stops.find(s => s.type === "activity");
     expect(a.endTime).toBe("12:00"); // 10:00 + 120m
-    expect(a.location).toBe("Hagia Sophia");
+    expect(a.location).toBe("Hagia Robin");
   });
 
   it("surfaces arriving legs and check-outs owned by other days", () => {
@@ -77,7 +77,7 @@ describe("buildDayTimeline transitions", () => {
     const t = trip({
       [D1]: {
         activities: [
-          { id: "a1", itemType: "activity", name: "Hagia Sophia", activityTime: "10:00", startLocation: "Hagia Sophia, Istanbul" },
+          { id: "a1", itemType: "activity", name: "Hagia Robin", activityTime: "10:00", startLocation: "Hagia Robin, Istanbul" },
           { id: "a2", itemType: "activity", name: "Grand Bazaar", activityTime: "14:00", startLocation: "Grand Bazaar, Istanbul" },
         ],
       },
@@ -86,7 +86,7 @@ describe("buildDayTimeline transitions", () => {
     const trans = tl.filter(e => e.kind === "transition");
     expect(trans).toHaveLength(1);
     expect(trans[0].planned).toBe(false);
-    expect(trans[0].fromLocation).toContain("Hagia Sophia");
+    expect(trans[0].fromLocation).toContain("Hagia Robin");
     expect(trans[0].toLocation).toContain("Grand Bazaar");
   });
 
@@ -95,9 +95,9 @@ describe("buildDayTimeline transitions", () => {
       [D1]: {
         activities: [
           { id: "a1", itemType: "activity", name: "Hotel", activityTime: "09:00", startLocation: "Hotel Istanbul" },
-          { id: "a2", itemType: "activity", name: "Hagia Sophia", activityTime: "10:00", startLocation: "Hagia Sophia" },
+          { id: "a2", itemType: "activity", name: "Hagia Robin", activityTime: "10:00", startLocation: "Hagia Robin" },
         ],
-        travel: [{ id: "leg1", mode: "walk", from: "Hotel Istanbul", to: "Hagia Sophia", departTime: "09:40" }],
+        travel: [{ id: "leg1", mode: "walk", from: "Hotel Istanbul", to: "Hagia Robin", departTime: "09:40" }],
       },
     });
     const tl = buildDayTimeline(t, D1);

@@ -1,6 +1,6 @@
 # News Front page: top stories — design & as built
 
-Status: **§1–§8 merged in #238 (2026-11-13), not deployed. §9–§11 (NPR, BBC / AP signals, the check when News opens) built on branch `claude/news-npr-signals-open-check` (2026-11-14), asked for by Luke the same day.** Originally: built on branch `claude/news-front-page` (2026-11-13). Asked for by Luke, 2026-11-13**, with a screenshot from 8:41 pm during the nationwide FAA ground stop: the Front page led with "Embracing the Darkness: 5 European Festivals of Light". Server only: needs a Netlify deploy (asks first), no TestFlight build, no migration, no new env var.
+Status: **§1–§8 merged in #238 (2026-11-13), not deployed. §9–§11 (NPR, BBC / AP signals, the check when News opens) built on branch `claude/news-npr-signals-open-check` (2026-11-14), asked for by the owner the same day.** Originally: built on branch `claude/news-front-page` (2026-11-13). Asked for by the owner, 2026-11-13**, with a screenshot from 8:41 pm during the nationwide FAA ground stop: the Front page led with "Embracing the Darkness: 5 European Festivals of Light". Server only: needs a Netlify deploy (asks first), no TestFlight build, no migration, no new env var.
 
 ## 1. What was wrong (live data, 2026-11-13 evening)
 
@@ -95,7 +95,7 @@ The ticker (a one-row Front page request) therefore shows the top stories too. S
 
 ---
 
-## 9. NPR as a paper (Luke, 2026-11-14)
+## 9. NPR as a paper (owner, 2026-11-14)
 
 NPR is free to read and its feeds are offered for personal, non-commercial use, so it is a full paper in News with **no sign-in**.
 
@@ -105,7 +105,7 @@ NPR is free to read and its feeds are offered for personal, non-commercial use, 
 - **In the app:** stories show on the Front page, in the sections and in For you on every installed build (the card's paper name comes from the server). The **Papers** list entry and "Open in NPR's app" need the new web code, so a **TestFlight build** on the phone. The reader opens NPR pages through `fetch-article` like any other site (not tried against npr.org).
 - **Volume:** roughly 60–100 more stories a day (an estimate; the first day's `newsfeeds_status` will say).
 
-## 10. BBC and AP as signals only (Luke, 2026-11-14: "just for signaling, not stories")
+## 10. BBC and AP as signals only (owner, 2026-11-14: "just for signaling, not stories")
 
 Their top headlines measure how big a story is. They are never stored in `news_articles` and never shown.
 
@@ -143,7 +143,7 @@ The page that follows a check is 1–3 s slower, at most once in 10 minutes.
 
 **Not verified:** every new feed URL from Netlify; the reader on an NPR page; timing of the open check against the real feeds; anything on the phone.
 
-## 12. Front page + For you, blended (Luke, 2026-11-20)
+## 12. Front page + For you, blended (owner, 2026-11-20)
 
 One page: **Top stories**, then **For you**. For you is no longer a section once the
 server answers with the blend; "What News has learned" moved to the foot of the

@@ -1,4 +1,4 @@
-// tmdb-season passes each episode's length through (Luke, 2026-10-29: the Watch
+// tmdb-season passes each episode's length through (owner, 2026-10-29: the Watch
 // panel shows it when TMDB has it).
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createRequire } from "node:module";

@@ -1,7 +1,7 @@
 // assistant-memory-crypto.js — Liv's Personal memory and synced chats, encrypted so
 // only the person's own devices read them (AI_ASSISTANT_DESIGN.md decisions #15,
 // #21, #22; memory step 4, decided 2026-12-05):
-//   • the keys come from the person's Personal Safe (Luke: "From their Personal
+//   • the keys come from the person's Personal Safe (the owner: "From their Personal
 //     Safe"), derived one-way from its vault key exactly as Passwords' logins key is
 //     (documents/crypto/logins.js) — so the Safe's device grants, rotation and
 //     printed recovery code carry them, with nothing new to manage;
@@ -9,7 +9,7 @@
 //     server's background memory pass can ADD a fact but can never read one back;
 //   • CHATS are sealed under a symmetric chat key that only devices have.
 // The Household layer is not here: it's shared household data, stored like the rest
-// of it (and the only memory Duet sees — Luke, 2026-12-05).
+// of it (and the only memory Duet sees — the owner, 2026-12-05).
 //
 // KEYS, per Personal vault key version n:
 //   box seed  = BLAKE2b-256(key = vault key, context("LiveDocs/liv-box-key/v1", vaultId, scope, n))
@@ -94,7 +94,7 @@ export function cleanFact(f) {
   const source = ["auto", "told", "edited", "import"].includes(f.source) ? f.source : "auto";
   const at = typeof f.at === "string" && ISO_RE.test(f.at) ? f.at : null;
   if (!at) throw new Error("fact: at must be a UTC time");
-  // The larger memory (Luke, 2026-12-22): which topic note a fact belongs to, whether
+  // The larger memory (owner, 2026-12-22): which topic note a fact belongs to, whether
   // it's core (always in front of Liv), and a loose end with its day. Left out when
   // empty, so an older app reads the fact as before.
   const topic = cleanTopic(f.topic);
@@ -185,7 +185,7 @@ export function openAway(keys, sealed, { awayId, userId, keyVersion }) {
   return (Array.isArray(body.events) ? body.events : []).filter((e) => e && typeof e === "object" && TYPES.has(e.type));
 }
 
-// ── Letting Liv's server open this person's memory (Luke, 2026-12-22: option C) ──
+// ── Letting Liv's server open this person's memory (owner, 2026-12-22: option C) ──
 // Off unless the person turns it on, on their own device after Face ID. The device
 // wraps Liv's derived keys (never the vault key) to the server's public key; the
 // server's half comes from a seed in Supabase Vault that only liv-memory reads.

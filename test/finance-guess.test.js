@@ -110,7 +110,7 @@ describe("splitFromLines", () => {
   it("discount lines are spread, not categorized", () => {
     expect(splitFromLines([{ price: 10, label: FOOD }, { price: -2, label: "" }, { price: 10, label: BOOZE }], 18)).toEqual([{ label: FOOD, amount: 9 }, { label: BOOZE, amount: 9 }]);
   });
-  it("puts the sales tax on the taxed items only when groceries aren't taxed (Luke, 2026-12-01)", () => {
+  it("puts the sales tax on the taxed items only when groceries aren't taxed (Alex, 2026-12-01)", () => {
     // $40 of groceries (untaxed) + $20 of household goods; $1.61 tax = 8.05% of the $20.
     const p = splitFromLines([{ price: 40, label: FOOD }, { price: 20, label: OUT }], 61.61, { tax: 1.61, untaxed: (l) => l === FOOD });
     expect(p).toEqual([{ label: FOOD, amount: 40 }, { label: OUT, amount: 21.61 }]);

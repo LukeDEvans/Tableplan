@@ -238,7 +238,7 @@ function rankFront(rows, { nowMs = Date.now(), max = TOP_MAX, isWeak = () => fal
   return top;
 }
 
-// ── The blended Front page (Luke, 2026-11-20) ────────────────────────────────
+// ── The blended Front page (owner, 2026-11-20) ────────────────────────────────
 // Top stories stay chosen by importance (the bar above), with three personal
 // touches; everything below them is ordered by _news-store.js using `importance`.
 //   - Angle: within an event, among stories nearly as good as its best (and never

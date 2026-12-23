@@ -138,7 +138,7 @@ export async function mountMessages(root, deps) {
   function frame(inner, { title = "", back = null, actions = "" } = {}) {
     return `<div class="msg-pane">
       ${title || back ? `<header class="msg-head">${back ? `<button type="button" class="msg-icon-btn" data-act="${back}" aria-label="Back">‹</button>` : ""}<h2 class="msg-title">${title}</h2><div class="msg-head-actions">${actions}</div></header>` : ""}
-      ${integrity ? `<p class="msg-error msg-integrity" role="alert">The encryption code for Messages changed without an app update. If you didn't expect that, don't send anything private and tell Luke. <button type="button" class="link-btn" data-act="integrity-ok">I expected it</button></p>` : ""}
+      ${integrity ? `<p class="msg-error msg-integrity" role="alert">The encryption code for Messages changed without an app update. If you didn't expect that, don't send anything private and tell the person who runs Liv for you. <button type="button" class="link-btn" data-act="integrity-ok">I expected it</button></p>` : ""}
       ${ui.error ? `<p class="msg-error" role="alert">${esc(ui.error)}</p>` : ""}
       ${ui.photoNote ? `<p class="msg-muted" aria-live="polite">${esc(ui.photoNote)}</p>` : ""}
       ${inner}

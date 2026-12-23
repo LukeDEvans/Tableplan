@@ -143,7 +143,7 @@ uses MusicKit JS. The web side is `music-applemusic-native.js`.
 **One-time setup:** developer.apple.com → Certificates, Identifiers & Profiles →
 Identifiers → `com.mrlukedevans.live` → **App Services** tab → tick **MusicKit** →
 Save. Without it the Apple Music API calls fail with an authorization error.
-(Already enabled for `com.mrlukedevans.live` — Luke, 2026-09-30.)
+(Already enabled for `com.mrlukedevans.live` — the owner, 2026-09-30.)
 
 **Check on the phone after a TestFlight build:** Settings → Apple Music → turn it on
 → Sign in (Apple's prompt appears) → play a Discover song; lock the phone and let it
@@ -211,7 +211,7 @@ Share → Live instead.
 ## Calendar widget (LivWidget)
 
 A WidgetKit extension (`ios/App/LivWidget/`, bundle ID `com.mrlukedevans.live.LivWidget`)
-shows the Calendar on the Home Screen and Lock Screen (Luke, 2026-12-03): small (what's
+shows the Calendar on the Home Screen and Lock Screen (owner, 2026-12-03): small (what's
 next today), medium (today's list), large (the next days), Lock Screen rectangular and
 inline. Long-press → Edit Widget picks the view (Personal / Household / Business, or
 "Last used in Liv").
@@ -231,8 +231,8 @@ inline. Long-press → Edit Widget picks the view (Personal / Household / Busine
   App/Info.plist) → `SceneDelegate` → `LivWidgetInbox` → the plugin's `widgetOpen` event
   or `takePendingOpen()` → app.js `openFromWidget` switches view, opens the Calendar on
   that day and, for an event the Calendar edits, the event.
-- **Lock Screen sailboat (Luke, 2026-12-04):** a second widget in the same extension, `LivLogo` (accessory circular only): the sailboat as a vector shape (`LivLogoShape`, traced from `home-logo.png` with the strokes thickened; an image showed as a blank square on the Lock Screen) and `liv-widget://home`, which opens the landing page. No data, never refreshes.
-- **Lock Screen weather (Luke, 2026-12-05):** `LivWeather` (accessory circular, the sailboat's size): the condition's picture fills the circle with the temperature cut out of it as negative space (`LivWidget/WeatherGlyph.swift`; clouds are SF Symbols, the sun and moon are drawn there; check a layout change with the `Widget preview` workflow, which renders every condition on a Mac — push a `claude/<name>-preview` branch); a tap opens the Weather page (`liv-widget://weather`). The place and latest reading come from the dock ticker (`weather-ui.js` → `widgetWeatherPayload` → plugin `setWeather` → keychain `weather`). When that reading is over 20 minutes old the widget asks NWS directly (points → nearest station's latest observation, else the first hourly period; no key, no Netlify/Supabase), about every 30 minutes; nothing older than 3 hours is shown.
+- **Lock Screen sailboat (owner, 2026-12-04):** a second widget in the same extension, `LivLogo` (accessory circular only): the sailboat as a vector shape (`LivLogoShape`, traced from `home-logo.png` with the strokes thickened; an image showed as a blank square on the Lock Screen) and `liv-widget://home`, which opens the landing page. No data, never refreshes.
+- **Lock Screen weather (owner, 2026-12-05):** `LivWeather` (accessory circular, the sailboat's size): the condition's picture fills the circle with the temperature cut out of it as negative space (`LivWidget/WeatherGlyph.swift`; clouds are SF Symbols, the sun and moon are drawn there; check a layout change with the `Widget preview` workflow, which renders every condition on a Mac — push a `claude/<name>-preview` branch); a tap opens the Weather page (`liv-widget://weather`). The place and latest reading come from the dock ticker (`weather-ui.js` → `widgetWeatherPayload` → plugin `setWeather` → keychain `weather`). When that reading is over 20 minutes old the widget asks NWS directly (points → nearest station's latest observation, else the first hourly period; no key, no Netlify/Supabase), about every 30 minutes; nothing older than 3 hours is shown.
 - **Refresh:** iOS decides; the timeline also redraws at each event's start and end and
   at midnight, so "next up" moves along without the app.
 

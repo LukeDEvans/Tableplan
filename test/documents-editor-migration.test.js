@@ -7,8 +7,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createDocumentsDatabase, asUser, USERS, GROUP } from "./documents-pglite-harness.js";
 
-const { luke, wife, stranger, coworker } = USERS;
-const PERSONAL = `u-${luke}`;
+const { alex, wife, stranger, coworker } = USERS;
+const PERSONAL = `u-${alex}`;
 const isErr = (r) => typeof r === "string";
 const id = (n) => `e0000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
 const SQL = readFileSync(fileURLToPath(new URL("../migrations/2026-11-09-documents-editor.sql", import.meta.url)), "utf8");
@@ -17,9 +17,9 @@ let db;
 beforeAll(async () => {
   db = await createDocumentsDatabase();
   await db.exec(SQL); // re-runnable: the harness already applied it once
-  await asUser(db, luke, `insert into public.doc_pfiles (id, scope, kind, name, mime, size) values ($1, $2, 'doc', 'Letter', 'application/vnd.live.doc', 10)`, [id(1), GROUP]);
-  await asUser(db, luke, `insert into public.doc_pfiles (id, scope, kind, name, mime, size) values ($1, $2, 'doc', 'Diary', 'application/vnd.live.doc', 10)`, [id(2), PERSONAL]);
-  await asUser(db, luke, `insert into public.doc_pfiles (id, scope, kind, name, mime, size) values ($1, $2, 'file', 'Scan', 'application/pdf', 10)`, [id(3), GROUP]);
+  await asUser(db, alex, `insert into public.doc_pfiles (id, scope, kind, name, mime, size) values ($1, $2, 'doc', 'Letter', 'application/vnd.live.doc', 10)`, [id(1), GROUP]);
+  await asUser(db, alex, `insert into public.doc_pfiles (id, scope, kind, name, mime, size) values ($1, $2, 'doc', 'Diary', 'application/vnd.live.doc', 10)`, [id(2), PERSONAL]);
+  await asUser(db, alex, `insert into public.doc_pfiles (id, scope, kind, name, mime, size) values ($1, $2, 'file', 'Scan', 'application/pdf', 10)`, [id(3), GROUP]);
 }, 60_000);
 
 const putVersion = (who, file, scope, slot, name = null) => asUser(db, who,
@@ -30,17 +30,17 @@ describe("version rows", () => {
   it("household members write a household document's slots; the author is set by the database", async () => {
     const r = await putVersion(wife, id(1), GROUP, "h07");
     expect(r[0].saved_by).toBe(wife);
-    const again = await putVersion(luke, id(1), GROUP, "h07");
-    expect(again[0].saved_by).toBe(luke); // overwritten in place: one row per slot
+    const again = await putVersion(alex, id(1), GROUP, "h07");
+    expect(again[0].saved_by).toBe(alex); // overwritten in place: one row per slot
     expect((await asUser(db, wife, `select count(*)::int n from public.doc_pversions where file_id = $1`, [id(1)]))[0].n).toBe(1);
   });
 
   it("only real slot names", async () => {
     for (const bad of ["h24", "d00", "d32", "w53", "nXYZ", "content", "../x"]) {
-      expect(isErr(await putVersion(luke, id(1), GROUP, bad))).toBe(true);
+      expect(isErr(await putVersion(alex, id(1), GROUP, bad))).toBe(true);
     }
     for (const ok of ["h00", "h23", "d01", "d31", "w00", "w52", `n${"a".repeat(32)}`]) {
-      expect(isErr(await putVersion(luke, id(1), GROUP, ok))).toBe(false);
+      expect(isErr(await putVersion(alex, id(1), GROUP, ok))).toBe(false);
     }
   });
 
@@ -48,8 +48,8 @@ describe("version rows", () => {
     expect(isErr(await putVersion(wife, id(2), PERSONAL, "h01"))).toBe(true);
     expect(isErr(await putVersion(stranger, id(1), GROUP, "h01"))).toBe(true);
     expect(isErr(await putVersion(coworker, id(1), GROUP, "h01"))).toBe(true);
-    expect(isErr(await putVersion(luke, id(1), PERSONAL, "h02"))).toBe(true); // file is Household's
-    expect(isErr(await putVersion(luke, id(3), GROUP, "h01"))).toBe(true); // a scan, not a document
+    expect(isErr(await putVersion(alex, id(1), PERSONAL, "h02"))).toBe(true); // file is Household's
+    expect(isErr(await putVersion(alex, id(3), GROUP, "h01"))).toBe(true); // a scan, not a document
     expect(await asUser(db, stranger, `select slot from public.doc_pversions`)).toEqual([]);
     expect(isErr(await asUser(db, null, `select slot from public.doc_pversions`))).toBe(true);
     expect(isErr(await asUser(db, wife, `delete from public.doc_pversions where file_id = $1`, [id(1)]))).toBe(true);
@@ -58,7 +58,7 @@ describe("version rows", () => {
 
   it("rows go when the file is purged", async () => {
     await db.exec(`update public.doc_pfiles set deleted_at = now() - interval '31 days' where id = '${id(1)}'`);
-    expect(await asUser(db, luke, `select public.doc_ppurge_file($1) ok`, [id(1)])).toEqual([{ ok: true }]);
+    expect(await asUser(db, alex, `select public.doc_ppurge_file($1) ok`, [id(1)])).toEqual([{ ok: true }]);
     expect((await db.query(`select count(*)::int n from public.doc_pversions where file_id = $1`, [id(1)])).rows[0].n).toBe(0);
   });
 });
@@ -71,12 +71,12 @@ describe("live-editing channels", () => {
       try { await db.query(`insert into realtime.messages (topic, payload) values ($1, '{}')`, [topic]); return true; } catch { return false; } finally { await db.exec("reset role;"); }
     };
     const household = `livedoc:${GROUP}:${id(9)}`;
-    expect(await as(luke, household)).toBe(true);
+    expect(await as(alex, household)).toBe(true);
     expect(await as(wife, household)).toBe(true);
     expect(await as(stranger, household)).toBe(false);
     expect(await as(coworker, household)).toBe(false);
     expect(await as(wife, `livedoc:${PERSONAL}:${id(9)}`)).toBe(false);
-    expect(await as(luke, `livedoc:${PERSONAL}:${id(9)}`)).toBe(true);
-    expect(await as(luke, `other:${GROUP}:${id(9)}`)).toBe(false);
+    expect(await as(alex, `livedoc:${PERSONAL}:${id(9)}`)).toBe(true);
+    expect(await as(alex, `other:${GROUP}:${id(9)}`)).toBe(false);
   });
 });

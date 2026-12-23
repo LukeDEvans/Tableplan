@@ -1,5 +1,5 @@
 // assistant-task-history.js — PURE: what the last weeks of tasks show, so Liv can help
-// make the weekly list work (NIGHTLY_CHECKIN_DESIGN.md decision 6; Luke, 2026-12-22).
+// make the weekly list work (NIGHTLY_CHECKIN_DESIGN.md decision 6; the owner, 2026-12-22).
 //
 // Nothing new is recorded: the app keeps every past week in doPlans, so done, left
 // undone, skipped and "done on another day than usual" are all read from there. What it

@@ -1,4 +1,4 @@
-// Recently deleted recipes (SETTINGS_AUDIT.md; Luke, 2026-10-14): a deleted recipe is
+// Recently deleted recipes (SETTINGS_AUDIT.md; the owner, 2026-10-14): a deleted recipe is
 // kept for 30 days, then purged for good.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";

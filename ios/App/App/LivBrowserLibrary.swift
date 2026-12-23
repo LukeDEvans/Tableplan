@@ -5,7 +5,7 @@ import QuickLook
 // Liv's browser: bookmarks, history and open tabs (BROWSER_DESIGN.md §8, §10).
 //
 // Kept by Liv, not inside WebKit, so the engine could change without losing them
-// (Luke, 2026-12-08). One file per Liv account on the phone, written with iOS file
+// (owner, 2026-12-08). One file per Liv account on the phone, written with iOS file
 // protection; private browsing writes nothing. Step 4 syncs bookmarks, history and
 // tabs encrypted (the plugin hands them to Liv's JS, which encrypts them).
 
@@ -19,7 +19,7 @@ struct LivBookmark: Codable, Equatable {
     var folder: String?
 }
 
-// Bookmark folders (Luke, 2026-12-10): no permanent shared folder, but a new folder can
+// Bookmark folders (owner, 2026-12-10): no permanent shared folder, but a new folder can
 // be shared with the household when it's made. A shared folder's bookmarks travel
 // through the household's channel (browser-sync.js createSharedSync), sealed with a key
 // from the Household Safe; everyone in the household sees and edits them.
@@ -430,7 +430,7 @@ final class LivBrowserListController: UITableViewController, UISearchResultsUpda
         present(a, animated: true)
     }
 
-    // New folder (Luke, 2026-12-10): when it's made, it can be shared with the household.
+    // New folder (owner, 2026-12-10): when it's made, it can be shared with the household.
     private func newFolder() {
         let a = UIAlertController(title: "New folder", message: nil, preferredStyle: .alert)
         a.addTextField { $0.placeholder = "Name"; $0.autocapitalizationType = .sentences }

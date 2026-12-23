@@ -1,14 +1,14 @@
 # Finance: personal accounts — design & plan
 
-Status: **APPROVED (Luke, 2026-10-20; recommendations accepted, §3). Step 1 built (§6); its migration applied to prod 2026-10-20. Step 2 built (§7). Steps 1–2 deployed 2026-10-20.** **Step 3 built and merged 2026-11-12 (§8), its guard migration applied. The move ran on 2026-11-14: two of Luke's accounts are in Personal (`u-<luke>:finance`, `financeMovedOut` epoch 1). Step 4 built 2026-12-12: the nightly finance job drops move backups older than 30 days (`keptMoveBackups`). Left: merging a relinked personal account (§8.5, ISSUES.md).** Follows VIEWS_DESIGN.md decision 5 and Luke's choice of "Option 2" (2026-10-20): personal accounts are **truly private**, not just hidden, using **one SimpleFIN connection** that the server splits.
+Status: **APPROVED (owner, 2026-10-20; recommendations accepted, §3). Step 1 built (§6); its migration applied to prod 2026-10-20. Step 2 built (§7). Steps 1–2 deployed 2026-10-20.** **Step 3 built and merged 2026-11-12 (§8), its guard migration applied. The move ran on 2026-11-14: two of the owner's accounts are in Personal (`u-<alex>:finance`, `financeMovedOut` epoch 1). Step 4 built 2026-12-12: the nightly finance job drops move backups older than 30 days (`keptMoveBackups`). Left: merging a relinked personal account (§8.5, ISSUES.md).** Follows VIEWS_DESIGN.md decision 5 and the owner's choice of "Option 2" (2026-10-20): personal accounts are **truly private**, not just hidden, using **one SimpleFIN connection** that the server splits.
 
-Goal: Luke marks some accounts **Personal**. Their balances, transactions, labels and history then live only in Luke's own data. His wife's app never receives them, not even in the background. Household accounts work exactly as today.
+Goal: The owner marks some accounts **Personal**. Their balances, transactions, labels and history then live only in the owner's own data. His partner's app never receives them, not even in the background. Household accounts work exactly as today.
 
 ---
 
 ## 1. What exists today (read from code and the live database, 2026-10-20)
 
-**Live data:** 19 accounts (14 linked to SimpleFIN, 5 manual), with owners **Family, Luke, Marijane, Sophia**; 2 people with income; 3 budget groups; 450 stored transactions across 11 accounts; the transaction read path is the durable store (`financeTxnSource: "store"`).
+**Live data:** 19 accounts (14 linked to SimpleFIN, 5 manual), with owners **Family, the owner, the partner, the child**; 2 people with income; 3 budget groups; 450 stored transactions across 11 accounts; the transaction read path is the durable store (`financeTxnSource: "store"`).
 
 **Where each piece lives, and who can read it:**
 
@@ -62,15 +62,15 @@ create table live_finance_account_views (
 
 ### 2.3 What each view shows
 
-- **Household** (Luke and Marijane): household accounts only. Every card, total, chart, budget, alert and insight counts household accounts only.
-- **Personal** (Luke): his personal accounts, with their own budget, labels and alerts, plus a read-only **Household summary** card (net worth, this month's spending) with "Open in Household". A fuller household layer can come later.
+- **Household** (the owner and the partner): household accounts only. Every card, total, chart, budget, alert and insight counts household accounts only.
+- **Personal** (owner): his personal accounts, with their own budget, labels and alerts, plus a read-only **Household summary** card (net worth, this month's spending) with "Open in Household". A fuller household layer can come later.
 - **Business**: no Finance page yet.
 
 The finance section becomes switchable per view like Calendar and Listen (`SECTION_SCOPE.finance = "toggle"`; Household reads `<groupId>:finance`, Personal reads `u-<uid>:finance`), through the same `setSectionScope` swap. **`STATE_SCHEMA_VERSION` 8** comes with step 3 (moved from step 2, see §7): older builds then can't save finance until updated, so the TestFlight build ships first.
 
 ### 2.4 Moving what's already there (one time, after a dry run)
 
-The history of accounts Luke marks Personal is already in household data. A one-time move, run only after Luke reviews a dry run:
+The history of accounts the owner marks Personal is already in household data. A one-time move, run only after the owner reviews a dry run:
 
 1. **Back up** the household finance section, the bank cache and the balance history (server-side copy, kept 30 days).
 2. **Dry-run report** (Finance › Accounts › "Review the move"), per account: its transactions in the store, its labels, rules, notes, links, receipts and history days. It also lists anything that can't move cleanly (see §3).
@@ -80,19 +80,19 @@ The history of accounts Luke marks Personal is already in household data. A one-
    - the bank cache is rebuilt split on the next pull;
    - account entries, labels, rules, notes and links for those transactions move from `<groupId>:finance` to `u-<uid>:finance`;
    - household month actuals are recomputed without the moved accounts (they're derived).
-4. **Verify**, with a check that runs as Marijane under RLS: none of the personal accounts' ids, transactions or balances are readable.
+4. **Verify**, with a check that runs as the partner under RLS: none of the personal accounts' ids, transactions or balances are readable.
 
 A move back (Personal → Household) is the same function in reverse.
 
 ### 2.5 Egress
 
-Nothing new reads on a timer. The split adds one tiny read per bank pull (the assignment table) and one more cache row for Luke. A Finance view switch costs a stamp check, as for the other pages (VIEWS_DESIGN §14).
+Nothing new reads on a timer. The split adds one tiny read per bank pull (the assignment table) and one more cache row for the owner. A Finance view switch costs a stamp check, as for the other pages (VIEWS_DESIGN §14).
 
 ---
 
-## 3. Decisions (Luke, 2026-10-20: "go with your recommendations")
+## 3. Decisions (owner, 2026-10-20: "go with your recommendations")
 
-1. **Which accounts are Personal:** Luke picks them in the app (step 3); nothing moves until he confirms the dry run. Marijane's and Sophia's accounts stay Household (Marijane has no Personal view).
+1. **Which accounts are Personal:** The owner picks them in the app (step 3); nothing moves until he confirms the dry run. The partner's and the child's accounts stay Household (the partner has no Personal view).
 2. **Personal spending stays personal.** The household budget never sees it. A household bill paid on a personal card doesn't count toward the household budget; a "send to household" action can come later if missed. Transfers from a joint account still show on the joint side.
 3. **Receipts stay in Shop's shared list.** Only the bank side (the transaction match) is private.
 4. **Income and people stay household.**
@@ -100,17 +100,17 @@ Nothing new reads on a timer. The split adds one tiny read per bank pull (the as
 
 ## 4. Build order
 
-1. **Assignment table + server split** (migration, gated). The server sorts by assignment, but no account is personal yet, so nothing changes. Tests: ingest, cache and history split with mocked bridge data; RLS check as Marijane.
+1. **Assignment table + server split** (migration, gated). The server sorts by assignment, but no account is personal yet, so nothing changes. Tests: ingest, cache and history split with mocked bridge data; RLS check as the partner.
 2. **Client: finance per view**: the finance section swaps with the view; Personal's Finance page; the Household summary card. Every total and alert respects the view. TestFlight build before any account is marked.
-3. **The move** (`STATE_SCHEMA_VERSION` 8): the account picker, dry-run report, backup, move, verify as Marijane. Luke confirms in the app.
+3. **The move** (`STATE_SCHEMA_VERSION` 8): the account picker, dry-run report, backup, move, verify as the partner. The owner confirms in the app.
 4. **Clean-up:** after 30 days, drop the move backup; ISSUES entries closed.
 
-Each step is its own PR with QA. Steps 1 and 3 touch production data and wait for Luke's OK.
+Each step is its own PR with QA. Steps 1 and 3 touch production data and wait for the owner's OK.
 
 ## 5. Risks
 
 - **Finance is the most protected area of the app.** Every step keeps the existing guards (schema version, boot-empty guard, daily backup) and adds the move backup.
-- **Old app builds.** The schema bump blocks their finance saves. Marijane's phone needs the new build before step 3.
+- **Old app builds.** The schema bump blocks their finance saves. The partner's phone needs the new build before step 3.
 - **SimpleFIN account ids change on a relink** (`remapAccount`). The assignment must follow a remap, or a re-linked personal account would land in household paths. Step 1 handles that: a remap carries the row over.
 - **Partial move.** The move runs in one server function and is idempotent: re-running finishes a half-done move, never duplicates.
 
@@ -127,7 +127,7 @@ Nothing is marked Personal yet, so step 1 changes nothing anyone sees. Its tests
   - `history` adds the owner's `personalDays`.
   - `remapAccount` refuses a personal account until step 3 can move the relinked account first.
 - **Daily snapshot** (`daily-briefing.js` `snapshotFinanceBalances`, exported for tests): the same split for the cache and the store. Household backup and history (`snapshotScope`) skip assigned accounts; each owner gets `finbackup_u-<owner>` and `finhist_u-<owner>` from `u-<owner>:finance`. Unreadable assignments → the group is skipped that day.
-- **Tests:** `test/finance-split.test.js` (14). The pure split; `accounts` with no, one and stale assignments as Luke and as Marijane; fail-closed; history; remap refusal; the daily snapshot's caches, store rows, history, backup and fail-closed.
+- **Tests:** `test/finance-split.test.js` (14). The pure split; `accounts` with no, one and stale assignments as the owner and as the partner; fail-closed; history; remap refusal; the daily snapshot's caches, store rows, history, backup and fail-closed.
 - **Deploy order:** either. Before the migration the server reads "no personal accounts", which is today's behaviour.
 - **Known gap (until step 3):** after a SimpleFIN relink, a personal account's new id isn't assigned yet, so it lands in the household paths until it's merged. Step 3's move marks the new id and moves its rows. Logged in ISSUES.md.
 
@@ -144,14 +144,14 @@ Nobody owns a personal account yet, so step 2 also changes nothing anyone sees.
 
 ## 8. As built: step 3, the server half (branch `claude/finance-move-core`, 2026-11-12)
 
-Merged 2026-11-12 with Luke's OK, and the guard migration applied; a real move is switched off until the next Netlify deploy (§8.6). No account is Personal and no data has moved.
+Merged 2026-11-12 with the owner's OK, and the guard migration applied; a real move is switched off until the next Netlify deploy (§8.6). No account is Personal and no data has moved.
 
 ### 8.1 What reading the live system changed about the plan
 
 - **The database puts moved data straight back.** `tp_protect_finance_merge` deep-unions the per-transaction maps (labels, notes, links, sign flips, month totals) on every update of a finance row, so that a device with an old copy can't blank another device's labels. A move takes entries *out* of the household's row, and the trigger would union them back in; a device holding an old copy would also re-send them. So the move needs the trigger's help (§8.3).
 - **Month totals are saved, not only derived.** `financeMonthActuals` in the household's row counts the personal account's spending until it is rebuilt, and an old copy would overwrite a rebuilt month. The move resets them and the trigger refuses month totals from a copy older than the move.
 - **The nightly finance backup refuses a "poorer" copy** than its newest snapshot (the wipe guard). After a move the household's section *is* poorer, so the move writes the day's snapshot itself; otherwise the nightly backup would stop.
-- **Labels point at the household's budget categories** (`cat:<group>:<category>`). Luke, 2026-11-11: copy the categories the moved transactions use into Personal (same ids, amounts blank), so labels and matching merchant rules carry over.
+- **Labels point at the household's budget categories** (`cat:<group>:<category>`). The owner, 2026-11-11: copy the categories the moved transactions use into Personal (same ids, amounts blank), so labels and matching merchant rules carry over.
 
 ### 8.2 The plan of a move: `finance-move.js` (pure)
 
@@ -178,7 +178,7 @@ Admin only, into the admin's own personal finance. A dry run unless `confirm: tr
 ### 8.5 The app half (same branch, 2026-11-12)
 
 - **The app knows `financeMovedOut`.** It is a finance-section key; `mergeStates` takes the record from the later move whole (`mergeMovedOut`), drops the month totals of the side that hadn't seen that move, and runs `stripMovedOut` on the merged copy, so a device can't show or re-send what moved. Only the server's move changes the record (the trigger enforces it).
-- **`STATE_SCHEMA_VERSION` stays 7 until the deploy that switches moves on** (Luke, 2026-11-12: no Netlify deploy until the app-wide work is done). A bump now would stop the not-yet-deployed web app saving finance. It is safe to wait: no move can run before that deploy, and the trigger alone keeps `financeMovedOut` and strips what it lists, whatever build writes. The bump to 8 goes in the deploy commit (§8.6).
+- **`STATE_SCHEMA_VERSION` stays 7 until the deploy that switches moves on** (owner, 2026-11-12: no Netlify deploy until the app-wide work is done). A bump now would stop the not-yet-deployed web app saving finance. It is safe to wait: no move can run before that deploy, and the trigger alone keeps `financeMovedOut` and strips what it lists, whatever build writes. The bump to 8 goes in the deploy commit (§8.6).
 - **The screen appears only when the server can do it:** `simplefin` `status` answers `moves: true` once this server is deployed; until then the app shows nothing new.
 - **Finance › Accounts › "Personal accounts"** (the household's admin only; in Personal it reads "Move back to Household"): tick accounts → **Review the move** (the server's dry run, nothing changes) → the report (per account: transactions, labels, notes, receipts, return links; history days; budget categories copied; merchants moved and copied; anything that can't move cleanly) → **Move N accounts** → the app reloads its finance row from the server (never merging its own older copy), re-reads the bank cache and the stored transactions, and re-checks whether this person has personal finance. A refusal from the server is shown in place.
 - **Checks:** `npm run qa:finance-move` (22, the screen at 390px with the server answered by canned responses), `test/finance-move.test.js` (`mergeMovedOut`), full suite, boot check, `qa:views` 118/118.
@@ -190,10 +190,10 @@ Admin only, into the admin's own personal finance. A dry run unless `confirm: tr
 
 ### 8.6 Before a real move
 
-Done 2026-11-12 (Luke's OK): the branch is merged, the guard migration is applied to prod (the previous function kept as `tp_protect_finance_merge_before_move_guard`), and a TestFlight build carries the app side. Still to do, in this order:
+Done 2026-11-12 (the owner's OK): the branch is merged, the guard migration is applied to prod (the previous function kept as `tp_protect_finance_merge_before_move_guard`), and a TestFlight build carries the app side. Still to do, in this order:
 
-1. **With the next Netlify deploy** (Luke decides when; he is saving deploys for when the app-wide work is done): set `STATE_SCHEMA_VERSION` to 8 in the deploy commit, set `FINANCE_MOVE_ENABLED=1` in Netlify before it, and make a TestFlight build from the same commit for both phones. From then older builds can't save finance.
+1. **With the next Netlify deploy** (the owner decides when; he is saving deploys for when the app-wide work is done): set `STATE_SCHEMA_VERSION` to 8 in the deploy commit, set `FINANCE_MOVE_ENABLED=1` in Netlify before it, and make a TestFlight build from the same commit for both phones. From then older builds can't save finance.
 2. In Household › Finance › Accounts, tick the accounts and read **Review the move**. Confirm only if the report looks right.
-3. Afterwards: the result line should say the accounts moved; run the read-only check as Marijane (RLS: none of the moved accounts' ids, transactions or balances readable), and look at Household and Personal Finance on both phones.
+3. Afterwards: the result line should say the accounts moved; run the read-only check as the partner (RLS: none of the moved accounts' ids, transactions or balances readable), and look at Household and Personal Finance on both phones.
 
 To undo: Personal › Finance › Accounts › "Move back to Household". The pre-move copies are in `finmovebackup_<groupId>` for 30 days.

@@ -1,4 +1,4 @@
-// Nightly receipt linking (FINANCE_JOURNEY_AUDIT.md R1, Luke 2026-11-23): a receipt
+// Nightly receipt linking (FINANCE_JOURNEY_AUDIT.md R1, the owner 2026-11-23): a receipt
 // that surely fits a bank charge is linked even when nobody opens Finance. Until
 // now linking only ran on a device with Finance loaded, so receipts that arrived by
 // email waited for weeks.

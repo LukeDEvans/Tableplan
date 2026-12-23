@@ -1,22 +1,22 @@
-// browser.js — Liv's own web browser (BROWSER_DESIGN.md, Luke 2026-12-09).
+// browser.js — Liv's own web browser (BROWSER_DESIGN.md, the owner 2026-12-09).
 //
 // The browser itself is native (ios/App/App/LivBrowserPlugin.swift): its own
 // screen, a native address bar a page can't draw over, a WKWebView with its own
 // website data and NO bridge to Liv's code.
 //
-// One browser for every view (Luke, 2026-12-09), kept apart per Liv account: the
+// One browser for every view (owner, 2026-12-09), kept apart per Liv account: the
 // signed-in person's id picks the website data, so another person signed in to
 // Liv on the same phone never sees their sign-ins. This module is the JS side: which links go there, what
 // to open, and the actions its Liv button sends back.
 //
-// Route (Luke, 2026-12-09): the browser lives inside Liv and is NOT the iPhone's
+// Route (owner, 2026-12-09): the browser lives inside Liv and is NOT the iPhone's
 // default browser, so Liv keeps Photos, Health and Universal Links. Every web
 // link inside Liv opens here; links in other apps reach it through the share sheet.
 //
 // Pure apart from openInLivBrowser, whose plugin is injected. Only the iPhone
 // app has the browser; on the web app links keep opening a browser tab.
 
-// DuckDuckGo until Luke picks (BROWSER_DESIGN §11, open question 2).
+// DuckDuckGo until the owner picks (BROWSER_DESIGN §11, open question 2).
 export const SEARCH_ENGINES = Object.freeze({
   duckduckgo: { label: "DuckDuckGo", url: "https://duckduckgo.com/?q=" },
   brave: { label: "Brave Search", url: "https://search.brave.com/search?q=" },

@@ -1,5 +1,5 @@
 -- Messaging: device removals signed by the person's identity (ISSUES P1 2026-11-03,
--- "Messaging trusts the server for device removal"; Luke's go-ahead 2026-11-24).
+-- "Messaging trusts the server for device removal"; the owner's go-ahead 2026-11-24).
 --
 -- A removed linked device's certificate still verifies against the pinned identity,
 -- so until now "removed" was only msg_devices.revoked_at, which the server sets. A

@@ -183,7 +183,7 @@ function expandScanReceipt(parsed, categories = []) {
   const src = parsed && typeof parsed === "object" ? parsed : {};
   const lines = Array.isArray(src.lines) ? src.lines : (Array.isArray(src.lineItems) ? src.lineItems : []);
   const { lines: _lines, card, ret, ...rest } = src;
-  // A return / refund receipt (Luke, 2026-12-03): flagged, with magnitudes kept
+  // A return / refund receipt (owner, 2026-12-03): flagged, with magnitudes kept
   // positive so the reconciler's arithmetic is the same as for a purchase. A
   // negative total read off the paper means the same thing.
   if (ret === true || Number(rest.total) < 0) {

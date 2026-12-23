@@ -68,7 +68,7 @@ try {
       check(!q.includes("lb1") && !q.includes("lb2"), "parts 1–2 are held from the queue", JSON.stringify(q));
       check(q.includes("solo"), "an episode outside the series is still queued", JSON.stringify(q));
     } else {
-      check(q.includes("lb1") && q.includes("lb2"), "stale rows hold nothing (Luke, 2026-11-19)", JSON.stringify(q));
+      check(q.includes("lb1") && q.includes("lb2"), "stale rows hold nothing (Alex, 2026-11-19)", JSON.stringify(q));
     }
 
     await page.evaluate(() => document.getElementById("homeListenBtn").click());

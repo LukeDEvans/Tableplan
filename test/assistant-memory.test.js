@@ -7,7 +7,7 @@ import { createLivMemory, memoryBlock as recallBlock, MEMORY_TOOLS } from "../as
 import { classifyTool } from "../assistant-tool-layer.js";
 
 const USER = "11111111-1111-4111-8111-111111111111";
-const GROUP = "7aa1feaf-4c11-4b20-a1b4-234082e90c97";
+const GROUP = "77777777-4c11-4b20-a1b4-777777777777";
 const VAULT = "33333333-3333-4333-8333-333333333333";
 let vk, tables, ids, unlockCalls;
 
@@ -64,11 +64,11 @@ describe("unlocking", () => {
     const m = memory();
     await m.unlock(); await m.unlock();
     expect(tables.assistant_liv_kems).toEqual([expect.objectContaining({ user_id: USER, key_version: 1, kem_pub: toB64(keysFor().versions.get(1).kemPub) })]);
-    await m.addPersonal("Luke takes his coffee black", { source: "told" });
+    await m.addPersonal("Alex takes his coffee black", { source: "told" });
     const raw = tables.assistant_memory_personal[0].sealed;
     expect(Buffer.from(raw, "base64").subarray(0, 2).toString()).toBe("LQ"); // v2 seal
     const again = memory();
-    expect((await again.load({ prompt: true })).personal.map((f) => f.text)).toEqual(["Luke takes his coffee black"]);
+    expect((await again.load({ prompt: true })).personal.map((f) => f.text)).toEqual(["Alex takes his coffee black"]);
   });
   it("warns when the published hybrid key isn't ours", async () => {
     tables.assistant_liv_keys = [{ user_id: USER, key_version: 1, box_pub: toB64(keysFor().versions.get(1).boxPub) }];
@@ -90,12 +90,12 @@ describe("unlocking", () => {
 describe("facts", () => {
   it("saves Personal facts sealed (no plain text on the server) and reads them back", async () => {
     const m = memory();
-    await m.addPersonal("Luke takes his coffee black", { source: "told" });
+    await m.addPersonal("Alex takes his coffee black", { source: "told" });
     expect(JSON.stringify(tables.assistant_memory_personal)).not.toMatch(/coffee/);
     const again = memory();
     tables.assistant_liv_keys = tables.assistant_liv_keys || [];
     const { personal } = await again.load({ prompt: true });
-    expect(personal.map((f) => f.text)).toEqual(["Luke takes his coffee black"]);
+    expect(personal.map((f) => f.text)).toEqual(["Alex takes his coffee black"]);
   });
   it("opens facts the server's memory pass sealed with only the public key", async () => {
     const id = "bbbbbbbb-0000-4000-8000-000000000001";

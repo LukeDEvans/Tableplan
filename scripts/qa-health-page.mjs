@@ -1,4 +1,4 @@
-// Health page + Meal Plan top row (Luke, 2026-12-11).
+// Health page + Meal Plan top row (owner, 2026-12-11).
 //
 //   node scripts/qa-health-page.mjs [url] [shotDir]
 //

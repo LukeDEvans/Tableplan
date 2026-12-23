@@ -1,5 +1,5 @@
 // receipt-duplicates.js — PURE: receipts that are the same purchase saved twice
-// (Luke, 2026-11-22). A paper receipt scanned twice, an email caught by the inbox
+// (owner, 2026-11-22). A paper receipt scanned twice, an email caught by the inbox
 // and also sent by hand from another email, an order shared from the iPhone and
 // also emailed. No DOM, no network, no app state.
 //
@@ -15,7 +15,7 @@
 // Never when someone tapped "Keep both" for that pair (notDuplicateOf on either),
 // or when each is already linked to a different bank charge (two real purchases).
 //
-// The app always asks (Luke, 2026-11-22): nothing here deletes or merges on its own.
+// The app always asks (owner, 2026-11-22): nothing here deletes or merges on its own.
 import { financeMerchantTokens } from "./finance-transactions.js";
 
 export const DUPLICATE_DAYS = 2;

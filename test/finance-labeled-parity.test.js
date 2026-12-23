@@ -1,4 +1,4 @@
-// Liv's server Finance answers match the Finance page (Luke, 2026-12-06): the page
+// Liv's server Finance answers match the Finance page (owner, 2026-12-06): the page
 // (the REAL finance module, ledger mode) and liv-mcp's financeRows run the same
 // finance-labeled.js pipeline over the same state, ledger rows and receipts, and
 // must hand Liv the same rows — categories, splits, transfers, dedupe, receipts.

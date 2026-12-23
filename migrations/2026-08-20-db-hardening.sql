@@ -34,20 +34,20 @@ alter function public.mail_take_messages(uuid, text[], integer, integer) set sea
 alter function public.tp_protect_finance_merge()                         set search_path = '';
 
 -- ── 3. tableplan_states RLS consolidation (authz-neutral) ─────────────────────
-drop policy if exists "Only Luke can read tableplan state"    on public.tableplan_states;
+drop policy if exists "Only the owner can read tableplan state"    on public.tableplan_states;
 drop policy if exists "Users can read their personal state"   on public.tableplan_states;
 drop policy if exists "Group members can read their state"    on public.tableplan_states;
-drop policy if exists "Only Luke can create tableplan state"  on public.tableplan_states;
+drop policy if exists "Only the owner can create tableplan state"  on public.tableplan_states;
 drop policy if exists "Users can create their personal state" on public.tableplan_states;
 drop policy if exists "Group members can create their state"  on public.tableplan_states;
-drop policy if exists "Only Luke can update tableplan state"  on public.tableplan_states;
+drop policy if exists "Only the owner can update tableplan state"  on public.tableplan_states;
 drop policy if exists "Users can update their personal state" on public.tableplan_states;
 drop policy if exists "Group members can update their state"  on public.tableplan_states;
 
 create policy "state select (owner/user/group)" on public.tableplan_states
   for select to authenticated
   using (
-    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'mrlukedevans@gmail.com')
+    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'owner@example.com')
     or (split_part(id, ':'::text, 1) = ('u-'::text || ((select auth.uid()))::text))
     or (split_part(id, ':'::text, 1) in (select (g.g)::text from public.live_get_my_group_ids() g(g)))
   );
@@ -55,7 +55,7 @@ create policy "state select (owner/user/group)" on public.tableplan_states
 create policy "state insert (owner/user/group)" on public.tableplan_states
   for insert to authenticated
   with check (
-    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'mrlukedevans@gmail.com')
+    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'owner@example.com')
     or (split_part(id, ':'::text, 1) = ('u-'::text || ((select auth.uid()))::text))
     or (split_part(id, ':'::text, 1) in (select (g.g)::text from public.live_get_my_group_ids() g(g)))
   );
@@ -63,12 +63,12 @@ create policy "state insert (owner/user/group)" on public.tableplan_states
 create policy "state update (owner/user/group)" on public.tableplan_states
   for update to authenticated
   using (
-    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'mrlukedevans@gmail.com')
+    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'owner@example.com')
     or (split_part(id, ':'::text, 1) = ('u-'::text || ((select auth.uid()))::text))
     or (split_part(id, ':'::text, 1) in (select (g.g)::text from public.live_get_my_group_ids() g(g)))
   )
   with check (
-    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'mrlukedevans@gmail.com')
+    (id = 'personal' and lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'owner@example.com')
     or (split_part(id, ':'::text, 1) = ('u-'::text || ((select auth.uid()))::text))
     or (split_part(id, ':'::text, 1) in (select (g.g)::text from public.live_get_my_group_ids() g(g)))
   );

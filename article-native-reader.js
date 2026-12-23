@@ -5,7 +5,7 @@
 // anonymous visitor from a cloud IP, so NYT / The Economist / Star Tribune give it
 // a teaser or block it outright. In the iPhone app, the ArticleReader plugin
 // (ios/App/App/ArticleReaderPlugin.swift) instead:
-//   • login(): opens the paper's site in an in-app browser so Luke signs in once;
+//   • login(): opens the paper's site in an in-app browser so the owner signs in once;
 //     the session cookies persist on the phone (never sent to our server).
 //   • extract(): loads the article in an invisible web view with those cookies,
 //     then runs ARTICLE_DOM_EXTRACTOR_SOURCE in the rendered page.
@@ -34,7 +34,7 @@ export const SUBSCRIBER_PAPERS = [
     cookieDomain: "startribune.com",
     loginUrl: "https://www.startribune.com/"
   },
-  // Dow Jones bundle (Luke, 2026-12-14). One Dow Jones account signs in to all
+  // Dow Jones bundle (owner, 2026-12-14). One Dow Jones account signs in to all
   // three; once one is signed in, the others' sheets usually only need a tap.
   {
     key: "wsj",
@@ -149,7 +149,7 @@ export function pickNarrationUrl(candidates) {
   }
   // The papers' own narration first: a person reading (NYT's non-synthetic
   // narrated-articles), then NYT's automated voice (…/narrated-articles/synthetic/…,
-  // Luke 2026-12-08: either kind beats Liv's voice), then The Economist's, then anything else.
+  // The owner 2026-12-08: either kind beats Liv's voice), then The Economist's, then anything else.
   const nyt = ok.filter((u) => /(^|\.)nytimes\.com$/i.test(u.hostname) && /\/narrated-articles\//i.test(u.pathname));
   const own = nyt.find((u) => !/\/synthetic\//i.test(u.pathname)) || nyt[0]
     || ok.find((u) => /(^|\.)economist\.com$/i.test(u.hostname))
@@ -391,7 +391,7 @@ export function articleDomExtractor() {
       }
     } catch (e) { /* no resource list */ }
   } catch (e) { /* no audio is fine */ }
-  // The article's photos (Luke, 2026-12-13: articles opened from an email showed
+  // The article's photos (owner, 2026-12-13: articles opened from an email showed
   // no photos). Figures inside the article, in place among its paragraphs, else
   // the page's lead picture on top. Text-free markup, so the spoken text, word
   // highlighting and the TTS cache key are unchanged.

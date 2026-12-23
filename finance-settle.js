@@ -1,5 +1,5 @@
 // finance-settle.js — PURE: what each person owes the household for personal
-// items on household-paid receipts (Luke, 2026-11-12: a Personal purchase is
+// items on household-paid receipts (owner, 2026-11-12: a Personal purchase is
 // private, unless a household account paid for it; then the person's own money
 // pays the household back for those items).
 //
@@ -43,8 +43,8 @@ export function financeOwedBalances(receipts, settlements = []) {
   return out;
 }
 
-// ── Both directions, netted (Luke, 2026-11-23) ──────────────────────────────
-// Decisions: an item can belong to the Household, Luke or Marijane; a personal
+// ── Both directions, netted (owner, 2026-11-23) ──────────────────────────────
+// Decisions: an item can belong to the Household, the owner or the partner; a personal
 // item paid with household money leaves the household budget and goes on that
 // person's balance; household things paid with a person's own money go the other
 // way; the two net into one balance per person; settling up is suggested from a

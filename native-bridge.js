@@ -517,7 +517,7 @@ function _registerIfAvailable(name) {
   } catch { return null; }
 }
 
-// Audiobook files Luke owns, kept on the phone (LivAudiobooksPlugin.swift,
+// Audiobook files the owner owns, kept on the phone (LivAudiobooksPlugin.swift,
 // AUDIOBOOKS_DESIGN.md §4): pick() → { books }, list() → { books }, remove({ id }).
 let _audiobooks;
 export function nativeAudiobooks() {

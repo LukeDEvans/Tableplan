@@ -17,7 +17,7 @@ const LOW_ORDER = Uint8Array.from([0xe0, 0xeb, 0x7a, 0x7c, 0x3b, 0x41, 0xb8, 0xa
 describe("box keys", () => {
   const dev = generateDevice();
   const box = generateBoxKey();
-  const desc = { userId: "marijane", deviceId: "phone-1", boxPub: box.pub };
+  const desc = { userId: "jamie", deviceId: "phone-1", boxPub: box.pub };
   const sig = signBoxKey(dev, desc);
 
   it("verify against the device's signing key only", () => {
@@ -25,7 +25,7 @@ describe("box keys", () => {
     expect(verifyBoxKey(generateDevice().signPub, desc, sig)).toBe(false);
   });
   it("break when anything changes", () => {
-    for (const change of [{ userId: "luke" }, { deviceId: "phone-2" }, { boxPub: generateBoxKey().pub }]) {
+    for (const change of [{ userId: "alex" }, { deviceId: "phone-2" }, { boxPub: generateBoxKey().pub }]) {
       expect(verifyBoxKey(dev.signPub, { ...desc, ...change }, sig)).toBe(false);
     }
     const bad = sig.slice(); bad[0] ^= 1;
@@ -41,18 +41,18 @@ describe("box keys", () => {
 });
 
 describe("grants", () => {
-  const lukePhone = generateDevice();
-  const granter = { userId: "luke", deviceId: "luke-phone", device: lukePhone };
+  const alexPhone = generateDevice();
+  const granter = { userId: "alex", deviceId: "alex-phone", device: alexPhone };
   const herBox = generateBoxKey();
   const vaultKey = generateVaultKey();
-  const ctx = { vaultId: "vault-h", scope: "group-1", keyVersion: 1, recipientUserId: "marijane", recipientDeviceId: "her-phone", recipientBoxPub: herBox.pub };
+  const ctx = { vaultId: "vault-h", scope: "group-1", keyVersion: 1, recipientUserId: "jamie", recipientDeviceId: "her-phone", recipientBoxPub: herBox.pub };
   const grant = createGrant({ granter, vaultKey, ctx, removedDeviceIds: [] });
-  const openIt = (over = {}) => openGrant({ grant, ctx, box: herBox, granterSignPub: lukePhone.signPub, removedDeviceIds: [], ...over });
+  const openIt = (over = {}) => openGrant({ grant, ctx, box: herBox, granterSignPub: alexPhone.signPub, removedDeviceIds: [], ...over });
 
   it("opens on the recipient's device", () => expect(openIt()).toEqual(vaultKey));
 
   it("refuses every other expectation", () => {
-    for (const change of [{ vaultId: "vault-p" }, { scope: "u-luke" }, { keyVersion: 2 }, { recipientUserId: "luke" }, { recipientDeviceId: "her-browser" }]) {
+    for (const change of [{ vaultId: "vault-p" }, { scope: "u-alex" }, { keyVersion: 2 }, { recipientUserId: "alex" }, { recipientDeviceId: "her-browser" }]) {
       refuses(() => openIt({ ctx: { ...ctx, ...change } }));
     }
   });
@@ -66,7 +66,7 @@ describe("grants", () => {
   it("refuses an unknown granter or an edited grant", () => {
     refuses(() => openIt({ granterSignPub: generateDevice().signPub }));
     refuses(() => openIt({ grant: { ...grant, granterUserId: "someone" } }));
-    refuses(() => openIt({ grant: { ...grant, granterDeviceId: "luke-browser" } }));
+    refuses(() => openIt({ grant: { ...grant, granterDeviceId: "alex-browser" } }));
     const s = grant.sealed.slice(); s[s.length - 1] ^= 1;
     refuses(() => openIt({ grant: { ...grant, sealed: s } }));
     const g = grant.sig.slice(); g[5] ^= 1;
@@ -76,7 +76,7 @@ describe("grants", () => {
   });
 
   it("a sealed key can't move to another grant", () => {
-    const other = createGrant({ granter, vaultKey: generateVaultKey(), ctx: { ...ctx, vaultId: "vault-p", scope: "u-marijane" }, removedDeviceIds: [] });
+    const other = createGrant({ granter, vaultKey: generateVaultKey(), ctx: { ...ctx, vaultId: "vault-p", scope: "u-jamie" }, removedDeviceIds: [] });
     refuses(() => openIt({ grant: { ...grant, sealed: other.sealed } }));
   });
 
@@ -84,14 +84,14 @@ describe("grants", () => {
     // Defence in depth: even a signing device that seals the wrong context is caught.
     const elsewhere = { ...ctx, vaultId: "vault-p" };
     const inner = concat(field(concat(
-      contextBytes("LiveDocs/vault-grant/v1", [["vaultId", elsewhere.vaultId], ["scope", elsewhere.scope], ["keyVersion", 1], ["recipientUserId", "marijane"], ["recipientDeviceId", "her-phone"]]),
+      contextBytes("LiveDocs/vault-grant/v1", [["vaultId", elsewhere.vaultId], ["scope", elsewhere.scope], ["keyVersion", 1], ["recipientUserId", "jamie"], ["recipientDeviceId", "her-phone"]]),
       field(herBox.pub),
     )), vaultKey);
     const sealed = sodium().crypto_box_seal(inner, herBox.pub);
-    const ctxBytes = concat(contextBytes("LiveDocs/vault-grant/v1", [["vaultId", ctx.vaultId], ["scope", ctx.scope], ["keyVersion", 1], ["recipientUserId", "marijane"], ["recipientDeviceId", "her-phone"]]), field(herBox.pub));
-    const sigBytes = concat(field(new TextEncoder().encode("LiveDocs/vault-grant-sig/v1")), field(ctxBytes), field(new TextEncoder().encode("luke")), field(new TextEncoder().encode("luke-phone")), field(sealed));
-    const sig = sodium().crypto_sign_detached(sigBytes, lukePhone.signPriv);
-    expect(() => openIt({ grant: { sealed, sig, granterUserId: "luke", granterDeviceId: "luke-phone" } })).toThrow(/somewhere else/);
+    const ctxBytes = concat(contextBytes("LiveDocs/vault-grant/v1", [["vaultId", ctx.vaultId], ["scope", ctx.scope], ["keyVersion", 1], ["recipientUserId", "jamie"], ["recipientDeviceId", "her-phone"]]), field(herBox.pub));
+    const sigBytes = concat(field(new TextEncoder().encode("LiveDocs/vault-grant-sig/v1")), field(ctxBytes), field(new TextEncoder().encode("alex")), field(new TextEncoder().encode("alex-phone")), field(sealed));
+    const sig = sodium().crypto_sign_detached(sigBytes, alexPhone.signPriv);
+    expect(() => openIt({ grant: { sealed, sig, granterUserId: "alex", granterDeviceId: "alex-phone" } })).toThrow(/somewhere else/);
   });
 
   it("refuses to seal to a low-order key or a non-key", () => {
@@ -101,18 +101,18 @@ describe("grants", () => {
 
   it("a device can grant itself (first setup)", () => {
     const myBox = generateBoxKey();
-    const self = { ...ctx, recipientUserId: "luke", recipientDeviceId: "luke-phone", recipientBoxPub: myBox.pub, scope: "u-luke", vaultId: "vault-p" };
+    const self = { ...ctx, recipientUserId: "alex", recipientDeviceId: "alex-phone", recipientBoxPub: myBox.pub, scope: "u-alex", vaultId: "vault-p" };
     const g = createGrant({ granter, vaultKey, ctx: self, removedDeviceIds: [] });
-    expect(openGrant({ grant: g, ctx: self, box: myBox, granterSignPub: lukePhone.signPub, removedDeviceIds: [] })).toEqual(vaultKey);
+    expect(openGrant({ grant: g, ctx: self, box: myBox, granterSignPub: alexPhone.signPub, removedDeviceIds: [] })).toEqual(vaultKey);
   });
 
   it("removed devices can't grant or be granted, and the list is required", () => {
     refuses(() => createGrant({ granter, vaultKey, ctx }));
     refuses(() => openIt({ removedDeviceIds: undefined }));
     expect(() => createGrant({ granter, vaultKey, ctx, removedDeviceIds: ["her-phone"] })).toThrow(/removed/);
-    expect(() => createGrant({ granter, vaultKey, ctx, removedDeviceIds: ["luke-phone"] })).toThrow(/removed/);
+    expect(() => createGrant({ granter, vaultKey, ctx, removedDeviceIds: ["alex-phone"] })).toThrow(/removed/);
     // a removed device's grant fails even with a valid signature
-    expect(() => openIt({ removedDeviceIds: ["luke-phone"] })).toThrow(/removed/);
+    expect(() => openIt({ removedDeviceIds: ["alex-phone"] })).toThrow(/removed/);
     expect(() => openIt({ removedDeviceIds: ["her-phone"] })).toThrow(/removed/);
   });
 });

@@ -4,13 +4,13 @@ import { planFinanceMove, stripMovedOut, moveBalanceHistory, normalizeMovedOut, 
 import { FINANCE_TXN_ID_MAPS } from "../finance-transactions.js";
 
 // A household finance section with two bank accounts and one manual account.
-// "acc-card" (bank id BANK-CARD) is the one Luke marks Personal.
+// "acc-card" (bank id BANK-CARD) is the one the owner marks Personal.
 function household() {
   return {
     financeAccounts: [
       { id: "acc-joint", name: "Joint Checking", kind: "cash", linkedId: "BANK-JOINT", owner: "Family" },
-      { id: "acc-card", name: "Luke Card", kind: "credit", linkedId: "BANK-CARD", owner: "Luke" },
-      { id: "acc-jar", name: "Cash Jar", kind: "cash", manualBalance: 40, owner: "Luke" },
+      { id: "acc-card", name: "Alex Card", kind: "credit", linkedId: "BANK-CARD", owner: "Alex" },
+      { id: "acc-jar", name: "Cash Jar", kind: "cash", manualBalance: 40, owner: "Alex" },
     ],
     financeCashAccountIds: ["acc-joint", "acc-jar"],
     financeRetirementAccountIds: [],
@@ -52,7 +52,7 @@ function household() {
     ],
     financeManualTxns: [{ id: "man-1", account: "Cash Jar", amount: -5, description: "Lemonade stand" }],
     financeMonthActuals: { "2026-10": { cats: { "grp-needs:cat-groceries": 400 } } },
-    financePeople: [{ id: "p-luke", name: "Luke" }],
+    financePeople: [{ id: "p-alex", name: "Alex" }],
     financeAnnualIncome: 1,
   };
 }
@@ -215,7 +215,7 @@ describe("planFinanceMove — manual accounts, totals, the record of what left",
   });
   it("reports per account what it carries", () => {
     const a = move().report.accounts[0];
-    expect(a).toMatchObject({ id: "acc-card", name: "Luke Card", linked: true, transactions: 5, labels: 4, notes: 1, links: 1, receipts: 1 });
+    expect(a).toMatchObject({ id: "acc-card", name: "Alex Card", linked: true, transactions: 5, labels: 4, notes: 1, links: 1, receipts: 1 });
   });
 });
 

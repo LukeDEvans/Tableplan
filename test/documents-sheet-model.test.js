@@ -74,18 +74,18 @@ describe("a workbook", () => {
 });
 
 describe("two devices", () => {
-  it("Marijane inserts rows while Luke types further down: nothing lands in the wrong row", () => {
+  it("Jamie inserts rows while Alex types further down: nothing lands in the wrong row", () => {
     const { a, b } = twoDevices();
     const t = a.tab();
     a.model.setInput(t, 9, 0, "100");
     a.model.setInput(t, 0, 1, "=A10*2");
     sync(a, b);
-    b.model.insertRows(t, 2, 3);          // Marijane: three rows above
-    a.model.setInput(t, 9, 1, "luke");    // Luke, at the same time: row 10, column B
+    b.model.insertRows(t, 2, 3);          // The partner: three rows above
+    a.model.setInput(t, 9, 1, "alex");    // The owner, at the same time: row 10, column B
     sync(a, b);
     for (const d of [a, b]) {
       expect(d.val(12, 0)).toBe(100);     // the 100 moved down with its row
-      expect(d.val(12, 1)).toBe("luke");  // Luke's typing stayed beside it
+      expect(d.val(12, 1)).toBe("alex");  // The owner's typing stayed beside it
       expect(d.val(0, 1)).toBe(200);
       expect(d.model.inputText(t, 0, 1)).toBe("=A13*2");
     }

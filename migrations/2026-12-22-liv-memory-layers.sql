@@ -1,4 +1,4 @@
--- Liv's larger memory (AI_ASSISTANT_DESIGN.md "Third round"; Luke, 2026-12-22).
+-- Liv's larger memory (AI_ASSISTANT_DESIGN.md "Third round"; the owner, 2026-12-22).
 --   assistant_chat_archive    past chats, each encrypted on the device under the person's
 --                             chat key (the history layer recall_memory searches).
 --   assistant_server_access   the person's Liv keys wrapped to the liv-memory function's
@@ -7,7 +7,7 @@
 --                             the off switch. Never the Safe's vault key.
 --   liv_memory_access_seed()  the server's half: a random seed in Supabase Vault that only
 --                             the service role can read. NOT created here: null until it
---                             is, and then nobody can turn the switch on (Luke first
+--                             is, and then nobody can turn the switch on (the owner first
 --                             closes the Netlify preview-variables gap, log 7f1f6fd6).
 -- Additive only.
 
@@ -58,5 +58,5 @@ insert into supabase_migrations.schema_migrations (version, name, statements, cr
 values ('20261222070000', 'liv_memory_layers', array['assistant_chat_archive, assistant_server_access, liv_memory_access_seed() (no seed yet)'], 'claude')
 on conflict do nothing;
 
--- LATER, when Luke gives the go-ahead (creates the seed without showing it):
+-- LATER, when the owner gives the go-ahead (creates the seed without showing it):
 --   select vault.create_secret(encode(extensions.gen_random_bytes(32), 'base64'), 'liv_memory_access_seed', 'liv-memory: opens the memory of people who turned on server access') is not null;

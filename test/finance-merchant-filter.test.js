@@ -3,7 +3,7 @@ import { financeMerchantFilterKey } from "../finance-guess.js";
 import { financeMerchantKey } from "../finance-transactions.js";
 
 // Tapping a merchant on a transaction card filters the list to that merchant
-// (Luke, 2026-11-25: tapping an Amazon charge showed only that one charge).
+// (owner, 2026-11-25: tapping an Amazon charge showed only that one charge).
 describe("financeMerchantFilterKey", () => {
   const amazon = ["AMAZON MKTPLACE PMTS", "AMAZON MKTPL*536J44LI1", "AMAZON MKTPL*JH3KM5KI3", "Amazon.com*CP4PN3ZB3", "Amazon.com*5R31E70A0"];
   it("groups every Amazon charge together despite per-order codes", () => {

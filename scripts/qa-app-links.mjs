@@ -77,7 +77,7 @@ async function run(browser, { width, height, dark }) {
   await page.evaluate(() => { window.__liveQA.openPageForQa("finance"); });
   await page.waitForTimeout(600);
   await page.click('[data-fin-action="fin-tab"][data-tab="accounts"]').catch(() => null);
-  // Finance › Accounts (Luke, 2026-11-23): each account's name opens its bank.
+  // Finance › Accounts (owner, 2026-11-23): each account's name opens its bank.
   await page.waitForSelector(".fin-acct-link", { timeout: 8000 }).catch(() => null);
   const banks = await texts(page, ".fin-acct-link");
   check(banks.join("|") === "SoFi — Checking|Chase — Credit|SoFi — Savings", `account names that open a bank: ${banks.join(", ") || "(none)"}`);

@@ -1,4 +1,4 @@
-// The Saturday–Friday week, and old Friday weeks moved into it (Luke, 2026-12-11).
+// The Saturday–Friday week, and old Friday weeks moved into it (owner, 2026-12-11).
 //
 //   node scripts/qa-week-saturday.mjs [url] [shotDir]
 //
@@ -11,9 +11,9 @@
 // weeks are left in the state, in memory or saved.
 //
 // SEED (relative to the Friday F of the current old week, i.e. the Friday on or before
-// today): plans[F-7].slots["friday-finish"]["Luke Breakfast"] = Oatmeal;
-// plans[F].slots: "friday-start" Combined Dinner = Pizza (Luke+Marijane), saturday
-// Luke Breakfast = Eggs, "friday-finish" Luke Lunch = Soup; doPlans[F]["friday-start"]
+// today): plans[F-7].slots["friday-finish"]["the owner Breakfast"] = Oatmeal;
+// plans[F].slots: "friday-start" Combined Dinner = Pizza (the owner+the partner), saturday
+// The owner Breakfast = Eggs, "friday-finish" the owner Lunch = Soup; doPlans[F]["friday-start"]
 // = Groceries run; recurringTasks: Take out trash on ["friday-start", "monday"].
 // The script writes that seed itself when run with --seed (dev data only).
 import { chromium } from "playwright";
@@ -37,12 +37,12 @@ const nextFri = add(oldF, 7);
 if (process.argv.includes("--seed")) {
   const s = JSON.parse(readFileSync(STATE_FILE, "utf8"));
   const blank = () => ({ notes: "", manualGroceries: [], mealPlanView: "edit", publishedSlots: null, combinedMealSections: {}, publishedCombinedMealSections: {}, mealNotes: {}, slots: {} });
-  const a = blank(); a.slots = { "friday-finish": { "Luke Breakfast": "grocery-item::Oatmeal::1", "Luke Lunch": "" } };
+  const a = blank(); a.slots = { "friday-finish": { "Alex Breakfast": "grocery-item::Oatmeal::1", "Alex Lunch": "" } };
   const b = blank();
-  b.slots = { "friday-start": { "Combined Dinner": "grocery-item::Pizza::1" }, saturday: { "Luke Breakfast": "grocery-item::Eggs::1" }, "friday-finish": { "Luke Lunch": "grocery-item::Soup::1" } };
-  b.combinedMealSections = { "friday-start": { "Combined Dinner": ["Luke Dinner", "Marijane Dinner"] } };
+  b.slots = { "friday-start": { "Combined Dinner": "grocery-item::Pizza::1" }, saturday: { "Alex Breakfast": "grocery-item::Eggs::1" }, "friday-finish": { "Alex Lunch": "grocery-item::Soup::1" } };
+  b.combinedMealSections = { "friday-start": { "Combined Dinner": ["Alex Dinner", "Jamie Dinner"] } };
   b.notes = "Costco run";
-  s.mealPlanConfig = { members: [{ id: "m-luke", label: "Luke", dob: "", linkedUserId: null }, { id: "m-mj", label: "Marijane", dob: "", linkedUserId: null }], mealTypes: [{ id: "mealtype-breakfast", label: "Breakfast" }, { id: "mealtype-lunch", label: "Lunch" }, { id: "mealtype-dinner", label: "Dinner" }] };
+  s.mealPlanConfig = { members: [{ id: "m-alex", label: "Alex", dob: "", linkedUserId: null }, { id: "m-jamie", label: "Jamie", dob: "", linkedUserId: null }], mealTypes: [{ id: "mealtype-breakfast", label: "Breakfast" }, { id: "mealtype-lunch", label: "Lunch" }, { id: "mealtype-dinner", label: "Dinner" }] };
   s.plans = { [key(add(oldF, -7))]: a, [key(oldF)]: b };
   s.doPlans = { [key(oldF)]: { "friday-start": [{ id: "t-groc", title: "Groceries run", done: false }], tuesday: [{ id: "t-plumb", title: "Call plumber", done: false }] } };
   s.recurringTasks = [{ id: "r-trash", title: "Take out trash", dayIds: ["friday-start", "monday"] }];
@@ -106,7 +106,7 @@ try {
     const out = {};
     for (const tab of document.querySelectorAll("#plannerGrid [data-day-tab]")) {
       tab.click();
-      out[tab.dataset.dayTab] = [...new Set([...document.querySelectorAll("#plannerGrid [data-meal-slot]")].map((s) => s.dataset.meal.replace(/^(Luke|Marijane|Combined) /, "")))].sort().join("/");
+      out[tab.dataset.dayTab] = [...new Set([...document.querySelectorAll("#plannerGrid [data-meal-slot]")].map((s) => s.dataset.meal.replace(/^(Alex|Jamie|Combined) /, "")))].sort().join("/");
     }
     return out;
   });
@@ -119,17 +119,17 @@ try {
   await shot("1-friday");
   const fridayIsOldF = key(add(sat, 6)) === key(oldF);
   if (fridayIsOldF) {
-    rec("old-friday-joined", fri.some((s) => /Luke Breakfast=.*Oatmeal/.test(s)) && fri.some((s) => /Combined Dinner=.*Pizza/.test(s)),
+    rec("old-friday-joined", fri.some((s) => /Alex Breakfast=.*Oatmeal/.test(s)) && fri.some((s) => /Combined Dinner=.*Pizza/.test(s)),
       `Friday ${key(oldF)}: ${fri.filter((s) => !s.endsWith("=")).join("; ")}`);
   }
   // Next week: Saturday's eggs and its Friday's soup (old week oldF's saturday and friday-finish).
   await page.click("#nextWeekBtn, [data-week-next], .week-next-btn").catch(() => {});
   const wk = await page.evaluate(() => window.__liveQA.weeksForQa());
   const satKey = key(add(oldF, 1));
-  rec("moved-meals", wk.plans[satKey]?.slots?.saturday?.["Luke Breakfast"] === "grocery-item::Eggs::1"
-    && wk.plans[satKey]?.slots?.friday?.["Luke Lunch"] === "grocery-item::Soup::1"
+  rec("moved-meals", wk.plans[satKey]?.slots?.saturday?.["Alex Breakfast"] === "grocery-item::Eggs::1"
+    && wk.plans[satKey]?.slots?.friday?.["Alex Lunch"] === "grocery-item::Soup::1"
     && wk.plans[key(add(oldF, -6))]?.slots?.friday?.["Combined Dinner"] === "grocery-item::Pizza::1"
-    && wk.plans[key(add(oldF, -6))]?.slots?.friday?.["Luke Breakfast"] === "grocery-item::Oatmeal::1"
+    && wk.plans[key(add(oldF, -6))]?.slots?.friday?.["Alex Breakfast"] === "grocery-item::Oatmeal::1"
     && wk.plans[satKey]?.notes === "Costco run",
     `Sat ${satKey}: eggs, soup on ${key(nextFri)}; Fri ${key(oldF)}: oatmeal + pizza; notes kept`);
   rec("moved-tasks", early.doPlans[key(add(oldF, -6))]?.friday?.[0]?.title === "Groceries run" && early.doPlans[satKey]?.tuesday?.[0]?.title === "Call plumber" && !fridayKeys(early.doPlans).length,
