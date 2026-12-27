@@ -153,7 +153,7 @@ import * as TravelRefs from './travel-refs.js';
 import * as TravelGeo from './travel-geo.js';
 import * as TravelMode from './travel-mode.js';
 import * as TravelIngest from './travel-ingest.js';
-import { usableViewportBottom } from './dock-space.js';
+import { usableViewportBottom, usableViewportTop, dockInset } from './dock-space.js';
 import { installStatusTapScroll } from './status-tap-scroll.js';
 import { installInputClear } from './input-clear.js';
 import { publicationLogoUrl, senderDomain, emailArticleLogoDomain, installLogoSharpness } from './publication-logo.js';
@@ -11570,13 +11570,25 @@ function setMailNotifPanelOpen(open) {
   if (open && window.innerWidth <= 600) {
     const r = document.getElementById("mailSuggCheckNow")?.getBoundingClientRect();
     panel.style.position = "fixed";
-    panel.style.top = (r ? r.bottom + 6 : 56) + "px";
+    // Bottom-up layout: the bell is in the bar along the window's foot, so the
+    // window opens upward from it, no taller than the room under the dock.
+    const roomBottom = usableViewportBottom();
+    if (r && r.top > roomBottom / 2) {
+      panel.style.top = "auto";
+      panel.style.bottom = Math.round(roomBottom + dockInset() - r.top + 6) + "px";
+      panel.style.maxHeight = Math.min(480, Math.round(r.top - 6 - usableViewportTop() - 8)) + "px";
+    } else {
+      const top = r ? r.bottom + 6 : 56;
+      panel.style.top = top + "px";
+      panel.style.bottom = "auto";
+      panel.style.maxHeight = Math.min(480, Math.round(roomBottom - top - 8)) + "px"; // stops above the dock
+    }
     panel.style.left = "8px";
     panel.style.right = "8px";
     panel.style.width = "auto";
     panel.style.maxWidth = "none";
   } else {
-    panel.style.position = panel.style.top = panel.style.left = panel.style.right = panel.style.width = panel.style.maxWidth = "";
+    panel.style.position = panel.style.top = panel.style.bottom = panel.style.maxHeight = panel.style.left = panel.style.right = panel.style.width = panel.style.maxWidth = "";
   }
 }
 

@@ -78,6 +78,7 @@ changes to Mail only.
   never falls back to parallel calls; unloaded rows show "Couldn't load". No client auto-retry.
 - **Folder cache is history-checked, never TTL-stale** (`ifUnchangedSince`); no time-based cache or
   folder-switch debounce. List-changing actions clear it; Refresh does a full load.
+- **Bell window** (`setMailNotifPanelOpen`): on a phone it opens down from the bell in Top-down, up from it in Bottom-up. QA: `node scripts/qa-mail-bell.mjs`.
 - **No polling:** the inbox and bell read on open / refresh; Gmail push (`gmail-webhook.js`, always
   ACK 200) triggers a sweep, and the client picks up results via `refreshChangedSectionsOnResume`.
 - Contacts lives inside the Mail page but belongs to the **contacts** agent.
