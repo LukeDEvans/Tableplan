@@ -431,7 +431,9 @@ function wireMealPlanNotifDelegation() {
 }
 
 function positionMealPlanNotifPanel() {
-  const bell = elements.plannerGrid.querySelector(".eat-notif-btn");
+  // By its own attribute: the Recipe Book button left of the day tabs shares the
+  // .eat-notif-btn class and comes first, and measuring that gave the window no width.
+  const bell = elements.plannerGrid.querySelector("[data-eat-notif-toggle]");
   const panel = elements.plannerGrid.querySelector(".eat-notif-panel");
   if (!bell || !panel) return;
   const r = bell.getBoundingClientRect();
