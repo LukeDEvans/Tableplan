@@ -40,7 +40,8 @@ a single-page, vanilla-ESM web app. Recipes has been **extracted into
 - **Recipe Box:** each card leads with the photo or a first-letter tile; 4 across up to 900px, picture + name only on a phone; no sideways scroll. Search ranks (`recipe-search.js`): name > tag > ingredient > describing word > part of a word > other; every word must match; name/tag hits first, the rest under Uses "…".
 - **Cooking Now strip stays compact** — one short row per recipe with a small photo, never a full-width image.
 - **Recipe timer** also schedules a system timer through the injected `systemTimer` (no-op off the iPhone). `openRecipeScanWithFiles` serves the utilities menu's Scan → Recipe.
-- **Recipe review bell:** `recipe-review.js` and its ES-module copy `recipe-review-queue.js` (used by liv-mcp's `save_recipe`) change together; a parity test checks them. Follows the notifications-window rules.
+- **Sites that refuse the server** (NYT Cooking): `importViaGateway` tries the server, then the iPhone reads the page (`readRecipePageOnPhone`, app.js; script in `article-native-reader.js`) and the gateway parses that copy. QA: `node scripts/qa-recipe-save-swipe.mjs`.
+- **Recipe review bell:** `recipe-review.js` and its ES-module copy `recipe-review-queue.js` (used by liv-mcp's `save_recipe`) change together; a parity test checks them. `recipe-review` must stay on esbuild in netlify.toml or every call 502s. Holds 150; the oldest drop off. Follows the notifications-window rules.
 - **Nutrition and Daily Dozen** (`daily-dozen.js`, `nutrition-domain.js`, `nutrition-provider.js`) stay here behind a narrow interface; don't build health-side abstractions.
 
 ## Landmines

@@ -91,7 +91,7 @@ import { BUILD, formatBuild, isNewerBuild, versionCheckDue } from './build-info.
 import { reminderInstances, legacyReminderFolds, reminderSelectValue, reminderValueFromSelect, googleReminderKey, reminderDescription, normalizeReminderValue } from './calendar/reminders.js';
 import { createReminderPrefsStore } from './calendar/reminder-prefs.js';
 import { createNativeReminderScheduler } from './calendar/reminders-native.js';
-import { SUBSCRIBER_PAPERS, subscriberPaperFor, looksLikeTeaser, bodyTextLength, chooseLongerResult, parseNativeExtractResult, parseNativeAudio, narrationLengthFits, nativeExtractBlockReason, ARTICLE_DOM_EXTRACTOR_SOURCE, TEASER_MAX_CHARS } from './article-native-reader.js';
+import { SUBSCRIBER_PAPERS, subscriberPaperFor, looksLikeTeaser, bodyTextLength, chooseLongerResult, parseNativeExtractResult, parseNativeAudio, narrationLengthFits, nativeExtractBlockReason, ARTICLE_DOM_EXTRACTOR_SOURCE, TEASER_MAX_CHARS, RECIPE_PAGE_EXTRACTOR_SOURCE, parseRecipePageResult } from './article-native-reader.js';
 import { checkDeviceSignIns, deviceSignInsNeedCheck, DEVICE_SIGNIN_PAPERS } from './news-device-signin.js';
 import { createPaperAutoSignIn, paperLoginGroup, issueText as paperIssueText } from './news-auto-signin.js';
 import { saveFile } from './save-file.js';
@@ -2404,6 +2404,7 @@ const {
 const _recipes = createRecipesModule({
   canOpenNutrition: () => canOpenNutrition(), // Health › Nutrition is Personal only (2026-12-11)
   systemTimer: (...a) => systemClockTimer(...a),
+  readRecipePageOnPhone: (url) => readRecipePageOnPhone(url),
   state, elements, persist, render, trashItemTemplate,
   // What a recipe costs, from past receipt prices (Shop's price history).
   recipeCost: (recipe, scale) => { try { return _groceries.estimateRecipeCost(recipe, scale); } catch { return null; } },
@@ -20467,6 +20468,19 @@ function newsArticleReader() {
     // Paper sign-in by email and password (news-auto-signin.js).
     autoSignIn: via("autoSignIn"), hasPaperLogin: via("hasPaperLogin"), storePaperLogin: via("storePaperLogin"), forgetPaperLogin: via("forgetPaperLogin"),
     addListener: typeof r.addListener === "function" ? (...a) => r.addListener(...a) : null };
+}
+// The recipe on a page as the phone sees it, for sites that refuse the server
+// (recipes-ui.js importViaGateway). "" outside the iPhone app or with no recipe.
+// One hidden page at a time: swiping through several recipes would otherwise load them all at once.
+let recipePageReads = Promise.resolve();
+function readRecipePageOnPhone(url) {
+  const reader = newsArticleReader();
+  if (!reader) return Promise.resolve("");
+  const read = recipePageReads.then(async () => parseRecipePageResult(await reader.extract({
+    url, script: RECIPE_PAGE_EXTRACTOR_SOURCE, minChars: 200, timeoutMs: 20000
+  })));
+  recipePageReads = read.catch(() => {});
+  return read;
 }
 // One browser for every view, kept apart per Liv account (owner, 2026-12-09).
 function livBrowserAccount() {

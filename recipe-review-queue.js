@@ -7,7 +7,7 @@
 // Storage: one service-only row per user, id "recipereview_<userId>" (no ":" so
 // client RLS policies can never match it). Its state is { items: [QueueItem] }.
 
-const MAX_ITEMS = 50;
+const MAX_ITEMS = 150; // the oldest drop off past this; 50 was one short of losing some (2026-12-28)
 const MAX_TEXT = 20000;
 const SOURCES = new Set(["gmail", "extension", "import", "scan", "share", "liv", "other"]);
 

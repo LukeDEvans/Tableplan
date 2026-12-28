@@ -392,8 +392,18 @@ export function normalizeNutritionEstimate(estimate) {
   };
 }
 
+// Did the import gateway find something worth keeping? A name alone isn't: that is
+// what a site's "are you a robot" page looks like.
+export function importResultUsable(result) {
+  const data = result?.data;
+  if (!data) return false;
+  if (result.type === "recipe") return !!(data.ingredients || []).length || !!String(data.steps || "").trim();
+  return result.type === "article" && !!String(data.text || "").trim();
+}
+
 // ══════════════════════════════════════════════════════════════════════════
 export function createRecipesModule(deps) {
+  const readRecipePageOnPhone = deps.readRecipePageOnPhone || (() => Promise.resolve(""));
   const recipeCost = deps.recipeCost || (() => null);
   const groceryPace = deps.groceryPace || (() => null);
   // The recipe timer also rings as a real timer (Clock, AlarmKit) on the iPhone,
@@ -902,7 +912,7 @@ function localRecipeReviewCall(body) {
     items = [
       { id, source: body.source || "other", queuedAt: new Date().toISOString(), recipe: body.recipe || {} },
       ...items.filter((item) => !(sourceUrl && item.recipe?.sourceUrl === sourceUrl))
-    ].slice(0, 50);
+    ].slice(0, 150);
     writeLocalRecipeReview(items);
     return { ok: true, id, items };
   }
@@ -3144,8 +3154,28 @@ async function importRecipeFromUrl() {
   }
 }
 
+// The server reads the page first. Some sites (NYT Cooking, 2026-12) refuse a
+// server, so when it comes back without a recipe or an article, the iPhone app
+// loads the page itself (readRecipePageOnPhone) and the gateway reads that copy.
 async function importViaGateway(url) {
   trackUsage("claude_recipe_import");
+  let result = null;
+  let failure = null;
+  try { result = await callImportGateway({ source: { url, sourceClient: "in-app" } }, url); }
+  catch (error) { failure = error; }
+  if (importResultUsable(result)) return result;
+  const html = await readRecipePageOnPhone(url).catch(() => "");
+  if (html) {
+    try {
+      const fromPhone = await callImportGateway({ source: { url, sourceClient: "in-app" }, hints: { contentType: "recipe" }, extractedContent: { html } }, url);
+      if (importResultUsable(fromPhone)) return fromPhone;
+    } catch (error) { failure = failure || error; }
+  }
+  if (failure) throw failure;
+  return result;
+}
+
+async function callImportGateway(body, url) {
   const endpoint = importGatewayUrl();
   if (!endpoint) {
     const response = await fetch(url);
@@ -3155,7 +3185,7 @@ async function importViaGateway(url) {
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "content-type": "application/json", Authorization: `Bearer ${getAuthSession()?.access_token || ""}` },
-    body: JSON.stringify({ source: { url, sourceClient: "in-app" } })
+    body: JSON.stringify(body)
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || payload.warnings?.[0] || `Import failed with status ${response.status}`);

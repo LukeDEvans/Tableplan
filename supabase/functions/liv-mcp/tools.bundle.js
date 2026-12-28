@@ -1340,7 +1340,7 @@ function soundalikeWinner(query, items, nameOf = (x) => x?.name) {
 }
 
 // recipe-review-queue.js
-var MAX_ITEMS = 50;
+var MAX_ITEMS = 150;
 var MAX_TEXT = 2e4;
 var SOURCES2 = /* @__PURE__ */ new Set(["gmail", "extension", "import", "scan", "share", "liv", "other"]);
 function reviewRowId(userId) {

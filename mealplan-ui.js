@@ -220,8 +220,8 @@ function swipeAddMealPlanRecipe(url) {
   // server once the recipe is in the review queue. On failure the card comes
   // back, so the recipe isn't lost.
   dismissMealPlanRecipe(url, { serverDismiss: false });
-  importMealPlanRecipeDirect(recipe).then((ok) => {
-    if (ok) {
+  importMealPlanRecipeDirect(recipe).then((outcome) => {
+    if (outcome === "saved") {
       callGmailApi({ action: "dismissRecipe", url });
       showMailToast(`Sent “${recipe.title || "recipe"}” to the Recipe Box for review.`);
       return;
@@ -232,23 +232,32 @@ function swipeAddMealPlanRecipe(url) {
       setPageNotifCount("eat", getMealPlanRecipes().length);
       if (getActiveAppArea() === "eat") renderPlanner();
     }
-    showMailToast(`Couldn't read “${recipe.title || "that recipe"}” — it's back in the list; open it to add manually.`);
+    showMailToast(outcome === "not-saved"
+      ? `Couldn't save “${recipe.title || "that recipe"}” to the Recipe Box — it's back in the list. Try again in a bit.`
+      : `Couldn't read “${recipe.title || "that recipe"}” — it's back in the list; open it to add manually.`);
   });
 }
 
 // Reads the recipe and parks it in the Recipe Box review queue — Gmail finds
 // never go straight into the recipe book; they're approved by saving them from
 // the Recipe Box bell (see queueRecipeForReview in recipes-ui.js).
+// → "saved", "unread" (no recipe from the page) or "not-saved" (the queue failed).
 async function importMealPlanRecipeDirect(recipe) {
   const url = normalizeRecipeUrlInput(recipe.url) || recipe.url;
+  let fetched = null;
   try {
     // Use the SAME import gateway as the interactive dialog. (The old call to
     // fetchRecipeWithBestAvailableMethod referenced a function that no longer
     // exists — it threw, was swallowed, and every swipe-add reported "couldn't
     // read", so a tapped/approved recipe never actually imported.)
     const result = await importViaGateway(url);
-    const fetched = result?.type === "recipe" ? result.data : null;
-    if (!fetched || (!fetched.name && !(fetched.ingredients || []).length)) return false;
+    fetched = result?.type === "recipe" ? result.data : null;
+  } catch (error) {
+    console.warn("Recipe could not be read.", error);
+  }
+  // A name with nothing under it is a site's "are you a robot" page, not a recipe.
+  if (!fetched || (!(fetched.ingredients || []).length && !String(fetched.steps || "").trim())) return "unread";
+  try {
     const prepTime = (fetched.prepTime || "").trim();
     const cookTime = (fetched.cookTime || "").trim();
     const servings = Number(fetched.servings) || 1;
@@ -265,9 +274,10 @@ async function importMealPlanRecipeDirect(recipe) {
       nutrition: normalizeNutritionFacts(fetched.nutrition),
       steps: normalizeInstructionSteps(fetched.steps).join("\n")
     }, "gmail");
-    return true;
-  } catch {
-    return false;
+    return "saved";
+  } catch (error) {
+    console.warn("Recipe was read but not queued for review.", error);
+    return "not-saved";
   }
 }
 
