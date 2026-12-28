@@ -362,7 +362,7 @@ Edge Functions) unless wrapped.
 ## 16. Deployment principles
 
 - Build: `vite build` → `dist` → Netlify. Cron + functions in `netlify.toml`.
-- **Never push/deploy without explicit approval** (deploy credits + push cap; see
+- **Never push/deploy without explicit approval**, except the scheduled Tuesday / Friday deploy run, which is pre-approved for one deploy (deploy credits + push cap; see
   `CLAUDE.md`). Run the pre-push checklist first.
 - **CI:** `.github/workflows/ci.yml` runs `npm ci` → `npm test` → `npm run build`
   on every push/PR (no deploy step). **Remaining gap (§21):** no staging; SQL
