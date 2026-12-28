@@ -23,8 +23,10 @@
 # ics-proxy imports the shared parser at calendar/ics.mjs — ensure it's bundled
 # with the function regardless of the bundler's import tracing.
 # recipe-review loads the queue's pure logic from the app's ES module (one copy).
+# esbuild, for the reason given at scan-receipt below: shipped as-is, the import
+# failed and every call returned 502 (2026-12-13 to 12-28).
 [functions."recipe-review"]
-  included_files = ["recipe-review-queue.js"]
+  node_bundler = "esbuild"
 
 [functions."ics-proxy"]
   included_files = ["calendar/ics.mjs", "calendar/recurrence.js"]

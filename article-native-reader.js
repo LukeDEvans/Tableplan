@@ -412,3 +412,33 @@ export function articleDomExtractor() {
 
 // The script string handed to the native side.
 export const ARTICLE_DOM_EXTRACTOR_SOURCE = "(" + articleDomExtractor.toString() + ")()";
+
+// ── Recipe pages ────────────────────────────────────────────────────────────
+// Also runs INSIDE the page (same rules as articleDomExtractor). Hands back only
+// the recipe's own markup as a small HTML page, which the import gateway reads
+// exactly as if it had fetched the site: the JSON-LD recipe data plus title and
+// photo, or the schema.org microdata block. "null" when the page has neither yet
+// (the native side looks again as the page loads).
+export function recipePageExtractor() {
+  const parts = [];
+  document.querySelectorAll('script[type="application/ld+json"]').forEach(function (s) {
+    const t = String(s.textContent || "");
+    if (/"Recipe"/.test(t)) parts.push('<script type="application/ld+json">' + t.replace(/<\//g, "<\\/") + "</" + "script>");
+  });
+  if (!parts.length) {
+    const scope = document.querySelector('[itemtype*="schema.org/Recipe"]');
+    if (scope) parts.push(scope.outerHTML);
+  }
+  if (!parts.length) return "null";
+  const photo = document.querySelector('meta[property="og:image"]');
+  const head = "<title>" + String(document.title || "").replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</title>" + (photo ? photo.outerHTML : "");
+  const html = "<html><head>" + head + "</head><body>" + parts.join("") + "</body></html>";
+  return html.length > 1000000 ? "null" : JSON.stringify({ html: html });
+}
+
+export const RECIPE_PAGE_EXTRACTOR_SOURCE = "(" + recipePageExtractor.toString() + ")()";
+
+export function parseRecipePageResult(res) {
+  if (!res || typeof res.json !== "string") return "";
+  try { return String(JSON.parse(res.json)?.html || ""); } catch { return ""; }
+}

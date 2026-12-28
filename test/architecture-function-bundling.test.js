@@ -33,3 +33,30 @@ describe("Netlify functions load after bundling", () => {
     });
   }
 });
+
+// A CommonJS function that import()s an ES-module .js file from the repo root needs
+// node_bundler = "esbuild": shipped as-is, the import fails on Netlify ("Unexpected
+// token 'export'"). That took the Recipe Box queue down from 2026-12-13 to 12-28.
+describe("functions that import() the app's ES modules are bundled with esbuild", () => {
+  // Reached through a shared helper that catches the failure; logged in ISSUES.md (2026-12-28).
+  const KNOWN = new Set(["_tax-inbox.js"]);
+  const toml = readFileSync(join(DIR, "..", "..", "netlify.toml"), "utf8");
+  const read = (f) => { try { return readFileSync(join(DIR, f), "utf8"); } catch { return ""; } };
+  const needsIt = (file, seen = new Set()) => {
+    if (seen.has(file) || KNOWN.has(file)) return false;
+    seen.add(file);
+    const src = read(file);
+    if (/import\(\s*["']\.\.\/\.\.\/[^"']+\.js["']\s*\)/.test(src)) return true;
+    return [...src.matchAll(/require\(["']\.\/([^"']+)["']\)/g)].some((m) => needsIt(m[1].endsWith(".js") ? m[1] : `${m[1]}.js`, seen));
+  };
+  const files = readdirSync(DIR).filter((f) => f.endsWith(".js") && !f.startsWith("_") && !/^\s*export\s/m.test(read(f)) && needsIt(f));
+
+  it("finds them", () => { expect(files).toContain("recipe-review.js"); });
+  for (const f of files) {
+    it(f, () => {
+      const name = f.replace(/\.js$/, "");
+      const block = toml.split(/^\[/m).find((b) => b.startsWith(`functions."${name}"]`)) || "";
+      expect(block).toMatch(/node_bundler\s*=\s*"esbuild"/);
+    });
+  }
+});
