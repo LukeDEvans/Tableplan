@@ -1,1 +1,0 @@
-- **Repo rules: the scheduled Tuesday / Friday deploy run is pre-approved** · PR (claude/scheduled-runs-preapproved) · Docs only; nothing to build for the iPhone. Post-deploy: none.
