@@ -86,6 +86,33 @@ try {
   rec("robot-page-is-not-saved", !(await queue()).some((x) => x.recipe.sourceUrl.endsWith("/2")) && s.left === "1" && /Couldn't read/.test(s.toast), JSON.stringify(s));
   s = await run("3", null);
   rec("no-phone-reader-says-so", s.left === "1" && /Couldn't read/.test(s.toast) && calls.join() === "server", JSON.stringify({ ...s, calls: calls.join() }));
+
+  // The Recipe Box bell when its queue can't be read (the server answers 502): says so,
+  // never "all caught up". The signed-in path, by taking out the local-dev shortcut.
+  let reads = 0, answer = { status: 502, body: "error" };
+  const p2 = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await p2.route("**/functions/recipe-review", (route) => { reads++; return route.fulfill(answer); });
+  await p2.route(/\/recipes-ui\.js(\?.*)?$/, async (route) => {
+    const res = await route.fetch();
+    const src = await res.text();
+    if (!src.includes('token === "local-dev"')) throw new Error("local-dev shortcut not found in recipes-ui.js");
+    await route.fulfill({ response: res, body: src.replace('!token || token === "local-dev"', "false") });
+  });
+  await p2.goto(URL, { waitUntil: "domcontentloaded" });
+  await p2.waitForSelector("#lockDevSignInBtn", { state: "visible", timeout: 60000 });
+  await p2.click("#lockDevSignInBtn");
+  await p2.waitForFunction(() => document.body.classList.contains("app-authed"), null, { timeout: 15000 });
+  await p2.waitForTimeout(800);
+  const bell = async () => {
+    await p2.evaluate(() => document.getElementById("recipeReviewBtn").click());
+    await p2.waitForTimeout(500);
+    return p2.evaluate(() => ({ toast: document.getElementById("mailToast")?.textContent || "", open: !document.getElementById("recipeReviewPanel").hidden }));
+  };
+  s = await bell();
+  rec("bell-says-it-could-not-load", reads > 0 && !s.open && /Couldn't load/.test(s.toast), JSON.stringify({ ...s, reads }));
+  answer = { json: { ok: true, items: [] } };
+  s = await bell();
+  rec("bell-empty-is-caught-up", !s.open && /all caught up/.test(s.toast), JSON.stringify(s));
   rec("no-page-errors", !errors.length, errors.join(" | ") || "none");
 } catch (e) {
   rec("run", false, e.message);

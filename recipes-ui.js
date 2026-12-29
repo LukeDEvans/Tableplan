@@ -1042,6 +1042,8 @@ function setRecipeReviewPanelOpen(open) {
 async function toggleRecipeReviewPanel() {
   if (recipeReviewPanelOpen) { setRecipeReviewPanelOpen(false); return; }
   if (!recipeReviewLoaded) await refreshRecipeReviewQueue();
+  // Still not loaded: the read failed, so whether anything is waiting isn't known.
+  if (!recipeReviewLoaded) { showMailToast("Couldn't load your recipes to review. Try again in a bit."); return; }
   // Nothing to review: say so instead of opening an empty window (the bell standard).
   if (!recipeReviewItems.length) { showMailToast("You're all caught up."); return; }
   setRecipeReviewPanelOpen(true);

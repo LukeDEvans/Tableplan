@@ -1,0 +1,1 @@
+- **Recipe Box bell: says when it couldn't load** · PR (claude/recipe-bell-load-failed) · It said "You're all caught up." when the queue's read failed (every read, while `recipe-review` returned 502). Client only (TestFlight). Post-deploy: none of its own; see recipe-save-swipe.md for the queue itself.
