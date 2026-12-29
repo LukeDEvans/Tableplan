@@ -14,6 +14,25 @@ git (this file before 2026-11-17).
 - **The owner, iPhone** — only what needs the phone itself (TestFlight build, lock screen,
   Face ID, native players, the camera). Kept short and batched: one pass per TestFlight build.
 
+## Deploy 2026-12-29 (everything merged since 2026-12-14)
+
+Shipped: the Recipe Box queue back up (`recipe-review`, down since 12-14) and saving from the Meal Plan bell; bell windows that open on screen; Mail Unsubscribe / Block sender; WSJ, Barron's and MarketWatch in News; one copy of each saved article; receipt reading fixes, receipts moved to Personal, recurring-charge filing; Listen › Ambient; Amplifier playlist issues; Liv's home line, memory layers, page suggestions and task changes; articles that open at once; household-neutral defaults. iPhone-only and docs-only entries needed no check. The full notes are in git (`undeployed/` before this deploy).
+
+**Claude, server**
+- [ ] Recipe Box: `recipe-review` answers 200, no 502s; the `recipereview_` row's `updated_at` moves once a recipe is saved.
+- [ ] Mail: `blockedSenders` for the owner's account answers (a 403 means reconnecting Gmail once).
+- [ ] News: `newsfeeds_status` after the first hourly run; prune any dead WSJ / MarketWatch feed; WSJ stories land in the right sections.
+- [ ] Amplifier: the next issue's `[music-show]` log line; if "not resolved", note where it landed in AMPLIFIER_DESIGN.md.
+- [ ] Ambient: R2 object `ambient/rain-v1.m4a` exists after Rain is played on the web.
+
+**Claude, laptop (Chrome)**
+- [ ] Meal Plan and Message › Mail bells open on screen; right-click a meal → Share items work.
+- [ ] Finance bell: a new recurring charge can be filed, changed, then Done. A Target receipt's items line up; move a test receipt to Personal and back.
+- [ ] Listen › Ambient: Rain starts within a few seconds; layer Brown + Pink, 15-minute timer, save a mix, reload, the mix is still there.
+- [ ] Liv: the landing line, count and tray; Settings › Assistant › Memory unlocks and shows the import's review; recall finds something from a kept chat; a suggestion on a recipe; a task changed through Liv shows the sparkle and Undo.
+- [ ] Mail: open an email's article, close the reader — the email is still open. News: a story shows its picture and subtitle at once, then fills in without jumping.
+- [ ] A recipe with a check-in answer shows its "Make again" line in the cooking notes.
+
 ## Deploy 2026-12-14 (everything merged since 2026-12-13)
 
 Shipped: photos in the article reader; Lock Screen timers; the P2 security batch (finance schema 9 — update both phones before using Finance); P3 cleanups; share-sheet receipt screenshots; Google event renames keep local hides; two theme colour sweeps; Taxes checks; Liv evals (harder set, safety by action); the already-read notice; Chat attach-from-Document and Ask Liv from a photo; Photos-app changes reach Liv; Liv "next episode" / longer requests / "next Thursday"; open-issue P3s; authenticator-code readiness (extension v0.8.0); conditional Document saves (CORS done); Call Test removed; Liv plugin and `#meal-plan` renames; **Photos in Household**; **Messages integrity check**; **Messages photos**; **Calls** (STUN only). Supabase functions redeployed from main ("all", 2026-12-14 07:19 UTC) after two earlier workflow runs failed at CLI setup.
