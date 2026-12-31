@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createRequire } from "module";
-import { newsStoryIdForUrl, newsStoryKey, localReadDate, latestDate, readDateLabel, alreadyReadNotice } from "../news-read-record.js";
+import { newsStoryIdForUrl, newsStoryKey, localReadDate, latestDate, readDateLabel, alreadyReadNotice, askAgainText } from "../news-read-record.js";
 const require = createRequire(import.meta.url);
 const L = require("../netlify/functions/_news-links.js");
 const S = require("../netlify/functions/_news-store.js");
@@ -106,5 +106,20 @@ describe("server: the slim read record (news_reads)", () => {
     let url = "";
     await S.pruneArticles("k", { fetchImpl: async (u) => { url = u; return { ok: true }; }, nowMs: Date.parse("2026-12-13T00:00:00Z") });
     expect(decodeURIComponent(url)).not.toContain("read_at");
+  });
+});
+
+describe("askAgainText (before adding an article again)", () => {
+  const now = new Date("2026-12-13T12:00:00");
+  it("says it's in the queue, or when it was read", () => {
+    expect(askAgainText("The tariff trap")).toBe("Already in Listen: “The tariff trap”");
+    expect(askAgainText("The tariff trap", "2026-12-03T12:00:00", now)).toBe("You read “The tariff trap” on Dec 3");
+    expect(askAgainText("The tariff trap", "2026-12-12T12:00:00", now)).toBe("You read “The tariff trap” yesterday");
+    expect(askAgainText("The tariff trap", "unknown", now)).toBe("You've read “The tariff trap” before");
+  });
+  it("shortens a long headline and copes with none", () => {
+    expect(askAgainText("a".repeat(80))).toBe(`Already in Listen: “${"a".repeat(47)}…”`);
+    expect(askAgainText("")).toBe("Already in Listen");
+    expect(askAgainText("", "unknown")).toBe("You've read this article before");
   });
 });

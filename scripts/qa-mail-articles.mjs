@@ -58,7 +58,7 @@ await page.route(/\/app\.js(\?.*)?$/, async (route) => {
     await new Promise((r) => setTimeout(r, 1200));
     return { inReader, area: activeAppArea, mailShown: !elements.mailMainPage.hidden, emailShown: !elements.mailThread.hidden && !!document.getElementById("qaOpenEmail"),
       thread: mailOpenThreadId, listKept: !!document.getElementById("qaInboxRow") };
-  }, dupes: () => ({ settle: settleSavedDuplicates, state, queue: () => getAllListenList().filter((i) => i.type === "article"), add: addMailArticleToListen, read: markArticleRead, setOpen: (id) => { openArticleId = id; } }), saved: () => (state.savedArticles || []).map((a) => ({ id: a.id, url: a.url, title: a.title })), openId: () => openArticleId,
+  }, dupes: () => ({ settle: settleSavedDuplicates, state, queue: () => getAllListenList().filter((i) => i.type === "article"), add: addMailArticleToListen, ask: addMailArticleAsking, read: markArticleRead, setOpen: (id) => { openArticleId = id; } }), saved: () => (state.savedArticles || []).map((a) => ({ id: a.id, url: a.url, title: a.title })), openId: () => openArticleId,
   markRead: (url, iso) => { const id = mailArticleId(url); state.readArticleIds = [...(state.readArticleIds || []), id]; state.articleReadDates = { ...(state.articleReadDates || {}), [id]: iso }; return id; } };
 ` });
 });
@@ -182,7 +182,7 @@ const r3 = await page.evaluate((u) => ({ saved: window.__ma.saved().some((a) => 
 check("Add to Listen from the menu saves it without opening it", r3.saved && !r3.menu, JSON.stringify(r3));
 await page.waitForTimeout(600);
 const toast3 = await page.evaluate(() => document.getElementById("mailToast")?.textContent || "");
-check("an article never read gets the plain toast, no Remove", toast3 === "Added to Listen", toast3);
+check("an article never read gets the plain toast, no question", toast3 === "Added to Listen", toast3);
 
 // One copy per article (owner, 2026-12-21): the same story from two newsletters.
 const D = "https://www.economist.com/united-states/2026/12/15/seized-tankers-are-costly";
@@ -223,7 +223,7 @@ const tracked = await page.evaluate(async () => {
 });
 check("a tracker that leads to a saved story is tidied once followed", tracked.added && tracked.left === 1 && tracked.otherKept, JSON.stringify(tracked));
 
-// Already read (owner, 2026-12-13): a link read three days ago → the toast names the day, Remove takes it out.
+// Already read (owner, 2026-12-13): a link read three days ago → asked first (2026-12-30), naming the day.
 const A4 = "https://www.economist.com/united-states/2026/12/04/a-fourth-story-already-read";
 const readIso = new Date(Date.now() - 3 * 86400000).toISOString();
 const oldId = await page.evaluate(([u, iso]) => window.__ma.markRead(u, iso), [A4, readIso]);
@@ -240,14 +240,52 @@ await page.evaluate(() => document.querySelector('#mailArticleMenu [data-mail-ar
 await page.waitForTimeout(800);
 const toastFit = await page.evaluate(() => { const r = document.getElementById("mailToast")?.getBoundingClientRect(); return r ? { left: Math.round(r.left), right: Math.round(r.right), vw: innerWidth } : null; });
 check("the already-read toast fits a 360px phone", !!toastFit && toastFit.left >= 0 && toastFit.right <= toastFit.vw, JSON.stringify(toastFit));
-const r4 = await page.evaluate((u) => ({ toast: document.getElementById("mailToast")?.textContent || "", btn: document.querySelector("#mailToast .mail-toast-undo")?.textContent || "", saved: window.__ma.saved().filter((a) => a.url === u).map((a) => a.id) }), A4);
+const toastNow = () => page.evaluate(() => { const t = document.getElementById("mailToast"); return { text: t?.querySelector("span")?.textContent || "", btn: t?.querySelector(".mail-toast-undo")?.textContent || "" }; });
+const savedAt = (u) => page.evaluate((x) => window.__ma.saved().filter((a) => a.url.startsWith(x)).map((a) => a.id), u);
+const answer = async () => {
+  const there = await page.waitForSelector("#mailToast .mail-toast-undo", { timeout: 5000 }).catch(() => null);
+  if (!there) { console.log(results.slice(-4).join("\n"), "\nno question up:", JSON.stringify(await toastNow())); }
+  await page.evaluate(() => document.querySelector("#mailToast .mail-toast-undo")?.click());
+  await page.waitForTimeout(200);
+};
+const r4 = { ...(await toastNow()), saved: await savedAt(A4) };
 const readLabel = new Date(readIso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-check("a read article: the toast says when it was read, with Remove", r4.toast.startsWith(`Added to Listen · You read this on ${readLabel}`) && r4.btn === "Remove", JSON.stringify(r4));
-check("…and the new copy gets its own id, so the old read mark doesn't hide it", r4.saved.length === 1 && r4.saved[0] !== oldId && r4.saved[0].startsWith(`${oldId}-r`), JSON.stringify(r4.saved));
-await page.evaluate(() => document.querySelector("#mailToast .mail-toast-undo").click());
-await page.waitForTimeout(200);
-const r4b = await page.evaluate((u) => ({ saved: window.__ma.saved().some((a) => a.url === u), toast: document.getElementById("mailToast")?.textContent || "" }), A4);
-check("Remove takes it back out", !r4b.saved && r4b.toast === "Removed", JSON.stringify(r4b));
+check("a read article isn't added: it asks, with the day it was read", r4.text.startsWith("You read “") && r4.text.endsWith(`on ${readLabel}`) && r4.btn === "Add again" && r4.saved.length === 0, JSON.stringify(r4));
+await answer();
+const again = await savedAt(A4);
+check("Add again adds it, under its own id so the old read mark doesn't hide it", again.length === 1 && again[0].startsWith(`${oldId}-r`) && (await toastNow()).text === "Added to Listen", JSON.stringify(again));
+
+// Already in the queue, reached through a click-tracker (owner, 2026-12-30: it said "Added to Listen").
+await page.waitForTimeout(400);
+await page.evaluate(() => window.__ma.dupes().ask({ url: "https://click.e.economist.com/u/?qs=zzz&n=2", title: "Tracked story from a tracker link" }));
+const t1 = { ...(await toastNow()), n: (await savedAt("https://www.economist.com/leaders/2026/12/15/tracked-story")).length };
+check("a tracker to a queued article never says Added: it says it's already in Listen", t1.text.startsWith("Already in Listen: “") && t1.btn === "Move to end" && t1.n === 1, JSON.stringify(t1));
+if (process.env.QA_SHOT_DIR) { await page.evaluate(() => { document.getElementById("qaMailMsg").style.display = ""; }); await page.screenshot({ path: `${process.env.QA_SHOT_DIR}/mail-article-ask.png` }); }
+// A second question waits for the first; a plain add doesn't cover it.
+await page.evaluate(() => window.__ma.dupes().ask({ url: "https://www.economist.com/leaders/2026/12/15/another-story-here", title: "Another" }));
+await page.evaluate(() => window.__ma.dupes().ask({ url: "https://www.economist.com/leaders/2026/12/16/a-brand-new-story", title: "New" }));
+const t2 = await toastNow();
+check("an unanswered question stays up while others are added", t2.text === t1.text && (await savedAt("https://www.economist.com/leaders/2026/12/16/a-brand-new-story")).length === 1, JSON.stringify(t2));
+await answer();
+const moved = await page.evaluate(() => { const q = window.__ma.dupes().queue().map((a) => a.url); return { last: q[q.length - 1], n: q.filter((u) => /tracked-story/.test(u)).length }; });
+check("Move to end puts the one copy last", /tracked-story/.test(moved.last) && moved.n === 1 && (await toastNow()).text === "Moved to the end of your queue", JSON.stringify(moved));
+await page.waitForTimeout(1700);
+const t3 = await toastNow();
+check("then the next question shows", t3.text === "Already in Listen: “Another”" || /^Already in Listen: /.test(t3.text) && t3.btn === "Move to end", JSON.stringify(t3));
+await answer();
+// Finished, then met again through another newsletter's tracker.
+const read = await page.evaluate(async () => {
+  const d = window.__ma.dupes(), s = "https://www.economist.com/leaders/2026/12/15/tracked-story";
+  const mine = () => d.state.savedArticles.filter((a) => a.url.startsWith(s) || /qs=zzz/.test(a.url)).map((a) => a.id);
+  d.read(mine()[0]);
+  await d.ask({ url: "https://click.e.economist.com/u/?qs=zzz&n=3", title: "Tracked story from a tracker link" });
+  return mine().length;
+});
+const t4 = await toastNow();
+check("a tracker to an article already heard asks first, and isn't left in the queue", read === 0 && /^You read “.*” today$/.test(t4.text) && t4.btn === "Add again", JSON.stringify({ read, t4 }));
+await answer();
+const re = await page.evaluate(() => { const d = window.__ma.dupes(); const a = d.state.savedArticles.filter((x) => /tracked-story/.test(x.url)); return { n: a.length, dead: (d.state.tombstones?.savedArticles || []).includes(a[0]?.id), queued: d.queue().some((x) => /tracked-story/.test(x.url)) }; });
+check("Add again puts it back in the queue under an id with no deletion record", re.n === 1 && !re.dead && re.queued, JSON.stringify(re));
 check("no page errors", errors.length === 0, errors.join(" | "));
 
 // Closing the reader returns to the email it was opened from, not the inbox (owner, 2026-12-20).

@@ -16645,6 +16645,9 @@ body.mail-menu-open .mail-thread-panel iframe { pointer-events: none; }
   position: fixed;
   bottom: 24px;
   left: 50%;
+  box-sizing: border-box;
+  width: max-content; /* left: 50% alone would squeeze it into half the screen */
+  max-width: min(520px, calc(100vw - 32px));
   transform: translateX(-50%);
   background: color-mix(in srgb, var(--ink) 88%, transparent);
   color: var(--paper, #fff);
@@ -16660,6 +16663,8 @@ body.mail-menu-open .mail-thread-panel iframe { pointer-events: none; }
 }
 .mail-toast-undo {
   pointer-events: auto;
+  flex: none;
+  white-space: nowrap;
   background: none;
   border: none;
   color: var(--sun, #f5c542);

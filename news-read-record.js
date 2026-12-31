@@ -93,3 +93,15 @@ export function alreadyReadNotice(added, iso, now = new Date()) {
   if (!label) return `${added} · You've read this before`;
   return `${added} · You read this ${label === "today" || label === "yesterday" ? label : `on ${label}`}`;
 }
+
+// The question before adding an article again (owner, 2026-12-30):
+// "Already in Listen: “Title”", or "You read “Title” on Dec 3" when a read date is given.
+export function askAgainText(title, readAt = null, now = new Date()) {
+  const t = String(title || "").replace(/\s+/g, " ").trim();
+  const short = t.length > 48 ? `${t.slice(0, 47).trimEnd()}…` : t;
+  const name = short ? `“${short}”` : "this article";
+  if (!readAt) return short ? `Already in Listen: ${name}` : "Already in Listen";
+  const label = readDateLabel(readAt, now);
+  if (!label) return `You've read ${name} before`;
+  return `You read ${name} ${label === "today" || label === "yesterday" ? label : `on ${label}`}`;
+}

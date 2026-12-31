@@ -39,7 +39,8 @@ exports.handler = async (event) => {
     if (!result.text) {
       return cors(json(200, { error: "Could not extract article text. The article may be paywalled or require JavaScript to render." }));
     }
-    return cors(json(200, result));
+    // finalUrl: where a newsletter's click-tracker led, so the app knows which article it is.
+    return cors(json(200, { ...result, finalUrl: fetched.finalUrl || url }));
   } catch (e) {
     // Includes SSRF/size/type rejections from safeFetch — surface as a soft error.
     return cors(json(200, { error: e.message || "Failed to fetch the article." }));

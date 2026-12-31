@@ -61,6 +61,8 @@ changes to Mail only.
 - **Article links** in an email open in Liv's reader with + Add to Listen (`mail-articles.js`); on the
   iPhone/Mac app they go through LinkOut (`mail-article.liv.invalid`), never a click handler.
   No automatic adds to Listen.
+  Adding one that's already in Listen or was read before **asks first** (`addMailArticleAsking`, app.js); "Added to
+  Listen" is said only once a click-tracker has been followed and the article is known to be new.
 - **liv-mcp standing jobs** may call `gmail.js` only for `list` / `get` with `peek: true` (service
   key + `x-liv-user`); don't widen without the owner (`test/mail-liv-jobs.test.js`).
 - Removed and not to be rebuilt: the weekly review email (`scheduled-email.js` keeps only the
