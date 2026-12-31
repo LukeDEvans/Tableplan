@@ -40,6 +40,11 @@ export function isPaperArticleUrl(url) {
 }
 // Email services' click-trackers (any sender).
 const ESP_TRACKER_RE = /^https?:\/\/(?:(?:click|clicks|link|links|email|e|t|go|trk|track|tracking|r)\.[^/]+\/|[^/]*(?:exacttarget|sailthru|cmail\d*|list-manage|sendgrid|braze|bnc\.lt|mailchimp|mcsv\.net|beehiiv|convertkit|ck\.page|mailgun|hubspotlinks|sparkpost|ctrk)[^/]*\/|(?:[^/]*\.)?substack\.com\/redirect\/)/i;
+// A click-tracker: which article it leads to isn't known until it's followed.
+export function isTrackerUrl(url) {
+  const s = String(url || "");
+  return !isPaperArticleUrl(s) && (PAPERS.some((p) => p.trackerRe.test(s)) || ESP_TRACKER_RE.test(s));
+}
 // Newsletters that aren't one of the papers but are still news to read.
 const NEWS_SENDER_RE = /substack\.com|beehiiv\.com|ghost\.io|newsletter|\bnews\b|axios\.com|politico\.com|theatlantic\.com|washingtonpost\.com|wsj\.com|barrons\.com|marketwatch\.com|bloomberg\.(?:com|net)|ft\.com|npr\.org|bbc\.co|reuters\.com|apnews\.com|semafor\.com|vox\.com|minnpost\.com|sahanjournal\.com/i;
 

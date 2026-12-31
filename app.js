@@ -5,9 +5,9 @@ import { historySortOptions, resolveHistorySort, nextHistorySort, sortHistoryLog
 import { fileHealthWorkout, healthLogFields, healthInbox, ringFractions, ringWeek, healthLogSummary, activityLabel, HEALTH_ACTIVITIES } from './health-workouts.js';
 import { safeUrl, isSafeHref, isSafeSrc, parseInertHtml, scrubActiveAttributes, sanitizeUntrustedHtml } from './html-sanitize.js';
 import { buildMailBodyFrame as buildMailFrame, sanitizeMailFrameHtml, useNativeMailPinch, handleNativeMailPinch } from './mail-frame.js';
-import { classifyMailLink, articleLinksFromAnchors, linkHostLabel } from './mail-articles.js';
+import { classifyMailLink, articleLinksFromAnchors, linkHostLabel, isTrackerUrl } from './mail-articles.js';
 import { findSavedByUrl, savedArticleKey, savedDuplicates, missingFromCopies, oneRowPerArticle } from './news-saved-dupes.js';
-import { newsStoryIdForUrl, localReadDate, latestDate, alreadyReadNotice } from './news-read-record.js';
+import { newsStoryIdForUrl, localReadDate, latestDate, askAgainText } from './news-read-record.js';
 import { createMealplanModule, autoRule, defaultMealPlanConfig, groceryMealSlotId, mealEntryList, minimumMealEntryCount, normalizeMealPlanConfig, defaultMealEntries, weekdayDefaultDayIds, daySpecificDefaultMealEntries } from './mealplan-ui.js';
 import { createRecipesModule, combinedRecipeTime, defaultRecipeTags, migrateRecipeFoldersToTags, normalizeActiveCooking, normalizeCookLog, normalizeInstructionSteps, normalizeNutritionCandidate, normalizeNutritionFacts, normalizeRecipe, normalizeRecipeTagSelection, normalizeRecipeTags, normalizeTrashedRecipe, seedFolders } from './recipes-ui.js';
 import { createGroceriesModule, baseGroceryItemKey, defaultGroceryBaseItems, defaultGroceryDailyDozenTags, ensureGroceryCatalog, mergeGroceryStoreItemSections, normalizeGroceryAliases, normalizeGroceryBaseItems, normalizeGroceryChecklist, normalizeGroceryDailyDozenTags, normalizeGroceryItemLocations, normalizeGroceryPriceObservations, normalizeGroceryPricingSettings, normalizeGrocerySplitPreferences, normalizeGroceryStoreItemSections, normalizeGroceryStoreSections, normalizeGroceryStores, normalizePriceHistory, normalizeReceipts } from './groceries-ui.js';
@@ -14528,9 +14528,9 @@ function mailArticleTapUrl(link) {
 // The owner, 2026-12-12), add it straight to Listen or open it in the browser.
 function mailArticleAction(link, action) {
   if (action === "save") {
-    addMailArticleWithReadCheck(link, "Saved to News", "Already saved");
+    addMailArticleAsking(link, { news: true });
   } else if (action === "listen") {
-    addMailArticleWithReadCheck(link, "Added to Listen", "Already in Listen");
+    addMailArticleAsking(link);
   } else if (action === "browser") {
     // Liv's own browser on the iPhone (owner, 2026-12-09); a browser tab elsewhere.
     if (nativeBrowser()) openLivBrowserPage(link.url);
@@ -14624,9 +14624,28 @@ function openMailArticle(link) {
   const article = mailArticleRecord(link);
   if (article) openArticle(article.id);
 }
-function isMailArticleSaved(link) {
-  return !!(findSavedArticleByUrl(link.url) || (state.savedArticles || []).some((a) => a.id === mailArticleId(link.url)));
+// Click-trackers already followed this session: link → the article's real address.
+const mailFollowedUrls = new Map();
+// The article's real address when Liv has met this link before (this session, or a
+// finished article that came from it), else the link itself.
+function realMailArticleUrl(link) {
+  const followed = mailFollowedUrls.get(link.url);
+  if (followed) return followed;
+  const id = mailArticleId(link.url);
+  const past = (state.articleHistory || []).find((h) => h?.url && (h.id === id || String(h.id || "").startsWith(`${id}-r`)));
+  return past?.url || link.url;
 }
+// The unread saved copy (so it's in Listen's queue) of an address or id, other than `exceptId`.
+function unreadSavedCopy(url, { id = null, exceptId = null } = {}) {
+  const key = savedArticleKey(url);
+  return (state.savedArticles || []).find((a) => a.id !== exceptId
+    && (a.id === id || (key && a.url && savedArticleKey(a.url) === key)) && !listenArticleIsRead(a.id)) || null;
+}
+function isMailArticleSaved(link) {
+  return !!unreadSavedCopy(realMailArticleUrl(link), { id: mailArticleId(link.url) });
+}
+// The background fetch of an article just added (it also follows a click-tracker): id → promise.
+const mailArticleFetches = new Map();
 // Add to Listen: save this session copy (with any body already fetched), then
 // fetch the body in the background — on the phone that also finds a paper's own
 // narration — so it's ready to play, even from the locked-screen queue.
@@ -14641,8 +14660,9 @@ function addSessionArticleToListen(id) {
   // Read before under this id (owner, 2026-12-13): the read marks are union-merged
   // and would hide it from the queue (and sweep it out again), so the new copy
   // gets its own id; the old marks stay as the record of the earlier read.
-  const readBefore = (state.readArticleIds || []).includes(id) || (state.listenReadArticleIds || []).includes(id);
-  if (readBefore) rest.id = `${id}-r${Date.now().toString(36)}`;
+  // Same for a copy taken out before: its deletion record would delete this one too.
+  const usedBefore = listenArticleIsRead(id) || (deletedIdsFor("savedArticles") || []).includes(String(id));
+  if (usedBefore) rest.id = `${id}-r${Date.now().toString(36)}`;
   const article = {
     ...rest, savedAt,
     provenance: makeProvenance({ origin: PROV_ORIGIN.IMPORTED, source: "email", sourceUrl: copy.url, importedAt: savedAt })
@@ -14652,7 +14672,11 @@ function addSessionArticleToListen(id) {
   persist();
   if (article.text) stashArticleBody(article);
   // Once a click-tracker is followed, it may turn out to be a story already saved.
-  else ensureArticleText(article.id).then(() => settleSavedDuplicates()).catch(() => {});
+  else {
+    const fetching = ensureArticleText(article.id).then(() => settleSavedDuplicates()).catch(() => {})
+      .finally(() => mailArticleFetches.delete(article.id));
+    mailArticleFetches.set(article.id, fetching);
+  }
   return article.id;
 }
 // The saved article's id, or false when it was already saved.
@@ -14661,14 +14685,18 @@ function addMailArticleToListen(link) {
   const article = mailArticleRecord(link);
   return (!!article && addSessionArticleToListen(article.id)) || false;
 }
-// Already read? (owner, 2026-12-13) Adding from the long-press menu (or the
-// Articles sheet) saves at once with the usual toast; if Liv has a record of the
-// article being read — Listen/Saved locally, News on the server — the toast
-// becomes "… · You read this on Dec 3" with Remove, which takes it back out.
-// See news-read-record.js.
+// Already in Listen, or already read? Ask before adding it again (owner, 2026-12-30;
+// from 2026-12-13 it was added at once with a Remove). A click-tracker shows which
+// article it is only once followed, so "Added to Listen" waits for that: it used to be
+// said first, and the copy then quietly tidied away. See news-read-record.js.
+function localArticleReadDate(url, ids = []) {
+  const lib = { ...state, readArticleIds: [...(state.readArticleIds || []), ...(state.listenReadArticleIds || [])] };
+  // A click-tracker's own address says nothing about the article: only its ids count.
+  return localReadDate(url, isTrackerUrl(url) ? { ...lib, articleHistory: [], savedArticles: [] } : lib, { ids });
+}
 async function articleReadDateFor(url, ids = []) {
-  const local = localReadDate(url, state, { ids });
-  const sid = newsStoryIdForUrl(url);
+  const local = localArticleReadDate(url, ids);
+  const sid = isTrackerUrl(url) ? null : newsStoryIdForUrl(url);
   let news = null;
   if (sid) {
     const res = await Promise.race([
@@ -14683,25 +14711,113 @@ function removeAddedArticle(id) {
   if (!(state.savedArticles || []).some((a) => a.id === id)) return false;
   state.savedArticles = state.savedArticles.filter((a) => a.id !== id);
   recordDeletion("savedArticles", id);
+  mediaQueueIdCache = null;
+  refreshRunningQueueOrder();
   persist();
   triggerArticleStorageSweep(); // its body / audio, if any were cached already
   return true;
 }
-// Returns whether it was added (the read check finishes in the background).
-function addMailArticleWithReadCheck(link, addedText, alreadyText, { onRemove } = {}) {
-  const id = addMailArticleToListen(link);
-  if (!id) {
-    if (alreadyText) showMailToast(alreadyText);
+// Questions wait their turn: adding several articles quickly mustn't replace one that
+// hasn't been answered, and a plain "Added" doesn't cover one either.
+const MAIL_ARTICLE_ASK_MS = 10_000;
+const mailArticleAsks = [];
+let mailArticleAskTimer = null;
+function mailArticleToast(message) {
+  if (!mailArticleAskTimer) showMailToast(message);
+}
+function askMailArticle(ask) {
+  if (ask) mailArticleAsks.push(ask);
+  if (mailArticleAskTimer || !mailArticleAsks.length) return;
+  const { message, actionLabel, onYes } = mailArticleAsks.shift();
+  const next = (ms) => { mailArticleAskTimer = setTimeout(() => { mailArticleAskTimer = null; askMailArticle(); }, ms); };
+  next(MAIL_ARTICLE_ASK_MS);
+  showMailToast(message, () => {
+    clearTimeout(mailArticleAskTimer);
+    mailArticleAskTimer = null;
+    onYes();
+    if (mailArticleAsks.length) next(1500); // leave the answer's own toast up a moment
+  }, { actionLabel, durationMs: MAIL_ARTICLE_ASK_MS });
+}
+// It's in the queue already. A second copy would only play twice, so "again" moves it to the end.
+function askAlreadyInListen(article, { news = false } = {}) {
+  if (news) { mailArticleToast("Already saved"); return; }
+  if (nowPlayingQueueId() === article.id) { mailArticleToast("Already playing in Listen"); return; }
+  askMailArticle({ message: askAgainText(article.title), actionLabel: "Move to end", onYes: () => moveArticleToQueueEnd(article.id) });
+}
+function moveArticleToQueueEnd(id) {
+  if (!listenArticleById(id) || listenArticleIsRead(id)) return;
+  removeQueueAddedEntries((e) => e.kind === "article" && e.itemId === id);
+  state.mediaAllPinnedOrder = (state.mediaAllPinnedOrder || []).filter((x) => x !== id);
+  addQueueAddedEntry({ kind: "article", ref: articleRef(id), itemId: id });
+  afterMediaQueueChange("Moved to the end of your queue");
+}
+function askReadBefore(link, article, readAt, { news = false, onChange } = {}) {
+  askMailArticle({
+    message: askAgainText(article.title, readAt), actionLabel: news ? "Save again" : "Add again",
+    onYes: () => {
+      if (unreadSavedCopy(link.url)) { mailArticleToast(news ? "Already saved" : "Already in Listen"); return; }
+      // A finished copy still on the list would be taken for this one.
+      const finished = findSavedArticleByUrl(link.url);
+      if (finished) removeAddedArticle(finished.id);
+      const copy = mailArticleRecord(link);
+      if (!copy.text && article.text) Object.assign(copy, { text: article.text, narrationUrl: article.narrationUrl, author: article.author, date: article.date });
+      if (addSessionArticleToListen(copy.id)) mailArticleToast(news ? "Saved to News" : "Added to Listen");
+      onChange?.();
+    }
+  });
+}
+// Add an email's article, asking first when it's in the queue or was read before.
+// onChange: the Articles sheet redraws its ticks.
+async function addMailArticleAsking(link, { news = false, onChange } = {}) {
+  const url = realMailArticleUrl(link);
+  const known = { ...link, url };
+  const linkId = mailArticleId(link.url);
+  const opts = { news, onChange };
+  const queued = unreadSavedCopy(url, { id: linkId });
+  if (queued) { askAlreadyInListen(queued, opts); return; }
+  const readHere = localArticleReadDate(url, [linkId]);
+  if (readHere) { askReadBefore(known, { title: link.title || linkHostLabel(url) }, readHere, opts); return; }
+
+  // Saved now, so nothing is lost if Liv closes; said once it's known to be new.
+  const id = addMailArticleToListen(known);
+  const article = id && (state.savedArticles || []).find((a) => a.id === id);
+  if (!article) return;
+  onChange?.();
+  const fetching = mailArticleFetches.get(id);
+  mailArticleToast(news ? "Saving to News…" : "Adding to Listen…");
+  let said = false;
+  const say = () => { if (!said) { said = true; mailArticleToast(news ? "Saved to News" : "Added to Listen"); } };
+  // True when it stays added. Otherwise it's out again and the question is up.
+  const isNew = async () => {
+    const other = unreadSavedCopy(article.url, { exceptId: id });
+    if (other) {
+      if (nowPlayingQueueId() === id || openArticleId === id) return true; // in use: tidied later
+      settleSavedDuplicates();
+      removeAddedArticle(id);
+      askAlreadyInListen(other, opts);
+      return false;
+    }
+    const readAt = await articleReadDateFor(article.url, [linkId]);
+    if (!(state.savedArticles || []).some((a) => a.id === id)) return false; // removed meanwhile
+    if (!readAt || listenArticleIsRead(id) || nowPlayingQueueId() === id || openArticleId === id) return true;
+    removeAddedArticle(id);
+    askReadBefore({ ...link, url: article.url }, article, readAt, opts);
     return false;
+  };
+  const tracker = isTrackerUrl(url);
+  if (!tracker) {
+    if (!(await isNew())) { onChange?.(); return; }
+    say();
   }
-  showMailToast(addedText);
-  articleReadDateFor(link.url, [id, mailArticleId(link.url)]).then((readAt) => {
-    if (!readAt || !(state.savedArticles || []).some((a) => a.id === id)) return;
-    showMailToast(alreadyReadNotice(addedText, readAt), () => {
-      if (removeAddedArticle(id)) { showMailToast("Removed"); onRemove?.(); }
-    }, { actionLabel: "Remove", durationMs: 8000 });
-  }).catch(() => {});
-  return true;
+  const slow = setTimeout(say, 15_000); // it is saved; the check still finishes behind this
+  await fetching;
+  clearTimeout(slow);
+  if (savedArticleKey(article.url) !== savedArticleKey(url)) {
+    mailFollowedUrls.set(link.url, article.url);
+    if (mailFollowedUrls.size > 500) mailFollowedUrls.delete(mailFollowedUrls.keys().next().value);
+    if (!(await isNew())) { onChange?.(); return; }
+  }
+  say();
 }
 function updateReaderAddToListenBtn() {
   const btn = document.getElementById("articleAddToListenBtn");
@@ -14710,15 +14826,19 @@ function updateReaderAddToListenBtn() {
   btn.hidden = !(a && a.fromEmailLink);
 }
 function onReaderAddToListen() {
-  if (!openArticleId) return;
-  if (!addSessionArticleToListen(openArticleId)) {
-    if (!findSavedArticleByUrl(readerArticle(openArticleId)?.url)) return;
+  const article = openArticleId ? readerArticle(openArticleId) : null;
+  if (!article) return;
+  const queued = unreadSavedCopy(article.url);
+  if (queued) {
     document.getElementById("articleAddToListenBtn").hidden = true;
-    showMailToast("Already in Listen");
+    askAlreadyInListen(queued);
     return;
   }
+  const readAt = localArticleReadDate(article.url, [article.id]);
+  if (readAt) { askReadBefore({ url: article.url, title: article.title, paper: article.publication }, article, readAt, { onChange: updateReaderAddToListenBtn }); return; }
+  if (!addSessionArticleToListen(article.id)) return;
   updateReaderAddToListenBtn();
-  showMailToast("Added to Listen");
+  mailArticleToast("Added to Listen");
 }
 
 function openMailArticlesSheet(links) {
@@ -14748,7 +14868,7 @@ function openMailArticlesSheet(links) {
     const open = e.target.closest("[data-mail-article-open]");
     if (open) { dialog.close(); openMailArticle(links[Number(open.dataset.mailArticleOpen)]); return; }
     const add = e.target.closest("[data-mail-article-add]");
-    if (add && addMailArticleWithReadCheck(links[Number(add.dataset.mailArticleAdd)], "Added to Listen", "", { onRemove: render })) render();
+    if (add) addMailArticleAsking(links[Number(add.dataset.mailArticleAdd)], { onChange: () => { if (dialog.open) render(); } });
   };
   render();
   dialog.showModal();
@@ -44713,8 +44833,8 @@ function fetchArticleBodyLive(article) {
     }
     const best = chooseLongerResult(nativeRes?.text ? nativeRes : null, serverRes?.text ? serverRes : null);
     // Only the phone sees the paper's narration; keep it whichever body won.
-    if (best && nativeRes?.audioUrl && !best.audioUrl) return { ...best, audioUrl: nativeRes.audioUrl };
-    if (best) return best;
+    // Same for the address a click-tracker led to.
+    if (best) return { ...best, audioUrl: best.audioUrl || nativeRes?.audioUrl, finalUrl: best.finalUrl || nativeRes?.finalUrl };
     // The phone's answer explains more than the server's: the papers always
     // refuse the server (an "HTTP 403" said nothing about the phone).
     if (blocked === "challenge") return { error: `${paper.name} asked this phone to confirm it's a person. Open the article in the app, finish the check there, then reload.`, blocked };

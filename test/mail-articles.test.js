@@ -118,3 +118,13 @@ describe("tracked links that carry the real address", () => {
     ]);
   });
 });
+
+describe("isTrackerUrl", () => {
+  it("knows a click-tracker from an article's own address", async () => {
+    const { isTrackerUrl } = await import("../mail-articles.js");
+    expect(isTrackerUrl("https://click.e.economist.com/u/?qs=abc")).toBe(true);
+    expect(isTrackerUrl("https://nl.nytimes.com/f/a/xyz")).toBe(true);
+    expect(isTrackerUrl("https://www.economist.com/leaders/2026/12/04/the-tariff-trap")).toBe(false);
+    expect(isTrackerUrl("https://www.minnpost.com/politics/2026/12/a-story-about-things/")).toBe(false);
+  });
+});

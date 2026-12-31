@@ -1,0 +1,1 @@
+- **Adding an email's article to Listen asks first when it's already in the queue or was read before** · claude/listen-ask-before-repeat · TestFlight for the phone; the next deploy brings it to the web app, with `fetch-article` now returning `finalUrl` (where a click-tracker led) · post-deploy: none beyond the usual function-log check.

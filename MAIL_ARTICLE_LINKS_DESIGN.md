@@ -364,3 +364,28 @@ after it is followed, and nothing compared it again then.
 - Not covered: newsletters themselves. NYT's Global Update came on Dec 20 and 21 with the same subject;
   those are two emails, so both stay.
 - Checks: `test/news-saved-dupes.test.js`; `qa:mail-articles` +4. Not verified on the iPhone.
+
+## 12. Ask before adding a repeat (owner, 2026-12-30)
+
+"Repeat articles still say 'added to listen'. When an article is already on the list or is an article I have
+listened to recently, I would like a notification to see if I actually want to add it to the queue again."
+
+**Cause.** A newsletter's link is often a click-tracker, so Liv didn't know which article it was when it said
+"Added to Listen". Once the link had been followed, §11's tidying took the copy out without a word. An article
+finished earlier and met again through a tracker wasn't recognised at all, and was added.
+
+**Now** (`addMailArticleAsking`, app.js; replaces §7's add-then-Remove for email links):
+
+- **New:** "Adding to Listen…", then "Added to Listen" once the link has been followed and the article is known
+  to be new (after 15 s it says so anyway; the check still finishes). It's saved from the start, so closing Liv loses nothing.
+- **Already in the queue:** not added; "Already in Listen: “Title”" with **Move to end**. One copy only (§11).
+- **Read before:** not added; "You read “Title” on Dec 3" with **Add again**. Any recorded read counts, however old.
+- Unanswered after 10 s = not added. Several questions show one after another, and an "Added" never covers one.
+- **Where:** the long-press menu, the Articles sheet's +, and the reader's + Listen (this phone's own record only).
+  Save to News asks the same ("Already saved" when it is). News's own ⋯ Save still adds, then offers Remove.
+- **Add again takes a fresh id** when the old one was read or deleted; a deleted id would be deleted again by the next sync.
+- **Known gap:** if the paper's page can't be read (signed out, a human check), the tracker's address stays unknown,
+  so a repeat can still get through.
+- The laptop web app learns where a tracker led from `fetch-article`'s new `finalUrl` (next deploy).
+- Checks: `qa:mail-articles` (+7), `test/news-read-record.test.js` (+2), `test/mail-articles.test.js` (+1).
+  Not verified on the iPhone.

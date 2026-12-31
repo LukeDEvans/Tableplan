@@ -14,6 +14,9 @@ security), **P1** (real bug / silent behavior change), **P2** (test gap / scope 
 
 ---
 
+- [ ] **[P3] An "add again?" question can be covered by another toast** (mail / listen · app.js askMailArticle · 2026-12-31)
+      Questions queue behind each other, but any other part of the app that calls `showMailToast` replaces the one on screen. The article then isn't added and the question isn't asked again. `qa:mail-articles` once (1 run in about 50, not reproduced, cause not found) had no question up when it expected one; it now prints what was there instead.
+
 - [ ] **[P2] Tax forms in email are probably never noticed on the server** (taxes · netlify/functions/_tax-inbox.js:22 · 2026-12-28)
       `_tax-inbox.js` does `import("../../taxes/tax-forms.js")`. `gmail` and `sweep-background` reach it without `node_bundler = "esbuild"`; bundled with @netlify/zip-it-and-ship-it, both fail ("Cannot find module …/taxes/tax-forms.js"). The sweep catches the error, so mail still works but no form is noted. Same cause as the Recipe Box queue outage (2026-12-13 to 12-28). Not seen in production logs, which were empty for "tax-inbox" on 12-28. → Bundle those two functions with esbuild and try the mail sweep on a deploy preview first, or make the tax rules loadable from CommonJS; then drop `_tax-inbox.js` from KNOWN in test/architecture-function-bundling.test.js. Verdict: fix before tax forms start arriving in January.
 
